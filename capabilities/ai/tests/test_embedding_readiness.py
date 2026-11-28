@@ -52,6 +52,15 @@ def test_readiness_requires_complete_current_revision(client, admin_db, actors):
             UPDATE cap_ai.document_chunks SET embedding='[0,1]',dimension=2,model_revision=:rev
             WHERE version_id=:version AND ordinal=1
         """), args)
+        db.execute(text("""
+            UPDATE cap_ai.document_chunks SET embedding='[0,0]'
+            WHERE version_id=:version AND ordinal=1
+        """), args)
+        assert not ready()
+        db.execute(text("""
+            UPDATE cap_ai.document_chunks SET embedding='[0,1]'
+            WHERE version_id=:version AND ordinal=1
+        """), args)
         assert ready()
         db.execute(text("UPDATE cap_ai.model_providers SET enabled=false WHERE id=:id"),
                    {"id": provider})

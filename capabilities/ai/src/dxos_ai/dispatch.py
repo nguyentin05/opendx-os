@@ -25,8 +25,11 @@ def reconcile_embedding_jobs(session: Session, *, limit: int = 10) -> int:
         WITH stale AS (
             SELECT j.id FROM cap_ai.ingestion_jobs j
             JOIN cap_ai.document_versions v ON v.id=j.version_id
-            JOIN cap_ai.documents d ON d.desired_version=v.id
-            WHERE j.state='READY' AND v.indexed_embedding_revision IS DISTINCT FROM :rev
+            JOIN cap_ai.documents d ON d.id=v.document_id AND d.desired_version=v.id
+            WHERE j.state='READY' AND v.status='READY' AND (
+                v.indexed_embedding_revision IS NULL OR v.indexed_embedding_revision<:rev
+                OR v.indexed_embedding_revision>:rev
+            )
               AND cap_ai.source_current(d.id,v.id)
             ORDER BY j.id LIMIT :limit FOR UPDATE OF j,d SKIP LOCKED
         ), queued AS (
@@ -50,7 +53,7 @@ def publish_pending_jobs() -> int:
     published = 0
     for _ in range(10):
         with Session(engine()) as session, session.begin():
-            model_lock(session, shared=True)
+            # The worker repeats eligibility under the model lock before claiming.
             row = session.execute(text("""
                 SELECT id,version_id,publish_attempts,attempts FROM cap_ai.ingestion_jobs
                 WHERE next_dispatch_at<=clock_timestamp() AND (
@@ -67,7 +70,8 @@ def publish_pending_jobs() -> int:
             if row.publish_attempts >= MAX_PUBLISH_ATTEMPTS or row.attempts >= 3:
                 session.execute(text("""
                     UPDATE cap_ai.ingestion_jobs SET state='FAILED',
-                        error_code='INGESTION_DELIVERY_UNAVAILABLE',
+                        error_code=CASE WHEN cap_ai.embedding_attempt_uncertain(id)
+                            THEN 'MODEL_CALL_UNCERTAIN' ELSE 'INGESTION_DELIVERY_UNAVAILABLE' END,
                         lease_token=NULL,lease_until=NULL,delegation_hash=NULL WHERE id=:job
                 """), {"job": row.id})
                 session.execute(text("""

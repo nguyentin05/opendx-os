@@ -16,8 +16,10 @@ def embedding_ready(session: Session, version_id: UUID) -> bool:
     }))
 
 
-def operation_state(session: Session, operation_key: str) -> str | None:
-    key = sha256(f"{ModelPurpose.EMBEDDING}:{operation_key}".encode()).hexdigest()
+def operation_state(
+    session: Session, operation_key: str, purpose: ModelPurpose = ModelPurpose.EMBEDDING,
+) -> str | None:
+    key = sha256(f"{purpose}:{operation_key}".encode()).hexdigest()
     return session.scalar(text("SELECT cap_ai.model_operation_state(:key)"), {"key": key})
 
 

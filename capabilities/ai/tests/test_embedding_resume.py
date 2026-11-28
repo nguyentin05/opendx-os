@@ -162,3 +162,30 @@ def test_stage_failure_atomic(admin_db, indexing):
     with admin_db.connect() as db:
         assert db.scalar(text("SELECT chunk_count FROM cap_ai.document_versions WHERE id=:ver"),
                          {"ver": doc["version_id"]}) is None
+
+
+def test_optional_vision_uncertainty_survives_indexing(admin_db, indexing, monkeypatch):
+    doc, _, _ = indexing
+    with admin_db.begin() as db:
+        vision = db.scalar(text("""
+            INSERT INTO cap_ai.models(provider_id,purpose,name,input_chars,output_tokens)
+            SELECT provider_id,'VLM','test vision',20000,32 FROM cap_ai.models
+            WHERE revision=(SELECT revision FROM cap_ai.model_slots WHERE purpose='EMBEDDING')
+            RETURNING revision
+        """))
+        db.execute(text("UPDATE cap_ai.model_slots SET revision=:rev WHERE purpose='VLM'"),
+                   {"rev": vision})
+    monkeypatch.setattr(parser, "parse_document", lambda *args, **kwargs: parser.ParsedDocument(
+        [parser.Chunk("plain text", (), (), ())], b"test image",
+    ))
+
+    def invoke(model, payload, before_send):
+        before_send()
+        if model.purpose == "VLM":
+            raise TimeoutError
+        return response(model, payload)
+
+    monkeypatch.setattr(gateway, "invoke", invoke)
+    call(doc)
+    row = job_row(admin_db, doc)
+    assert row.state == "READY" and row.error_code == "MODEL_CALL_UNCERTAIN"

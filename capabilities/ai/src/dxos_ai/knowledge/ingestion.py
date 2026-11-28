@@ -56,26 +56,6 @@ def embedding_key(job: UUID, target: UUID, attempt: int, ordinal: int) -> str:
     return f"ingest:{job}:embedding:{target}:{attempt}:{ordinal}"
 
 
-def unresolved_attempt(session: Session, row) -> bool:
-    # A sequential attempt can have at most one missing batch with a ledger entry.
-    # For legacy jobs the first unpersisted batch may precede staging entirely.
-    missing = session.scalar(text("""
-        SELECT min(ordinal) FROM cap_ai.document_chunks
-        WHERE version_id=:ver AND (embedding IS NULL
-          OR (CAST(:target AS uuid) IS NOT NULL AND model_revision<>:target))
-    """), {"ver": row.version_id, "target": row.target_embedding_revision})
-    if missing is None and row.chunk_count is not None:
-        return False
-    offset = ((missing or 0) // BATCH_SIZE) * BATCH_SIZE
-    if row.target_embedding_revision is not None:
-        key = embedding_key(row.id, row.target_embedding_revision, row.embedding_attempt, offset)
-    elif row.embedding_attempt == 0:
-        key = f"ingest:{row.id}:embedding:{offset}"
-    else:
-        return False
-    return operation_state(session, key) in AMBIGUOUS
-
-
 def claim_job(job_id: UUID) -> Claim | None:
     token = uuid4()
     delegation = token_urlsafe(32)
@@ -83,7 +63,7 @@ def claim_job(job_id: UUID) -> Claim | None:
         # Registry lock precedes job/document locks in every indexing transition.
         model_lock(session, shared=True)
         row = session.execute(text("""
-            SELECT j.*,v.chunk_count FROM cap_ai.ingestion_jobs j
+            SELECT j.* FROM cap_ai.ingestion_jobs j
             JOIN cap_ai.document_versions v ON v.id=j.version_id
             JOIN cap_ai.documents d ON d.id=v.document_id
             WHERE j.id=:job AND j.attempts<:max_attempts AND (
@@ -100,7 +80,8 @@ def claim_job(job_id: UUID) -> Claim | None:
             return None
         attempt = row.embedding_attempt
         if row.target_embedding_revision != target:
-            if unresolved_attempt(session, row):
+            if session.scalar(text("SELECT cap_ai.embedding_attempt_uncertain(:job)"),
+                              {"job": row.id}):
                 settle_job(session, row, "FAILED", "MODEL_CALL_UNCERTAIN")
                 return None
             if row.target_embedding_revision is not None:
@@ -264,13 +245,18 @@ def finalize_embedding(claim: Claim) -> None:
             UPDATE cap_ai.document_versions SET status='READY',indexed_embedding_revision=:rev
             WHERE id=:ver
         """), args)
-        session.execute(text("""
-            UPDATE cap_ai.documents SET active_version=:ver WHERE id=:doc
+        activated = session.execute(text("""
+            UPDATE cap_ai.documents SET active_version=:ver
+            WHERE id=:doc AND cap_ai.source_current(id,:ver)
         """), args)
+        if activated.rowcount != 1:
+            raise ClaimLost
+        vision_state = operation_state(session, f"ingest:{row.id}:vision", ModelPurpose.VLM)
+        warning = "MODEL_CALL_UNCERTAIN" if vision_state in {"MAY_HAVE_SENT", "UNCERTAIN"} else None
         session.execute(text("""
-            UPDATE cap_ai.ingestion_jobs SET state='READY',error_code=NULL,
+            UPDATE cap_ai.ingestion_jobs SET state='READY',error_code=:warning,
                 lease_token=NULL,lease_until=NULL,delegation_hash=NULL WHERE id=:job
-        """), args)
+        """), args | {"warning": warning})
 
 
 def settle_job(session: Session, row, state: str, code: str, *, failure=0, generation=0):
@@ -339,8 +325,8 @@ def embed_staged(claim: Claim) -> None:
     with Session(engine()) as session, session.begin():
         row = locked_claim(session, claim)
         chunks = session.execute(text("""
-            SELECT ordinal,body,embedding IS NOT NULL AND model_revision=:rev AND dimension=:dim
-                AS compatible
+            SELECT ordinal,body,embedding IS NOT NULL AND public.vector_norm(embedding)>0
+                AND model_revision=:rev AND dimension=:dim AS compatible
             FROM cap_ai.document_chunks WHERE version_id=:ver ORDER BY ordinal
         """), {"ver": row.version_id, "rev": claim.target_revision, "dim": claim.dimension}).all()
     deadline = time.monotonic() + SLICE_SECONDS

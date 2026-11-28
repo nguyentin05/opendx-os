@@ -12,6 +12,14 @@ export function PersonalLibrary(props:Props) {
  const active=useRef<Active>();
  const [state,setState]=useState<View>(()=>empty(key));
  const view=state.key===key?state:empty(key);
+ const visible=useRef(view);visible.current=view;
+ function checkOffPage(context:Active,hits:SearchHit[],docs:Map<string,DocumentSummary>) {
+  return Promise.all(hits.map(async hit=>{
+   const doc=docs.get(hit.document_id);
+   if(doc)return doc.active_version_available ?? doc.active_version_status==='READY';
+   try{await context.client.citation(hit);return true}catch{return false}
+  }));
+ }
  const update=(fn:(v:View)=>View)=>{if(current.current===key)setState(old=>fn(old.key===key?old:empty(key)))};
  // Refresh exactly the number of pages the user has requested, preserving their
  // loaded range. Each server request remains bounded to one page. A later list
@@ -27,9 +35,14 @@ export function PersonalLibrary(props:Props) {
    cursor=page.next_cursor??'';
    count++;
   } while(cursor&&count<desiredPages&&!context.abort.signal.aborted);
+  if(current.current!==context.key||context.abort.signal.aborted||sequence!==context.listSequence)return;
+  const evidence=new Map(visible.current.hits.map(hit=>[hit.chunk_id,hit]));
+  const citation=visible.current.citation;
+  if(citation)evidence.set(citation.chunk_id,citation);
+  const evidenceAvailable=await checkOffPage(context,[...evidence.values()],docs);
   if(current.current===context.key&&!context.abort.signal.aborted&&sequence===context.listSequence) {
    context.pages=count;
-   const invalidated=context.docs.some(before=>{
+   const invalidated=evidenceAvailable.includes(false)||context.docs.some(before=>{
     const after=docs.get(before.document_id);
     return !after || ((before.active_version_available ?? before.active_version_status==='READY')
      && !(after.active_version_available ?? after.active_version_status==='READY'));
@@ -74,6 +87,15 @@ export function PersonalLibrary(props:Props) {
   update(v=>({...v,message:result.status}));
   await refresh(context);
  });
+ const search=()=>run(async context=>{
+  const sequence=context.evidenceSequence;
+  const result=await context.client.search(view.query);
+  const docs=new Map(context.docs.map(doc=>[doc.document_id,doc]));
+  const available=await checkOffPage(context,result.results,docs);
+  if(sequence===context.evidenceSequence&&!context.abort.signal.aborted)update(v=>({...v,
+   hits:result.results.filter((_,i)=>available[i]),citation:undefined,message:result.warnings.join(', '),
+  }));
+ });
  const retry=(doc:DocumentSummary)=>{
   const uncertain=doc.error_code==='MODEL_CALL_UNCERTAIN';
   if(uncertain&&!window.confirm(uncertainRetryWarning))return;
@@ -83,7 +105,7 @@ export function PersonalLibrary(props:Props) {
   <h1>Thư viện cá nhân</h1><p>Tìm trong PDF văn bản và Markdown của bạn. Ảnh quét cần OCR cục bộ được hỗ trợ.</p>
   <label>Tải tài liệu lên <input aria-label="Tải tài liệu lên" type="file" accept=".pdf,.md" disabled={view.busy} onChange={event=>{const file=event.target.files?.[0];if(file)void upload(file);event.target.value=''}}/></label>
   <p role="status">{view.message}</p>
-  <form onSubmit={event=>{event.preventDefault();void run(async context=>{const sequence=context.evidenceSequence;const result=await context.client.search(view.query);if(sequence===context.evidenceSequence)update(v=>({...v,hits:result.results,message:result.warnings.join(', ')}))})}}>
+  <form onSubmit={event=>{event.preventDefault();void search()}}>
    <label>Tìm trong tài liệu của bạn <input aria-label="Tìm trong tài liệu của bạn" maxLength={2000} value={view.query} onChange={e=>update(v=>({...v,query:e.target.value}))}/></label>
    <button disabled={view.busy||!view.query.trim()}>Tìm</button>
   </form>
@@ -91,7 +113,7 @@ export function PersonalLibrary(props:Props) {
   {view.docs.length===0?<p>Chưa có tài liệu nào. Hãy tải lên tài liệu đầu tiên.</p>:<ul>{view.docs.map(doc=><li key={doc.document_id}>
    <strong>{doc.title}</strong> — {indexingStatus(doc.desired_version_status??doc.active_version_status,doc.error_code)}
    {doc.total_chunks!=null&&<p>{doc.embedded_chunks??0} / {doc.total_chunks} đoạn đã có vector</p>}
-   {doc.warnings?.filter(w=>w!==doc.error_code).map(w=><span key={w}> {w==='OCR_UNAVAILABLE'?'OCR cục bộ không khả dụng.':w}</span>)}
+   {doc.warnings?.filter(w=>w!==doc.error_code||doc.desired_version_status==='READY').map(w=><span key={w}> {w==='OCR_UNAVAILABLE'?'OCR cục bộ không khả dụng.':w==='MODEL_CALL_UNCERTAIN'?'Chưa xác nhận được kết quả mô tả ảnh.':w}</span>)}
    {doc.can_retry&&<button disabled={view.busy} onClick={()=>retry(doc)}>Thử lại {doc.title}</button>}
    <button disabled={view.busy} onClick={()=>void run(async context=>{await context.client.remove(doc);await refresh(context);update(v=>({...v,hits:[],citation:undefined}))})}>Xoá {doc.title}</button>
    <button disabled={view.busy} onClick={()=>void run(async context=>{

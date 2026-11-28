@@ -24,7 +24,9 @@ function sourceAuthorityChanged(previous: AppSource[], next: AppSource[]): boole
   return (before.readable || before.manageable) && (
    !after || after.document_id !== before.document_id
    || (before.readable && !after.readable) || (before.manageable && !after.manageable)
-   || (before.active_version_available && !after.active_version_available)
+   || (before.active_version_available && (
+    !after.active_version_available || before.revision !== after.revision
+   ))
   );
  });
 }

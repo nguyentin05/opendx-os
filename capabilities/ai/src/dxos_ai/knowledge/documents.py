@@ -73,7 +73,12 @@ def register_document(actor: ActorDep, request: RegistrationRequest, session: Se
     )
 
 
-INDEXING_FIELDS = """
+INDEXING_ERROR = """
+    CASE WHEN j.state='FAILED' AND cap_ai.embedding_attempt_uncertain(j.id)
+         THEN 'MODEL_CALL_UNCERTAIN' ELSE j.error_code END
+"""
+
+INDEXING_FIELDS = f"""
     CASE WHEN COALESCE(j.state,v.status)='READY' AND NOT cap_ai.embedding_ready(v.id)
          THEN 'PENDING' ELSE COALESCE(j.state,v.status) END AS status,
     v.chunk_count AS total_chunks,
@@ -81,8 +86,8 @@ INDEXING_FIELDS = """
      JOIN cap_ai.model_slots slot ON slot.purpose='EMBEDDING' AND slot.revision=c.model_revision
      JOIN cap_ai.models m ON m.revision=slot.revision AND m.dimension=c.dimension
      JOIN cap_ai.model_providers p ON p.id=m.provider_id AND p.enabled
-     WHERE c.version_id=v.id AND c.embedding IS NOT NULL) AS embedded_chunks,
-    j.error_code, COALESCE(j.state='FAILED',false) AS can_retry
+     WHERE c.version_id=v.id AND public.vector_norm(c.embedding)>0) AS embedded_chunks,
+    {INDEXING_ERROR} AS error_code, COALESCE(j.state='FAILED',false) AS can_retry
 """
 
 
@@ -165,7 +170,11 @@ def retry_document(
         raise HTTPException(404, NOT_FOUND)
     if row.revision != revision or row.state != "FAILED":
         raise HTTPException(409, "Indexing status changed")
-    if row.error_code == "MODEL_CALL_UNCERTAIN" and not body.accept_uncertain:
+    if not body.accept_uncertain and (
+        row.error_code == "MODEL_CALL_UNCERTAIN" or session.scalar(
+            text("SELECT cap_ai.embedding_attempt_uncertain(:job)"), {"job": row.job},
+        )
+    ):
         raise HTTPException(409, "Confirm the uncertain model call before retrying")
     session.execute(text("""
         UPDATE cap_ai.ingestion_jobs SET state='PENDING',error_code=NULL,
@@ -186,8 +195,8 @@ def retry_document(
 @router.get("/app-indexing-failures")
 def app_indexing_failures(actor: ActorDep, session: SessionDep, cursor: UUID | None = None) -> dict:
     require_admin(actor, session)
-    rows = session.execute(text("""
-        SELECT d.id AS document_id,d.revision,d.app_id,d.source_id,j.error_code
+    rows = session.execute(text(f"""
+        SELECT d.id AS document_id,d.revision,d.app_id,d.source_id,{INDEXING_ERROR} AS error_code
         FROM cap_ai.documents d
         JOIN cap_ai.ingestion_jobs j ON j.version_id=d.desired_version
         WHERE d.source_id IS NOT NULL AND j.state='FAILED'

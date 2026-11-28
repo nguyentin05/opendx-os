@@ -91,3 +91,27 @@ def test_admin_indexing_failures_exclude_private_and_withdrawn(
         db.execute(text("UPDATE core.apps SET status='Removed' WHERE app_id=:app"),
                    {"app": source.app})
     assert not failures(actors["admin"]).json()["failures"]
+
+
+def test_legacy_failed_delivery_requires_uncertain_confirmation(client, admin_db, actors):
+    from hashlib import sha256
+
+    source = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    doc = register_file(
+        client, source.owner, seed_file(admin_db, source.app, source.owner),
+    )
+    with admin_db.begin() as db:
+        _, revision = bind_embedding(db)
+        failed(db, doc, "INGESTION_DELIVERY_UNAVAILABLE")
+        db.execute(text("""
+            UPDATE cap_ai.document_versions SET chunk_count=NULL WHERE id=:ver
+        """), {"ver": doc["version_id"]})
+        key = sha256(f"EMBEDDING:ingest:{doc['job_id']}:embedding:0".encode()).hexdigest()
+        db.execute(text("""
+            INSERT INTO cap_ai.model_operations(operation_key,revision,purpose,state)
+            VALUES (:key,:rev,'EMBEDDING','MAY_HAVE_SENT')
+        """), {"key": key, "rev": revision})
+    response = client.get(f"{PREFIX}/documents", headers=client.actor_headers(source.owner))
+    assert response.json()["documents"][0]["error_code"] == "MODEL_CALL_UNCERTAIN"
+    assert retry(client, source.owner, doc).status_code == 409
+    assert retry(client, source.owner, doc, True).status_code == 204
