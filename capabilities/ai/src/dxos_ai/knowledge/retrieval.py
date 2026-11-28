@@ -69,6 +69,7 @@ WITH eligible AS MATERIALIZED (
       AND (:scope <> 'PERSONAL' OR d.owner_id=:actor)
       AND (:scope <> 'APP' OR (d.owner_id IS NULL AND d.app_id=:app))
       AND cap_ai.can_search_source(:actor,:role,d.id,d.active_version)
+      AND cap_ai.embedding_ready(d.active_version)
 )
 """
 COLUMNS = """
@@ -195,6 +196,7 @@ def resolve_citation(
           AND (CAST(:doc AS uuid) IS NULL OR d.id=:doc)
           AND (CAST(:version AS uuid) IS NULL OR c.version_id=:version)
           AND cap_ai.can_search_source(:actor,:role,d.id,c.version_id)
+          AND cap_ai.embedding_ready(c.version_id)
     """
     row = session.execute(text(sql), {
         "citation": citation_id, "actor": actor.user_id, "role": actor.role,

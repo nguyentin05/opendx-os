@@ -15,6 +15,7 @@ def can_read(session: Session, actor: Actor, document_id: UUID, version_id: UUID
     return bool(session.scalar(text("""
         SELECT cap_ai.can_search_source(:actor, :role, :doc, :version)
         FROM cap_ai.documents WHERE id=:doc AND active_version=:version
+          AND cap_ai.embedding_ready(active_version)
     """), {
         "actor": actor.user_id, "role": actor.role, "doc": document_id, "version": version_id,
     }))
