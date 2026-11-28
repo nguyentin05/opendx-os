@@ -71,7 +71,7 @@ MODEL_TIMEOUT = 18.0
 
 
 def resolve_destination(model: ModelBinding) -> str:
-    allowed = allowed_destination(model.execution, model.endpoint)
+    allowed_destination(model.execution, model.endpoint)
     url = urlsplit(model.endpoint)
     port = url.port or (443 if url.scheme == "https" else 80)
     results = socket.getaddrinfo(url.hostname, port, type=socket.SOCK_STREAM)
@@ -82,8 +82,7 @@ def resolve_destination(model: ModelBinding) -> str:
         if model.execution == "HOSTED" and address.is_global:
             continue
         if model.execution == "LOCAL" and any(address in net for net in LOCAL_RANGES):
-            if any(address in net for net in allowed):
-                continue
+            continue
         raise ValueError("Unsafe model destination")
     if not addresses:
         raise ValueError("Empty model destination")

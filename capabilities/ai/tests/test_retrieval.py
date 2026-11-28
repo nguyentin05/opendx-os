@@ -6,9 +6,8 @@ from uuid import UUID
 import pytest
 from sqlalchemy import text
 from test_knowledge_access import register_file, seed_app, seed_file
-from test_model_gateway import HOSTED, register
+from test_model_gateway import register
 
-from dxos_ai.config import settings
 from dxos_ai.models.gateway import EmbeddingResult, ModelError, ModelGateway
 from dxos_ai.models.registry import ModelPurpose
 
@@ -82,8 +81,6 @@ def test_embedding_revision_mismatch_uses_fts(
 ):
     library, doc = private_evidence
     auth = client.actor_headers(actors["admin"])
-    monkeypatch.setenv("AI_HOSTED_MODEL_ENDPOINTS", f'["{HOSTED}"]')
-    settings.cache_clear()
     _, first = register(client, auth, ModelPurpose.EMBEDDING)
     _, current = register(client, auth, ModelPurpose.EMBEDDING)
     old = active_chunk(client, admin_db, library.app, library.owner, "unrelated stale vector")

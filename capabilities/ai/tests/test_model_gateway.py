@@ -28,7 +28,6 @@ def registry(admin_db, monkeypatch):
         db.execute(text("UPDATE cap_ai.model_slots SET revision=NULL"))
         db.execute(text("DELETE FROM cap_ai.processing_policies"))
     monkeypatch.setenv("AI_MODEL_MASTER_KEY", Fernet.generate_key().decode())
-    monkeypatch.setenv("AI_HOSTED_MODEL_ENDPOINTS", json.dumps([HOSTED]))
     settings.cache_clear()
 
 
@@ -61,6 +60,112 @@ def policy(client, auth, purpose, revision, data_class="QUERY", decision="ALLOW"
         "revision": revision, "data_class": data_class, "purpose": purpose, "decision": decision,
     })
     assert result.status_code == 200, result.text
+
+
+def provider_payload(name, endpoint, execution="HOSTED"):
+    return {
+        "name": name, "endpoint": endpoint, "execution": execution, "protocol": "openai",
+    }
+
+
+def test_provider_registration_without_endpoint_env(client, actors, monkeypatch):
+    for name in ("AI_HOSTED_MODEL_ENDPOINTS", "AI_LOCAL_MODEL_ENDPOINTS"):
+        monkeypatch.delenv(name, raising=False)
+    settings.cache_clear()
+    auth = client.actor_headers(actors["admin"])
+    endpoints = {
+        "HOSTED": "https://new-hosted.test.invalid/v1",
+        "LOCAL": "http://new-local.test.invalid:8000/v1",
+    }
+    providers = {}
+    for execution, endpoint in endpoints.items():
+        response = client.post(
+            f"{PREFIX}/providers", headers=auth,
+            json=provider_payload(f"new-{execution.lower()}-{uuid4()}", endpoint, execution),
+        )
+        assert response.status_code == 201, response.text
+        providers[execution] = response.json()["id"]
+    page = client.get(f"{PREFIX}/registry", headers=auth)
+    assert page.status_code == 200
+    registered = {item["id"]: item for item in page.json()["providers"]}
+    for execution, endpoint in endpoints.items():
+        assert registered[providers[execution]]["endpoint"] == endpoint
+    renamed = client.patch(f"{PREFIX}/providers/{providers['HOSTED']}", headers=auth, json={
+        "name": "renamed", "enabled": True, "endpoint": "https://changed.test.invalid/v1",
+    })
+    assert renamed.status_code == 422
+    assert registered[providers["HOSTED"]]["endpoint"] == endpoints["HOSTED"]
+
+
+def test_legacy_endpoint_env_is_ignored(client, actors, monkeypatch):
+    monkeypatch.setenv(
+        "AI_HOSTED_MODEL_ENDPOINTS", json.dumps(["https://legacy.test.invalid/v1"]),
+    )
+    monkeypatch.setenv("AI_LOCAL_MODEL_ENDPOINTS", json.dumps({
+        "http://legacy-local.test.invalid/v1": ["10.0.0.0/8"],
+    }))
+    settings.cache_clear()
+    auth = client.actor_headers(actors["admin"])
+    for name, endpoint, execution in (
+        (f"current-hosted-{uuid4()}", "https://current.test.invalid/v1", "HOSTED"),
+        (f"current-local-{uuid4()}", "http://current-local.test.invalid/v1", "LOCAL"),
+    ):
+        response = client.post(
+            f"{PREFIX}/providers", headers=auth,
+            json=provider_payload(name, endpoint, execution),
+        )
+        assert response.status_code == 201, response.text
+
+
+@pytest.mark.parametrize(("endpoint", "execution"), [
+    ("http://hosted.test.invalid/v1", "HOSTED"),
+    ("ftp://hosted.test.invalid/v1", "HOSTED"),
+    ("https://hosted.test.invalid/v1/", "HOSTED"),
+    ("https://user@hosted.test.invalid/v1", "HOSTED"),
+    ("https://hosted.test.invalid/v1?key=value", "HOSTED"),
+    ("https://hosted.test.invalid/v1#fragment", "HOSTED"),
+    ("https://hosted.test.invalid:70000/v1", "HOSTED"),
+    ("https://hosted.test.invalid/v1/../admin", "HOSTED"),
+    ("https://hosted.test.invalid/%2e%2e/v1", "HOSTED"),
+    ("https://-hosted.test.invalid/v1", "HOSTED"),
+    ("https://hosted..test.invalid/v1", "HOSTED"),
+    ("https://10.0.0.5/v1", "HOSTED"),
+    ("https://127.0.0.1/v1", "HOSTED"),
+    ("https://[::ffff:10.0.0.5]/v1", "HOSTED"),
+    ("http://8.8.8.8/v1", "LOCAL"),
+    ("http://169.254.169.254", "LOCAL"),
+    ("http://metadata.google.internal/v1", "LOCAL"),
+    ("http://[::1]/v1", "HOSTED"),
+])
+def test_invalid_provider_url_rejected(client, actors, endpoint, execution):
+    auth = client.actor_headers(actors["admin"])
+    response = client.post(
+        f"{PREFIX}/providers", headers=auth,
+        json=provider_payload(str(uuid4()), endpoint, execution),
+    )
+    assert response.status_code == 422, response.text
+    page = client.get(f"{PREFIX}/registry", headers=auth)
+    assert all(item["endpoint"] != endpoint for item in page.json()["providers"])
+
+
+def test_revoked_or_spoofed_admin_cannot_register(client, admin_db, actors):
+    endpoint = "https://blocked.test.invalid/v1"
+
+    def attempt(headers):
+        return client.post(
+            f"{PREFIX}/providers", headers=headers,
+            json=provider_payload(str(uuid4()), endpoint),
+        )
+
+    user = client.actor_headers(actors["user"])
+    assert attempt(user).status_code == 403
+    assert attempt(user | {"X-Hasura-Role": "role_operator"}).status_code == 403
+    admin = client.actor_headers(actors["admin"])
+    with admin_db.begin() as db:
+        db.execute(text("""
+            DELETE FROM core.user_roles WHERE user_id=:actor AND role_name=:role
+        """), {"actor": actors["admin"].user_id, "role": actors["admin"].role})
+    assert attempt(admin).status_code == 403
 
 
 def test_admin_only_and_write_only_secret(client, admin_db, actors):
@@ -103,8 +208,6 @@ def test_destination_change_requires_review(client, actors, monkeypatch):
     _, first = register(client, auth, ModelPurpose.LLM)
     policy(client, auth, ModelPurpose.LLM, first)
     endpoint = "https://alternate.test.invalid/v1"
-    monkeypatch.setenv("AI_HOSTED_MODEL_ENDPOINTS", json.dumps([HOSTED, endpoint]))
-    settings.cache_clear()
     register(client, auth, ModelPurpose.LLM, endpoint=endpoint)
     calls = []
     monkeypatch.setattr(gateway, "invoke", lambda *args: calls.append(args))
@@ -198,8 +301,6 @@ def test_four_slots_through_sdk(client, actors, monkeypatch):
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         endpoint = f"http://127.0.0.1:{server.server_port}/v1"
-        monkeypatch.setenv("AI_LOCAL_MODEL_ENDPOINTS", json.dumps({endpoint: ["127.0.0.1/32"]}))
-        settings.cache_clear()
         auth = client.actor_headers(actors["admin"])
         try:
             for purpose in ModelPurpose:
