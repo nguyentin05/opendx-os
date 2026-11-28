@@ -134,7 +134,10 @@ def test_legacy_endpoint_env_is_ignored(client, actors, monkeypatch):
     ("https://[::ffff:10.0.0.5]/v1", "HOSTED"),
     ("http://8.8.8.8/v1", "LOCAL"),
     ("http://169.254.169.254", "LOCAL"),
+    ("http://[fd20:ce::254]/v1", "LOCAL"),
     ("http://metadata.google.internal/v1", "LOCAL"),
+    ("http://metadata.google.internal./v1", "LOCAL"),
+    ("http://metadata./v1", "LOCAL"),
     ("http://[::1]/v1", "HOSTED"),
 ])
 def test_invalid_provider_url_rejected(client, actors, endpoint, execution):
@@ -146,6 +149,16 @@ def test_invalid_provider_url_rejected(client, actors, endpoint, execution):
     assert response.status_code == 422, response.text
     page = client.get(f"{PREFIX}/registry", headers=auth)
     assert all(item["endpoint"] != endpoint for item in page.json()["providers"])
+
+
+def test_local_internal_hostnames_register(client, actors):
+    auth = client.actor_headers(actors["admin"])
+    for endpoint in ("http://model_server:8000/v1", "http://münchen.example/v1"):
+        response = client.post(
+            f"{PREFIX}/providers", headers=auth,
+            json=provider_payload(str(uuid4()), endpoint, "LOCAL"),
+        )
+        assert response.status_code == 201, response.text
 
 
 def test_revoked_or_spoofed_admin_cannot_register(client, admin_db, actors):

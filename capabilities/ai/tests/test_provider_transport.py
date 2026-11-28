@@ -45,6 +45,9 @@ def resolve(monkeypatch, execution, *values, endpoint=HOSTED_ENDPOINT):
 def test_new_public_and_private_destinations(monkeypatch):
     assert resolve(monkeypatch, "HOSTED", PUBLIC) == PUBLIC
     assert resolve(monkeypatch, "LOCAL", PRIVATE, endpoint=LOCAL_ENDPOINT) == PRIVATE
+    assert resolve(
+        monkeypatch, "LOCAL", PRIVATE, endpoint="http://model_server:8000/v1",
+    ) == PRIVATE
     with pytest.raises(ValueError, match="Unsafe model destination"):
         resolve(monkeypatch, "HOSTED", PRIVATE)
     with pytest.raises(ValueError, match="Unsafe model destination"):
@@ -69,6 +72,7 @@ def test_reject_mixed_dns_answers_and_mapped_addresses(monkeypatch):
 @pytest.mark.parametrize("address", [
     "169.254.169.254",
     "fd00:ec2::254",
+    "fd20:ce::254",
     "100.100.100.200",
     "0.0.0.0",
     "::",

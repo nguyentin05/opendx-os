@@ -20,14 +20,15 @@ destination authority: endpoint and execution are immutable for a
 provider, so replacing a destination means a new provider, a new model
 revision and a new applicable policy decision.
 
-Registration validates an absolute HTTP(S) URL and its literal address
-when one is given. Hosted endpoints require HTTPS and a globally routable
-literal address; local endpoints allow HTTP or HTTPS and a private or
-loopback literal address. Metadata service hostnames and IP addresses,
-userinfo, queries, fragments, encoded or path traversal ambiguity, invalid
-ports, whitespace and a trailing slash are rejected. A syntactically valid
-hostname may be registered while its DNS or service is unavailable; its
-actual resolution is validated before every dispatch.
+Registration validates an absolute HTTP(S) URL and any canonical literal
+address. Hosted endpoints require HTTPS and a globally routable literal
+address; local endpoints allow HTTP or HTTPS and a private or loopback
+literal address. Non-canonical numeric host forms are caught by the
+resolved-address check at dispatch. Metadata service hostnames and IP
+addresses, userinfo, queries, fragments, encoded or path traversal
+ambiguity, invalid ports, whitespace and a trailing slash are rejected. A
+syntactically valid hostname may be registered while its DNS or service is
+unavailable; its actual resolution is validated before every dispatch.
 
 Dispatch keeps the existing transport guards. Every resolved address must
 match the execution class: hosted requires globally routable unicast;

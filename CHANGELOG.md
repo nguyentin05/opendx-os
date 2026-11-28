@@ -13,6 +13,11 @@ is published; see [Releasing](docs/contribute/releasing.md).
 
 ### Changed
 
+- AI: providers are registered in Workspace AI Management. The
+  `AI_HOSTED_MODEL_ENDPOINTS` and `AI_LOCAL_MODEL_ENDPOINTS` deployment
+  allowlists are removed with no replacement, and values left in an older
+  `.env` are ignored. Re-run each provider's synthetic probe after upgrading
+  to confirm its endpoint still resolves inside the required address class.
 - AI: `make rag-up` and `scripts/rag-up.sh` are now `make ai-up` and
   `scripts/ai-up.sh`, and the `RAG_ENV_FILE` override is now `AI_ENV_FILE`.
   The helper writes the generated secrets to `.env` with every other setting;

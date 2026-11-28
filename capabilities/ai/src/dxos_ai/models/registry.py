@@ -51,10 +51,11 @@ LOCAL_NETWORKS = tuple(map(ip_network, (
 METADATA_HOSTS = frozenset({
     "metadata", "metadata.google.internal", "metadata.goog", "instance-data",
 })
+# Cloud metadata services that resolve inside otherwise-permitted ranges.
 METADATA_ADDRESSES = frozenset(map(ip_address, (
-    "169.254.169.254", "fd00:ec2::254", "100.100.100.200",
+    "169.254.169.254", "169.254.170.2", "100.100.100.200", "fd00:ec2::254", "fd20:ce::254",
 )))
-HOST_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+HOST_LABEL = re.compile(r"[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?")
 
 
 def normalized_address(address):
@@ -73,7 +74,11 @@ def destination_allowed(execution: Execution, address) -> bool:
 
 
 def valid_hostname(host: str) -> bool:
-    name = host[:-1] if host.endswith(".") else host
+    name = host.rstrip(".")
+    try:
+        name = name.encode("idna").decode("ascii")
+    except UnicodeError:
+        return False
     labels = name.split(".")
     return len(name) <= 253 and all(HOST_LABEL.fullmatch(label) for label in labels)
 
@@ -84,7 +89,7 @@ def allowed_destination(execution: Execution, endpoint: str) -> None:
         port = url.port
     except ValueError:
         raise ValueError("Invalid model endpoint") from None
-    host = url.hostname
+    host = url.hostname.rstrip(".") if url.hostname else None
     permitted_scheme = url.scheme == "https" or (execution == "LOCAL" and url.scheme == "http")
     if (
         not host or not permitted_scheme
