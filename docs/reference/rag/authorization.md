@@ -20,9 +20,10 @@ generation. MANAGE is checked independently and does not confer READ.
 Personal knowledge requires the current owner and live library eligibility.
 Platform Admin does not bypass either path.
 
-Search authorizes current source candidates before lexical or vector
-ranking, then checks current access before returning content. Citation
-previews and originals check live source version and authority again.
+Search applies source authority and embedding readiness before lexical or
+vector ranking and rechecks both before returning content. The same
+readiness gate applies to live citation previews and Assistant memory reuse.
+Originals check live source version and authority independently of embedding.
 When Core publishes a different generation or withdraws an application,
 an old indexed version stops qualifying immediately.
 

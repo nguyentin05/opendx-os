@@ -1,6 +1,6 @@
 ---
 title: Model answers
-description: Configure the optional model gateway for knowledge answers.
+description: Configure embedding for knowledge search and optional models for answers.
 diataxis: how-to
 audience: [operator, platform-developer]
 status: active
@@ -49,9 +49,13 @@ through a provider immediately or clear a single slot to disable its purpose.
 | VLM | Optional image descriptions for indexing | OpenAI-compatible chat with image inputs |
 | RERANKER | Optional candidate reranking | Cohere v1 or Infinity rerank |
 
-Register each embedding model with its actual output dimension. Switching
-revision isolates old vectors. Existing content stays searchable by text. New
-uploads and package versions use the current embedding slot. Full-text search is available without a model.
+Register each embedding model with its actual output dimension. Uploads
+and app installations can complete before an embedding model is bound or
+approved. Their jobs wait for the required model and processing policy.
+After a switch, incompatible documents temporarily disappear from search.
+The dispatcher re-embeds saved chunks and each document returns to search
+as soon as its index is complete. Platform Admin can retry failed app
+indexing from AI Management.
 The Assistant requires an active LLM. No public-cloud route is selected
 automatically.
 

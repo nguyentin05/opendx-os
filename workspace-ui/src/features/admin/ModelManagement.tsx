@@ -4,6 +4,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { bearer } from '../../auth';
+import { uncertainRetryWarning } from '../knowledge/client';
+import { listAppIndexingFailures, retryAppIndexing } from './client';
+import type { AppIndexingFailure, AppIndexingFailures } from './client';
 
 const purposes = ['LLM', 'EMBEDDING', 'VLM', 'RERANKER'] as const;
 type Purpose = typeof purposes[number];
@@ -257,6 +260,66 @@ function fields(event: FormEvent<HTMLFormElement>) {
   return values;
 }
 
+function AppIndexingPanel({ token }: { token: string }) {
+  const active = useRef<AbortController>();
+  const [page, setPage] = useState<AppIndexingFailures>();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+
+  async function load(signal: AbortSignal, cursor = '') {
+    const result = await listAppIndexingFailures(token, signal, cursor);
+    if (!Array.isArray(result.failures)) throw new Error("Invalid indexing response");
+    if (!signal.aborted) setPage(result);
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    active.current = controller;
+    void load(controller.signal).catch(() => {
+      if (!controller.signal.aborted) setMessage('Chưa tải được lỗi đánh chỉ mục.');
+    });
+    return () => controller.abort();
+  }, [token]);
+
+  async function change(cursor?: string | null, row?: AppIndexingFailure) {
+    const signal = active.current?.signal;
+    if (busy || !signal || signal.aborted) return;
+    const uncertain = row?.error_code === 'MODEL_CALL_UNCERTAIN';
+    if (uncertain && !window.confirm(uncertainRetryWarning)) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      if (row) {
+        await retryAppIndexing(token, signal, row, uncertain);
+        if (!signal.aborted) setPage(undefined);
+      }
+      await load(signal, cursor ?? '');
+      if (row && !signal.aborted) setMessage('Đã đưa tài liệu vào hàng chờ.');
+    } catch {
+      if (!signal.aborted) {
+        setPage(undefined);
+        setMessage('Chưa cập nhật được danh sách. Hãy tải lại.');
+      }
+    } finally {
+      if (!signal.aborted) setBusy(false);
+    }
+  }
+
+  return <section aria-label="Lỗi đánh chỉ mục ứng dụng">
+    <h2>Lỗi đánh chỉ mục ứng dụng</h2>
+    {message && <p role="status">{message}</p>}
+    <button disabled={busy} onClick={() => void change()}>Tải lại lỗi đánh chỉ mục</button>
+    {page?.failures.length === 0 && <p>Không có tài liệu ứng dụng cần thử lại.</p>}
+    {page?.failures.length ? <ul>{page.failures.map(row =>
+      <li key={row.document_id}>
+        {row.app_id} / {row.source_id} {row.error_code && <small>{row.error_code}</small>}
+        <button disabled={busy} onClick={() => void change(null, row)}>Thử lại {row.app_id} / {row.source_id}</button>
+      </li>
+    )}</ul> : null}
+    {page?.next_cursor && <button disabled={busy} onClick={() => void change(page.next_cursor)}>Trang tiếp theo</button>}
+  </section>;
+}
+
 export function ModelManagement({ token }: { token: string }) {
   const [registry, setRegistry] = useState<Registry>();
   const [purpose, setPurpose] = useState<Purpose>('LLM');
@@ -336,6 +399,7 @@ export function ModelManagement({ token }: { token: string }) {
 
   return <section aria-labelledby="ai-management">
     <h1 id="ai-management">Quản trị AI</h1>
+    <AppIndexingPanel key={token} token={token} />
     {error && <p role="alert">{error}</p>}
     {stale && <button type="button" disabled={busy} onClick={() => {
       const signal = active.current?.signal;

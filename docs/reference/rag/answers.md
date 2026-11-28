@@ -5,7 +5,7 @@ diataxis: reference
 audience: [platform-developer, security-reviewer]
 status: active
 owner: platform
-last_reviewed: 2026-11-26
+last_reviewed: 2026-11-28
 ---
 
 # Model answers and Assistant
@@ -25,5 +25,7 @@ citation always checks live access.
 
 The runtime sends model data only through the audited Model Gateway.
 Generation, embedding, vision and reranking each have an independent
-slot and processing decision. Full-text search works with every slot
-empty. [Gateway and API](api.md#model-gateway).
+slot and processing decision. Both lexical and hybrid retrieval require
+a complete current embedding index. If generation is unavailable,
+`SEARCH_ONLY` can return authorized ready evidence.
+[Gateway and API](api.md#model-gateway).

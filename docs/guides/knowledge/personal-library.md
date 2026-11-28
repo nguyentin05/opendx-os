@@ -5,7 +5,7 @@ diataxis: how-to
 audience: [app-author, operator]
 status: active
 owner: platform
-last_reviewed: 2026-11-26
+last_reviewed: 2026-11-28
 ---
 
 # Personal Library
@@ -23,7 +23,10 @@ opens the library independently of the current application view.
    extracts text and provenance through Docling, including English OCR for
    scanned PDFs. Workspace shows pending, indexing, ready or failed status.
 3. Search the library, open a citation for a protected preview, or download
-   the original. Full-text search is available without model configuration.
+   the original. Search and citations become available when the current
+   embedding index is complete. You can retry failed indexing from the
+   library. An uncertain call requires confirmation that another request
+   may use provider resources or incur costs.
 4. Delete a library entry to remove it from new retrieval and citations.
    The File Service retains the protected original.
 

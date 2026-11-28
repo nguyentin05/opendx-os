@@ -5,7 +5,7 @@ diataxis: how-to
 audience: [app-author]
 status: active
 owner: platform
-last_reviewed: 2026-11-16
+last_reviewed: 2026-11-28
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0 -->
@@ -64,8 +64,10 @@ manifest ceiling. RESTRICTED sources also require a named grant from an
 authorized manager. Manager views withhold content and titles unless the
 same caller independently qualifies for READ.
 
-Application Knowledge shows retrieval and grant actions for the selected
-app role. The Assistant resolves an eligible app role independently.
+Application Knowledge shows indexing status, retrieval, and grant actions
+for the selected app role. App readiness is independent of indexing.
+Package sources become searchable when their current embedding index is
+complete. The Assistant resolves an eligible app role independently.
 [Source authorization](../../reference/rag/authorization.md).
 
 ## Live qualification

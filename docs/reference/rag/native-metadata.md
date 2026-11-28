@@ -5,7 +5,7 @@ diataxis: reference
 audience: [platform-developer, security-reviewer]
 status: active
 owner: platform
-last_reviewed: 2026-11-26
+last_reviewed: 2026-11-28
 ---
 
 # Knowledge metadata and jobs
@@ -18,16 +18,34 @@ Grants bind a named user to the app source's incarnation and authority
 generation. A document has one desired version and at most one active
 version.
 
-Registration writes the document, version and job in one transaction.
-The API dispatch loop publishes only committed IDs to PGMQ and records
-broker acceptance. Expired or undispatched jobs are recovered with
-bounded attempts. Celery acknowledges late and the worker claims a
-fenced lease. Only the current lease can atomically activate complete,
-eligible chunks. An unavailable optional model leaves full-text search
-usable.
+Registration writes the document, version and job in one transaction. The
+dispatcher queues eligible current sources and polls every two seconds. A
+missing or disabled model or a processing denial keeps a job pending
+without consuming a broker or processing attempt. Expired leases and
+undispatched jobs are recovered with bounded retries.
 
-Each vector stores its producing immutable model revision and dimension.
-Retrieval compares only compatible vectors in the current slot. A chunk
-carries document, version, section and available page provenance.
-Protected originals remain in Core File Service storage or immutable
-package artifacts. [Migration and rebuild](../../operations/installation.md#rebuilding-an-existing-model-installation).
+The worker stages every text chunk and its provenance in one transaction,
+then persists embeddings in stable batches of eight. It yields after a
+45-second embedding slice and resumes from committed vectors. Each write
+checks the lease, desired version, live source and target revision. A
+known-unsent failure backs off and uses a new attempt. When the ledger
+records a possible send or a success and the batch is missing, indexing
+fails with `MODEL_CALL_UNCERTAIN` until an authorized user explicitly
+accepts a new attempt.
+
+Finalization sets the job and version to `READY` and activates the version
+in the same transaction. Search and citations require a positive
+`chunk_count`, exactly that many contiguous chunk ordinals, and a
+published `indexed_embedding_revision` equal to the current enabled
+embedding revision. Every vector must match that revision and dimension.
+A revision switch immediately hides incompatible indexes from all live
+retrieval. The dispatcher requeues current desired versions and reuses
+their staged text. Disabling the slot pauses dispatch. Reenabling the same
+revision can restore compatible published versions immediately.
+
+Alembic revision `0008` preserves the originals, document/version IDs,
+grants, messages, chunks and model ledger. It keeps complete compatible
+legacy indexes published, and queues current desired legacy READY
+versions with missing or incompatible vectors. Existing failed jobs
+require an authorized retry. Protected originals remain in Core File
+Service storage or immutable package artifacts.

@@ -5,7 +5,7 @@ diataxis: reference
 audience: [app-author, security-reviewer]
 status: active
 owner: platform
-last_reviewed: 2026-11-26
+last_reviewed: 2026-11-28
 ---
 
 # Knowledge and Assistant API
@@ -22,6 +22,8 @@ server. `GET /health` checks deployed database readiness without content.
 | POST /documents | Register a clean private `file_id` with `standard-text-v1`; repeat requests return the existing registration |
 | GET /documents | Paginated owner document metadata and ingestion status |
 | DELETE /documents/{id} | Owner removal with `If-Match` revision |
+| POST /documents/{id}/retry | Reset the current failed ingestion job with `If-Match` |
+| GET /app-indexing-failures | Platform Admin page of current failed application jobs |
 | GET /documents/{id}/original | Reauthorize and return the bounded original or redirect to the protected File Service |
 | POST /search | Lexical or hybrid search with PERSONAL, APP, or ALL scope |
 | GET /documents/{id}/citations/{chunk} | Live preview and provenance; requires the current `version_id` |
@@ -40,6 +42,25 @@ use HTTP 401, 403, 404, 409 and 503 as applicable. Assistant responses also
 report explicit unavailable and insufficient-evidence outcomes. No API
 returns raw tool transcripts. File upload and scan status continue through
 the existing Core File Service and Hasura.
+
+Document and app source summaries expose `error_code`, `embedded_chunks`,
+`total_chunks` and `can_retry` according to the caller's access.
+`embedded_chunks` counts vectors compatible with the enabled slot.
+`total_chunks` is null before staging. A stale READY version reports
+PENDING and `active_version_available` reflects live retrieval readiness.
+
+Retry requires the quoted current document revision in `If-Match`.
+A private owner, a caller with current app READ and MANAGE, or Platform
+Admin for an eligible application job can retry. Send
+`{"accept_uncertain": true}` to confirm a retry after
+`MODEL_CALL_UNCERTAIN`. The accepted request returns 204, advances the
+document revision and attempt, and preserves compatible vectors and the
+model ledger. A stale revision, a non-failed job, or missing uncertainty
+confirmation returns 409. A concealed target returns 404.
+
+The failed-application list accepts a document UUID cursor and returns
+up to 50 rows with document ID, revision, application ID, source ID and
+safe error code. It excludes private jobs and withdrawn sources.
 
 ## Internal source and publication endpoints
 

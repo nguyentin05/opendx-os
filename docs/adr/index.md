@@ -25,8 +25,9 @@ with explicit supersession instead of rewriting the old one.
 | [0008](0008-an-application-declares-several-tables.md) | An application declares several tables | Accepted | 2026-11-14 |
 | [0009](0009-native-rag-identity-and-source-boundaries.md) | Native RAG identity and source boundaries | Accepted; implemented in part; D10, reservation/settlement and the applied-migration rule superseded by ADR 0010 | 2026-11-13 |
 | [0010](0010-model-operations-without-monetary-admission.md) | Model operations without monetary admission | Accepted | 2026-11-23 |
-| [0011](0011-python-intelligence-runtime.md) | Python Intelligence runtime | Accepted | 2026-11-26 |
+| [0011](0011-python-intelligence-runtime.md) | Python Intelligence runtime | Accepted; endpoint approval clauses superseded by ADR 0012; full-text-only readiness superseded by ADR 0013 | 2026-11-26 |
 | [0012](0012-dynamic-provider-management.md) | Dynamic provider management | Accepted; endpoint approval clauses of ADR 0011 superseded | 2026-11-28 |
+| [0013](0013-mandatory-embedding.md) | Mandatory embedding and resumable indexing | Accepted | 2026-11-28 |
 
 ## Reading the old decisions
 

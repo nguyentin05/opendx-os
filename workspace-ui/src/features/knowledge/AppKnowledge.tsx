@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 DX-OS Open-Core Contributors
 import { useEffect, useState } from 'react';
-import { AnswerResponse, AppSource, KnowledgeClient, KnowledgeRequestError, SearchHit } from './client';
+import { AnswerResponse, AppSource, KnowledgeClient, KnowledgeRequestError, SearchHit, indexingStatus, uncertainRetryWarning } from './client';
 import { GrantManagement } from './GrantManagement';
 
 interface Props {
@@ -24,7 +24,9 @@ function sourceAuthorityChanged(previous: AppSource[], next: AppSource[]): boole
   return (before.readable || before.manageable) && (
    !after || after.document_id !== before.document_id
    || (before.readable && !after.readable) || (before.manageable && !after.manageable)
-   || (before.active_version_available && !after.active_version_available)
+   || (before.active_version_available && (
+    !after.active_version_available || before.revision !== after.revision
+   ))
   );
  });
 }
@@ -152,12 +154,34 @@ function ScopedAppKnowledge({token, appID, role}: Pick<Props, 'token' | 'appID' 
   }
  }
 
+ async function retry(source: AppSource) {
+  if (!client || client.context.signal.aborted || !source.document_id || source.revision == null) return;
+  const uncertain = source.error_code === 'MODEL_CALL_UNCERTAIN';
+  if (uncertain && !window.confirm(uncertainRetryWarning)) return;
+  const { signal } = client.context;
+  setBusy(true);
+  setMessage('');
+  try {
+   await client.retry(source.document_id, source.revision, uncertain);
+   if (!signal.aborted) {
+    setSources(rows => rows.map(row => row === source ? {...row, can_retry: false} : row));
+    setMessage('Đã đưa tài liệu vào hàng chờ.');
+   }
+  } catch (error) {
+   if (!signal.aborted) setMessage(error instanceof Error ? error.message : 'Chưa thể thử lại.');
+  } finally {
+   if (!signal.aborted) setBusy(false);
+  }
+ }
+
  return <section aria-label="Tri thức của ứng dụng">
   <h2>Tri thức của ứng dụng</h2>
   {pollMessage&&<p role="status">{pollMessage}</p>}
   {message&&<p role="status">{message}</p>}
   <ul>{sources.map(source=><li key={source.source_id}>
-   <strong>{source.source_id}</strong>: <span>{source.status==='READY'?'Sẵn sàng':source.status==='FAILED'?'Đánh chỉ mục thất bại':'Đang đánh chỉ mục'}</span>
+   <strong>{source.source_id}</strong>: <span>{indexingStatus(source.status,source.error_code)}</span>
+   {source.total_chunks!=null&&<p>{source.embedded_chunks??0} / {source.total_chunks} đoạn đã có vector</p>}
+   {source.can_retry&&source.document_id&&source.revision!=null&&<button disabled={!client||busy} onClick={()=>void retry(source)}>Thử lại {source.source_id}</button>}
    {source.active_version_available&&source.status!=='READY'&&<p>Đang hiển thị phiên bản đã duyệt trước đó trong khi bản cập nhật được đánh chỉ mục.</p>}
    {source.manageable&&source.document_id&&<button onClick={()=>setManage(source)}>Quản lý quyền đọc {source.source_id}</button>}
   </li>)}</ul>

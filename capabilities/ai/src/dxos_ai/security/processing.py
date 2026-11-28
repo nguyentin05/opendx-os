@@ -25,6 +25,7 @@ class ProcessingContext:
     sources: tuple[SourceRef, ...] = ()
     ingestion_job_id: UUID | None = None
     ingestion_lease: UUID | None = None
+    expected_model_revision: UUID | None = None
 
 
 def processing_allowed(
