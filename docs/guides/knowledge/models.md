@@ -35,6 +35,158 @@ use renewing client credentials.
 Existing Go AI installations require a deliberate cutover. [Installation and
 rebuild](../../operations/installation.md#rebuilding-an-existing-model-installation).
 
+## Optional local model serving
+
+Two standalone Compose projects provide self-hosted inference. They are not
+services in `compose.yaml` or `compose.rag.yaml`; the platform and the AI
+services start without them. Each runs one unmodified upstream runtime:
+
+| Runtime | Project | Serves | Default image |
+| --- | --- | --- | --- |
+| Ollama | `opendx-model-ollama` | LLM, EMBEDDING, VLM over the OpenAI-compatible API | `ollama/ollama:0.40.19` |
+| Infinity Python/v2 | `opendx-model-infinity` | RERANKER over `/rerank` | `michaelf34/infinity:0.0.80-cpu` |
+
+The pinned images are MIT-licensed upstream projects. Infinity v3 uses a
+different, restricted license and is not used here. Model weights keep their own
+licenses: check the license of every selected model before use. This repository
+does not distribute weights or claim that every supported model is open source.
+
+### Run Ollama
+
+```bash
+cd platform/model-serving/ollama
+cp .env.example .env
+docker compose up -d
+docker compose exec ollama ollama pull <chosen-llm>
+docker compose exec ollama ollama pull <chosen-embedding-model>
+docker compose exec ollama ollama pull <chosen-vlm>   # optional
+docker compose exec ollama ollama list
+```
+
+The project publishes `127.0.0.1:11434` by default and sets `OLLAMA_NO_CLOUD=1`
+so only local weights are used; do not replace a model with a cloud alias.
+Models persist in the `ollama-models` volume. Publish another host interface
+only as described in [Private networking](#private-networking-and-provider-registration).
+
+```bash
+docker compose stop
+docker compose start
+docker compose down       # keeps the named volume
+docker compose down -v    # deletes cached weights
+```
+
+Use the same files for every GPU lifecycle command:
+
+```bash
+docker compose -f compose.yaml -f compose.gpu.yaml up -d
+docker compose -f compose.yaml -f compose.gpu.yaml stop
+docker compose -f compose.yaml -f compose.gpu.yaml start
+```
+
+### Run Infinity v2 for reranking
+
+The selected reranker is required. An empty `INFINITY_MODEL_ID` fails before
+the container starts, so nothing is downloaded implicitly.
+
+```bash
+cd platform/model-serving/infinity
+cp .env.example .env
+# edit .env: INFINITY_MODEL_ID=<model-id-or-local-path>
+docker compose up -d
+docker compose logs -f infinity
+curl http://127.0.0.1:7997/health
+curl http://127.0.0.1:7997/models
+```
+
+The runtime fetches only the selected model on its first start and caches it in
+`/app/.cache` in the `infinity-models` volume. Later restarts reuse the cache.
+For an offline start from a warmed cache, add `HF_HUB_OFFLINE=1` to the service
+environment in a local Compose override and verify that no fetch occurs. To pin
+a model revision, add the supported `--revision <commit>` argument to the
+service command in a local override. To use local artifacts, mount their
+directory and set `INFINITY_MODEL_ID` to the mounted path. The project sets
+`INFINITY_TRUST_REMOTE_CODE=false`; do not enable remote model code. Lifecycle
+and GPU commands are the same as for Ollama, with `-f compose.gpu.yaml`
+selecting the CUDA image and `--device cuda`.
+
+### Resource expectations
+
+CPU is the default. Memory use and cold-start time depend on the selected
+models, context and host. Weights load on the first start, and the first request
+is slower than steady state. A GPU improves latency but does not make an
+oversized model fit. Size the host for the models you actually select; there is
+no universal hardware promise for either runtime.
+
+## Private networking and provider registration
+
+The default host publication is loopback only. That is suitable for host-side
+diagnostics, not for the AI services: inside `cap-ai` and `cap-ai-worker`,
+`localhost` and `127.0.0.1` name the container itself.
+
+1. Choose a private address reachable from both containers. On one host, bind a
+   real private host or bridge address; on separate servers, bind a private
+   interface or VPN address and allow only authorized clients. Set
+   `OLLAMA_BIND_ADDRESS` or `INFINITY_BIND_ADDRESS` and, if needed, the host
+   port, then recreate the project (`docker compose up -d`).
+2. Restrict ingress with the host firewall or private network. Docker-published
+   ports can bypass a frontend firewall, so verify the actual listener instead
+   of assuming a proxy protects it.
+3. Neither runtime API is an authentication boundary by default. Do not publish
+   it publicly. For authenticated remote access, use a separately managed
+   authenticated TLS proxy or VPN; this repository ships neither.
+
+Run bounded diagnostics from both AI services, replacing the address. They
+prove connectivity; they are not dispatch paths.
+
+```bash
+# From the repository root, with the same Compose project and env files as the AI stack.
+docker compose -f compose.yaml -f compose.rag.yaml exec cap-ai \
+  python -c "from urllib.request import urlopen; print(urlopen('http://<private-host>:11434/api/version', timeout=5).read().decode())"
+docker compose -f compose.yaml -f compose.rag.yaml exec cap-ai-worker \
+  python -c "from urllib.request import urlopen; print(urlopen('http://<private-host>:11434/api/version', timeout=5).read().decode())"
+```
+
+Use `http://<private-host>:7997/health` for Infinity. A successful probe from
+one service does not prove the other path. Ollama `/api/version` proves the
+server is up, not that a model is loaded; Infinity `/health` is available after
+startup loads the selected model.
+
+Register providers and model revisions in **Quản trị AI**:
+
+| Slot | Provider | Execution | Protocol | Base URL | Model |
+| --- | --- | --- | --- | --- | --- |
+| LLM | Ollama | `LOCAL` | `openai` | `http://<private-host>:11434/v1` | tool-capable chat model |
+| EMBEDDING | Ollama | `LOCAL` | `openai` | `http://<private-host>:11434/v1` | embedding model |
+| VLM | Ollama | `LOCAL` | `openai` | `http://<private-host>:11434/v1` | image-capable chat model |
+| RERANKER | Infinity v2 | `LOCAL` | `infinity` | `http://<private-host>:7997` | selected reranker |
+
+The Ollama base includes `/v1`. The Infinity base is the root, with no trailing
+slash and no `/rerank`; the gateway appends `/rerank`. Register the exact model
+name or tag the runtime serves, and give each purpose its own immutable
+revision. For EMBEDDING, set the dimension to the actual vector length and
+confirm it with the synthetic probe before binding. The probe is admin-only and
+uses fixed inputs. Run it for every selected model, then bind each slot
+independently. If the locked gateway in your version rejects the protocol or
+base URL, capture the minimal request and review the contract instead of
+silently changing it.
+
+The Assistant needs an LLM. A search-ready knowledge index needs EMBEDDING
+([ADR 0013](../../adr/0013-mandatory-embedding.md)). VLM and RERANKER are
+optional. You do not need Infinity to use Ollama, and you do not need to bind
+every slot. A stopped runtime keeps its binding and operations fail as
+unavailable; clearing the slot disables the purpose. Local execution still
+requires current actor or job authority, and an applicable processing DENY still
+wins. A provider registration chooses a destination; it does not authorize
+sending personal or application data.
+
+There is no automatic hosted fallback. An uncertain operation is never replayed.
+Use only the documented authorized retry, with `accept_uncertain` where the
+ingestion surface requires it; retries are bounded, not an indefinite loop. A
+missing VLM omits the optional picture caption, and a missing reranker falls
+back to the existing fusion ranking. See [RAG
+authorization](../../reference/rag/authorization.md#model-processing-policy) and
+[Verification](../../contribute/verification.md).
+
 ## Configure a model in Workspace
 
 Sign in as a current Platform Admin. Open **Quản trị AI**, add a hosted or

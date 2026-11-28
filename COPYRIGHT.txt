@@ -187,6 +187,12 @@ Comment:
   chrislusf/seaweedfs:3.80                Apache-2.0
   clamav/clamav:1.4                       GPL-2.0-only (scanner reached over its
                                           network protocol, not linked)
+  ollama/ollama:0.40.19                   MIT (optional model serving)
+  michaelf34/infinity:0.0.80-cpu          MIT (Infinity Python/v2 server; the
+                                          restricted v3 license is not used;
+                                          optional model serving)
+  michaelf34/infinity:0.0.80              MIT (same release, CUDA variant;
+                                          optional model serving)
  .
  5. Development and documentation tools (not shipped)
  .
