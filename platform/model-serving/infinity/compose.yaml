@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 DX-OS Open-Core Contributors
+#
+# Standalone Infinity Python/v2 project for the RERANKER slot. The model ID is
+# required: the selected reranker is fetched on first start and then cached.
+
+name: opendx-model-infinity
+
+services:
+  infinity:
+    image: ${INFINITY_IMAGE:-michaelf34/infinity:0.0.80-cpu}
+    restart: "no"
+    command:
+      - v2
+      - --model-id
+      - "${INFINITY_MODEL_ID:?set INFINITY_MODEL_ID to an operator-selected reranker}"
+      - --port
+      - "7997"
+      - --device
+      - cpu
+      - --engine
+      - torch
+    environment:
+      # Keep the whole Hugging Face cache inside the named volume.
+      HF_HOME: /app/.cache
+      # Never execute arbitrary Python shipped with a remote model repository.
+      INFINITY_TRUST_REMOTE_CODE: "false"
+      # Local-only serving: do not send usage telemetry upstream.
+      INFINITY_ANONYMOUS_USAGE_STATS: "0"
+    ports:
+      - target: 7997
+        host_ip: "${INFINITY_BIND_ADDRESS:-127.0.0.1}"
+        published: "${INFINITY_HOST_PORT:-7997}"
+        protocol: tcp
+    volumes:
+      - infinity-models:/app/.cache
+
+volumes:
+  infinity-models:
