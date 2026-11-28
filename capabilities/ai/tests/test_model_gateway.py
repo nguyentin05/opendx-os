@@ -269,6 +269,99 @@ def test_slot_switch_and_missing_slot(client, actors, monkeypatch):
     assert models.generate([], context()).text == second
 
 
+def add_model(client, auth, provider, purpose):
+    response = client.post(f"{PREFIX}/models", headers=auth, json={
+        "provider_id": provider,
+        "purpose": purpose,
+        "name": "fake",
+        "dimension": 2 if purpose == ModelPurpose.EMBEDDING else None,
+    })
+    assert response.status_code == 201, response.text
+    return response.json()["revision"]
+
+
+def bind(client, auth, purpose, revision):
+    assert client.put(f"{PREFIX}/slots/{purpose}", headers=auth, json={
+        "revision": revision,
+    }).status_code == 204
+
+
+def confirmed(model, payload, before_send):
+    before_send()
+    return ProviderResult(ChatResult("hello", [], 1, 1), 1, 1)
+
+
+def test_new_provider_probe_then_bind_without_restart(client, actors, monkeypatch):
+    auth = client.actor_headers(actors["admin"])
+    created = client.post(f"{PREFIX}/providers", headers=auth, json=provider_payload(
+        str(uuid4()), f"https://probe-{uuid4()}.test.invalid/v1",
+    ))
+    assert created.status_code == 201, created.text
+    revision = add_model(client, auth, created.json()["id"], ModelPurpose.LLM)
+
+    probed = []
+
+    def probe_stub(model, payload, before_send):
+        before_send()
+        probed.append((model.revision, payload))
+        return ProviderResult(ChatResult("hello", [], 1, 1), 1, 1)
+
+    monkeypatch.setattr(gateway, "invoke", probe_stub)
+    response = client.post(f"{PREFIX}/models/LLM/{revision}/probe", headers=auth)
+    assert response.status_code == 200, response.text
+    assert response.json()["state"] == "SUCCEEDED"
+    assert str(probed[0][0]) == revision
+    assert probed[0][1] == {"messages": [{"role": "user", "content": "Say hello."}]}
+
+    bind(client, auth, ModelPurpose.LLM, revision)
+    context = ProcessingContext(actors["user"], str(uuid4()))
+    with pytest.raises(ModelError, match="MODEL_PROCESSING_DENIED"):
+        ModelGateway().generate([], context)
+    policy(client, auth, ModelPurpose.LLM, revision)
+    assert ModelGateway().generate([], context).text == "hello"
+
+
+def test_new_provider_requires_new_revision_approval(client, actors, monkeypatch):
+    auth = client.actor_headers(actors["admin"])
+    provider, first = register(client, auth, ModelPurpose.LLM)
+    policy(client, auth, ModelPurpose.LLM, first)
+    monkeypatch.setattr(gateway, "invoke", confirmed)
+
+    def context():
+        return ProcessingContext(actors["user"], str(uuid4()))
+
+    assert ModelGateway().generate([], context()).text == "hello"
+    second = add_model(client, auth, provider, ModelPurpose.LLM)
+    bind(client, auth, ModelPurpose.LLM, second)
+    with pytest.raises(ModelError, match="MODEL_PROCESSING_DENIED"):
+        ModelGateway().generate([], context())
+    policy(client, auth, ModelPurpose.LLM, second)
+    assert ModelGateway().generate([], context()).text == "hello"
+    policy(client, auth, ModelPurpose.LLM, None, decision="DENY")
+    with pytest.raises(ModelError, match="MODEL_PROCESSING_DENIED"):
+        ModelGateway().generate([], context())
+
+
+def test_operation_is_not_replayed(client, actors, monkeypatch):
+    auth = client.actor_headers(actors["admin"])
+    _, revision = register(client, auth, ModelPurpose.LLM)
+    policy(client, auth, ModelPurpose.LLM, revision)
+    calls = []
+
+    def confirmed_once(model, payload, before_send):
+        before_send()
+        calls.append(model.revision)
+        return ProviderResult(ChatResult("hello", [], 1, 1), 1, 1)
+
+    monkeypatch.setattr(gateway, "invoke", confirmed_once)
+    context = ProcessingContext(actors["user"], str(uuid4()))
+    assert ModelGateway().generate([], context).text == "hello"
+    for _ in range(2):
+        with pytest.raises(ModelError, match="MODEL_CALL_UNCERTAIN"):
+            ModelGateway().generate([], context)
+    assert len(calls) == 1
+
+
 def test_four_slots_through_sdk(client, actors, monkeypatch):
     paths = []
 

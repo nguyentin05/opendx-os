@@ -5,7 +5,7 @@ diataxis: how-to
 audience: [operator, platform-developer]
 status: active
 owner: platform
-last_reviewed: 2026-11-26
+last_reviewed: 2026-11-28
 ---
 
 # AI installation and model administration
@@ -37,8 +37,8 @@ rebuild](../../operations/installation.md#rebuilding-an-existing-model-installat
 
 ## Configure a model in Workspace
 
-Sign in as a current Platform Admin. Open **Quản trị AI**, add an approved
-provider, register a model and run its synthetic probe. Select the
+Sign in as a current Platform Admin. Open **Quản trị AI**, add a hosted or
+local provider, register a model and run its synthetic probe. Select the
 revision in one of the four slots. Use the enabled control to stop dispatch
 through a provider immediately or clear a single slot to disable its purpose.
 
@@ -55,15 +55,16 @@ uploads and package versions use the current embedding slot. Full-text search is
 The Assistant requires an active LLM. No public-cloud route is selected
 automatically.
 
-Before registering a provider, set its exact base URL in
-`AI_HOSTED_MODEL_ENDPOINTS` (a JSON array of HTTPS URLs) or
-`AI_LOCAL_MODEL_ENDPOINTS` (a JSON object mapping approved HTTP(S) URLs to
-private IP CIDRs). Use an OpenAI-compatible API base such as
-`https://api.openai.com/v1`. Hosted destinations require public routable
-addresses. Local destinations require an explicitly approved private
-network. The gateway pins a validated address for each operation, verifies
-HTTPS host identity and rejects redirects and metadata ranges. Replacing
-a destination means registering a new provider and model revision.
+Register the provider's exact base URL in **Quản trị AI**; no environment
+allowlist or redeployment is required. Use an OpenAI-compatible API base
+such as `https://api.openai.com/v1`. Hosted providers require HTTPS and
+must resolve to globally routable addresses. Local providers allow HTTP or
+HTTPS and must resolve to private or loopback addresses. A hostname may be
+registered before its DNS or service is available, but every dispatch
+validates the actual resolution. The gateway pins a validated address for
+each operation, verifies HTTPS host identity and rejects redirects, metadata
+services, non-unicast addresses and mixed DNS answers. Replacing a
+destination means registering a new provider and model revision.
 
 Hosted processing starts denied. Approve the applicable data class and
 exact model revision for each purpose. Query approval applies to prompts,
