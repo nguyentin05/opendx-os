@@ -375,14 +375,18 @@ def test_operation_is_not_replayed(client, actors, monkeypatch):
     assert len(calls) == 1
 
 
-def test_four_slots_through_sdk(client, actors, monkeypatch):
+def test_four_slots_through_sdk(client, actors, caplog):
     paths = []
 
     class ModelServer(BaseHTTPRequestHandler):
         def do_POST(self):
             paths.append(self.path)
-            self.rfile.read(int(self.headers["Content-Length"]))
-            if self.path == "/v1/embeddings":
+            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            status = 200
+            if request.get("messages") == [{"role": "user", "content": "Say hello."}]:
+                status = 429
+                response = {"error": {"message": "private upstream details"}}
+            elif self.path == "/v1/embeddings":
                 response = {"object": "list", "data": [{"index": 0, "embedding": [0.3, 0.5]}]}
             elif self.path == "/v1/rerank":
                 response = {"results": [{"index": 0, "relevance_score": 1.0}]}
@@ -394,7 +398,7 @@ def test_four_slots_through_sdk(client, actors, monkeypatch):
             response["model"] = "fake"
             response["usage"] = {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
             payload = json.dumps(response).encode()
-            self.send_response(200)
+            self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
@@ -409,8 +413,11 @@ def test_four_slots_through_sdk(client, actors, monkeypatch):
         endpoint = f"http://127.0.0.1:{server.server_port}/v1"
         auth = client.actor_headers(actors["admin"])
         try:
+            revisions = {}
             for purpose in ModelPurpose:
-                register(client, auth, purpose, endpoint=endpoint, execution="LOCAL")
+                _, revisions[purpose] = register(
+                    client, auth, purpose, endpoint=endpoint, execution="LOCAL",
+                )
 
             def context():
                 return ProcessingContext(actors["user"], str(uuid4()))
@@ -420,8 +427,14 @@ def test_four_slots_through_sdk(client, actors, monkeypatch):
             assert model.embed(["document"], context()).vectors == [[0.3, 0.5]]
             assert model.vision(b"opaque test image", "caption", context()).text
             assert model.rerank("query", ["document"], context()) == [0]
+            probe = client.post(f"{PREFIX}/models/LLM/{revisions[ModelPurpose.LLM]}/probe",
+                                headers=auth)
+            assert probe.json() == {"state": "UNCERTAIN"}
+            assert "provider_http_status=429" in caplog.text
+            assert "private upstream details" not in caplog.text
             assert paths == [
                 "/v1/chat/completions", "/v1/embeddings", "/v1/chat/completions", "/v1/rerank",
+                "/v1/chat/completions",
             ]
         finally:
             server.shutdown()

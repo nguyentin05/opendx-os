@@ -114,6 +114,7 @@ def invoke(
     from litellm.llms.custom_httpx.http_handler import HTTPHandler
 
     litellm.telemetry = False
+    litellm.suppress_debug_info = True
     logging.getLogger("LiteLLM").setLevel(logging.CRITICAL + 1)
     selected_ip = resolve_destination(model)
     secret = (
@@ -128,7 +129,6 @@ def invoke(
         "api_key": secret,
         "timeout": MODEL_TIMEOUT,
         "num_retries": 0,
-        "num_retries_with_fallbacks": 0,
         "fallbacks": [],
         "caching": False,
     }
@@ -310,10 +310,15 @@ def probe_model(
         result = invoke(model, payload, before_send)
         if not sent:
             raise ModelError("MODEL_UNAVAILABLE")
-    except Exception:
+    except Exception as exc:
         session.rollback()
         state = "UNCERTAIN" if sent else "FAILED_UNSENT"
         finish(request_id, state)
+        response = getattr(exc, "response", None)
+        logging.getLogger(__name__).warning(
+            "Synthetic model probe failed: revision=%s state=%s provider_http_status=%s",
+            revision, state, getattr(response, "status_code", None) if sent else None,
+        )
         return {"state": state}
     session.commit()
     finish(request_id, "SUCCEEDED", result.input_tokens, result.output_tokens)
