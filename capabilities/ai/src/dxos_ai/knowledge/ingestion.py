@@ -12,9 +12,11 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from dxos_ai.database import engine
+from dxos_ai.knowledge.access import ingestion_eligibility
+from dxos_ai.knowledge.readiness import defer_ingestion
 from dxos_ai.knowledge.sources import package_original, private_original
 from dxos_ai.models.gateway import ModelError, ModelGateway
-from dxos_ai.models.registry import ModelPurpose, binding
+from dxos_ai.models.registry import ModelPurpose, binding, model_lock
 from dxos_ai.security.processing import ProcessingContext
 
 LEASE_SECONDS = 300
@@ -33,24 +35,35 @@ def claim_job(job_id: UUID) -> Claim | None:
     token = uuid4()
     delegation = token_urlsafe(32)
     with Session(engine()) as session, session.begin():
+        # Registry lock precedes job/document locks in every indexing transition.
+        model_lock(session, shared=True)
         result = session.execute(text("""
-            UPDATE cap_ai.ingestion_jobs SET state='INDEXING',attempts=attempts+1,
-                lease_token=:token,lease_until=clock_timestamp() + make_interval(secs=>:lease),
-                delegation_hash=:delegation
-            WHERE id=:job AND attempts<:max_attempts AND (
-                state='PENDING' OR (state='INDEXING' AND lease_until<=clock_timestamp())
-            )
-            RETURNING attempts,version_id
-        """), {
-            "job": job_id, "token": token, "lease": LEASE_SECONDS,
-            "delegation": sha256(delegation.encode()).hexdigest(), "max_attempts": MAX_ATTEMPTS,
-        }).one_or_none()
+            SELECT j.attempts,j.version_id FROM cap_ai.ingestion_jobs j
+            JOIN cap_ai.document_versions v ON v.id=j.version_id
+            JOIN cap_ai.documents d ON d.id=v.document_id
+            WHERE j.id=:job AND j.attempts<:max_attempts AND (
+                j.state='PENDING' OR (j.state='INDEXING' AND j.lease_until<=clock_timestamp())
+            ) FOR UPDATE OF j,d
+        """), {"job": job_id, "max_attempts": MAX_ATTEMPTS}).one_or_none()
         if result is None:
             return None
+        target, code = ingestion_eligibility(session, result.version_id)
+        if code is not None:
+            defer_ingestion(session, job_id, result.version_id, code)
+            return None
+        session.execute(text("""
+            UPDATE cap_ai.ingestion_jobs SET state='INDEXING',attempts=attempts+1,
+                lease_token=:token,lease_until=clock_timestamp() + make_interval(secs=>:lease),
+                delegation_hash=:delegation,target_embedding_revision=:target,error_code=NULL
+            WHERE id=:job
+        """), {
+            "job": job_id, "token": token, "lease": LEASE_SECONDS, "target": target,
+            "delegation": sha256(delegation.encode()).hexdigest(),
+        })
         session.execute(text("""
             UPDATE cap_ai.document_versions SET status='INDEXING' WHERE id=:id
         """), {"id": result.version_id})
-        return Claim(job_id, token, delegation, result.attempts)
+        return Claim(job_id, token, delegation, result.attempts + 1)
 
 
 def read_original(claim: Claim):
