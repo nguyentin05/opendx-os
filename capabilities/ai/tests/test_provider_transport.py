@@ -146,7 +146,10 @@ def test_pinned_transport_rejects_redirect_and_origin_change(monkeypatch):
 
     monkeypatch.setattr(gateway.httpx2, "Client", RecordingClient)
     monkeypatch.setattr(gateway.socket, "getaddrinfo", lambda *args, **kwargs: answers(PRIVATE))
-    result = gateway.invoke(model("LOCAL", LOCAL_ENDPOINT), {
+    configured = model("LOCAL", LOCAL_ENDPOINT).model_copy(
+        update={"name": "openai/gpt-oss-120b"},
+    )
+    result = gateway.invoke(configured, {
         "messages": [{"role": "user", "content": "hello"}],
     }, lambda: None)
 
@@ -158,3 +161,8 @@ def test_pinned_transport_rejects_redirect_and_origin_change(monkeypatch):
     assert wire[0].extensions.get("sni_hostname") == "models.internal.example"
     assert wire[0].method == "POST"
     assert wire[0].url.path == "/v1/chat/completions"
+    assert json.loads(wire[0].content) == {
+        "model": "openai/gpt-oss-120b",
+        "messages": [{"role": "user", "content": "hello"}],
+        "max_tokens": 1024,
+    }
