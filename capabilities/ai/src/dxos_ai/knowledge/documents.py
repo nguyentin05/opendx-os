@@ -6,12 +6,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 from sqlalchemy import text
 
 from dxos_ai.knowledge.sources import enqueue, package_original
-from dxos_ai.models.registry import Input
-from dxos_ai.security.identity import ActorDep, SessionDep, holds_role
+from dxos_ai.models.registry import Input, model_lock
+from dxos_ai.security.identity import ActorDep, SessionDep, holds_role, require_admin
 
 router = APIRouter(prefix="/api/cap/ai")
 NOT_FOUND = "Document unavailable"
@@ -73,17 +73,31 @@ def register_document(actor: ActorDep, request: RegistrationRequest, session: Se
     )
 
 
+INDEXING_FIELDS = """
+    CASE WHEN COALESCE(j.state,v.status)='READY' AND NOT cap_ai.embedding_ready(v.id)
+         THEN 'PENDING' ELSE COALESCE(j.state,v.status) END AS status,
+    v.chunk_count AS total_chunks,
+    (SELECT count(*) FROM cap_ai.document_chunks c
+     JOIN cap_ai.model_slots slot ON slot.purpose='EMBEDDING' AND slot.revision=c.model_revision
+     JOIN cap_ai.models m ON m.revision=slot.revision AND m.dimension=c.dimension
+     JOIN cap_ai.model_providers p ON p.id=m.provider_id AND p.enabled
+     WHERE c.version_id=v.id AND c.embedding IS NOT NULL) AS embedded_chunks,
+    j.error_code, COALESCE(j.state='FAILED',false) AS can_retry
+"""
+
+
 @router.get("/documents")
 def list_documents(
     actor: ActorDep, session: SessionDep, cursor: UUID | None = None,
     scope: Literal["PERSONAL"] = "PERSONAL",
 ) -> dict:
-    rows = session.execute(text("""
-        SELECT d.id AS document_id,d.title,d.revision,
-            COALESCE(j.state,v.status) AS desired_version_status,a.status AS active_version_status,
-            j.error_code
+    rows = session.execute(text(f"""
+        SELECT d.id AS document_id,d.title,d.revision,{INDEXING_FIELDS},
+            cap_ai.embedding_ready(d.active_version)
+              AND cap_ai.source_access(:actor,:role,d.id,d.active_version,false)
+              AS active_version_available,
+            d.active_version
         FROM cap_ai.documents d JOIN cap_ai.document_versions v ON v.id=d.desired_version
-        LEFT JOIN cap_ai.document_versions a ON a.id=d.active_version
         LEFT JOIN cap_ai.ingestion_jobs j ON j.version_id=v.id
         WHERE d.owner_id=:actor AND (CAST(:cursor AS uuid) IS NULL OR d.id>:cursor)
           AND cap_ai.source_access(:actor,:role,d.id,v.id,false)
@@ -91,11 +105,20 @@ def list_documents(
     """), {"actor": actor.user_id, "role": actor.role, "cursor": cursor}).mappings().all()
     return {
         "documents": [
-            dict(row) | {"warnings": [row["error_code"]] if row["error_code"] else []}
-            for row in rows[:50]
+            document_summary(dict(row)) for row in rows[:50]
         ],
         "next_cursor": rows[49]["document_id"] if len(rows) > 50 else None,
     }
+
+
+def document_summary(row: dict) -> dict:
+    row["desired_version_status"] = row.pop("status")
+    row["active_version_status"] = (
+        "READY" if row["active_version_available"] else "PENDING" if row["active_version"] else None
+    )
+    del row["active_version"]
+    row["warnings"] = [row["error_code"]] if row["error_code"] else []
+    return row
 
 
 def if_match(request: Request) -> int:
@@ -104,6 +127,78 @@ def if_match(request: Request) -> int:
     if not digits.isascii() or not digits.isdecimal() or len(digits) > 18:
         raise HTTPException(422, "Document revision required")
     return int(digits)
+
+
+class RetryRequest(Input):
+    accept_uncertain: StrictBool = False
+
+
+@router.post("/documents/{doc_id}/retry", status_code=204)
+def retry_document(
+    doc_id: UUID, request: Request, actor: ActorDep, session: SessionDep,
+    body: RetryRequest = RetryRequest(),
+) -> Response:
+    revision = if_match(request)
+    model_lock(session, shared=True)
+    if not holds_role(session, actor, lock=True):
+        raise HTTPException(404, NOT_FOUND)
+    row = session.execute(text("""
+        SELECT d.revision,d.owner_id,d.source_id,j.id AS job,j.version_id,j.state,j.error_code
+        FROM cap_ai.documents d
+        JOIN cap_ai.ingestion_jobs j ON j.version_id=d.desired_version
+        WHERE d.id=:doc AND d.deleted_at IS NULL
+          AND (d.owner_id=:actor OR d.source_id IS NOT NULL)
+        FOR UPDATE OF j,d
+    """), {"doc": doc_id, "actor": actor.user_id}).one_or_none()
+    if row is None or not session.scalar(text("""
+        SELECT cap_ai.source_current(:doc,:ver) AND (
+            (:operator AND :application)
+            OR (
+                cap_ai.source_access(:actor,:role,:doc,:ver,false)
+                AND (NOT :application OR cap_ai.source_access(:actor,:role,:doc,:ver,true))
+            )
+        )
+    """), {
+        "doc": doc_id, "ver": row.version_id, "operator": actor.role == "role_operator",
+        "application": row.source_id is not None, "actor": actor.user_id, "role": actor.role,
+    }):
+        raise HTTPException(404, NOT_FOUND)
+    if row.revision != revision or row.state != "FAILED":
+        raise HTTPException(409, "Indexing status changed")
+    if row.error_code == "MODEL_CALL_UNCERTAIN" and not body.accept_uncertain:
+        raise HTTPException(409, "Confirm the uncertain model call before retrying")
+    session.execute(text("""
+        UPDATE cap_ai.ingestion_jobs SET state='PENDING',error_code=NULL,
+            embedding_attempt=embedding_attempt+1,attempts=0,publish_attempts=0,
+            lease_token=NULL,lease_until=NULL,delegation_hash=NULL,dispatched_at=NULL,
+            next_dispatch_at=clock_timestamp() WHERE id=:job
+    """), {"job": row.job})
+    session.execute(text("""
+        UPDATE cap_ai.document_versions SET status='PENDING',indexed_embedding_revision=NULL
+        WHERE id=:ver
+    """), {"ver": row.version_id})
+    session.execute(text("UPDATE cap_ai.documents SET revision=revision+1 WHERE id=:doc"),
+                    {"doc": doc_id})
+    session.commit()
+    return Response(status_code=204)
+
+
+@router.get("/app-indexing-failures")
+def app_indexing_failures(actor: ActorDep, session: SessionDep, cursor: UUID | None = None) -> dict:
+    require_admin(actor, session)
+    rows = session.execute(text("""
+        SELECT d.id AS document_id,d.revision,d.app_id,d.source_id,j.error_code
+        FROM cap_ai.documents d
+        JOIN cap_ai.ingestion_jobs j ON j.version_id=d.desired_version
+        WHERE d.source_id IS NOT NULL AND j.state='FAILED'
+          AND (CAST(:cursor AS uuid) IS NULL OR d.id>:cursor)
+          AND cap_ai.source_current(d.id,j.version_id)
+        ORDER BY d.id LIMIT 51
+    """), {"cursor": cursor}).mappings().all()
+    return {
+        "failures": [dict(row) for row in rows[:50]],
+        "next_cursor": rows[49]["document_id"] if len(rows) > 50 else None,
+    }
 
 
 @router.delete("/documents/{doc_id}", status_code=204)
@@ -161,21 +256,28 @@ def original(doc_id: UUID, actor: ActorDep, session: SessionDep) -> Response:
 
 @router.get("/app-knowledge")
 def app_knowledge(app_id: str, actor: ActorDep, session: SessionDep) -> dict:
-    rows = session.execute(text("""
-        SELECT d.id AS document_id, d.source_id, d.title,v.status,
+    rows = session.execute(text(f"""
+        SELECT d.id AS document_id,d.source_id,d.title,d.revision,{INDEXING_FIELDS},
             cap_ai.source_access(:actor,:role,d.id,v.id,false) AS readable,
             cap_ai.source_access(:actor,:role,d.id,v.id,true) AS manageable,
-            d.active_version IS NOT NULL AND
+            cap_ai.embedding_ready(d.active_version) AND
               cap_ai.source_access(:actor,:role,d.id,d.active_version,false)
               AS active_version_available
         FROM cap_ai.documents d JOIN cap_ai.document_versions v ON v.id=d.desired_version
+        LEFT JOIN cap_ai.ingestion_jobs j ON j.version_id=v.id
         WHERE d.app_id=:app AND d.source_id IS NOT NULL
         ORDER BY d.source_id
     """), {"app": app_id, "actor": actor.user_id, "role": actor.role}).mappings()
-    return {"sources": [
-        {**row, "title": row["title"] if row["readable"] else None}
-        for row in rows if row["readable"] or row["manageable"]
-    ]}
+    sources = []
+    for row in rows:
+        if row["readable"]:
+            sources.append(dict(row) | {"can_retry": row["can_retry"] and row["manageable"]})
+        elif row["manageable"]:
+            sources.append(dict(row) | {
+                "title": None, "error_code": None, "total_chunks": None, "embedded_chunks": 0,
+                "can_retry": False,
+            })
+    return {"sources": sources}
 
 
 def management_row(doc_id: UUID, actor: ActorDep, session: SessionDep, lock: bool = False):

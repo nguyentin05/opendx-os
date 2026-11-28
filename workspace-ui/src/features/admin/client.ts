@@ -20,8 +20,10 @@ const messages: Record<number, string> = {
   409: 'Không thể thay đổi vai trò này tại đây.',
 };
 
-async function request<T>(token: string, path: string, signal?: AbortSignal, method = 'GET'): Promise<T> {
-  const response = await fetch(path, { method, signal, headers: { Authorization: bearer(token) } });
+async function request<T>(token: string, path: string, signal?: AbortSignal, method = 'GET', init: RequestInit = {}): Promise<T> {
+  const response = await fetch(path, {
+    ...init, method, signal, headers: { Authorization: bearer(token), ...init.headers },
+  });
   if (!response.ok) {
     let detail = '';
     // 404 and 409 carry the reason the operator needs; show it as written.
@@ -50,4 +52,37 @@ export async function listRoles(token: string, signal?: AbortSignal): Promise<Gr
 export function changeRole(token: string, userID: string, role: string, grant: boolean): Promise<void> {
   const path = '/api/auth/users/' + encodeURIComponent(userID) + '/roles/' + encodeURIComponent(role);
   return request(token, path, undefined, grant ? 'PUT' : 'DELETE');
+}
+
+export interface AppIndexingFailure {
+  document_id: string;
+  revision: number;
+  app_id: string;
+  source_id: string;
+  error_code: string | null;
+}
+
+export interface AppIndexingFailures {
+  failures: AppIndexingFailure[];
+  next_cursor?: string | null;
+}
+
+export function listAppIndexingFailures(token: string, signal: AbortSignal, cursor = '') {
+  const path = '/api/cap/ai/app-indexing-failures' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : '');
+  return request<AppIndexingFailures>(token, path, signal, 'GET', {
+    cache: 'no-store', headers: { 'X-Hasura-Role': 'role_operator' },
+  });
+}
+
+export function retryAppIndexing(
+  token: string, signal: AbortSignal, doc: AppIndexingFailure, acceptUncertain: boolean,
+) {
+  const path = '/api/cap/ai/documents/' + encodeURIComponent(doc.document_id) + '/retry';
+  return request<void>(token, path, signal, 'POST', {
+    headers: {
+      'X-Hasura-Role': 'role_operator', 'Content-Type': 'application/json',
+      'If-Match': `"${doc.revision}"`,
+    },
+    body: JSON.stringify({ accept_uncertain: acceptUncertain }),
+  });
 }

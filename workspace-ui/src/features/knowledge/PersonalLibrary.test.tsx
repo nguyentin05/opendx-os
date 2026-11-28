@@ -29,3 +29,34 @@ it('keeps all 21 documents manageable across pagination, refresh and context res
  view.rerender(<PersonalLibrary {...props} userID="B" token="token-B" contextKey="app-B"/>);
  expect(screen.queryByText('Document 20')).toBeNull();
 });
+
+it('shows compatible progress and confirms an uncertain retry', async () => {
+ const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+ const writes = vi.fn();
+ vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+  if (String(input).endsWith('/retry')) {
+   writes(init);
+   return new Response(null, {status: 204});
+  }
+  return json({documents: [{
+   document_id: 'd', title: 'Safety', revision: 7, desired_version_status: 'FAILED',
+   active_version_available: false, error_code: 'MODEL_CALL_UNCERTAIN',
+   total_chunks: 9, embedded_chunks: 8, can_retry: true, warnings: [],
+  }]});
+ }));
+ try {
+  render(<PersonalLibrary {...props}/>);
+  await screen.findByText('8 / 9 đoạn đã có vector');
+  const button = screen.getByRole('button', {name: 'Thử lại Safety'});
+  fireEvent.click(button);
+  expect(writes).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  await waitFor(() => expect(writes).toHaveBeenCalledWith(expect.objectContaining({
+   method: 'POST', headers: expect.objectContaining({'If-Match': '"7"'}),
+   body: JSON.stringify({accept_uncertain: true}),
+  })));
+  expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/chi phí/));
+ } finally {
+  confirm.mockRestore();
+ }
+});
