@@ -3,6 +3,7 @@
 
 import json
 import os
+import sys
 import time
 from io import BytesIO
 from pathlib import Path
@@ -11,9 +12,24 @@ from subprocess import Popen
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 from sqlalchemy import text
+from test_embedding_readiness import bind_embedding
 from test_knowledge_access import PACKAGE, publish, seed_app
 
 from dxos_ai.dispatch import publish_pending_jobs
+
+WORKER = """
+from dxos_ai.models import gateway
+from dxos_ai.worker import app
+
+def invoke(model, payload, before_send):
+    before_send()
+    vectors = [[0.0, 1.0] for _ in payload["input"]]
+    return gateway.ProviderResult(gateway.EmbeddingResult(model.revision, 2, vectors))
+
+gateway.invoke = invoke
+app.worker_main(["worker", "--loglevel=INFO", "--without-gossip", "--without-mingle",
+                 "--without-heartbeat"])
+"""
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -29,8 +45,7 @@ def worker(admin_db, tmp_path_factory):
     log = root / "celery.log"
     with log.open("w", encoding="utf-8") as file:
         process = Popen([
-            "celery", "-A", "dxos_ai.worker", "worker", "--loglevel=INFO",
-            "--without-gossip", "--without-mingle", "--without-heartbeat",
+            sys.executable, "-c", WORKER,
         ], env={
             **os.environ, "AI_BROKER_URL": broker, "DATABASE_URL": dsn,
             "RAG_PACKAGE_ARTIFACT_ROOT": str(root), "HF_HUB_OFFLINE": "1",
@@ -57,10 +72,11 @@ def broker(client, worker, admin_db, monkeypatch):
 
     with admin_db.begin() as db:
         db.execute(text("""
-            UPDATE cap_ai.ingestion_jobs SET next_dispatch_at = now() + interval '1 hour'
-            WHERE state IN ('PENDING','INDEXING')
+            UPDATE cap_ai.ingestion_jobs SET next_dispatch_at = now() + interval '1 hour',
+                state=CASE WHEN state='READY' THEN 'FAILED' ELSE state END
         """))
         db.execute(text("UPDATE cap_ai.model_slots SET revision=NULL"))
+        bind_embedding(db)
     return app
 
 
@@ -179,22 +195,31 @@ def test_redelivery_or_interruption_is_idempotent(
     assert publish_pending_jobs() == 1
     broker.send_task("knowledge.ingest", args=[str(job)], retry=False)
     row = wait_for_job(admin_db, job, log)
-    assert row.attempts == 2
+    assert row.attempts == 1
     with admin_db.connect() as db:
         assert db.scalar(text("""
             SELECT count(*) FROM cap_ai.documents WHERE active_version=:version
         """), {"version": row.version_id}) == 1
 
 
-def test_embedding_unavailable_keeps_lexical(
+def test_embedding_unavailable_waits_then_indexes(
     client, admin_db, actors, monkeypatch, worker, broker,
 ):
     root, log = worker
+    with admin_db.begin() as db:
+        db.execute(text("UPDATE cap_ai.model_slots SET revision=NULL WHERE purpose='EMBEDDING'"))
     job = source_job(client, admin_db, actors, monkeypatch, root, PACKAGE, "text/markdown")
+    assert publish_pending_jobs() == 0
+    with admin_db.begin() as db:
+        row = db.execute(text("""
+            SELECT state,error_code,attempts,publish_attempts FROM cap_ai.ingestion_jobs
+            WHERE id=:job
+        """), {"job": job}).one()
+        assert row == ("PENDING", "MODEL_UNAVAILABLE", 0, 0)
+        bind_embedding(db)
+        db.execute(text("UPDATE cap_ai.ingestion_jobs SET next_dispatch_at=now() WHERE id=:job"),
+                   {"job": job})
     assert publish_pending_jobs() == 1
     row = wait_for_job(admin_db, job, log)
     with admin_db.connect() as db:
-        assert db.scalar(text("""
-            SELECT count(*) FROM cap_ai.document_chunks WHERE version_id=:version
-              AND embedding IS NULL AND search_vector @@ plainto_tsquery('simple','maintenance')
-        """), {"version": row.version_id}) > 0
+        assert db.scalar(text("SELECT cap_ai.embedding_ready(:ver)"), {"ver": row.version_id})

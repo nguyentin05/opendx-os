@@ -4,13 +4,14 @@
 import os
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
 from test_embedding_readiness import bind_embedding
 from test_knowledge_access import register_file, seed_app, seed_file
 from test_retrieval import active_chunk
 
+from dxos_ai.database import postgres_url
 from dxos_ai.dispatch import publish_pending_jobs
-from dxos_ai.knowledge.ingestion import claim_job
+from dxos_ai.knowledge import ingestion
 
 
 @pytest.fixture
@@ -21,7 +22,8 @@ def sends(admin_db, monkeypatch):
     with admin_db.begin() as db:
         db.execute(text("UPDATE cap_ai.model_slots SET revision=NULL WHERE purpose='EMBEDDING'"))
         db.execute(text("""
-            UPDATE cap_ai.ingestion_jobs SET next_dispatch_at=now()+interval '1 hour'
+            UPDATE cap_ai.ingestion_jobs SET next_dispatch_at=now()+interval '1 hour',
+                state=CASE WHEN state='READY' THEN 'FAILED' ELSE state END
         """))
     dispatched = []
     monkeypatch.setattr(app, "send_task", lambda name, *, args, retry: dispatched.extend(args))
@@ -47,21 +49,26 @@ def due(admin_db, doc):
                    {"id": doc["job_id"]})
 
 
-def test_missing_model_waits_without_dispatch_or_attempt(client, admin_db, actors, sends):
+def test_missing_model_waits_without_dispatch_or_attempt(
+    client, admin_db, actors, sends, monkeypatch,
+):
+    worker_db = create_engine(postgres_url(os.environ["AI_TEST_WORKER_DATABASE_URL"]))
+    monkeypatch.setattr(ingestion, "engine", lambda: worker_db)
     doc = register_personal(client, admin_db, actors)
     assert publish_pending_jobs() == 0
     row = job_row(admin_db, doc)
     assert row.state == "PENDING" and row.error_code == "MODEL_UNAVAILABLE"
     assert row.attempts == row.publish_attempts == 0
-    assert claim_job(row.id) is None
+    assert ingestion.claim_job(row.id) is None
     assert not sends
     with admin_db.begin() as db:
         _, revision = bind_embedding(db)
     due(admin_db, doc)
     assert publish_pending_jobs() == 1
     assert sends == [doc["job_id"]]
-    assert claim_job(row.id) is not None
+    assert ingestion.claim_job(row.id) is not None
     assert job_row(admin_db, doc).target_embedding_revision == revision
+    worker_db.dispose()
 
 
 def test_policy_wait_and_approval_wake_job(client, admin_db, actors, sends):
