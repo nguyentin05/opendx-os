@@ -65,6 +65,8 @@ def destination_allowed(execution: Execution, address) -> bool:
     address = normalized_address(address)
     if address in METADATA_ADDRESSES:
         return False
+    if address.is_multicast or address.is_unspecified or address.is_link_local:
+        return False
     if execution == "HOSTED":
         return address.is_global
     return any(address in network for network in LOCAL_NETWORKS)
