@@ -48,11 +48,13 @@ are outside the public APISIX route.
 ## Model-processing policy
 
 Hosted egress requires an explicit applicable allow for the bound
-revision, purpose and each data class in the prompt. An installation
-denial cannot be overridden by an application. Local access still
-requires current actor or job authority and an approved destination.
-Enforce purpose limits, exact transport URL, DNS-pinned connections and
-no redirects before sending credentials or content.
+revision, purpose and each data class in the prompt. An applicable denial
+takes precedence. Local access still requires current actor or job
+authority and a valid destination. A current Platform Admin registers the
+provider endpoint, and that registration is the destination authority; it
+does not authorize sending tenant data. Enforce purpose limits, exact
+transport URL, DNS-pinned connections, address-class rules and no
+redirects before sending credentials or content.
 
 The persisted operation key protects against replay after uncertainty.
 Run no second send for the key, including retries from the task executor,

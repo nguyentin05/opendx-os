@@ -10,7 +10,7 @@ import socket
 from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
-from ipaddress import ip_address, ip_network
+from ipaddress import ip_address
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
@@ -29,8 +29,10 @@ from dxos_ai.models.registry import (
     allowed_destination,
     audit,
     binding,
+    destination_allowed,
     fernet,
     model_lock,
+    normalized_address,
     router,
     write_access,
 )
@@ -64,48 +66,28 @@ class ProviderResult:
     output_tokens: int | None = None
 
 
-LOCAL_RANGES = tuple(map(ip_network, (
-    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "fc00::/7", "::1/128",
-)))
 MODEL_TIMEOUT = 18.0
 
 
 def resolve_destination(model: ModelBinding) -> str:
-    allowed = allowed_destination(model.execution, model.endpoint)
+    allowed_destination(model.execution, model.endpoint)
     url = urlsplit(model.endpoint)
     port = url.port or (443 if url.scheme == "https" else 80)
-    results = socket.getaddrinfo(url.hostname, port, type=socket.SOCK_STREAM)
-    addresses = [ip_address(result[4][0]) for result in results]
-    for address in addresses:
-        if address.is_multicast or address.is_unspecified or address.is_link_local:
-            raise ValueError("Unsafe model destination")
-        if model.execution == "HOSTED" and address.is_global:
-            continue
-        if model.execution == "LOCAL" and any(address in net for net in LOCAL_RANGES):
-            if any(address in net for net in allowed):
-                continue
-        raise ValueError("Unsafe model destination")
+    try:
+        results = socket.getaddrinfo(url.hostname, port, type=socket.SOCK_STREAM)
+    except OSError:
+        raise ValueError("Unresolvable model destination") from None
+    addresses = [normalized_address(ip_address(result[4][0])) for result in results]
     if not addresses:
         raise ValueError("Empty model destination")
+    for address in addresses:
+        if not destination_allowed(model.execution, address):
+            raise ValueError("Unsafe model destination")
     return str(addresses[0])
 
 
-def invoke(
-    model: ModelBinding, payload: dict, before_send: Callable[[], None],
-) -> ProviderResult:
-    os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
-    os.environ["LITELLM_MODE"] = "PRODUCTION"
-    import litellm
-    from litellm.llms.custom_httpx.http_handler import HTTPHandler
-
-    litellm.telemetry = False
-    logging.getLogger("LiteLLM").setLevel(logging.CRITICAL + 1)
+def destination_guard(model: ModelBinding, selected_ip: str, before_send: Callable[[], None]):
     cfg_url = urlsplit(model.endpoint)
-    selected_ip = resolve_destination(model)
-    secret = (
-        fernet().decrypt(model.api_key_ciphertext).decode()
-        if model.api_key_ciphertext is not None else "dxos-local"
-    )
 
     def check_request(request: httpx.Request | httpx2.Request) -> None:
         if (
@@ -119,6 +101,26 @@ def invoke(
         before_send()
         request.extensions["sni_hostname"] = cfg_url.hostname
         request.url = request.url.copy_with(host=selected_ip)
+
+    return check_request
+
+
+def invoke(
+    model: ModelBinding, payload: dict, before_send: Callable[[], None],
+) -> ProviderResult:
+    os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
+    os.environ["LITELLM_MODE"] = "PRODUCTION"
+    import litellm
+    from litellm.llms.custom_httpx.http_handler import HTTPHandler
+
+    litellm.telemetry = False
+    logging.getLogger("LiteLLM").setLevel(logging.CRITICAL + 1)
+    selected_ip = resolve_destination(model)
+    secret = (
+        fernet().decrypt(model.api_key_ciphertext).decode()
+        if model.api_key_ciphertext is not None else "dxos-local"
+    )
+    check_request = destination_guard(model, selected_ip, before_send)
 
     options = {
         "model": f"{model.protocol}/{model.name}",

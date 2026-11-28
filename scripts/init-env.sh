@@ -17,9 +17,8 @@
 # Writes a .env from .env.example with a fresh random value for every secret:
 # database and runtime role passwords, the Hasura admin secret, Keycloak's
 # admin password, Kestra's credentials, the restricted AI database logins, the
-# knowledge service client secrets and the model credential key. Also seeds the
-# hosted model endpoint allowlist. Refuses to overwrite an existing file unless
-# --force is given.
+# knowledge service client secrets and the model credential key. Refuses to
+# overwrite an existing file unless --force is given.
 #
 #   scripts/init-env.sh [--force] [path]      (default path: .env)
 #
@@ -66,10 +65,6 @@ SECRETS=(
     RAG_DISPATCHER_CLIENT_SECRET
 )
 
-# Hosted provider allowlist: a provider can only be registered for a base URL
-# listed here. Add a URL to approve another OpenAI-compatible provider.
-HOSTED_MODEL_ENDPOINTS='["https://api.openai.com/v1","https://openrouter.ai/api/v1"]'
-
 random_secret() {
     # 32 characters from [A-Za-z0-9]: safe in URLs, YAML and shell. A bounded
     # read avoids SIGPIPE under pipefail.
@@ -102,10 +97,7 @@ done
 require_key AI_MODEL_MASTER_KEY
 sed -i "s|^AI_MODEL_MASTER_KEY=.*|AI_MODEL_MASTER_KEY=$(fernet_key)|" "$tmp"
 
-require_key AI_HOSTED_MODEL_ENDPOINTS
-sed -i "s|^AI_HOSTED_MODEL_ENDPOINTS=.*|AI_HOSTED_MODEL_ENDPOINTS='${HOSTED_MODEL_ENDPOINTS}'|" "$tmp"
-
 chmod 600 "$tmp"
 mv "$tmp" "$target"
 trap - EXIT
-echo "[init-env] wrote $target with $(( ${#SECRETS[@]} + 1 )) random secrets and the hosted endpoint allowlist (mode 600)"
+echo "[init-env] wrote $target with $(( ${#SECRETS[@]} + 1 )) random secrets (mode 600)"

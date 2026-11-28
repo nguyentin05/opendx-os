@@ -35,7 +35,6 @@ SECRETS = ("POSTGRES_PASSWORD", "HASURA_ADMIN_SECRET", "KEYCLOAK_ADMIN_PASSWORD"
            "RAG_DISPATCHER_CLIENT_SECRET")
 # AI_MODEL_MASTER_KEY is random too, but must be a Fernet key (32 bytes, urlsafe base64).
 FERNET = "AI_MODEL_MASTER_KEY"
-HOSTED_ENDPOINTS = "AI_HOSTED_MODEL_ENDPOINTS"
 
 
 def parse(path: pathlib.Path) -> dict[str, str]:
@@ -63,10 +62,6 @@ class InitEnvTest(unittest.TestCase):
             self.assertRegex(a[FERNET], re.compile(r"^[A-Za-z0-9_-]{43}=$"), FERNET)
             self.assertNotEqual(a[FERNET], example[FERNET], FERNET)
             self.assertNotEqual(a[FERNET], b[FERNET], FERNET)
-            # The allowlist admits OpenAI and OpenRouter out of the box.
-            self.assertEqual(a[HOSTED_ENDPOINTS],
-                             '\'["https://api.openai.com/v1","https://openrouter.ai/api/v1"]\'')
-            self.assertEqual(a[HOSTED_ENDPOINTS], example[HOSTED_ENDPOINTS])
             # Everything else is the example's.
             special = set(SECRETS) | {FERNET}
             self.assertEqual({k: v for k, v in a.items() if k not in special},

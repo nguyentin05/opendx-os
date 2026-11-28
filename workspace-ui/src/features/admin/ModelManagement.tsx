@@ -35,7 +35,7 @@ async function request<T>(token: string, signal: AbortSignal, path: string, meth
   if (!response.ok) throw new Error(
     response.status === 403 ? 'Quyền quản trị AI không còn hiệu lực.'
       : response.status === 409 ? 'Mục này đang được sử dụng hoặc đã tồn tại.'
-        : response.status === 422 ? 'Cấu hình không hợp lệ hoặc điểm kết nối chưa được phê duyệt.'
+        : response.status === 422 ? 'Cấu hình không hợp lệ hoặc điểm kết nối không an toàn.'
           : 'Dịch vụ quản trị AI tạm thời không khả dụng.',
   );
   return (response.status === 204 ? undefined : await response.json()) as T;
@@ -426,7 +426,7 @@ export function ModelManagement({ token }: { token: string }) {
           });
         }}>
           <label>Tên <input name="name" required maxLength={120} /></label>
-          <label>Điểm kết nối đã phê duyệt <input type="url" name="endpoint" required /></label>
+          <label>Điểm kết nối <input type="url" name="endpoint" required /></label>
           <label>Nơi xử lý <select name="execution"><option value="LOCAL">Nội bộ</option><option value="HOSTED">Bên ngoài</option></select></label>
           <label>Giao thức <select name="protocol"><option>openai</option><option>cohere</option><option>infinity</option></select></label>
           <label>Khóa API <input type="password" name="api_key" autoComplete="new-password" maxLength={4096} /></label>

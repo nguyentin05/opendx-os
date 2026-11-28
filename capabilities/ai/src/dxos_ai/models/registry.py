@@ -2,8 +2,9 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 
 import json
+import re
 from enum import StrEnum
-from ipaddress import ip_network
+from ipaddress import ip_address, ip_network
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -44,25 +45,70 @@ class ModelBinding(BaseModel):
     api_key_ciphertext: bytes | None
 
 
-def allowed_destination(execution: Execution, endpoint: str) -> list:
-    cfg = settings()
+LOCAL_NETWORKS = tuple(map(ip_network, (
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "fc00::/7", "::1/128",
+)))
+METADATA_HOSTS = frozenset({
+    "metadata", "metadata.google.internal", "metadata.goog", "instance-data",
+})
+# Cloud metadata services that resolve inside otherwise-permitted ranges.
+METADATA_ADDRESSES = frozenset(map(ip_address, (
+    "169.254.169.254", "169.254.170.2", "100.100.100.200", "fd00:ec2::254", "fd20:ce::254",
+)))
+HOST_LABEL = re.compile(r"[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?")
+
+
+def normalized_address(address):
+    return address.ipv4_mapped if address.version == 6 and address.ipv4_mapped else address
+
+
+def destination_allowed(execution: Execution, address) -> bool:
+    address = normalized_address(address)
+    if address in METADATA_ADDRESSES:
+        return False
+    if address.is_multicast or address.is_unspecified or address.is_link_local:
+        return False
+    if execution == "HOSTED":
+        return address.is_global
+    return any(address in network for network in LOCAL_NETWORKS)
+
+
+def valid_hostname(host: str) -> bool:
+    name = host.rstrip(".")
+    try:
+        name = name.encode("idna").decode("ascii")
+    except UnicodeError:
+        return False
+    labels = name.split(".")
+    return len(name) <= 253 and all(HOST_LABEL.fullmatch(label) for label in labels)
+
+
+def allowed_destination(execution: Execution, endpoint: str) -> None:
     url = urlsplit(endpoint)
+    try:
+        port = url.port
+    except ValueError:
+        raise ValueError("Invalid model endpoint") from None
+    host = url.hostname.rstrip(".") if url.hostname else None
+    permitted_scheme = url.scheme == "https" or (execution == "LOCAL" and url.scheme == "http")
     if (
-        not url.hostname or url.username is not None or url.password is not None
+        not host or not permitted_scheme
+        or url.username is not None or url.password is not None
         or url.query or url.fragment or "%" in endpoint or "\\" in endpoint
         or ".." in url.path or endpoint.endswith("/")
         or any(char.isspace() or ord(char) < 32 for char in endpoint)
-        or not (url.port is None or 0 < url.port < 65536)
+        or not (port is None or 0 < port < 65536)
     ):
         raise ValueError("Invalid model endpoint")
-    if (execution == "HOSTED" and url.scheme == "https"
-            and endpoint in cfg.ai_hosted_model_endpoints):
-        return []
-    if execution == "LOCAL" and url.scheme in ("http", "https"):
-        ranges = cfg.ai_local_model_endpoints.get(endpoint)
-        if ranges:
-            return [ip_network(network) for network in ranges]
-    raise ValueError("Unapproved model endpoint")
+    try:
+        address = ip_address(host)
+    except ValueError:
+        if host in METADATA_HOSTS or not valid_hostname(host):
+            raise ValueError("Invalid model endpoint") from None
+        return None
+    if not destination_allowed(execution, address):
+        raise ValueError("Unsafe model destination")
+    return None
 
 
 def binding(
@@ -189,7 +235,7 @@ def add_provider(body: ProviderInput, actor: ActorDep, session: SessionDep) -> d
     try:
         allowed_destination(body.execution, body.endpoint)
     except ValueError:
-        raise HTTPException(422, "Unapproved model endpoint") from None
+        raise HTTPException(422, "Invalid model endpoint") from None
     values = body.model_dump(exclude={"api_key"}) | {"key": key_bytes(body.api_key)}
     new_id = session.scalar(text("""
         INSERT INTO cap_ai.model_providers (name, execution, endpoint, protocol, api_key_ciphertext)
