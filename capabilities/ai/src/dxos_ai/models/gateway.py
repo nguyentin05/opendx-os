@@ -205,7 +205,10 @@ class ModelGateway:
         with Session(engine()) as session, session.begin():
             model_lock(session, shared=True)
             model = binding(session, purpose)
-            if model is None:
+            if model is None or (
+                context.expected_model_revision is not None
+                and model.revision != context.expected_model_revision
+            ):
                 raise ModelError("MODEL_UNAVAILABLE")
             if not may_process(session, model, context):
                 raise ModelError("MODEL_PROCESSING_DENIED")

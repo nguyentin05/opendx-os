@@ -6,15 +6,16 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from dxos_ai.models.registry import DataClass
+from dxos_ai.models.registry import DataClass, ModelPurpose, binding
 from dxos_ai.security.identity import Actor
-from dxos_ai.security.processing import ProcessingContext
+from dxos_ai.security.processing import ProcessingContext, processing_allowed
 
 
 def can_read(session: Session, actor: Actor, document_id: UUID, version_id: UUID) -> bool:
     return bool(session.scalar(text("""
         SELECT cap_ai.can_search_source(:actor, :role, :doc, :version)
         FROM cap_ai.documents WHERE id=:doc AND active_version=:version
+          AND cap_ai.embedding_ready(active_version)
     """), {
         "actor": actor.user_id, "role": actor.role, "doc": document_id, "version": version_id,
     }))
@@ -50,3 +51,21 @@ def processing_classes(
             ("PERSONAL", None) if source.owner_id else ("APPLICATION", source.app_id)
         )
     return result
+
+
+def ingestion_eligibility(session: Session, version_id: UUID) -> tuple[UUID | None, str | None]:
+    source = session.execute(text("""
+        SELECT d.owner_id,d.app_id FROM cap_ai.documents d
+        WHERE d.desired_version=:ver AND cap_ai.source_current(d.id,:ver)
+    """), {"ver": version_id}).one_or_none()
+    if source is None:
+        return None, "SOURCE_UNAVAILABLE"
+    model = binding(session, ModelPurpose.EMBEDDING)
+    if model is None:
+        return None, "MODEL_UNAVAILABLE"
+    classes: set[tuple[DataClass, str | None]] = {
+        ("PERSONAL", None) if source.owner_id else ("APPLICATION", source.app_id),
+    }
+    if not processing_allowed(session, model, classes):
+        return model.revision, "MODEL_PROCESSING_DENIED"
+    return model.revision, None

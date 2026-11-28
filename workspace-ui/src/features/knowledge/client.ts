@@ -1,8 +1,27 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 DX-OS Open-Core Contributors
 import { bearer } from '../../auth';
+export interface IndexingProgress {
+ error_code?:string|null;
+ embedded_chunks?:number;
+ total_chunks?:number|null;
+ can_retry?:boolean;
+}
+
+export const uncertainRetryWarning =
+ 'Chưa xác nhận được kết quả lần gọi trước. Gọi lại mô hình có thể sử dụng thêm tài nguyên và phát sinh chi phí. Bạn có muốn thử lại?';
+
+export function indexingStatus(status: string | undefined, errorCode: string | null | undefined) {
+ if (status === 'FAILED') return 'Đánh chỉ mục thất bại';
+ if (status === 'READY' || status === 'INDEXED') return 'Sẵn sàng';
+ if (errorCode === 'MODEL_UNAVAILABLE') return 'Đang chờ mô hình embedding';
+ if (errorCode === 'MODEL_PROCESSING_DENIED') return 'Đang chờ phê duyệt xử lý dữ liệu';
+ if (status === 'INDEXING' || status === 'PROCESSING') return 'Đang đánh chỉ mục';
+ return 'Đang chờ đánh chỉ mục';
+}
+
 export interface Registration { document_id:string;version_id:string;job_id:string;revision:number;status:string }
-export interface DocumentSummary {document_id:string;title:string;revision:number;desired_version_status?:string;active_version_status?:string;warnings:string[]}
+export interface DocumentSummary extends IndexingProgress {document_id:string;title:string;revision:number;desired_version_status?:string;active_version_status?:string;warnings:string[];active_version_available?:boolean}
 export interface DocumentPage {documents:DocumentSummary[];next_cursor?:string}
 export interface SearchHit {document_id:string;version_id:string;chunk_id:string;title:string;snippet:string;section_path:string[];element_ids:string[];positions:Array<{page_no?:number;provenance:string}>;warnings:string[];url:string}
 export interface SearchResult {status:string;results:SearchHit[];warnings:string[]}
@@ -54,6 +73,12 @@ export class KnowledgeClient {
  list(cursor=''):Promise<DocumentPage>{return this.request('/api/cap/ai/documents?scope=PERSONAL'+(cursor?'&cursor='+encodeURIComponent(cursor):''))}
  search(query:string):Promise<SearchResult>{return this.request('/api/cap/ai/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scope:{kind:'PERSONAL'},query,limit:10,retrieval:'LEXICAL'})})}
  remove(doc:DocumentSummary):Promise<void>{return this.request('/api/cap/ai/documents/'+encodeURIComponent(doc.document_id),{method:'DELETE',headers:{'Idempotency-Key':this.key('delete:'+doc.document_id+':'+doc.revision),'If-Match':`"${doc.revision}"`}})}
+ retry(docID:string,revision:number,acceptUncertain:boolean):Promise<void>{
+  return this.request('/api/cap/ai/documents/'+encodeURIComponent(docID)+'/retry',{
+   method:'POST',headers:{'Content-Type':'application/json','If-Match':`"${revision}"`},
+   body:JSON.stringify({accept_uncertain:acceptUncertain}),
+  });
+ }
  citation(hit:SearchHit):Promise<SearchHit>{return this.request('/api/cap/ai/documents/'+encodeURIComponent(hit.document_id)+'/citations/'+encodeURIComponent(hit.chunk_id)+'?version_id='+encodeURIComponent(hit.version_id))}
  async original(doc:DocumentSummary):Promise<Blob>{const response=await fetch('/api/cap/ai/documents/'+encodeURIComponent(doc.document_id)+'/original',{signal:this.context.signal,headers:{Authorization:bearer(this.context.token),'X-Hasura-Role':this.context.role}});if(!response.ok)throw new Error('Không tải được tệp gốc.');const blob=await response.blob();if(this.context.signal.aborted)throw new DOMException('Context changed','AbortError');return blob}
  appSources():Promise<{sources:AppSource[]}>{return this.request('/api/cap/ai/app-knowledge?app_id='+encodeURIComponent(this.context.appID))}
@@ -64,7 +89,7 @@ export class KnowledgeClient {
 
 }
 
-export interface AppSource {source_id:string;document_id?:string;title?:string;status:'PENDING'|'INDEXING'|'READY'|'FAILED';readable:boolean;manageable:boolean;active_version_available:boolean}
+export interface AppSource extends IndexingProgress {revision?:number;source_id:string;document_id?:string;title?:string;status:'PENDING'|'INDEXING'|'READY'|'FAILED';readable:boolean;manageable:boolean;active_version_available:boolean}
 export interface GrantPage {document_id:string;revision:number;authorization_generation:number;ceiling:{mode:string;allowedRoles:string[];grantsManagedBy:string};pending_publication:boolean;grants:Array<{user_id:string;status:string}>;next_cursor?:string}
 
 export interface AnswerResponse {status:"ANSWERED"|"SEARCH_ONLY"|"NO_EVIDENCE";answer:string|null;results:SearchHit[];citations:SearchHit[];reason?:string;model_profile?:{id:string;revision:number};usage?:{input_tokens:number;output_tokens:number}}

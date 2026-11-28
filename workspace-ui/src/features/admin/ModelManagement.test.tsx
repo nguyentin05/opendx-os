@@ -374,6 +374,7 @@ it('does not overlap writes on rapid toggles', async () => {
         policies: [], operations: [],
       });
     }
+    if (input === '/api/cap/ai/app-indexing-failures') return Response.json({ failures: [] });
     mutations.push(String(init?.method));
     if (mutations.length === 1) return gate;
     return Response.json({ id: 'ok' });
@@ -571,3 +572,28 @@ it('clears busy state and old context when the token changes mid-write', async (
   });
 });
 
+
+it('shows only application indexing metadata and retries with the listed revision', async () => {
+ const writes = vi.fn();
+ vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
+  if (path === '/api/cap/ai/admin/registry') {
+   return Response.json({providers: [], models: [], slots: slots(), policies: [], operations: []});
+  }
+  if (path.endsWith('/retry')) {
+   writes(init);
+   return new Response(null, {status: 204});
+  }
+  return Response.json({failures: [{
+   app_id: 'hr', source_id: 'handbook', document_id: 'd', revision: 4,
+   error_code: 'INGESTION_UNAVAILABLE', title: 'Private document text',
+  }]});
+ }));
+ render(<ModelManagement token="tok"/>);
+ const button = await screen.findByRole('button', {name: 'Thử lại hr / handbook'});
+ expect(screen.queryByText('Private document text')).toBeNull();
+ fireEvent.click(button);
+ await act(async () => {});
+ expect(writes).toHaveBeenCalledWith(expect.objectContaining({
+  headers: expect.objectContaining({'If-Match': '"4"', 'X-Hasura-Role': 'role_operator'}),
+ }));
+});

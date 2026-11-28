@@ -2,11 +2,11 @@
 // Copyright 2026 DX-OS Open-Core Contributors
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { PersonalLibrary } from './PersonalLibrary';
 import { KnowledgeClient } from './client';
 const props={userID:'A',token:'token-A',appID:'library',role:'role_library_user',contextKey:'app-A'};
-afterEach(()=>{cleanup();vi.unstubAllGlobals()});
+afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals()});
 const json=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json'}});
 describe('PersonalLibrary',()=>{
  it('owner flow needs CLEAN, queues and searches without a model setup',async()=>{let clean=false;const calls:string[]=[];vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{const url=String(input);calls.push(url);if(url.includes('private/upload'))return json({file_id:'file-A'});if(url==='/v1/graphql'){clean=true;return json({data:{core_files_by_pk:{scan_status:'CLEAN'}}})}if(url.includes('/citations/'))return json({document_id:'d',version_id:'v',chunk_id:'c',title:'Protected policy',snippet:'Verified Director citation',section_path:['Policy'],positions:[],warnings:[]});if(url.endsWith('/search'))return json({status:'LEXICAL',results:[{document_id:'d',version_id:'v',chunk_id:'c',title:'Policy',snippet:'Director approval',element_ids:['e'],positions:[],section_path:['Policy'],warnings:[],url:'/api/cap/ai/documents/d/citations/c?version_id=v'}],warnings:[]});if(url.endsWith('/documents')&&init?.method==='POST'){expect(clean).toBe(true);return json({document_id:'d',version_id:'v',job_id:'j',revision:1,status:'QUEUED'},202)}return json({documents:[]})}));render(<PersonalLibrary {...props}/>);fireEvent.change(screen.getByLabelText('Tải tài liệu lên'),{target:{files:[new File(['# policy'],'policy.md',{type:'text/markdown'})]}});await screen.findByText(/QUEUED/);fireEvent.change(screen.getByLabelText('Tìm trong tài liệu của bạn'),{target:{value:'Director'}});fireEvent.click(screen.getByRole('button',{name:'Tìm'}));await screen.findByText('Director approval');fireEvent.click(screen.getByRole('button',{name:'Xem trích dẫn'}));await screen.findByRole('dialog',{name:'Trích dẫn được bảo vệ'});expect(screen.getByText('Verified Director citation')).toBeTruthy();expect(screen.queryByLabelText(/API key/i)).toBeNull();expect(calls.some(x=>/embed|generate|provider/.test(x))).toBe(false)});
@@ -28,4 +28,60 @@ it('keeps all 21 documents manageable across pagination, refresh and context res
  expect(screen.getByText('Document 20')).toBeTruthy();
  view.rerender(<PersonalLibrary {...props} userID="B" token="token-B" contextKey="app-B"/>);
  expect(screen.queryByText('Document 20')).toBeNull();
+});
+
+it('shows compatible progress and confirms an uncertain retry', async () => {
+ const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+ const writes = vi.fn();
+ vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+  if (String(input).endsWith('/retry')) {
+   writes(init);
+   return new Response(null, {status: 204});
+  }
+  return json({documents: [{
+   document_id: 'd', title: 'Safety', revision: 7, desired_version_status: 'FAILED',
+   active_version_available: false, error_code: 'MODEL_CALL_UNCERTAIN',
+   total_chunks: 9, embedded_chunks: 8, can_retry: true, warnings: [],
+  }]});
+ }));
+ try {
+  render(<PersonalLibrary {...props}/>);
+  await screen.findByText('8 / 9 đoạn đã có vector');
+  const button = screen.getByRole('button', {name: 'Thử lại Safety'});
+  fireEvent.click(button);
+  expect(writes).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  await waitFor(() => expect(writes).toHaveBeenCalledWith(expect.objectContaining({
+   method: 'POST', headers: expect.objectContaining({'If-Match': '"7"'}),
+   body: JSON.stringify({accept_uncertain: true}),
+  })));
+  expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/chi phí/));
+ } finally {
+  confirm.mockRestore();
+ }
+});
+
+it('clears off-page search evidence when its citation loses readiness', async () => {
+ vi.useFakeTimers();
+ let ready = true;
+ const hit = {
+  document_id: 'off-page', version_id: 'v', chunk_id: 'c', title: 'Safety',
+  snippet: 'Outside loaded pages', warnings: [], section_path: [], positions: [],
+ };
+ vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+  const path = String(input);
+  if (path.endsWith('/search')) return json({results: [hit], warnings: []});
+  if (path.includes('/citations/')) return ready ? json(hit) : new Response(null, {status: 404});
+  return json({documents: [{document_id: 'page-1', title: 'First page', revision: 1,
+   active_version_available: true}], next_cursor: 'next'});
+ }));
+ render(<PersonalLibrary {...props}/>);
+ await act(async () => {});
+ fireEvent.change(screen.getByLabelText('Tìm trong tài liệu của bạn'), {target: {value: 'Safety'}});
+ await act(async () => fireEvent.click(screen.getByRole('button', {name: 'Tìm'})));
+ expect(screen.getByText('Outside loaded pages')).toBeTruthy();
+ ready = false;
+ await act(async () => vi.advanceTimersByTimeAsync(2500));
+ expect(screen.queryByText('Outside loaded pages')).toBeNull();
+ expect(screen.getByText('First page')).toBeTruthy();
 });

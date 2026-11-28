@@ -154,6 +154,7 @@ it.each([
  ['readable', {...source, readable: false}],
  ['manageable', {...source, manageable: false}],
  ['removed', null],
+ ['readiness', {...source, status: 'PENDING', active_version_available: false}],
 ])('reconciles prior protected content when a successful poll reports %s authority loss', async (_change, nextSource) => {
  vi.useFakeTimers();
  let downgraded = false;
@@ -189,4 +190,16 @@ it('keeps protected app actions disabled until the first source poll succeeds', 
  healthy = true;
  await act(async () => vi.advanceTimersByTimeAsync(2000));
  expect((screen.getByRole('button', {name: 'Hỏi ứng dụng'}) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it('shows a model wait and hides retry when it is unauthorized', async () => {
+ vi.stubGlobal('fetch', vi.fn(async () => json({sources: [{
+  ...source, status: 'PENDING', active_version_available: false, can_retry: false,
+  error_code: 'MODEL_UNAVAILABLE', total_chunks: null, embedded_chunks: 0,
+ }]})));
+ render(<AppKnowledge {...props}/>);
+ await screen.findByText('Đang chờ mô hình embedding');
+ expect(screen.queryByText('Sẵn sàng')).toBeNull();
+ expect(screen.queryByRole('button', {name: /Thử lại/})).toBeNull();
+ expect(screen.queryByText(/đoạn đã có vector/)).toBeNull();
 });
