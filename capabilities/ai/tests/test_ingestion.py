@@ -5,9 +5,11 @@ import json
 import os
 import sys
 import time
+from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 from subprocess import Popen
+from uuid import UUID
 
 import pytest
 from PIL import Image, ImageDraw, ImageFont
@@ -16,6 +18,7 @@ from test_embedding_readiness import bind_embedding
 from test_knowledge_access import PACKAGE, publish, seed_app
 
 from dxos_ai.dispatch import publish_pending_jobs
+from dxos_ai.models.gateway import EmbeddingResult, ModelGateway
 
 WORKER = """
 from dxos_ai.models import gateway
@@ -202,24 +205,76 @@ def test_redelivery_or_interruption_is_idempotent(
         """), {"version": row.version_id}) == 1
 
 
-def test_embedding_unavailable_waits_then_indexes(
+def test_embedding_wait_and_revision_switch_end_to_end(
     client, admin_db, actors, monkeypatch, worker, broker,
 ):
     root, log = worker
     with admin_db.begin() as db:
-        db.execute(text("UPDATE cap_ai.model_slots SET revision=NULL WHERE purpose='EMBEDDING'"))
+        db.execute(text("UPDATE cap_ai.model_slots SET revision=NULL"))
     job = source_job(client, admin_db, actors, monkeypatch, root, PACKAGE, "text/markdown")
     assert publish_pending_jobs() == 0
     with admin_db.begin() as db:
         row = db.execute(text("""
-            SELECT state,error_code,attempts,publish_attempts FROM cap_ai.ingestion_jobs
-            WHERE id=:job
+            SELECT j.state,j.error_code,j.attempts,j.publish_attempts,d.app_id,v.artifact_ref
+            FROM cap_ai.ingestion_jobs j
+            JOIN cap_ai.document_versions v ON v.id=j.version_id
+            JOIN cap_ai.documents d ON d.id=v.document_id WHERE j.id=:job
         """), {"job": job}).one()
-        assert row == ("PENDING", "MODEL_UNAVAILABLE", 0, 0)
-        bind_embedding(db)
-        db.execute(text("UPDATE cap_ai.ingestion_jobs SET next_dispatch_at=now() WHERE id=:job"),
-                   {"job": job})
+        assert row[:4] == ("PENDING", "MODEL_UNAVAILABLE", 0, 0)
+        app_id, artifact = row.app_id, row.artifact_ref
+        assert db.scalar(text("SELECT status FROM core.apps WHERE app_id=:app"),
+                         {"app": app_id}) == "Ready"
+        _, revision = bind_embedding(db, "HOSTED")
+
+    def due():
+        with admin_db.begin() as db:
+            db.execute(text(
+                "UPDATE cap_ai.ingestion_jobs SET next_dispatch_at=now() WHERE id=:job"
+            ), {"job": job})
+
+    due()
+    assert publish_pending_jobs() == 0
+    with admin_db.begin() as db:
+        assert db.scalar(text("SELECT error_code FROM cap_ai.ingestion_jobs WHERE id=:job"),
+                         {"job": job}) == "MODEL_PROCESSING_DENIED"
+        db.execute(text("""
+            INSERT INTO cap_ai.processing_policies(app_id,data_class,purpose,revision,decision)
+            VALUES (:app,'APPLICATION','EMBEDDING',:rev,'ALLOW')
+        """), {"app": app_id, "rev": revision})
+    due()
     assert publish_pending_jobs() == 1
     row = wait_for_job(admin_db, job, log)
-    with admin_db.connect() as db:
-        assert db.scalar(text("SELECT cap_ai.embedding_ready(:ver)"), {"ver": row.version_id})
+    actor = replace(actors["user"], role=f"role_reader_{app_id}")
+    headers = client.actor_headers(actor)
+    scope = {"kind": "APP", "app_id": app_id}
+
+    def search(query="maintenance", retrieval="LEXICAL"):
+        response = client.post("/api/cap/ai/search", headers=headers, json={
+            "query": query, "scope": scope, "retrieval": retrieval,
+        })
+        assert response.status_code == 200
+        return response.json()["results"]
+
+    def ready():
+        with admin_db.connect() as db:
+            return db.scalar(text("SELECT cap_ai.embedding_ready(:ver)"), {"ver": row.version_id})
+
+    assert ready()
+    chunk_ids = {hit["chunk_id"] for hit in search()}
+    assert chunk_ids
+    monkeypatch.setattr(ModelGateway, "embed", lambda self, texts, context: EmbeddingResult(
+        UUID(str(revision)), 2, [[0.0, 1.0]],
+    ))
+    assert search("no lexical match", "HYBRID")
+    answer = client.post("/api/cap/ai/answers", headers=headers, json={
+        "query": "maintenance", "scope": scope,
+    })
+    assert answer.json()["status"] == "SEARCH_ONLY"
+
+    (root / artifact).unlink()
+    with admin_db.begin() as db:
+        bind_embedding(db)
+    assert not ready() and search() == []
+    assert publish_pending_jobs() == 1
+    assert wait_for_job(admin_db, job, log).version_id == row.version_id
+    assert ready() and {hit["chunk_id"] for hit in search()} == chunk_ids

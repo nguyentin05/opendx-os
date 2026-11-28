@@ -71,3 +71,75 @@ def test_worker_grants_are_narrow(admin_db):
                 'cap_ai.model_operation_state(text)','EXECUTE')
         """))
 
+
+
+def test_legacy_ready_migration_preserves_content(client, admin_db, actors):
+    import pytest
+    from alembic import command
+    from alembic.config import Config
+
+    with admin_db.connect() as db:
+        if db.scalar(text("SELECT version_num FROM cap_ai.alembic_version")) != "0007":
+            pytest.skip("requires a separate disposable database migrated to revision 0007")
+    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    complete, partial, failed = [
+        register_file(client, library.owner, seed_file(admin_db, library.app, library.owner, body))
+        for body in (b"complete", b"partial", b"failed")
+    ]
+    with admin_db.begin() as db:
+        _, revision = bind_embedding(db)
+        ledger = db.scalar(text("""
+            INSERT INTO cap_ai.model_operations(operation_key,revision,purpose,state)
+            VALUES ('legacy-uncertain',:rev,'EMBEDDING','UNCERTAIN') RETURNING operation_key
+        """), {"rev": revision})
+        conversation = db.scalar(text("""
+            INSERT INTO cap_ai.conversations(owner_id,title) VALUES (:actor,'History') RETURNING id
+        """), {"actor": library.owner.user_id})
+        message = db.scalar(text("""
+            INSERT INTO cap_ai.messages(conversation_id,seq,role,content,status,client_turn_id)
+            VALUES (:id,1,'user','private question','SUCCEEDED',gen_random_uuid()) RETURNING id
+        """), {"id": conversation})
+        chunks = []
+        for doc, state, vector in (
+            (complete, "READY", "[1,0]"), (partial, "READY", None), (failed, "FAILED", None),
+        ):
+            args = {
+                "doc": doc["document_id"], "ver": doc["version_id"], "state": state,
+                "vector": vector, "rev": revision if vector else None,
+                "dim": 2 if vector else None,
+            }
+            db.execute(text("UPDATE cap_ai.documents SET active_version=:ver WHERE id=:doc"), args)
+            db.execute(text(
+                "UPDATE cap_ai.document_versions SET status=:state WHERE id=:ver"
+            ), args)
+            db.execute(text("""
+                UPDATE cap_ai.ingestion_jobs SET state=:state,attempts=2 WHERE version_id=:ver
+            """), args)
+            chunks.append(db.scalar(text("""
+                INSERT INTO cap_ai.document_chunks(
+                    version_id,ordinal,body,provenance,model_revision,dimension,embedding
+                ) VALUES (:ver,0,'legacy text','{}',:rev,:dim,CAST(:vector AS public.vector))
+                RETURNING id
+            """), args))
+
+    command.upgrade(Config("alembic.ini"), "head")
+
+    with admin_db.connect() as db:
+        for doc, expected in (
+            (complete, ("READY", 2, 1, True)), (partial, ("PENDING", 0, 1, False)),
+            (failed, ("FAILED", 2, None, False)),
+        ):
+            assert db.execute(text("""
+                SELECT j.state,j.attempts,v.chunk_count,cap_ai.embedding_ready(v.id)
+                FROM cap_ai.ingestion_jobs j JOIN cap_ai.document_versions v ON v.id=j.version_id
+                WHERE j.id=:job
+            """), {"job": doc["job_id"]}).one() == expected
+        assert db.scalars(text("""
+            SELECT body FROM cap_ai.document_chunks WHERE id=ANY(:ids)
+        """), {"ids": chunks}).all() == ["legacy text"] * 3
+        assert db.scalar(text(
+            "SELECT content FROM cap_ai.messages WHERE id=:id"
+        ), {"id": message}) == "private question"
+        assert db.scalar(text(
+            "SELECT state FROM cap_ai.model_operations WHERE operation_key=:key"
+        ), {"key": ledger}) == "UNCERTAIN"

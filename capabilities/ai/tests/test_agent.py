@@ -4,6 +4,7 @@
 import json
 from uuid import uuid4
 
+import pytest
 from sqlalchemy import text
 from test_knowledge_access import seed_app
 from test_retrieval import active_chunk
@@ -103,7 +104,8 @@ def test_internal_question_without_evidence_abstains(client, actors, monkeypatch
     assert result["status"] == "NO_EVIDENCE" and not result["citations"]
 
 
-def test_conversation_owner_only_and_revoked_memory(client, actors, admin_db, monkeypatch):
+@pytest.mark.parametrize("change", ["role", "embedding"])
+def test_conversation_owner_only_and_revoked_memory(client, actors, admin_db, monkeypatch, change):
     library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance safety valve")
     answers = iter([tool(), final("GROUNDED", "Private policy answer", [doc["chunk_id"]])])
@@ -125,9 +127,16 @@ def test_conversation_owner_only_and_revoked_memory(client, actors, admin_db, mo
     assert client.get(f"{CONVERSATIONS}/{conversation}", headers=foreign).status_code == 404
     assert client.get(cite["url"], headers=foreign).status_code == 404
     with admin_db.begin() as db:
-        db.execute(text("""
-            DELETE FROM core.user_roles WHERE user_id=:user AND role_name=:role
-        """), {"user": library.owner.user_id, "role": library.owner.role})
+        if change == "role":
+            db.execute(text("""
+                DELETE FROM core.user_roles WHERE user_id=:user AND role_name=:role
+            """), {"user": library.owner.user_id, "role": library.owner.role})
+        else:
+            db.execute(text(
+                "UPDATE cap_ai.model_slots SET revision=NULL WHERE purpose='EMBEDDING'"
+            ))
+    history = client.get(f"{CONVERSATIONS}/{conversation}", headers=client.actor_headers(actor))
+    assert history.status_code == 200 and "Private policy answer" in history.text
     assert client.get(cite["url"], headers=client.actor_headers(actor)).status_code == 404
     assert ask(client, actor, conversation, query="new question")["answer"] == "Safe answer"
 
