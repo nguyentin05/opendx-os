@@ -4,6 +4,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import {
   cleanup,
+  act,
   fireEvent,
   render,
   screen,
@@ -14,6 +15,7 @@ import { AgentChat } from "./AgentChat";
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 it("continues a conversation with cited answers and safely handles denied previews", async () => {
   const calls: { url: string; init?: RequestInit }[] = [];
@@ -675,4 +677,164 @@ it("preserves an older reading position when paging and follows an explicit send
   fireEvent.click(screen.getByRole("button", { name: "Gửi" }));
   await screen.findByText("Sent");
   expect(transcript.scrollTop).toBe(1000);
+});
+
+const defaultTitle = "Cuộc trò chuyện riêng";
+
+async function openDefaultThread(fetcher: typeof fetch) {
+  vi.stubGlobal("fetch", fetcher);
+  const view = render(<AgentChat token="token" />);
+  fireEvent.click(await screen.findByRole("button", { name: defaultTitle }));
+  await screen.findByText("Chưa có tin nhắn nào.");
+  return view;
+}
+
+function sendQuestion(query = "Question") {
+  fireEvent.change(screen.getByLabelText("Câu hỏi"), { target: { value: query } });
+  fireEvent.click(screen.getByRole("button", { name: "Gửi" }));
+}
+
+it("updates the header and history after a first terminal turn without replacing the transcript", async () => {
+  let reads = 0;
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (init?.method === "POST")
+      return Response.json({ status: "ANSWERED", answer: "Reply", citations: [], message_seq: 2 });
+    if (url.includes("/c1")) {
+      reads++;
+      return Response.json({
+        title: reads >= 3 ? "Generated title" : defaultTitle,
+        messages: [], next_after_seq: null,
+      });
+    }
+    return Response.json({ conversations: [{ id: "c1", title: defaultTitle }], next_cursor: null });
+  });
+  await openDefaultThread(fetcher);
+  vi.useFakeTimers();
+  await act(async () => sendQuestion());
+  expect(screen.getByText("Reply")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: defaultTitle })).toBeTruthy();
+  expect(fetcher.mock.calls.some(([url]) => String(url).endsWith("/c1?after_seq=2"))).toBe(true);
+  await act(async () => vi.advanceTimersByTimeAsync(2000));
+  expect(screen.getByRole("heading", { name: "Generated title" })).toBeTruthy();
+  expect(screen.getByText("Reply")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
+  expect(screen.getByRole("button", { name: "Generated title" })).toBeTruthy();
+  await act(async () => vi.advanceTimersByTimeAsync(150000));
+  expect(reads).toBe(3);
+  expect(fetcher.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+});
+
+it("aborts title refresh when hidden and reads the saved title when reopened", async () => {
+  let finish!: (response: Response) => void;
+  let titleSignal!: AbortSignal;
+  let reads = 0;
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST")
+      return Response.json({ status: "ANSWERED", answer: "Reply", citations: [], message_seq: 2 });
+    if (String(input).includes("/c1")) {
+      reads++;
+      if (reads === 2) {
+        titleSignal = init?.signal as AbortSignal;
+        return new Promise<Response>(resolve => { finish = resolve; });
+      }
+      return Response.json({
+        title: reads === 3 ? "Saved title" : defaultTitle,
+        messages: [], next_after_seq: null,
+      });
+    }
+    return Response.json({ conversations: [{ id: "c1", title: defaultTitle }], next_cursor: null });
+  });
+  const view = await openDefaultThread(fetcher);
+  await act(async () => sendQuestion());
+  expect(titleSignal.aborted).toBe(false);
+  view.rerender(<AgentChat token="token" visible={false} />);
+  expect(titleSignal.aborted).toBe(true);
+  view.rerender(<AgentChat token="token" visible />);
+  await screen.findByRole("heading", { name: "Saved title" });
+  await act(async () => finish(Response.json({ title: "Stale title", messages: [], next_after_seq: null })));
+  expect(screen.queryByText("Stale title")).toBeNull();
+  expect(screen.getByText("Reply")).toBeTruthy();
+});
+
+it("ends a hung first-turn refresh at the deadline and never starts another window for a replay", async () => {
+  let titleSignal!: AbortSignal;
+  let polls = 0;
+  let sends = 0;
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      sends++;
+      return Response.json({
+        status: "ANSWERED", answer: "Reply", citations: [], message_seq: sends < 3 ? 2 : 4,
+      });
+    }
+    if (String(input).includes("after_seq")) {
+      polls++;
+      titleSignal = init?.signal as AbortSignal;
+      return new Promise<Response>(() => {});
+    }
+    if (String(input).endsWith("/c1")) return Response.json({ messages: [], next_after_seq: null });
+    return Response.json({ conversations: [{ id: "c1", title: defaultTitle }], next_cursor: null });
+  });
+  await openDefaultThread(fetcher);
+  vi.useFakeTimers();
+  await act(async () => sendQuestion());
+  expect(polls).toBe(1);
+  await act(async () => vi.advanceTimersByTimeAsync(135000));
+  expect(titleSignal.aborted).toBe(true);
+  await act(async () => sendQuestion("Replay"));
+  await act(async () => sendQuestion("Later"));
+  await act(async () => vi.advanceTimersByTimeAsync(150000));
+  expect(polls).toBe(1);
+  expect(screen.getByRole("heading", { name: defaultTitle })).toBeTruthy();
+  expect(screen.getAllByText("Reply")).toHaveLength(2);
+});
+
+it("discards a switched thread's title response and stops on denial or deletion", async () => {
+  let stale!: (response: Response) => void;
+  let signal!: AbortSignal;
+  let polls = 0;
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (init?.method === "DELETE") return new Response(null, { status: 204 });
+    if (init?.method === "POST") {
+      return Response.json({ status: "ANSWERED", answer: "Reply", citations: [], message_seq: 2 });
+    }
+    if (url.includes("after_seq")) {
+      polls++;
+      if (polls === 1) {
+        signal = init?.signal as AbortSignal;
+        return new Promise<Response>(resolve => { stale = resolve; });
+      }
+      return new Response(null, { status: 403 });
+    }
+    if (url.endsWith("/c1") || url.endsWith("/c2"))
+      return Response.json({
+        messages: url.endsWith("/c1") && polls
+          ? [{ id: "a", seq: 2, role: "assistant", content: "Reply" }] : [],
+        next_after_seq: null,
+      });
+    return Response.json({
+      conversations: [{ id: "c1", title: defaultTitle }, { id: "c2", title: "Second chat" }],
+      next_cursor: null,
+    });
+  });
+  await openDefaultThread(fetcher);
+  vi.useFakeTimers();
+  await act(async () => sendQuestion());
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Second chat" })));
+  expect(signal.aborted).toBe(true);
+  await act(async () => stale(Response.json({ title: "Stale title", messages: [], next_after_seq: null })));
+  expect(screen.getByRole("heading", { name: "Second chat" })).toBeTruthy();
+  expect(screen.queryByText("Stale title")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: defaultTitle })));
+  expect(polls).toBe(2);
+  await act(async () => vi.advanceTimersByTimeAsync(2000));
+  expect(polls).toBe(2);
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Xoá cuộc trò chuyện" })));
+  await act(async () => vi.advanceTimersByTimeAsync(150000));
+  expect(polls).toBe(2);
+  expect(screen.queryByRole("button", { name: defaultTitle })).toBeNull();
 });

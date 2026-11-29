@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 DX-OS Open-Core Contributors
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { dateTimeFormat } from "../../core/labels";
 import {
   AgentClient,
+  AgentError,
   Citation,
   Conversation,
   errorMessage,
@@ -43,9 +44,17 @@ function emptyResultMessage(result: Result, incomplete: boolean) {
   return "Chưa có câu trả lời được tạo.";
 }
 
+const defaultTitle = "Cuộc trò chuyện riêng";
+const defaultTitleEnglish = "Private conversation";
+const titleRefreshInterval = 2_000;
+const titleRefreshLimit = 135_000;
+
+function isDefaultTitle(title: string | undefined) {
+  return title === defaultTitle || title === defaultTitleEnglish;
+}
+
 function conversationTitle(title: string) {
-  // Rows created before the title change still carry the English default.
-  return title === "Private conversation" ? "Cuộc trò chuyện riêng" : title;
+  return isDefaultTitle(title) ? defaultTitle : title;
 }
 
 const historyDate = new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium" });
@@ -75,6 +84,7 @@ export function AgentChat({
 }) {
   const client = useMemo(() => new AgentClient(token), [token]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [titleWindows, setTitleWindows] = useState<Record<string, number>>({});
   const [cursor, setCursor] = useState<string | null>(null);
   const [selected, setSelected] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
@@ -104,6 +114,62 @@ export function AgentChat({
     pendingTurns ?? {},
   );
   const previewRequest = useRef(0);
+  const activeConversation = conversations.find((conversation) => conversation.id === selected);
+  const pendingTitleUntil = isDefaultTitle(activeConversation?.title) ? titleWindows[selected] : undefined;
+  const wasVisible = useRef(visible);
+  const latestSeq = useRef(0);
+
+  const updateTitle = useCallback((id: string, title: string | undefined) => {
+    if (!title || isDefaultTitle(title)) return;
+    setConversations((current) => current.map((conversation) =>
+      conversation.id === id && conversation.title !== title ? { ...conversation, title } : conversation
+    ));
+  }, []);
+
+  useLayoutEffect(() => {
+    latestSeq.current = messages.reduce((latest, message) => Math.max(latest, message.seq), 0);
+  }, [messages]);
+
+  useLayoutEffect(() => {
+    const reopening = visible && !wasVisible.current;
+    wasVisible.current = visible;
+    if (!visible || !selected || !transcriptReady) return;
+    const deadline = pendingTitleUntil && pendingTitleUntil > Date.now() ? pendingTitleUntil : 0;
+    if (!deadline && !reopening) return;
+
+    const thread = scope.current.signal;
+    const controller = new AbortController();
+    let next: ReturnType<typeof setTimeout> | undefined;
+    const expires = setTimeout(() => controller.abort(), deadline ? deadline - Date.now() : 10_000);
+    const active = () => !thread.aborted && !controller.signal.aborted
+      && (!deadline || Date.now() < deadline);
+    async function readTitle() {
+      try {
+        const { title } = await client.transcript(selected, controller.signal, latestSeq.current);
+        if (!active()) return;
+        if (title && !isDefaultTitle(title)) {
+          updateTitle(selected, title);
+          return;
+        }
+      } catch (error) {
+        if (!active()) return;
+        if (error instanceof AgentError && [401, 403, 404].includes(error.status)) {
+          if (deadline) setTitleWindows((current) => ({ ...current, [selected]: 0 }));
+          return;
+        }
+      }
+      if (active() && Date.now() + titleRefreshInterval < deadline) {
+        next = setTimeout(() => void readTitle(), titleRefreshInterval);
+      }
+    }
+
+    void readTitle();
+    return () => {
+      controller.abort();
+      clearTimeout(expires);
+      clearTimeout(next);
+    };
+  }, [client, pendingTitleUntil, selected, transcriptReady, updateTitle, visible]);
   function scrollLatest() {
     followLatest.current = true;
     setShowLatest(false);
@@ -134,6 +200,7 @@ export function AgentChat({
     const controller = new AbortController();
     scope.current = controller;
     setConversations([]);
+    setTitleWindows({});
     setListReady(false);
     setSelected("");
     setListLoading(true);
@@ -182,6 +249,7 @@ export function AgentChat({
       .transcript(id, controller.signal)
       .then((r) => {
         if (!controller.signal.aborted) {
+          updateTitle(id, r.title);
           setMessages(r.messages);
           setAfter(r.next_after_seq);
           setTranscriptReady(true);
@@ -236,6 +304,12 @@ export function AgentChat({
             "Lượt hỏi này đang chờ. Hãy gửi lại đúng câu hỏi để kiểm tra kết quả.",
           );
           return;
+        }
+        if (result.message_seq === 2 && result.reason !== "AUTHORIZATION_CHANGED"
+          && !messages.some((message) => message.seq === 2)
+          && isDefaultTitle(activeConversation?.title)) {
+          setTitleWindows((current) => selected in current
+            ? current : { ...current, [selected]: Date.now() + titleRefreshLimit });
         }
         setMessages((messages) =>
           mergeMessages(messages, [
@@ -306,6 +380,7 @@ export function AgentChat({
       if (!signal.aborted) {
         setConversations((current) => current.filter((conversation) => conversation.id !== selected));
         delete pendingByConversation.current[selected];
+        setTitleWindows(({ [selected]: _deleted, ...current }) => current);
         setPending(null);
         setQuestion("");
         setPreviewError("");
@@ -320,7 +395,6 @@ export function AgentChat({
     });
   }
 
-  const activeConversation = conversations.find((conversation) => conversation.id === selected);
   return (
     <section className="agent-chat">
       <header className="agent-chat-header">
@@ -416,6 +490,7 @@ export function AgentChat({
                   <button type="button" disabled={busy} onClick={() => void run(async (signal) => {
                     const page = await client.transcript(selected, signal, after);
                     if (!signal.aborted) {
+                      updateTitle(selected, page.title);
                       setMessages((current) => mergeMessages(current, page.messages));
                       setAfter(page.next_after_seq);
                     }
