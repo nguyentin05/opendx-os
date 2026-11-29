@@ -168,10 +168,11 @@ nothing else:
 | `APP_HOST` | `/` (prefix) | `workspace-ui:8080` |
 | `AUTH_HOST` | `/` (prefix) | `keycloak:8085` |
 
-On `AUTH_HOST`, `/admin` and `/realms/master` must not be reachable: they are
-the Keycloak administration console and master realm. The EKS overlay answers
+On `AUTH_HOST`, `/admin`, `/realms/master` and the start page `/` (exact) must
+not be reachable: they are the Keycloak administration console, the master
+realm, and a redirect to the console. The EKS overlay answers
 404 with an ALB fixed response. Neither a plain Ingress nor Gateway API's
-standard routes have a fixed response, so the other overlays send both paths to
+standard routes have a fixed response, so the other overlays send these paths to
 `not-found`, a Service that selects no pod; the load balancer answers 502 or 503
 (Gateway API specifies 503) and Keycloak is never reached. Use that, or
 your controller's equivalent rule. `tests/test_deploy.py` checks every overlay
