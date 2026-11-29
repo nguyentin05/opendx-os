@@ -17,7 +17,7 @@ from dxos_ai.agent.graph import Turn, run_agent
 from dxos_ai.agent.memory import Context, build_context, pack_sources, unpack_sources, usable
 from dxos_ai.knowledge.retrieval import resolve_citation
 from dxos_ai.models.gateway import ModelError
-from dxos_ai.models.registry import Input
+from dxos_ai.models.registry import Input, model_lock
 from dxos_ai.security.identity import Actor, SessionDep, holds_role, subject
 
 router = APIRouter(prefix="/api/cap/ai/conversations")
@@ -162,8 +162,24 @@ def save_summary(
         SELECT id FROM cap_ai.conversations WHERE id=:id AND owner_id=:actor
           AND deleted_at IS NULL AND summarized_through_seq=:expected FOR UPDATE
     """), args)
-    if locked is None or not holds_role(session, actor, lock=True):
+    if locked is None:
         return False
+    if update.sources:
+        model_lock(session, shared=True)
+        session.execute(text("""
+            SELECT pg_advisory_xact_lock_shared(hashtext('dxos.operator.publication'))
+        """))
+    if not holds_role(session, actor, lock=True):
+        return False
+    if update.sources:
+        session.execute(text("SELECT cap_ai.lock_summary_reader_roles(:actor)"), args)
+        # Ingestion locks the document before changing its active version or chunks.
+        session.execute(text("""
+            SELECT id FROM cap_ai.documents WHERE id=ANY(:ids) ORDER BY id FOR SHARE
+        """), {"ids": list({source.document_id for source in update.sources})})
+        session.execute(text("""
+            SELECT id FROM cap_ai.document_versions WHERE id=ANY(:ids) ORDER BY id FOR SHARE
+        """), {"ids": list({source.version_id for source in update.sources})})
     return session.scalar(text("""
         UPDATE cap_ai.conversations SET summary=:summary,summary_sources=CAST(:sources AS jsonb),
             summarized_through_seq=:through

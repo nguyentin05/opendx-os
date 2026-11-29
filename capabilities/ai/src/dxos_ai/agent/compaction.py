@@ -68,9 +68,9 @@ def compact(
     except UnicodeEncodeError:
         return None
     output_tokens = result.output_tokens
-    if output_tokens is None:
-        output_tokens = estimate_tokens(summary, budget)
-    if not 0 < output_tokens <= budget.output_tokens:
+    if estimate_tokens(result.text, budget) > budget.output_tokens or (
+        output_tokens is not None and not 0 < output_tokens <= budget.output_tokens
+    ):
         return None
     old_tokens, old_chars = measure_payload(memory_messages(snapshot.summary, prefix), None, budget)
     new_tokens, new_chars = measure_payload(memory_messages(summary, ()), None, budget)

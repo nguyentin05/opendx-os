@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from test_agent import CONVERSATIONS, create
 from test_agent import llm as llm
@@ -22,7 +23,7 @@ from dxos_ai.agent.memory import build_context, load_memory, pack_sources
 from dxos_ai.database import engine
 from dxos_ai.models import gateway
 from dxos_ai.models.gateway import ChatResult, ModelError, ProviderResult
-from dxos_ai.models.registry import ModelPurpose
+from dxos_ai.models.registry import ModelPurpose, SlotInput, select_model
 from dxos_ai.security.identity import Actor
 from dxos_ai.security.processing import SourceRef
 
@@ -257,21 +258,74 @@ def test_save_checks_current_state_after_snapshot(admin_db, actors, history, sou
         assert saved == ("Initial durable summary", 4 if change == "cursor" else 2)
 
 
-@pytest.mark.parametrize("result", [
-    provider_result("   "),
-    provider_result("Too long " * 2000),
-    provider_result("Concise", [{"id": "generated-call"}]),
-    provider_result(
-        question(2) + answer(2) + "Longer than the old memory. " * 20, output_tokens=200,
+@pytest.mark.parametrize("change", ["role", "embedding"])
+def test_checkpoint_serializes_concurrent_source_revocation(
+    admin_db, actors, history, sources, change,
+):
+    actor, conversation, active = history
+    (source, _, _), reader = sources
+    with admin_db.begin() as db:
+        set_pair_sources(db, conversation, 2, pack_sources((source,)))
+    admin = actors["admin"]
+
+    def revoke():
+        if change == "role":
+            with Session(admin_db) as session, session.begin():
+                session.execute(text("SET LOCAL lock_timeout = '150ms'"))
+                session.execute(text("SET LOCAL SESSION AUTHORIZATION dxos_authz"))
+                assert session.scalar(text("""
+                    SELECT core.revoke_role(:admin,:role,:actor,:reader)
+                """), {
+                    "admin": admin.user_id, "role": admin.role,
+                    "actor": actor.user_id, "reader": reader,
+                })
+        else:
+            with Session(engine()) as session:
+                session.execute(text("SET LOCAL lock_timeout = '150ms'"))
+                assert select_model(
+                    ModelPurpose.EMBEDDING, SlotInput(revision=None), admin, session,
+                ).status_code == 204
+
+    with Session(engine()) as checkpoint, checkpoint.begin():
+        assert save_summary(checkpoint, actor, conversation, active, SummaryUpdate(
+            "Compact checkpoint", (source,), 0, 2,
+        ))
+        with pytest.raises(OperationalError, match="lock timeout"):
+            revoke()
+    revoke()
+
+    with Session(engine()) as checkpoint, checkpoint.begin():
+        assert not save_summary(checkpoint, actor, conversation, active, SummaryUpdate(
+            "Stale checkpoint", (source,), 2, 4,
+        ))
+        snapshot = load_memory(checkpoint, actor, conversation, active)
+        assert snapshot.summary == ""
+        assert snapshot.summarized_through_seq == 2
+
+
+@pytest.mark.parametrize(("result", "short_history"), [
+    pytest.param(provider_result("   "), False, id="empty"),
+    pytest.param(provider_result("Too long " * 2000), False, id="long"),
+    pytest.param(provider_result("Concise", [{"id": "generated-call"}]), False, id="tool"),
+    pytest.param(
+        provider_result("Longer than the old memory. " * 20), True, id="nonreducing",
     ),
-    provider_result("Concise", output_tokens=10000),
+    pytest.param(provider_result("Concise", output_tokens=10000), False, id="reported-over-cap"),
+    pytest.param(
+        provider_result("Underreported " * 100, output_tokens=3), False, id="underreported",
+    ),
 ])
 def test_compact_rejects_invalid_or_nonreducing_output(
-    admin_db, history, monkeypatch, result,
+    admin_db, history, monkeypatch, result, short_history,
 ):
     actor, conversation, active = history
     with admin_db.begin() as db:
         set_summary(db, conversation)
+        if short_history:
+            db.execute(text("""
+                UPDATE cap_ai.messages SET content='Short'
+                WHERE conversation_id=:id AND seq IN (3,4)
+            """), {"id": conversation})
     with Session(engine()) as session:
         snapshot = load_memory(session, actor, conversation, active)
         capabilities = load_capabilities(session, actor)
