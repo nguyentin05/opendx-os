@@ -106,13 +106,19 @@ def test_thresholds(monkeypatch):
     assert target == Budget(50, 100, budget.model_revision, budget.model_name)
 
 
-def test_metadata_clamps_input(monkeypatch, model):
+@pytest.mark.parametrize("endpoint", [
+    "https://api.openai.com/v1",
+    "https://api.openai.com:443/v1",
+    "https://API.OPENAI.COM/v1",
+])
+def test_metadata_clamps_input(monkeypatch, model, endpoint):
     monkeypatch.setattr(context, "_model_catalog", lambda: {
         "gpt-4": {
             "mode": "chat", "litellm_provider": "openai",
             "max_input_tokens": 8192, "max_tokens": 4096,
         },
     })
+    model = model.model_copy(update={"endpoint": endpoint})
     budget = budget_for(model, 16384)
     assert 4096 - 1024 < budget.input_tokens < 8192 - 1024
     assert budget.input_chars == model.input_chars
@@ -129,6 +135,8 @@ def test_metadata_clamps_input(monkeypatch, model):
 @pytest.mark.parametrize("changes", [
     {"name": "gpt-4-unlisted-suffix"},
     {"endpoint": "https://relay.test/v1"},
+    {"endpoint": "https://api.openai.com:444/v1"},
+    {"endpoint": "https://api.openai.com/relay/v1"},
     {"execution": "LOCAL"},
 ])
 def test_unknown_metadata_uses_global(monkeypatch, model, changes):

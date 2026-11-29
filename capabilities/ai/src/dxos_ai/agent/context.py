@@ -5,6 +5,7 @@ import json
 import os
 from dataclasses import dataclass, field, replace
 from functools import cache
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from tiktoken import encoding_name_for_model
@@ -35,13 +36,25 @@ def _model_catalog() -> dict:
     return get_bundled_model_cost_map()
 
 
+def _direct_openai_endpoint(endpoint: str) -> bool:
+    try:
+        url = urlsplit(endpoint)
+        return (
+            url.scheme == "https" and url.hostname == "api.openai.com"
+            and url.port in (None, 443) and url.path == "/v1"
+            and url.username is None and url.password is None and not (url.query or url.fragment)
+        )
+    except ValueError:
+        return False
+
+
 def budget_for(model: ModelBinding, working_context_limit: int) -> Budget:
     limit = working_context_limit
     encoding = None
     # An OpenAI-compatible endpoint can serve a different model under the same name.
     if (
         model.execution == "HOSTED" and model.protocol == "openai"
-        and model.endpoint == "https://api.openai.com/v1"
+        and _direct_openai_endpoint(model.endpoint)
     ):
         row = _model_catalog().get(model.name, {})
         if row.get("litellm_provider") == "openai" and row.get("mode") == "chat":
