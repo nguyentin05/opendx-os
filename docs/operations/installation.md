@@ -46,6 +46,11 @@ The Compose files:
    tar -xzf dist/dxos-open-core-0.3.0.tar.gz -C /tmp
    /tmp/dxos-open-core-0.3.0/scripts/install.sh /opt/opendx-os
    ```
+   To test the archive, run `/tmp/dxos-open-core-0.3.0/scripts/test-installation.sh`
+   from the extracted archive. It packs and installs the source tree again in a
+   temporary directory, so it needs Go and the archive's `tests/`, which
+   `install.sh` does not copy: in the installed directory it stops with
+   `NOT_RUN`.
 
 3. Configure environment variables and start services:
    ```bash
