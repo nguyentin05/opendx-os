@@ -44,9 +44,11 @@ without an alias or replacement allowlist. Values left in an older
 installation have no effect. The model master key, credential encryption
 and data-class processing policy stay separate from destination selection:
 registration authorizes choosing a destination, not sending QUERY,
-PERSONAL or APPLICATION data. Hosted processing still requires an explicit
-allow for the bound revision, purpose and data class; an applicable deny
-wins. The synthetic probe remains admin-only and contains no tenant
+PERSONAL or APPLICATION data. [ADR 0014](0014-global-model-processing-policy.md)
+replaces the per-revision, per-purpose processing approval with two
+installation-wide hosted knowledge switches; binding a hosted model remains
+the destination decision, and a disabled knowledge class still blocks that
+source. The synthetic probe remains admin-only and contains no tenant
 material.
 
 A trusted Platform Admin can direct traffic to an internal endpoint that is

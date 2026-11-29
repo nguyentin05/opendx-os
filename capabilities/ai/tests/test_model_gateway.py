@@ -4,19 +4,22 @@
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from cryptography.fernet import Fernet
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+from test_knowledge_access import seed_app
+from test_retrieval import active_chunk
 
 from dxos_ai.config import settings
 from dxos_ai.database import engine
 from dxos_ai.models import gateway
 from dxos_ai.models.gateway import ChatResult, ModelError, ModelGateway, ProviderResult
 from dxos_ai.models.registry import ModelPurpose, binding
-from dxos_ai.security.processing import ProcessingContext, processing_allowed
+from dxos_ai.security.identity import Actor
+from dxos_ai.security.processing import ProcessingContext, SourceRef, processing_allowed
 
 PREFIX = "/api/cap/ai/admin"
 HOSTED = "https://models.test.invalid/v1"
@@ -26,9 +29,21 @@ HOSTED = "https://models.test.invalid/v1"
 def registry(admin_db, monkeypatch):
     with admin_db.begin() as db:
         db.execute(text("UPDATE cap_ai.model_slots SET revision=NULL"))
-        db.execute(text("DELETE FROM cap_ai.processing_policies"))
+        db.execute(text("""
+            INSERT INTO cap_ai.processing_settings(singleton)
+            VALUES (true) ON CONFLICT (singleton) DO UPDATE
+            SET allow_hosted_personal=false, allow_hosted_application=false
+        """))
     monkeypatch.setenv("AI_MODEL_MASTER_KEY", Fernet.generate_key().decode())
     settings.cache_clear()
+
+
+def flags(admin_db, personal=False, application=False):
+    with admin_db.begin() as db:
+        db.execute(text("""
+            UPDATE cap_ai.processing_settings
+            SET allow_hosted_personal=:personal, allow_hosted_application=:application
+        """), {"personal": personal, "application": application})
 
 
 def register(client, auth, purpose, *, endpoint=HOSTED, execution="HOSTED", key=None):
@@ -55,11 +70,8 @@ def register(client, auth, purpose, *, endpoint=HOSTED, execution="HOSTED", key=
     return provider, revision
 
 
-def policy(client, auth, purpose, revision, data_class="QUERY", decision="ALLOW"):
-    result = client.put(f"{PREFIX}/policy", headers=auth, json={
-        "revision": revision, "data_class": data_class, "purpose": purpose, "decision": decision,
-    })
-    assert result.status_code == 200, result.text
+def context(actor):
+    return ProcessingContext(actor, str(uuid4()))
 
 
 def provider_payload(name, endpoint, execution="HOSTED"):
@@ -206,34 +218,40 @@ def test_admin_only_and_write_only_secret(client, admin_db, actors):
 
 
 @pytest.mark.parametrize("purpose", list(ModelPurpose))
-def test_policy_denies_before_dispatch(client, actors, monkeypatch, purpose):
-    register(client, client.actor_headers(actors["admin"]), purpose)
+def test_local_purpose_allowed_without_flags(client, actors, monkeypatch, purpose):
+    register(client, client.actor_headers(actors["admin"]), purpose, execution="LOCAL")
     calls = []
-    monkeypatch.setattr(gateway, "invoke", lambda *args: calls.append(args))
-    context = ProcessingContext(actors["user"], str(uuid4()))
-    with pytest.raises(ModelError, match="MODEL_PROCESSING_DENIED"):
-        ModelGateway().call(purpose, {}, context)
-    assert not calls
+
+    def confirmed_local(model, payload, before_send):
+        before_send()
+        calls.append(model.revision)
+        if model.purpose == ModelPurpose.EMBEDDING:
+            return ProviderResult(gateway.EmbeddingResult(model.revision, 2, [[0.0, 1.0]]), 1, 1)
+        if model.purpose == ModelPurpose.RERANKER:
+            return ProviderResult([0])
+        return ProviderResult(ChatResult("hello", [], 1, 1), 1, 1)
+
+    monkeypatch.setattr(gateway, "invoke", confirmed_local)
+    if purpose == ModelPurpose.EMBEDDING:
+        ModelGateway().embed(["text"], context(actors["user"]))
+    else:
+        ModelGateway().call(purpose, {}, context(actors["user"]))
+    assert calls
 
 
-def test_destination_change_requires_review(client, actors, monkeypatch):
+def test_destination_change_serves_new_binding_without_policy(client, actors, monkeypatch):
     auth = client.actor_headers(actors["admin"])
     _, first = register(client, auth, ModelPurpose.LLM)
-    policy(client, auth, ModelPurpose.LLM, first)
-    endpoint = "https://alternate.test.invalid/v1"
-    register(client, auth, ModelPurpose.LLM, endpoint=endpoint)
-    calls = []
-    monkeypatch.setattr(gateway, "invoke", lambda *args: calls.append(args))
-    with pytest.raises(ModelError, match="MODEL_PROCESSING_DENIED"):
-        ModelGateway().generate([], ProcessingContext(actors["user"], str(uuid4())))
-    assert not calls
+    _, second = register(client, auth, ModelPurpose.LLM)
+    assert first != second
+    monkeypatch.setattr(gateway, "invoke", confirmed)
+    assert ModelGateway().generate([], context(actors["user"])).text == "hello"
 
 
-def test_mixed_source_restrictions(client, actors):
+def test_mixed_source_restrictions(client, admin_db, actors):
     auth = client.actor_headers(actors["admin"])
-    _, revision = register(client, auth, ModelPurpose.LLM)
-    policy(client, auth, ModelPurpose.LLM, revision)
-    policy(client, auth, ModelPurpose.LLM, revision, "APPLICATION")
+    register(client, auth, ModelPurpose.LLM)
+    flags(admin_db, personal=False, application=True)
     with Session(engine()) as session:
         model = binding(session, ModelPurpose.LLM)
         classes = {("QUERY", None), ("APPLICATION", "library")}
@@ -241,10 +259,104 @@ def test_mixed_source_restrictions(client, actors):
         assert not processing_allowed(session, model, classes | {("PERSONAL", None)})
 
 
+@pytest.mark.parametrize("purpose", list(ModelPurpose))
+def test_local_admits_every_known_class(client, admin_db, actors, purpose):
+    auth = client.actor_headers(actors["admin"])
+    register(client, auth, purpose, execution="LOCAL")
+    flags(admin_db, personal=False, application=False)
+    with Session(engine()) as session:
+        model = binding(session, purpose)
+        for classes in (
+            {("QUERY", None)}, {("PERSONAL", None)}, {("APPLICATION", "library")},
+            {("QUERY", None), ("PERSONAL", None), ("APPLICATION", "library")},
+        ):
+            assert processing_allowed(session, model, classes)
+
+
+@pytest.mark.parametrize("purpose", list(ModelPurpose))
+def test_hosted_query_only_admitted_with_flags_off(client, admin_db, actors, purpose):
+    auth = client.actor_headers(actors["admin"])
+    register(client, auth, purpose)
+    flags(admin_db, personal=False, application=False)
+    with Session(engine()) as session:
+        model = binding(session, purpose)
+        assert processing_allowed(session, model, {("QUERY", None)})
+
+
+@pytest.mark.parametrize("purpose", list(ModelPurpose))
+def test_hosted_classes_require_their_own_flag(client, admin_db, actors, purpose):
+    auth = client.actor_headers(actors["admin"])
+    register(client, auth, purpose)
+    with Session(engine()) as session:
+        model = binding(session, purpose)
+        flags(admin_db, personal=False, application=False)
+        assert not processing_allowed(session, model, {("PERSONAL", None)})
+        assert not processing_allowed(session, model, {("APPLICATION", "library")})
+        flags(admin_db, personal=True, application=False)
+        assert processing_allowed(session, model, {("PERSONAL", None)})
+        assert not processing_allowed(session, model, {("APPLICATION", "library")})
+        flags(admin_db, personal=False, application=True)
+        assert not processing_allowed(session, model, {("PERSONAL", None)})
+        assert processing_allowed(session, model, {("APPLICATION", "library")})
+        mixed = {("QUERY", None), ("PERSONAL", None), ("APPLICATION", "library")}
+        flags(admin_db, personal=True, application=False)
+        assert not processing_allowed(session, model, mixed)
+        flags(admin_db, personal=True, application=True)
+        assert processing_allowed(session, model, mixed)
+
+
+def test_empty_or_unknown_classes_denied(client, admin_db, actors):
+    auth = client.actor_headers(actors["admin"])
+    register(client, auth, ModelPurpose.LLM)
+    flags(admin_db, personal=True, application=True)
+    with Session(engine()) as session:
+        model = binding(session, ModelPurpose.LLM)
+        assert not processing_allowed(session, model, set())
+        assert not processing_allowed(session, model, {("SECRET", None)})
+
+
+def test_missing_singleton_denies_hosted_knowledge(client, admin_db, actors):
+    auth = client.actor_headers(actors["admin"])
+    register(client, auth, ModelPurpose.LLM)
+    with admin_db.begin() as db:
+        db.execute(text("DELETE FROM cap_ai.processing_settings"))
+    with Session(engine()) as session:
+        model = binding(session, ModelPurpose.LLM)
+        assert not processing_allowed(session, model, {("PERSONAL", None)})
+        assert not processing_allowed(session, model, {("APPLICATION", "library")})
+        assert processing_allowed(session, model, {("QUERY", None)})
+
+
+def test_enabled_flags_do_not_bypass_authority(client, admin_db, actors, monkeypatch):
+    auth = client.actor_headers(actors["admin"])
+    register(client, auth, ModelPurpose.LLM)
+    flags(admin_db, personal=True, application=True)
+    calls = []
+    monkeypatch.setattr(gateway, "invoke", lambda *args: calls.append(args))
+    revoked = Actor(actors["user"].user_id, actors["user"].role, actors["user"].expires_at)
+    with admin_db.begin() as db:
+        db.execute(text("""
+            DELETE FROM core.user_roles WHERE user_id=:actor AND role_name=:role
+        """), {"actor": revoked.user_id, "role": revoked.role})
+    with pytest.raises(ModelError, match="MODEL_PROCESSING_DENIED"):
+        ModelGateway().generate([], context(revoked))
+    assert not calls
+
+
+def test_source_provenance_blocks_hosted_personal(client, admin_db, actors):
+    auth = client.actor_headers(actors["admin"])
+    register(client, auth, ModelPurpose.LLM)
+    flags(admin_db, personal=False, application=True)
+    with Session(engine()) as session:
+        model = binding(session, ModelPurpose.LLM)
+        personal = {("QUERY", None), ("PERSONAL", None)}
+        assert not processing_allowed(session, model, personal)
+        assert processing_allowed(session, model, {("QUERY", None), ("APPLICATION", "a")})
+
+
 def test_uncertain_call_not_resent(client, actors, monkeypatch):
     auth = client.actor_headers(actors["admin"])
-    _, revision = register(client, auth, ModelPurpose.LLM)
-    policy(client, auth, ModelPurpose.LLM, revision)
+    register(client, auth, ModelPurpose.LLM)
     calls = []
 
     def ambiguous(model, payload, before_send):
@@ -253,10 +365,10 @@ def test_uncertain_call_not_resent(client, actors, monkeypatch):
         raise TimeoutError
 
     monkeypatch.setattr(gateway, "invoke", ambiguous)
-    context = ProcessingContext(actors["user"], str(uuid4()))
+    ctx = context(actors["user"])
     for _ in range(2):
         with pytest.raises(ModelError, match="MODEL_CALL_UNCERTAIN"):
-            ModelGateway().generate([], context)
+            ModelGateway().generate([], ctx)
     assert len(calls) == 1
 
 
@@ -270,9 +382,8 @@ def test_slot_switch_and_missing_slot(client, actors, monkeypatch):
     with pytest.raises(ModelError, match="MODEL_UNAVAILABLE"):
         models.generate([], context())
     _, first = register(client, auth, ModelPurpose.LLM)
-    policy(client, auth, ModelPurpose.LLM, first)
+    assert first
     _, second = register(client, auth, ModelPurpose.LLM)
-    policy(client, auth, ModelPurpose.LLM, second)
 
     def confirmed(model, payload, before_send):
         before_send()
@@ -328,16 +439,12 @@ def test_new_provider_probe_then_bind_without_restart(client, actors, monkeypatc
 
     bind(client, auth, ModelPurpose.LLM, revision)
     context = ProcessingContext(actors["user"], str(uuid4()))
-    with pytest.raises(ModelError, match="MODEL_PROCESSING_DENIED"):
-        ModelGateway().generate([], context)
-    policy(client, auth, ModelPurpose.LLM, revision)
     assert ModelGateway().generate([], context).text == "hello"
 
 
-def test_new_provider_requires_new_revision_approval(client, actors, monkeypatch):
+def test_hosted_model_switch_serves_updated_binding(client, actors, monkeypatch):
     auth = client.actor_headers(actors["admin"])
     provider, first = register(client, auth, ModelPurpose.LLM)
-    policy(client, auth, ModelPurpose.LLM, first)
     monkeypatch.setattr(gateway, "invoke", confirmed)
 
     def context():
@@ -346,19 +453,13 @@ def test_new_provider_requires_new_revision_approval(client, actors, monkeypatch
     assert ModelGateway().generate([], context()).text == "hello"
     second = add_model(client, auth, provider, ModelPurpose.LLM)
     bind(client, auth, ModelPurpose.LLM, second)
-    with pytest.raises(ModelError, match="MODEL_PROCESSING_DENIED"):
-        ModelGateway().generate([], context())
-    policy(client, auth, ModelPurpose.LLM, second)
+    assert first != second
     assert ModelGateway().generate([], context()).text == "hello"
-    policy(client, auth, ModelPurpose.LLM, None, decision="DENY")
-    with pytest.raises(ModelError, match="MODEL_PROCESSING_DENIED"):
-        ModelGateway().generate([], context())
 
 
 def test_operation_is_not_replayed(client, actors, monkeypatch):
     auth = client.actor_headers(actors["admin"])
-    _, revision = register(client, auth, ModelPurpose.LLM)
-    policy(client, auth, ModelPurpose.LLM, revision)
+    register(client, auth, ModelPurpose.LLM)
     calls = []
 
     def confirmed_once(model, payload, before_send):
@@ -439,3 +540,61 @@ def test_four_slots_through_sdk(client, actors, caplog):
         finally:
             server.shutdown()
             thread.join(timeout=3)
+
+
+def test_source_provenance_blocks_hosted_personal_gateway(client, admin_db, actors, monkeypatch):
+    auth = client.actor_headers(actors["admin"])
+    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance")
+    register(client, auth, ModelPurpose.LLM)
+    flags(admin_db, personal=False, application=True)
+    calls = []
+    monkeypatch.setattr(gateway, "invoke", lambda *args: calls.append(args))
+    source = SourceRef(UUID(doc["document_id"]), UUID(doc["version_id"]))
+    with pytest.raises(ModelError, match="MODEL_PROCESSING_DENIED"):
+        ModelGateway().generate(
+            [], ProcessingContext(library.owner, str(uuid4()), sources=(source,)),
+        )
+    assert not calls
+
+
+def test_source_revocation_blocks_with_both_flags_true(client, admin_db, actors, monkeypatch):
+    auth = client.actor_headers(actors["admin"])
+    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance")
+    register(client, auth, ModelPurpose.LLM)
+    flags(admin_db, personal=True, application=True)
+    with admin_db.begin() as db:
+        db.execute(text("""
+            DELETE FROM core.user_roles WHERE user_id=:user AND role_name=:role
+        """), {"user": library.owner.user_id, "role": library.owner.role})
+    calls = []
+    monkeypatch.setattr(gateway, "invoke", lambda *args: calls.append(args))
+    source = SourceRef(UUID(doc["document_id"]), UUID(doc["version_id"]))
+    with pytest.raises(ModelError, match="MODEL_PROCESSING_DENIED"):
+        ModelGateway().generate(
+            [], ProcessingContext(library.owner, str(uuid4()), sources=(source,)),
+        )
+    assert not calls
+
+
+def test_final_send_fence_rechecks_flags(client, admin_db, actors, monkeypatch):
+    auth = client.actor_headers(actors["admin"])
+    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance")
+    register(client, auth, ModelPurpose.LLM)
+    flags(admin_db, personal=True, application=False)
+    source = SourceRef(UUID(doc["document_id"]), UUID(doc["version_id"]))
+    context = ProcessingContext(library.owner, str(uuid4()), sources=(source,))
+    calls = []
+
+    def revoke_between_admission_and_send(model, payload, before_send):
+        calls.append("invoked")
+        flags(admin_db, personal=False, application=False)
+        before_send()
+        raise TimeoutError("transport must not run after revocation")
+
+    monkeypatch.setattr(gateway, "invoke", revoke_between_admission_and_send)
+    with pytest.raises(ModelError, match="MODEL_PROCESSING_DENIED"):
+        ModelGateway().generate([], context)
+    assert calls == ["invoked"]

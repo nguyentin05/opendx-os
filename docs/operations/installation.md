@@ -245,8 +245,9 @@ Keep the original installation and recovery backup available during cutover.
    `cap_ai` schema and its `cap-ai` ledger entries after taking a verified backup.
    No startup or installation command removes them.
 4. Republish application packages and register private originals again under
-   their current owners. Reissue document grants and review every hosted policy
-   for the new model revision. Old AI UUIDs, citations and conversations stop
+   their current owners. Reissue document grants and, if hosted prompts may be
+   sent, deliberately enable the required hosted knowledge switches for the
+   bound hosted models. Old AI UUIDs, citations and conversations stop
    resolving. Originals protected by Core stay in their existing storage.
 5. Check health, ingestion, current role access, and model admission before
    routing user traffic to the target.

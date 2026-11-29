@@ -229,8 +229,8 @@ through a provider immediately or clear a single slot to disable its purpose.
 | RERANKER | Optional candidate reranking | Cohere v1 or Infinity rerank |
 
 Register each embedding model with its actual output dimension. Uploads
-and app installations can complete before an embedding model is bound or
-approved. Their jobs wait for the required model and processing policy.
+and app installations can complete before an embedding model is bound. Their
+jobs wait for the required model and an enabled hosted knowledge class.
 After a switch, incompatible documents temporarily disappear from search.
 The dispatcher re-embeds saved chunks and each document returns to search
 as soon as its index is complete. Platform Admin can retry failed app
@@ -249,12 +249,22 @@ each operation, verifies HTTPS host identity and rejects redirects, metadata
 services, non-unicast addresses and mixed DNS answers. Replacing a
 destination means registering a new provider and model revision.
 
-Hosted processing starts denied. Approve the applicable data class and
-exact model revision for each purpose. Query approval applies to prompts,
-Personal approval to private knowledge, and Application approval to
-package knowledge. An Application policy can apply globally or to a named
-app. An applicable deny takes precedence. Every class in mixed context
-must be approved before the gateway sends it.
+Hosted processing needs no per-query, per-app or per-revision approval.
+Binding a hosted model in a slot is the decision to send prompts to that
+destination. Two installation-wide switches control hosted knowledge:
+`Tri thức cá nhân` (`allow_hosted_personal`) and `Tri thức ứng dụng`
+(`allow_hosted_application`). Both start disabled. QUERY prompts need no
+switch once a hosted model is bound. In mixed context every represented
+class must be enabled, and a disabled class blocks the whole payload. Each
+setting applies to all four purposes and every app and model revision, so a
+new hosted revision or provider needs no recreated approval. Local models
+need no processing setting. See
+[ADR 0014](../../adr/0014-global-model-processing-policy.md).
+
+An active hosted embedding model with a disabled class shows a warning in
+AI Management; denied indexing waits with `MODEL_PROCESSING_DENIED` and
+resumes when the class is enabled. Disabling a class never deletes indexed
+documents, vectors or history.
 
 ## Slow providers
 

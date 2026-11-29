@@ -34,6 +34,13 @@ Installation endpoint allowlists and exact revision approvals constrain
 hosted processing. Explicit denial takes precedence over approval. Document
 READ and permission to send data to a model are separate decisions.
 
+[ADR 0014](0014-global-model-processing-policy.md) replaces the exact
+revision and per-purpose processing approvals with two installation-wide
+hosted knowledge switches (and removes the endpoint allowlist, as
+[ADR 0012](0012-dynamic-provider-management.md) already records). The runtime
+topology, parser risk, credential encryption and operation-ledger decisions
+below stand.
+
 The operation boundary in ADR 0010 remains. A durable operation key
 records that a request may have been sent before network egress. A repeated
 or uncertain key never dispatches again. Confirmed outcomes may record

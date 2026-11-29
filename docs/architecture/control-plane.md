@@ -46,10 +46,10 @@ compared yet.
 ## AI administration
 
 A current Platform Admin manages the installation's providers, immutable model
-revisions, active slots and processing policies in Workspace AI Management.
-The Tier 2 runtime applies those decisions at dispatch time. The Go Operator
-continues to publish application packages and the dispatcher delivers
-notifications from the Core outbox.
+revisions, active slots and two hosted knowledge switches in Workspace AI
+Management. The Tier 2 runtime applies those decisions at dispatch time. The
+Go Operator continues to publish application packages and the dispatcher
+delivers notifications from the Core outbox.
 [AI administration guide](../guides/knowledge/models.md).
 
 ## Install, upgrade, and uninstall

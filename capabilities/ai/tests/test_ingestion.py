@@ -238,9 +238,8 @@ def test_embedding_wait_and_revision_switch_end_to_end(
         assert db.scalar(text("SELECT error_code FROM cap_ai.ingestion_jobs WHERE id=:job"),
                          {"job": job}) == "MODEL_PROCESSING_DENIED"
         db.execute(text("""
-            INSERT INTO cap_ai.processing_policies(app_id,data_class,purpose,revision,decision)
-            VALUES (:app,'APPLICATION','EMBEDDING',:rev,'ALLOW')
-        """), {"app": app_id, "rev": revision})
+            UPDATE cap_ai.processing_settings SET allow_hosted_application=true
+        """))
     due()
     assert publish_pending_jobs() == 1
     row = wait_for_job(admin_db, job, log)

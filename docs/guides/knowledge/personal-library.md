@@ -33,8 +33,9 @@ opens the library independently of the current application view.
 Only the current owner can read personal knowledge. Holding Platform
 Admin does not change this. A revoked library role or disabled account
 removes new content access even if the document was already indexed.
-Hosted processing is independent of read permission and requires its own
-approval. [Authorization](../../reference/rag/authorization.md).
+Hosted processing is independent of read permission: it needs the
+installation-wide `Tri thức cá nhân` switch enabled.
+[Authorization](../../reference/rag/authorization.md).
 
 ## Verification and limits
 

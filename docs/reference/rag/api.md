@@ -77,13 +77,13 @@ reading and before returning bytes.
 ## Model Gateway
 
 The four slots use one LiteLLM-based gateway. Platform Admin calls under
-`/admin` manage providers, immutable model revisions, slot bindings and
-policy. Registry reads return credential presence and safe audit and
-operation state. Synthetic probes use fixed inputs.
+`/admin` manage providers, immutable model revisions, slot bindings and the
+two hosted knowledge switches. Registry reads return credential presence and
+safe audit and operation state. Synthetic probes use fixed inputs.
 
-The gateway evaluates current role, source and processing policy before
+The gateway evaluates current role, source and processing settings before
 dispatch, then claims a durable operation and records that it may have
 sent a request. The final transport check repeats authority and
 destination checks. An uncertain operation is never sent again. Hosted
-policy is exact-revision and default-deny. [Processing
+knowledge is default-deny per enabled class. [Processing
 policy](authorization.md#model-processing-policy).

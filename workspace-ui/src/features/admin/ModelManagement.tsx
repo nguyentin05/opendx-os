@@ -10,16 +10,14 @@ import type { AppIndexingFailure, AppIndexingFailures } from './client';
 
 const purposes = ['LLM', 'EMBEDDING', 'VLM', 'RERANKER'] as const;
 type Purpose = typeof purposes[number];
-type DataClass = 'QUERY' | 'PERSONAL' | 'APPLICATION';
-type Decision = 'ALLOW' | 'DENY';
 type Provider = { id: string; name: string; endpoint: string; enabled: boolean; has_api_key: boolean; execution: 'HOSTED' | 'LOCAL' };
 type Model = { revision: string; name: string; provider_id: string; purpose: Purpose };
-type Policy = { id: string; data_class: DataClass; app_id: string | null; purpose: Purpose; decision: Decision; revision: string | null };
+type ProcessingSettings = { allow_hosted_personal: boolean; allow_hosted_application: boolean };
 type Registry = {
   providers: Provider[];
   models: Model[];
   slots: Array<{ purpose: Purpose; revision: string | null }>;
-  policies: Policy[];
+  processing_settings: ProcessingSettings;
   operations: Array<{ created_at: string; purpose: Purpose; state: string; input_tokens: number | null; output_tokens: number | null }>;
 };
 
@@ -41,214 +39,80 @@ async function request<T>(token: string, signal: AbortSignal, path: string, meth
   return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
-const dataClasses: Array<{ value: DataClass; label: string }> = [
-  { value: 'QUERY', label: 'Câu hỏi' },
-  { value: 'PERSONAL', label: 'Thư viện cá nhân' },
-  { value: 'APPLICATION', label: 'Tài liệu ứng dụng — mọi ứng dụng' },
-];
-
-type ActiveColumn = { purpose: Purpose; model: Model; provider: Provider; revision: string };
-type DerivedCell = {
-  checked: boolean; disabled: boolean; blocked: boolean; label: string; exceptions: string[]; allowId: string | null;
-};
-
-function activeColumns(registry: Registry): ActiveColumn[] {
-  return purposes.flatMap(purpose => {
-    const revision = registry.slots.find(row => row.purpose === purpose)?.revision;
-    if (!revision) return [];
-    const model = registry.models.find(row => row.revision === revision && row.purpose === purpose);
-    if (!model) return [];
-    const provider = registry.providers.find(row => row.id === model.provider_id);
-    if (!provider?.enabled) return [];
-    return [{ purpose, model, provider, revision }];
-  });
+function activeBinding(registry: Registry, purpose: Purpose) {
+  const revision = registry.slots.find(row => row.purpose === purpose)?.revision;
+  if (!revision) return null;
+  const model = registry.models.find(row => row.revision === revision && row.purpose === purpose);
+  if (!model) return null;
+  const provider = registry.providers.find(row => row.id === model.provider_id);
+  if (!provider?.enabled) return null;
+  return { model, provider };
 }
 
-function deriveCell(registry: Registry, column: ActiveColumn, dataClass: DataClass): DerivedCell {
-  const scoped = registry.policies.filter(row => row.data_class === dataClass && row.purpose === column.purpose);
-  const global = scoped.filter(row => row.app_id === null);
-  const wildcardDeny = global.some(row => row.decision === 'DENY' && row.revision === null);
-  const exactDeny = global.some(row => row.decision === 'DENY' && row.revision === column.revision);
-  const allowed = global.find(row => row.decision === 'ALLOW' && row.revision === column.revision);
-  const exceptions = [...new Set(scoped
-    .filter(row => row.app_id !== null && row.decision === 'DENY'
-      && (row.revision === null || row.revision === column.revision))
-    .map(row => row.app_id as string))].sort();
-  const allowId = allowed?.id ?? null;
-
-  if (column.provider.execution === 'LOCAL') {
-    return {
-      checked: false, disabled: true, allowId: null, exceptions, blocked: wildcardDeny || exactDeny,
-      label: wildcardDeny || exactDeny ? 'Bị chặn' : 'Không cần phê duyệt',
-    };
-  }
-  if (wildcardDeny) {
-    return {
-      checked: false, disabled: true, allowId: null, exceptions, blocked: true,
-      label: 'Chặn toàn hệ thống — xóa chính sách chặn trong danh sách để thay đổi.',
-    };
-  }
-  if (exactDeny) {
-    return {
-      checked: false, disabled: false, allowId: null, exceptions, blocked: true,
-      label: 'Đang chặn — đánh dấu để thay bằng phê duyệt mô hình này.',
-    };
-  }
-  if (allowId) {
-    return { checked: true, disabled: false, allowId, exceptions, blocked: false, label: 'Đã phê duyệt toàn hệ thống.' };
-  }
-  return { checked: false, disabled: false, allowId: null, exceptions, blocked: false, label: 'Chưa phê duyệt' };
-}
-
-const warningText: Partial<Record<DataClass, Partial<Record<Purpose, string>>>> = {
-  QUERY: {
-    LLM: 'Assistant không trả lời được.',
-    EMBEDDING: 'Tìm kiếm ngữ nghĩa không tạo được vector câu hỏi; vẫn có thể tìm theo từ khóa.',
-  },
-  PERSONAL: {
-    EMBEDDING: 'Tài liệu cá nhân nạp mới có thể không có vector.',
-    LLM: 'Assistant không thể gửi tài liệu cá nhân tới LLM này.',
-  },
-  APPLICATION: {
-    EMBEDDING: 'Chưa phê duyệt toàn hệ thống cho embedding tài liệu ứng dụng; app riêng có thể có policy khác.',
-    LLM: 'Chưa phê duyệt toàn hệ thống cho LLM xử lý tài liệu ứng dụng; app riêng có thể có policy khác.',
-  },
-};
-
-function missingApprovals(registry: Registry): string[] {
-  const columns = new Map(activeColumns(registry).map(column => [column.purpose, column]));
-  return dataClasses.flatMap<string>(({ value }) => {
-    const texts = warningText[value] ?? {};
-    return (Object.keys(texts) as Purpose[]).flatMap<string>(purpose => {
-      const column = columns.get(purpose);
-      if (!column || column.provider.execution !== 'HOSTED') return [];
-      const derived = deriveCell(registry, column, value);
-      if (derived.checked || derived.blocked) return [];
-      return [texts[purpose] as string];
-    });
-  });
-}
-
-function policyName(registry: Registry, policy: Policy) {
-  if (policy.revision === null) return 'mọi mô hình';
-  return registry.models.find(row => row.revision === policy.revision)?.name ?? String(policy.revision);
-}
-
-function isInactive(registry: Registry, policy: Policy) {
-  if (policy.revision === null) return false;
-  return !activeColumns(registry).some(column => column.revision === policy.revision && column.purpose === policy.purpose);
-}
-
-function executionLabel(execution: Provider['execution']) {
-  return execution === 'HOSTED' ? 'Bên ngoài' : 'Nội bộ';
-}
-
-function PolicyMatrix({ registry, locked, onToggle }: {
-  registry: Registry; locked: boolean; onToggle: (column: ActiveColumn, dataClass: DataClass, derived: DerivedCell) => void;
+function KnowledgeSettings({ registry, locked, onToggle }: {
+  registry: Registry; locked: boolean;
+  onToggle: (field: keyof ProcessingSettings, value: boolean) => void;
 }) {
-  const columns = activeColumns(registry);
-  if (!columns.length) {
-    return <p role="status">Hãy chọn mô hình đang hoạt động cho từng mục đích để xem chính sách xử lý dữ liệu.</p>;
-  }
-  return <div className="workspace-table">
-    <table aria-label="Chính sách xử lý dữ liệu">
-      <thead>
-        <tr>
-          <td />
-          {columns.map(column => <th key={column.purpose} scope="col">
-            {column.purpose} · {column.model.name} · {executionLabel(column.provider.execution)}
-          </th>)}
-        </tr>
-      </thead>
-      <tbody>
-        {dataClasses.map(dataClass => <tr key={dataClass.value}>
-          <th scope="row">{dataClass.label}</th>
-          {columns.map(column => {
-            const derived = deriveCell(registry, column, dataClass.value);
-            const name = `${dataClass.label} · ${column.purpose} · ${column.model.name}`;
-            const describedBy = `${dataClass.value}-${column.purpose}-status`;
-            return <td key={column.purpose}>
-              <input
-                type="checkbox"
-                aria-label={derived.blocked && !derived.disabled
-                  ? `${name} — đang chặn, đánh dấu để thay bằng phê duyệt`
-                  : name}
-                aria-describedby={describedBy}
-                checked={derived.checked}
-                disabled={derived.disabled || locked}
-                onChange={() => onToggle(column, dataClass.value, derived)}
-              />{' '}
-              <span id={describedBy}>
-                {derived.label}
-                {derived.exceptions.length > 0 && <> · Ngoại lệ theo ứng dụng: {derived.exceptions.join(', ')}</>}
-              </span>
-            </td>;
-          })}
-        </tr>)}
-      </tbody>
-    </table>
-  </div>;
-}
-
-function PolicyInventory({ registry, locked, onDelete }: {
-  registry: Registry; locked: boolean; onDelete: (id: string) => void;
-}) {
-  const inactive = registry.policies.filter(policy => isInactive(registry, policy));
-  const groups = [
-    { name: 'Chính sách toàn hệ thống', rows: registry.policies.filter(policy => policy.app_id === null) },
-    { name: 'Chính sách theo ứng dụng', rows: registry.policies.filter(policy => policy.app_id !== null) },
+  const settings = registry.processing_settings;
+  const embedding = activeBinding(registry, 'EMBEDDING');
+  const hostedEmbedding = embedding?.provider.execution === 'HOSTED';
+  const warnings = [
+    ...(!settings.allow_hosted_personal && hostedEmbedding
+      ? ['Tài liệu cá nhân đang chờ: bật Tri thức cá nhân để gửi tài liệu cá nhân tới mô hình bên ngoài.']
+      : []),
+    ...(!settings.allow_hosted_application && hostedEmbedding
+      ? ['Tài liệu ứng dụng đang chờ: bật Tri thức ứng dụng để gửi tài liệu ứng dụng tới mô hình bên ngoài.']
+      : []),
   ];
-  return <section aria-label="Danh sách chính sách">
-    <p>{activeColumns(registry).length === 0 ? 'Chưa có mô hình đang hoạt động.' : 'Phê duyệt cho biết đã cho phép, không bảo đảm mô hình đang khỏe mạnh.'}
-      {' '}Phê duyệt toàn hệ thống có thể áp dụng cho cả ứng dụng thêm sau này và không cấp quyền ĐỌC tài liệu.</p>
-    {inactive.length > 0 && <p>{inactive.length} chính sách phiên bản không còn hoạt động.</p>}
-    {groups.map(group => group.rows.length === 0 ? null : <section key={group.name} aria-label={group.name}>
-      <h3>{group.name}</h3>
-      {group.rows.map(policy => {
-        const off = isInactive(registry, policy);
-        const name = policyName(registry, policy);
-        const scope = policy.app_id ?? 'toàn hệ thống';
-        const decision = policy.decision === 'ALLOW' ? 'Cho phép' : 'Chặn';
-        const state = policy.revision === null ? 'toàn bộ phiên bản' : off ? 'phiên bản không hoạt động' : 'phiên bản đang hoạt động';
-        const target = `${policy.data_class} · ${policy.purpose} · ${name}`;
-        return <div key={policy.id} className="workspace-ai-item">
-          <span>{scope} · {target} · {decision} · {state}</span>
-          <button
-            type="button"
-            disabled={locked}
-            aria-label={`Xóa chính sách ${scope} · ${target} · ${decision}${off ? ' · phiên bản không hoạt động' : ''}`}
-            onClick={() => onDelete(policy.id)}
-          >Xóa</button>
-        </div>;
-      })}
-    </section>)}
+  return <section aria-label="Chính sách tri thức">
+    <div className="workspace-ai-item">
+      <label>
+        <input
+          type="checkbox"
+          aria-label="Tri thức cá nhân"
+          checked={settings.allow_hosted_personal}
+          disabled={locked}
+          onChange={() => onToggle('allow_hosted_personal', !settings.allow_hosted_personal)}
+        />{' '}Tri thức cá nhân
+      </label>
+      <small>Thư viện cá nhân gửi tới mô hình bên ngoài đã chọn.</small>
+    </div>
+    <div className="workspace-ai-item">
+      <label>
+        <input
+          type="checkbox"
+          aria-label="Tri thức ứng dụng"
+          checked={settings.allow_hosted_application}
+          disabled={locked}
+          onChange={() => onToggle('allow_hosted_application', !settings.allow_hosted_application)}
+        />{' '}Tri thức ứng dụng
+      </label>
+      <small>Tài liệu ứng dụng gửi tới mô hình bên ngoài đã chọn.</small>
+    </div>
+    <p>Câu hỏi không cần phê duyệt riêng khi đã chọn mô hình bên ngoài. Mô hình nội bộ không cần
+      cấu hình tri thức này. Mỗi lựa chọn áp dụng cho mọi mục đích và mọi ứng dụng.</p>
+    {warnings.length > 0 && <ul>{warnings.map(text => <li key={text}>{text}</li>)}</ul>}
   </section>;
 }
 
-function PolicyWarnings({ registry }: { registry: Registry }) {
-  const columns = activeColumns(registry);
-  const missing = missingApprovals(registry);
-  const required = new Map<Purpose, ActiveColumn>(columns
-    .filter(column => column.purpose === 'LLM' || column.purpose === 'EMBEDDING')
-    .map(column => [column.purpose, column]));
-  const absent = columns.length === 0
-    ? ['Chưa có mô hình đang hoạt động cho LLM hoặc EMBEDDING; tính năng liên quan tạm không dùng được.']
-    : (['LLM', 'EMBEDDING'] as Purpose[])
-      .filter(purpose => !required.has(purpose))
-      .map(purpose => `Chưa có mô hình ${purpose} đang hoạt động; tính năng liên quan tạm không dùng được.`);
-  const blocks = dataClasses.flatMap(({ value, label }) =>
-    [...required.values()].flatMap(column => {
-      const derived = deriveCell(registry, column, value);
-      return derived.blocked ? [`${label} · ${column.purpose} · ${column.model.name} — Đang chặn.`] : [];
-    }));
-  const hostedRequired = [...required.values()].filter(column => column.provider.execution === 'HOSTED');
-  const messages = [...absent, ...blocks, ...missing];
-  return <section aria-label="Cảnh báo xử lý dữ liệu">
-    {messages.length === 0
-      ? <p>{hostedRequired.length > 0
-        ? 'Đã phê duyệt đủ các cặp bắt buộc cho mô hình đang hoạt động.'
-        : 'Mô hình nội bộ không cần phê duyệt.'}</p>
-      : <ul>{messages.map(text => <li key={text}>{text}</li>)}</ul>}
+function HostedNotice({ registry }: { registry: Registry }) {
+  const hosted = purposes
+    .map(purpose => activeBinding(registry, purpose))
+    .filter(binding => binding?.provider.execution === 'HOSTED');
+  return <section aria-label="Thông báo mô hình bên ngoài">
+    {hosted.length === 0
+      ? <p>Mô hình nội bộ không cần phê duyệt gửi dữ liệu.</p>
+      : <p>Prompt và tài liệu được bật sẽ được gửi tới {[...new Set(hosted.map(b => b!.provider.name))].join(', ')}.
+        Chính sách tri thức áp dụng cho chính mô hình bên ngoài đang hoạt động này.</p>}
+  </section>;
+}
+
+function ModelWarnings({ registry }: { registry: Registry }) {
+  const absent = (['LLM', 'EMBEDDING'] as Purpose[])
+    .filter(purpose => !activeBinding(registry, purpose))
+    .map(purpose => `Chưa có mô hình ${purpose} đang hoạt động; tính năng liên quan tạm không dùng được.`);
+  return <section aria-label="Cảnh báo mô hình">
+    {absent.length > 0 ? <ul>{absent.map(text => <li key={text}>{text}</li>)}</ul> : null}
   </section>;
 }
 
@@ -323,8 +187,6 @@ function AppIndexingPanel({ token }: { token: string }) {
 export function ModelManagement({ token }: { token: string }) {
   const [registry, setRegistry] = useState<Registry>();
   const [purpose, setPurpose] = useState<Purpose>('LLM');
-  const [policyPurpose, setPolicyPurpose] = useState<Purpose>('LLM');
-  const [dataClass, setDataClass] = useState('QUERY');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
@@ -380,14 +242,8 @@ export function ModelManagement({ token }: { token: string }) {
     }
   }
 
-  function toggle(column: ActiveColumn, dataClass: DataClass, derived: DerivedCell) {
-    if (derived.checked && derived.allowId) {
-      void change('/policy/' + derived.allowId, 'DELETE');
-    } else {
-      void change('/policy', 'PUT', {
-        app_id: null, data_class: dataClass, purpose: column.purpose, revision: column.revision, decision: 'ALLOW',
-      });
-    }
+  function toggleSetting(field: keyof ProcessingSettings, value: boolean) {
+    void change('/processing-settings', 'PATCH', { [field]: value });
   }
 
   function modelOptions(value: Purpose) {
@@ -491,26 +347,12 @@ export function ModelManagement({ token }: { token: string }) {
         </select></label>)}
       </fieldset>
 
+      <HostedNotice registry={registry} />
+
       <fieldset disabled={busy || stale}>
         <legend>Chính sách xử lý dữ liệu</legend>
-        <PolicyMatrix registry={registry} locked={busy || stale} onToggle={toggle} />
-        <PolicyWarnings registry={registry} />
-        <form onSubmit={event => {
-          event.preventDefault();
-          void change('/policy', 'PUT', {
-            app_id: null, data_class: dataClass, purpose: policyPurpose, revision: null, decision: 'DENY',
-          });
-        }}>
-          <label>Loại dữ liệu để chặn <select value={dataClass} onChange={event => setDataClass(event.target.value)}>
-            <option value="QUERY">Câu hỏi</option><option value="PERSONAL">Thư viện cá nhân</option><option value="APPLICATION">Tài liệu ứng dụng</option>
-          </select></label>
-          <label>Mục đích <select value={policyPurpose} onChange={event => setPolicyPurpose(event.target.value as Purpose)}>
-            {purposes.map(value => <option key={value}>{value}</option>)}
-          </select></label>
-          <button type="submit">Chặn toàn hệ thống</button>
-        </form>
-        <p>Chặn toàn hệ thống áp dụng cho mọi phiên bản mô hình và mọi ứng dụng; hãy xóa chính sách chặn trong danh sách để bỏ chặn.</p>
-        <PolicyInventory registry={registry} locked={busy || stale} onDelete={id => void change('/policy/' + id, 'DELETE')} />
+        <KnowledgeSettings registry={registry} locked={busy || stale} onToggle={toggleSetting} />
+        <ModelWarnings registry={registry} />
       </fieldset>
 
       <section aria-labelledby="ai-operations">

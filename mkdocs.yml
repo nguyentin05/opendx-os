@@ -290,6 +290,7 @@ nav:
       - ADR 0011: adr/0011-python-intelligence-runtime.md
       - ADR 0012: adr/0012-dynamic-provider-management.md
       - ADR 0013: adr/0013-mandatory-embedding.md
+      - ADR 0014: adr/0014-global-model-processing-policy.md
   - Operate:
       - Overview: operations/index.md
       - Installation: operations/installation.md
