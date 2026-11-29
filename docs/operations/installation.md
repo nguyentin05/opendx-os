@@ -212,7 +212,11 @@ rather than enforce a quota.
 
 A GraphQL request may hold at most 256 KiB and 100 selection sets (each
 `{ ... }` outside strings and arguments counts once), and a JSON-array (batch)
-body is refused; both answer `400`. Hasura CE 2.45 has no depth or node limit
+body is refused; both answer `400`. Text with a NUL character, in the
+variables or as a `\u0000` escape in the query, answers `422` with the code
+`INVALID_CHARACTER` and the `field` (for example
+`variables.object.item_description`): Hasura would otherwise store the text cut
+at that character. Mutations sent over the WebSocket are not checked. Hasura CE 2.45 has no depth or node limit
 of its own: it accepts `set_api_limits` but does not apply it. GraphQL
 subscriptions over the WebSocket are not counted. Row counts are bounded by the
 `limit` argument the client sends, not by a per-role maximum.
