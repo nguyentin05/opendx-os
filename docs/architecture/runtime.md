@@ -5,7 +5,7 @@ diataxis: explanation
 audience: [platform-developer, security-reviewer]
 status: active
 owner: platform
-last_reviewed: 2026-11-23
+last_reviewed: 2026-11-29
 ---
 
 # Runtime
@@ -17,7 +17,7 @@ stopped.
 | Area | Responsibility | Status |
 | --- | --- | --- |
 | Keycloak | OIDC sign-in; tokens carry identity only | Implemented |
-| APISIX | Routes `/v1/graphql`, `/api/auth/*`, `/api/cap/{process,hr,ai}/*` and `/realms/*`; closes the internal effect route; `/v1/graphql` caps request size and rate | Implemented |
+| APISIX | Routes `/v1/graphql`, `/api/auth/*`, `/api/cap/{process,hr,ai}/*` and the `dxos` realm; closes the internal effect route; rate limits per client address, short connect timeouts; `/v1/graphql` caps request size and selections | Implemented |
 | `dxos-authz` | Resolves the acting role from `core.user_roles` for Hasura (auth webhook) and the UI; platform operators assign roles | Implemented |
 | PostgreSQL and Hasura | Transactional data and filtered CRUD by role, row and column; request-serving roles have bounded query time | Implemented; pgvector and PGMQ with the AI Compose overlay |
 | Kestra | Application workflows fed by the cap-process outbox | Implemented |
@@ -34,9 +34,10 @@ stopped.
 Dependency manifests and deployment configuration record actual technology
 versions.
 
-The GraphQL route accepts at most 256 KiB per request and 600 requests per
-minute per bearer token (per client address without one), and rejects
-JSON-array bodies. Request-serving
+The GraphQL route accepts at most 256 KiB and 100 selection sets per request
+and 1,200 requests per minute per client address, and rejects JSON-array
+bodies; [gateway limits](../operations/installation.md#gateway-limits-and-timeouts)
+lists every route. Request-serving
 database roles have a 10-second statement timeout; Hasura, cap-process, authz and
 cap-hr also have a 30-second idle-in-transaction timeout, while background ingestion,
 the knowledge dispatcher, the model gateway, Kestra and migration/test roles
