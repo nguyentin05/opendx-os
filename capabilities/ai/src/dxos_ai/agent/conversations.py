@@ -11,10 +11,12 @@ from pydantic import Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from dxos_ai.agent.context import load_capabilities
 from dxos_ai.agent.graph import Turn, run_agent
-from dxos_ai.agent.memory import build_context, pack_sources, unpack_sources, usable
+from dxos_ai.agent.memory import Context, build_context, pack_sources, unpack_sources, usable
 from dxos_ai.knowledge.retrieval import resolve_citation
-from dxos_ai.models.registry import AssistantConfigurationError, Input, read_assistant_settings
+from dxos_ai.models.gateway import ModelError
+from dxos_ai.models.registry import Input
 from dxos_ai.security.identity import Actor, SessionDep, holds_role, subject
 
 router = APIRouter(prefix="/api/cap/ai/conversations")
@@ -184,18 +186,21 @@ def reply(
             clock_timestamp()+interval '200 seconds'
         FROM cap_ai.messages WHERE conversation_id=:id RETURNING seq
     """), args)
-    try:
-        read_assistant_settings(session)
-    except AssistantConfigurationError:
-        result = Turn("UNAVAILABLE", "INSUFFICIENT", reason="ASSISTANT_UNAVAILABLE")
-        payload = store_turn(session, conversation_id, seq, result)
-        session.commit()
-        return payload
-    context = build_context(session, actor, conversation_id, seq)
     session.commit()
 
     try:
-        result = run_agent(actor, f"turn:{conversation_id}:{client_turn_id}", query, context)
+        with session.begin():
+            capabilities = load_capabilities(session, actor)
+        context = Context([], ())
+        if capabilities.knowledge_available:
+            with session.begin():
+                context = build_context(session, actor, conversation_id, seq)
+        result = run_agent(
+            actor, f"turn:{conversation_id}:{client_turn_id}", query, context,
+            capabilities=capabilities,
+        )
+    except ModelError as error:
+        result = Turn("UNAVAILABLE", "INSUFFICIENT", reason=str(error))
     except Exception:
         result = Turn("UNAVAILABLE", "INSUFFICIENT", reason="ASSISTANT_UNAVAILABLE")
 

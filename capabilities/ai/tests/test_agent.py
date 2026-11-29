@@ -2,16 +2,45 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 
 import json
-from uuid import uuid4
+from hashlib import sha256
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
 from test_knowledge_access import seed_app
+from test_model_gateway import flags, register
 from test_retrieval import active_chunk
 
-from dxos_ai.models.gateway import ChatResult, ModelError, ModelGateway
+from dxos_ai.agent import conversations, graph
+from dxos_ai.models import gateway
+from dxos_ai.models.gateway import ChatResult, ModelError, ModelGateway, ProviderResult
+from dxos_ai.models.registry import ModelPurpose
 
 CONVERSATIONS = "/api/cap/ai/conversations"
+
+
+def unavailable(*args):
+    raise ModelError("MODEL_UNAVAILABLE")
+
+
+@pytest.fixture(autouse=True)
+def llm(client, actors, admin_db, monkeypatch):
+    with admin_db.connect() as db:
+        previous_revision = db.scalar(text(
+            "SELECT revision FROM cap_ai.model_slots WHERE purpose='LLM'"
+        ))
+        previous_flags = db.execute(text("""
+            SELECT allow_hosted_personal,allow_hosted_application FROM cap_ai.processing_settings
+        """)).one()
+    _, revision = register(client, client.actor_headers(actors["admin"]), ModelPurpose.LLM)
+    flags(admin_db, personal=True)
+    monkeypatch.setattr(gateway, "invoke", unavailable)
+    yield UUID(revision)
+    flags(admin_db, *previous_flags)
+    with admin_db.begin() as db:
+        db.execute(text("UPDATE cap_ai.model_slots SET revision=:rev WHERE purpose='LLM'"), {
+            "rev": previous_revision,
+        })
 
 
 def create(client, actor):
@@ -38,22 +67,32 @@ def final(mode, answer="", ids=()):
     }), [], None, None)
 
 
-def tool(query="maintenance"):
+def tool(query="maintenance", *, call_id="tool-1", **scope):
     return ChatResult(None, [{
-        "id": "tool-1", "function": {
-            "name": "search_knowledge", "arguments": json.dumps({"query": query}),
+        "id": call_id, "function": {
+            "name": "search_knowledge", "arguments": json.dumps({"query": query, **scope}),
         },
     }], None, None)
 
 
-def test_general_chat(client, actors, monkeypatch):
+def test_general_chat(client, actors, admin_db, monkeypatch):
     calls = []
+    reservations = []
+    original_build_context = conversations.build_context
+
+    def build_context(session, actor, conversation, seq):
+        with admin_db.connect() as db:
+            reservations.append(db.scalar(text("""
+                SELECT status FROM cap_ai.messages WHERE conversation_id=:id AND seq=:seq
+            """), {"id": conversation, "seq": seq}))
+        return original_build_context(session, actor, conversation, seq)
 
     def generate(self, messages, context, **kwargs):
         calls.append(context.operation_key)
         return final("GENERAL", "Paris is the capital of France.")
 
     monkeypatch.setattr(ModelGateway, "generate", generate)
+    monkeypatch.setattr(conversations, "build_context", build_context)
     actor = actors["user"]
     conversation = create(client, actor)
     key = uuid4()
@@ -61,9 +100,12 @@ def test_general_chat(client, actors, monkeypatch):
     assert result["mode"] == "GENERAL" and result["citations"] == []
     assert ask(client, actor, conversation, key=key) == result
     assert len(calls) == 1
+    assert reservations == ["RUNNING"]
 
 
-def test_agent_uses_knowledge_tool(client, actors, admin_db, monkeypatch):
+@pytest.mark.parametrize("allow_personal", [True, False])
+def test_agent_uses_knowledge_tool(client, actors, admin_db, monkeypatch, allow_personal):
+    flags(admin_db, personal=allow_personal, application=not allow_personal)
     library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance safety valve")
 
@@ -78,10 +120,11 @@ def test_agent_uses_knowledge_tool(client, actors, admin_db, monkeypatch):
             return tool()
         assert doc["chunk_id"] in messages[-1]["content"]
         if sum(message["role"] == "tool" for message in messages) == 1:
-            return tool("safety valve")
+            return tool("safety valve", scope="personal")
         return final("GROUNDED", "Inspect the valve.", [doc["chunk_id"]])
 
     monkeypatch.setattr(ModelGateway, "embed", embed)
+    monkeypatch.setattr(ModelGateway, "rerank", unavailable)
     monkeypatch.setattr(ModelGateway, "generate", generate)
     actor = actors["user"]
     conversation = create(client, actor)
@@ -95,13 +138,24 @@ def test_agent_uses_knowledge_tool(client, actors, admin_db, monkeypatch):
     assert page.status_code == 200 and "safety valve" in page.json()["snippet"]
 
 
-def test_internal_question_without_evidence_abstains(client, actors, monkeypatch):
-    answers = iter([tool("internal payroll handbook"), final("GENERAL", "Unsupported claim")])
-    monkeypatch.setattr(ModelGateway, "generate", lambda *args, **kwargs: next(answers))
+def test_general_after_nonempty_search_abstains(client, actors, admin_db, monkeypatch):
+    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    active_chunk(client, admin_db, library.app, library.owner, "maintenance procedure")
+    keys = []
+
+    def generate(self, messages, context, **kwargs):
+        keys.append(context.operation_key.rsplit(":", 2)[-2:])
+        if messages[-1]["role"] != "tool":
+            return tool()
+        assert "maintenance procedure" in messages[-1]["content"]
+        return final("GENERAL", "Unsupported claim")
+
+    monkeypatch.setattr(ModelGateway, "generate", generate)
     actor = actors["user"]
     conversation = create(client, actor)
     result = ask(client, actor, conversation)
     assert result["status"] == "NO_EVIDENCE" and not result["citations"]
+    assert keys == [["generate", "0"], ["generate", "1"]]
 
 
 @pytest.mark.parametrize("change", ["role", "embedding"])
@@ -141,8 +195,293 @@ def test_conversation_owner_only_and_revoked_memory(client, actors, admin_db, mo
     assert ask(client, actor, conversation, query="new question")["answer"] == "Safe answer"
 
 
-def test_invalid_citation_rejected(client, actors, monkeypatch):
-    answers = iter([tool(), final("GROUNDED", "Fabricated citation", [str(uuid4())])])
-    monkeypatch.setattr(ModelGateway, "generate", lambda *args, **kwargs: next(answers))
+@pytest.mark.parametrize("response", [
+    final("GROUNDED", "Fabricated citation", [str(uuid4())]),
+    final("INSUFFICIENT", "This answer must be empty"),
+    final("GENERAL", "A citation isn't permitted", [str(uuid4())]),
+    ChatResult("not JSON", [], None, None),
+    tool(" "),
+    tool(call_id=""),
+])
+def test_invalid_output_after_empty_search_cannot_recover(client, actors, monkeypatch, response):
+    calls = []
+
+    def generate(self, messages, context, **kwargs):
+        calls.append(context.operation_key.rsplit(":", 2)[-2:])
+        return tool() if messages[-1]["role"] == "user" else response
+
+    monkeypatch.setattr(ModelGateway, "generate", generate)
     actor = actors["user"]
     assert ask(client, actor, create(client, actor))["status"] == "NO_EVIDENCE"
+    assert calls == [["generate", "0"], ["generate", "1"]]
+
+
+def assert_clean_call(call, query, revision, operation_key):
+    messages, processing, tools = call
+    assert [row["role"] for row in messages] == ["system", "user"]
+    assert messages[0]["content"] and messages[1] == {"role": "user", "content": query}
+    assert tools is None and processing.sources == () and processing.query
+    assert processing.expected_model_revision == revision and processing.assistant_budget
+    assert processing.operation_key == operation_key
+
+
+def test_hosted_without_knowledge_skips_memory_and_search(
+    client, actors, admin_db, monkeypatch, llm,
+):
+    actor = actors["user"]
+    conversation = create(client, actor)
+    monkeypatch.setattr(ModelGateway, "generate", lambda *a, **kw: final("GENERAL", "Old answer"))
+    assert ask(client, actor, conversation, query="Old question")["answer"] == "Old answer"
+    flags(admin_db)
+    key = uuid4()
+    calls = []
+    knowledge_calls = []
+    original_build_context = conversations.build_context
+
+    def build_context(*args):
+        knowledge_calls.append("memory")
+        return original_build_context(*args)
+
+    def search(*args, **kwargs):
+        knowledge_calls.append("search")
+        return []
+
+    def generate(self, messages, context, *, tools=None):
+        calls.append((messages, context, tools))
+        with admin_db.begin() as db:
+            assert db.scalar(text("""
+                SELECT pg_try_advisory_xact_lock(hashtext('dxos.ai.models'))
+            """))
+            assert db.scalar(text("""
+                SELECT status FROM cap_ai.messages WHERE conversation_id=:id AND client_turn_id=:key
+            """), {"id": conversation, "key": key}) == "RUNNING"
+        return final("GENERAL", "Ask an administrator for the internal procedure.")
+
+    monkeypatch.setattr(conversations, "build_context", build_context)
+    monkeypatch.setattr(graph, "search_knowledge", search)
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    result = ask(client, actor, conversation, query="New question", key=key)
+    assert result["status"] == "ANSWERED" and result["citations"] == []
+    assert knowledge_calls == []
+    [call] = calls
+    assert_clean_call(call, "New question", llm, f"turn:{conversation}:{key}:generate:0")
+
+
+@pytest.mark.parametrize("after_search", [False, True])
+def test_processing_denial_recovers_with_only_original_query(
+    client, actors, admin_db, monkeypatch, llm, after_search,
+):
+    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance secret passage")
+    past = iter([tool(), final("GROUNDED", "Old private answer", [doc["chunk_id"]])])
+    monkeypatch.setattr(ModelGateway, "generate", lambda *a, **kw: next(past))
+    actor = actors["user"]
+    conversation = create(client, actor)
+    assert ask(client, actor, conversation, query="Old private question")["status"] == "ANSWERED"
+    calls = []
+
+    def generate(self, messages, context, *, tools=None):
+        calls.append((messages, context, tools))
+        if context.operation_key.endswith(":recovery"):
+            return final("GENERAL", "I can explain common maintenance practices.")
+        assert tools and str(context.sources[0].document_id) == doc["document_id"]
+        assert "Old private answer" in json.dumps(messages)
+        if after_search and messages[-1]["role"] != "tool":
+            return tool("maintenance secret")
+        if after_search:
+            assert "maintenance secret passage" in messages[-1]["content"]
+            assert doc["chunk_id"] in messages[-1]["content"]
+        raise ModelError("MODEL_PROCESSING_DENIED")
+
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    key = uuid4()
+    query = "How does this apply to me?"
+    result = ask(client, actor, conversation, query=query, key=key)
+    assert (result["status"], result["mode"], result["citations"]) == ("ANSWERED", "GENERAL", [])
+    assert result["answer"] == "I can explain common maintenance practices."
+    assert ask(client, actor, conversation, query=query, key=key) == result
+    prefix = f"turn:{conversation}:{key}"
+    assert [call[1].operation_key for call in calls] == [
+        *(f"{prefix}:generate:{i}" for i in range(1 + after_search)), f"{prefix}:recovery",
+    ]
+    assert all(c[1].expected_model_revision == llm and c[1].assistant_budget for c in calls)
+    assert_clean_call(calls[-1], query, llm, f"{prefix}:recovery")
+    with admin_db.connect() as db:
+        assert db.scalar(text("""
+            SELECT sources FROM cap_ai.messages WHERE conversation_id=:id AND seq=:seq
+        """), {"id": conversation, "seq": result["message_seq"]}) == []
+
+
+def test_hosted_source_denial_recovers_through_model_gateway(
+    client, actors, admin_db, monkeypatch, llm,
+):
+    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance private data")
+    responses = iter([
+        tool(), final("GROUNDED", "Document answer", [doc["chunk_id"]]),
+        final("GENERAL", "Ask the maintenance team for its procedure."),
+    ])
+    payloads = []
+
+    def invoke(model, payload, before_send):
+        if model.purpose != ModelPurpose.LLM:
+            raise ModelError("MODEL_UNAVAILABLE")
+        before_send()
+        assert model.revision == llm
+        payloads.append(payload)
+        return ProviderResult(next(responses))
+
+    monkeypatch.setattr(gateway, "invoke", invoke)
+    actor = actors["user"]
+    conversation = create(client, actor)
+    assert ask(client, actor, conversation, query="Document question")["mode"] == "GROUNDED"
+
+    flags(admin_db, application=True)
+    key = uuid4()
+    query = "What about last month's procedure?"
+    result = ask(client, actor, conversation, query=query, key=key)
+    assert result["mode"] == "GENERAL" and result["citations"] == []
+    assert ask(client, actor, conversation, query=query, key=key) == result
+    assert len(payloads) == 3
+    assert list(payloads[-1]) == ["messages"]
+    assert [row["role"] for row in payloads[-1]["messages"]] == ["system", "user"]
+    assert payloads[-1]["messages"][1] == {"role": "user", "content": query}
+    with admin_db.connect() as db:
+        for suffix, state in [("generate:0", None), ("recovery", "SUCCEEDED")]:
+            operation = sha256(f"LLM:turn:{conversation}:{key}:{suffix}".encode()).hexdigest()
+            assert db.scalar(text("""
+                SELECT state FROM cap_ai.model_operations WHERE operation_key=:key
+            """), {"key": operation}) == state
+
+
+@pytest.mark.parametrize("mode", ["GENERAL", "INSUFFICIENT"])
+def test_valid_empty_search_recovers_with_query_only(client, actors, monkeypatch, llm, mode):
+    calls = []
+    answers = iter([
+        tool("missing internal procedure"),
+        final(mode, "I found nothing." if mode == "GENERAL" else ""),
+        final("GENERAL", "Could you specify which procedure you mean?"),
+    ])
+
+    def generate(self, messages, context, *, tools=None):
+        calls.append((messages, context, tools))
+        return next(answers)
+
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    actor = actors["user"]
+    conversation, key = create(client, actor), uuid4()
+    result = ask(client, actor, conversation, key=key)
+    assert result["status"] == "ANSWERED" and result["citations"] == []
+    assert result["answer"] == "Could you specify which procedure you mean?"
+    assert len(calls) == 3 and calls[1][0][-1]["content"] == "[]"
+    assert_clean_call(calls[-1], "question", llm, f"turn:{conversation}:{key}:recovery")
+
+
+@pytest.mark.parametrize(("response", "status", "reason"), [
+    (tool(), "NO_EVIDENCE", None),
+    (final("GROUNDED", "Unverified", ["made-up-citation"]), "NO_EVIDENCE", None),
+    (ChatResult("not JSON", [], None, None), "NO_EVIDENCE", None),
+    (final("GENERAL", "  "), "NO_EVIDENCE", None),
+    (final("GENERAL", "Unverified", ["made-up-citation"]), "NO_EVIDENCE", None),
+    (ModelError("MODEL_PROCESSING_DENIED"), "UNAVAILABLE", "MODEL_PROCESSING_DENIED"),
+    (ModelError("MODEL_UNAVAILABLE"), "UNAVAILABLE", "MODEL_UNAVAILABLE"),
+])
+def test_recovery_rejects_invalid_outputs_and_does_not_retry(
+    client, actors, monkeypatch, response, status, reason,
+):
+    calls = []
+
+    def generate(self, messages, context, *, tools=None):
+        calls.append(context.operation_key)
+        if not context.operation_key.endswith(":recovery"):
+            raise ModelError("MODEL_PROCESSING_DENIED")
+        if isinstance(response, ModelError):
+            raise response
+        return response
+
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    actor = actors["user"]
+    conversation, key = create(client, actor), uuid4()
+    result = ask(client, actor, conversation, key=key)
+    assert (result["status"], result["reason"], result["answer"], result["citations"]) == (
+        status, reason, None, [],
+    )
+    assert ask(client, actor, conversation, key=key) == result
+    prefix = f"turn:{conversation}:{key}"
+    assert calls == [f"{prefix}:generate:0", f"{prefix}:recovery"]
+
+
+@pytest.mark.parametrize("stage", ["generate", "embed", "rerank"])
+@pytest.mark.parametrize("reason", ["MODEL_PROCESSING_DENIED", "MODEL_CALL_UNCERTAIN"])
+def test_model_errors_stop_normal_path(client, actors, admin_db, monkeypatch, stage, reason):
+    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    active_chunk(client, admin_db, library.app, library.owner, "maintenance procedure")
+    calls = []
+
+    def generate(self, messages, context, *, tools=None):
+        if context.operation_key.endswith(":recovery"):
+            calls.append("recovery")
+            return final("GENERAL", "I can offer general guidance.")
+        calls.append("generate")
+        if stage == "generate":
+            raise ModelError(reason)
+        return tool()
+
+    def embed(*args):
+        calls.append("embed")
+        raise ModelError(reason if stage == "embed" else "MODEL_UNAVAILABLE")
+
+    def rerank(*args):
+        calls.append("rerank")
+        raise ModelError(reason)
+
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    monkeypatch.setattr(ModelGateway, "embed", embed)
+    monkeypatch.setattr(ModelGateway, "rerank", rerank)
+    actor = actors["user"]
+    conversation, key = create(client, actor), uuid4()
+    result = ask(client, actor, conversation, key=key)
+    assert ask(client, actor, conversation, key=key) == result
+    stages = ["generate", "embed", "rerank"]
+    expected_calls = stages[:stages.index(stage) + 1]
+    if reason == "MODEL_PROCESSING_DENIED":
+        assert result["status"] == "ANSWERED" and result["citations"] == []
+        expected_calls.append("recovery")
+    else:
+        assert (result["status"], result["reason"]) == ("UNAVAILABLE", reason)
+    assert calls == expected_calls
+
+
+@pytest.mark.parametrize("change", ["policy", "binding"])
+def test_search_rechecks_capability_and_pins_binding(
+    client, actors, admin_db, monkeypatch, llm, change,
+):
+    actor = actors["user"]
+    calls = []
+    searches = []
+
+    def generate(self, messages, context, *, tools=None):
+        calls.append((messages, context, tools))
+        if context.operation_key.endswith(":recovery"):
+            return final("GENERAL", "I can offer general guidance.")
+        if change == "policy":
+            flags(admin_db)
+        else:
+            register(client, client.actor_headers(actors["admin"]), ModelPurpose.LLM)
+        return tool()
+
+    def search(*args, **kwargs):
+        searches.append(True)
+        return []
+
+    monkeypatch.setattr(graph, "search_knowledge", search)
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    conversation, key = create(client, actor), uuid4()
+    result = ask(client, actor, conversation, key=key)
+    assert searches == []
+    if change == "policy":
+        assert result["status"] == "ANSWERED" and len(calls) == 2
+        assert_clean_call(calls[-1], "question", llm, f"turn:{conversation}:{key}:recovery")
+    else:
+        assert (result["status"], result["reason"]) == ("UNAVAILABLE", "MODEL_UNAVAILABLE")
+        assert len(calls) == 1

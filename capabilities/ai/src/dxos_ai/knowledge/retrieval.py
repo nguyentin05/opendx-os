@@ -19,6 +19,8 @@ from dxos_ai.models.registry import Input
 from dxos_ai.security.identity import Actor, ActorDep, SessionDep, holds_role
 from dxos_ai.security.processing import ProcessingContext, SourceRef
 
+_ASSISTANT_STOP_ERRORS = {"MODEL_PROCESSING_DENIED", "MODEL_CALL_UNCERTAIN"}
+
 
 class Scope(Input):
     kind: Literal["ALL", "PERSONAL", "APP"] = "ALL"
@@ -145,6 +147,7 @@ def retrieval_pipeline() -> Pipeline:
 def search_knowledge(
     actor: Actor, query: str, scope: Scope, *, operation_key: str, limit: int = 10,
     hybrid: bool = True, sources: tuple[SourceRef, ...] = (),
+    strict_model_errors: bool = False,
 ) -> list[Evidence]:
     scope_params = resolve_sources(actor, scope)
     context_sources = tuple(dict.fromkeys(sources))
@@ -155,8 +158,9 @@ def search_knowledge(
             embedding = model.embed([query], ProcessingContext(
                 actor, operation_key + ":embed", sources=context_sources,
             ))
-        except ModelError:
-            pass
+        except ModelError as error:
+            if strict_model_errors and str(error) in _ASSISTANT_STOP_ERRORS:
+                raise
     output = retrieval_pipeline().run({
         "lexical": {"query": query, "scope": scope_params},
         "semantic": {"embedding": embedding, "scope": scope_params},
@@ -172,8 +176,9 @@ def search_knowledge(
             evidence = [evidence[i] for i in ranking] + [
                 item for i, item in enumerate(evidence) if i not in matched
             ]
-        except ModelError:
-            pass
+        except ModelError as error:
+            if strict_model_errors and str(error) in _ASSISTANT_STOP_ERRORS:
+                raise
     with Session(engine()) as session:
         if not holds_role(session, actor):
             return []
