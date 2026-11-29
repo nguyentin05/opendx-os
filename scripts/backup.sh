@@ -26,6 +26,14 @@ if [ -z "${DATABASE_URL:-}" ] || [ -z "${OBJECTS_DIR:-}" ]; then
     exit 1
 fi
 
+# pg_dump refuses a server newer than itself; say which client to use instead.
+server_major=$(( $(psql -X -At "$DATABASE_URL" -c 'SHOW server_version_num') / 10000 ))
+client_major=$(pg_dump --version | awk '{print $3}' | cut -d. -f1)
+if [ "$client_major" -lt "$server_major" ]; then
+    echo "ERROR: pg_dump ${client_major} cannot dump PostgreSQL ${server_major}; install the PostgreSQL ${server_major} client or run this script in a postgres:${server_major} container" >&2
+    exit 1
+fi
+
 BACKUP_DIR="$1"
 mkdir -p "${BACKUP_DIR}/objects"
 

@@ -39,6 +39,13 @@ if [ -s "${BACKUP_DIR}/objects.sha256" ]; then
 fi
 (cd "${BACKUP_DIR}" && sha256sum -c database.sql.sha256 >/dev/null)
 
+server_major=$(( $(psql -X -At "$DATABASE_URL" -c 'SHOW server_version_num') / 10000 ))
+client_major=$(psql --version | awk '{print $3}' | cut -d. -f1)
+if [ "$client_major" -lt "$server_major" ]; then
+    echo "ERROR: psql ${client_major} is older than PostgreSQL ${server_major}; install the PostgreSQL ${server_major} client or run this script in a postgres:${server_major} container" >&2
+    exit 1
+fi
+
 # One transaction per database: a failed replay leaves the target unchanged.
 psql -X -q -v ON_ERROR_STOP=1 --single-transaction "$DATABASE_URL" -f "${BACKUP_DIR}/database.sql" >/dev/null
 
