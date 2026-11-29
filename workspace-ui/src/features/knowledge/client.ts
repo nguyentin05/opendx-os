@@ -26,6 +26,16 @@ export interface DocumentPage {documents:DocumentSummary[];next_cursor?:string}
 export interface SearchHit {document_id:string;version_id:string;chunk_id:string;title:string;snippet:string;section_path:string[];element_ids:string[];positions:Array<{page_no?:number;provenance:string}>;warnings:string[];url:string}
 export interface SearchResult {status:string;results:SearchHit[];warnings:string[]}
 export interface ClientContext {token:string;role:string;appID:string;signal:AbortSignal}
+// Refusals the services name with a code; each says what the user can do.
+const refusals = new Map<string, string>([
+ ['MODEL_CALL_UNCERTAIN', 'Chưa xác nhận được kết quả gọi mô hình. Hãy thử lại sau khi kiểm tra các nguồn đã tìm.'],
+ ['UNSUPPORTED_FORMAT', 'Định dạng tệp chưa được hỗ trợ. Thư viện chỉ nhận tệp PDF và Markdown (.md).'],
+ ['FILE_INFECTED', 'Tệp bị từ chối vì bước quét virus phát hiện mã độc.'],
+ ['FILE_NOT_SCANNED', 'Tài liệu chưa quét xong. Hãy thử lại sau ít phút.'],
+ ['INVALID_FILE_NAME', 'Tên tệp trống, quá dài hoặc chứa ký tự điều khiển. Hãy đổi tên tệp rồi thử lại.'],
+ ['INVALID_CHARACTER', 'Nội dung chứa ký tự NUL không hợp lệ. Hãy xoá ký tự đó rồi thử lại.'],
+]);
+
 export class KnowledgeRequestError extends Error {
  constructor(readonly status: number, message: string, readonly code?: string) {
   super(message);
@@ -58,9 +68,8 @@ export class KnowledgeClient {
     415: 'Định dạng hoặc quy trình xử lý tài liệu này chưa được hỗ trợ.', 422: 'Tài liệu chưa sạch hoặc chưa xử lý được.',
     503: 'Thư viện cá nhân tạm thời không khả dụng. Hãy thử lại sau ít phút.',
    };
-   const message = code === 'MODEL_CALL_UNCERTAIN'
-    ? 'Chưa xác nhận được kết quả gọi mô hình. Hãy thử lại sau khi kiểm tra các nguồn đã tìm.'
-    : messages[response.status] ?? 'Yêu cầu tài liệu thất bại.';
+   const message = (code ? refusals.get(code) : undefined)
+    ?? messages[response.status] ?? 'Yêu cầu tài liệu thất bại.';
    throw new KnowledgeRequestError(response.status, message, code);
   }
   const data = response.status === 204 ? undefined : await response.json();
@@ -68,7 +77,7 @@ export class KnowledgeClient {
   return data as T;
  }
  async uploadPrivate(file:File):Promise<{file_id:string}>{if(!/\.(md|pdf)$/i.test(file.name)||file.size>20*1024*1024)throw new Error('Chọn tệp PDF hoặc Markdown tối đa 20 MiB.');const form=new FormData();form.append('app_id',this.context.appID);form.append('file',file);return this.request('/api/cap/process/files/private/upload',{method:'POST',body:form})}
- async waitClean(fileID:string):Promise<void>{const deadline=Date.now()+60000;while(Date.now()<deadline){const reply=await this.request<{data?:{core_files_by_pk?:{scan_status:string}|null};errors?:unknown[]}>('/v1/graphql',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:'query PrivateScan($id:uuid!){core_files_by_pk(id:$id){scan_status}}',variables:{id:fileID}})});if(reply.errors?.length||!reply.data?.core_files_by_pk)throw new Error('Không lấy được trạng thái quét tài liệu.');const status=reply.data.core_files_by_pk.scan_status;if(status==='CLEAN')return;if(status!=='QUARANTINED')throw new Error('Tài liệu không vượt qua bước quét an toàn.');await new Promise<void>((resolve,reject)=>{const abort=()=>{clearTimeout(timer);reject(new DOMException('Context changed','AbortError'))};const timer=setTimeout(()=>{this.context.signal.removeEventListener('abort',abort);resolve()},500);this.context.signal.addEventListener('abort',abort,{once:true});if(this.context.signal.aborted)abort()})};throw new Error('Tài liệu vẫn đang được quét. Hãy tải lại sau.')}
+ async waitClean(fileID:string):Promise<void>{const deadline=Date.now()+60000;while(Date.now()<deadline){const reply=await this.request<{data?:{core_files_by_pk?:{scan_status:string}|null};errors?:unknown[]}>('/v1/graphql',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:'query PrivateScan($id:uuid!){core_files_by_pk(id:$id){scan_status}}',variables:{id:fileID}})});if(reply.errors?.length||!reply.data?.core_files_by_pk)throw new Error('Không lấy được trạng thái quét tài liệu.');const status=reply.data.core_files_by_pk.scan_status;if(status==='CLEAN')return;if(status==='INFECTED')throw new Error(refusals.get('FILE_INFECTED'));if(status!=='QUARANTINED')throw new Error('Tài liệu không vượt qua bước quét an toàn.');await new Promise<void>((resolve,reject)=>{const abort=()=>{clearTimeout(timer);reject(new DOMException('Context changed','AbortError'))};const timer=setTimeout(()=>{this.context.signal.removeEventListener('abort',abort);resolve()},500);this.context.signal.addEventListener('abort',abort,{once:true});if(this.context.signal.aborted)abort()})};throw new Error('Tài liệu vẫn đang được quét. Hãy tải lại sau.')}
  register(fileID:string):Promise<Registration>{return this.request('/api/cap/ai/documents',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':this.key('register:'+fileID)},body:JSON.stringify({file_id:fileID,parser_profile:'standard-text-v1'})})}
  list(cursor=''):Promise<DocumentPage>{return this.request('/api/cap/ai/documents?scope=PERSONAL'+(cursor?'&cursor='+encodeURIComponent(cursor):''))}
  search(query:string):Promise<SearchResult>{return this.request('/api/cap/ai/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scope:{kind:'PERSONAL'},query,limit:10,retrieval:'LEXICAL'})})}
