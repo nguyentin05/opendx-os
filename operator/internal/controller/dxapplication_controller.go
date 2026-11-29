@@ -100,7 +100,7 @@ type DXApplicationReconciler struct {
 // +kubebuilder:rbac:groups=dxos.io,resources=dxapplications,verbs=get;list;watch;update;patch
 // +kubebuilder:rbac:groups=dxos.io,resources=dxapplications/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=dxos.io,resources=dxapplications/finalizers,verbs=update
-// +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
+// +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
 // Reconcile converges one resource:
 //
