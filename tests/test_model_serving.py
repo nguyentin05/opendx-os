@@ -89,6 +89,10 @@ class IndependentProjects(unittest.TestCase):
                 self.assertNotIn("privileged", service)
                 self.assertNotIn("networks", document)
                 self.assertNotIn("networks", service)
+                self.assertNotIn("network_mode", document)
+                self.assertNotIn("network_mode", service)
+                for port in service.get("ports") or ():
+                    self.assertNotIn(port.get("host_ip"), ("0.0.0.0", "::"))
                 for marker in (
                     "/var/run/docker.sock",
                     "DATABASE_URL",

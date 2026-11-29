@@ -100,6 +100,9 @@ curl http://127.0.0.1:7997/models
 
 The runtime fetches only the selected model on its first start and caches it in
 `/app/.cache` in the `infinity-models` volume. Later restarts reuse the cache.
+The `0.0.80-cpu` image is published for `linux/amd64` only. On arm64, set
+`INFINITY_IMAGE=michaelf34/infinity:0.0.80` (the same release, CPU-only PyTorch
+on arm64), or run the amd64 image under emulation.
 For an offline start from a warmed cache, add `HF_HUB_OFFLINE=1` to the service
 environment in a local Compose override and verify that no fetch occurs. To pin
 a model revision, add the supported `--revision <commit>` argument to the
@@ -139,10 +142,10 @@ Run bounded diagnostics from both AI services, replacing the address. They
 prove connectivity; they are not dispatch paths.
 
 ```bash
-# From the repository root, with the same Compose project and env files as the AI stack.
-docker compose -f compose.yaml -f compose.rag.yaml exec cap-ai \
+# From the repository root. If the AI stack uses custom env files, pass the same --env-file options.
+docker compose -p "${COMPOSE_PROJECT_NAME:-opendx-os-ai}" -f compose.yaml -f compose.rag.yaml exec cap-ai \
   python -c "from urllib.request import urlopen; print(urlopen('http://<private-host>:11434/api/version', timeout=5).read().decode())"
-docker compose -f compose.yaml -f compose.rag.yaml exec cap-ai-worker \
+docker compose -p "${COMPOSE_PROJECT_NAME:-opendx-os-ai}" -f compose.yaml -f compose.rag.yaml exec cap-ai-worker \
   python -c "from urllib.request import urlopen; print(urlopen('http://<private-host>:11434/api/version', timeout=5).read().decode())"
 ```
 
@@ -166,9 +169,22 @@ name or tag the runtime serves, and give each purpose its own immutable
 revision. For EMBEDDING, set the dimension to the actual vector length and
 confirm it with the synthetic probe before binding. The probe is admin-only and
 uses fixed inputs. Run it for every selected model, then bind each slot
-independently. If the locked gateway in your version rejects the protocol or
-base URL, capture the minimal request and review the contract instead of
-silently changing it.
+independently. A successful probe checks the endpoint, protocol and response
+shape with a fixed input. Use the model operations view to confirm success
+during each consumer check.
+
+- **LLM** — Ask the Assistant a question that requires `search_knowledge`.
+  Verify a grounded answer with a citation you can open.
+- **EMBEDDING** — Index a document and verify `embedded_chunks == total_chunks`.
+  Run a hybrid search with a paraphrase and confirm a successful query EMBEDDING
+  operation and retrieval of the expected document.
+- **VLM** — Index a PDF with a recognizable picture. Verify a successful VLM
+  operation and a stored `vlm-picture` caption that describes the picture.
+- **RERANKER** — Run a hybrid search with multiple candidates. Verify a
+  successful RERANKER operation and check that the result order follows its ranking.
+
+If the gateway rejects the protocol or base URL, capture the minimal request
+and review the contract for the locked gateway version.
 
 The Assistant needs an LLM. A search-ready knowledge index needs EMBEDDING
 ([ADR 0013](../../adr/0013-mandatory-embedding.md)). VLM and RERANKER are

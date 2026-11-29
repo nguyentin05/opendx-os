@@ -54,7 +54,9 @@ curl http://127.0.0.1:7997/models
 
 `INFINITY_MODEL_ID` is required; an empty selection fails before the container
 starts. The runtime fetches only that model on first start and caches it in the
-`infinity-models` volume. Later restarts reuse the cache. For a fully offline
+`infinity-models` volume. Later restarts reuse the cache. The `0.0.80-cpu` image
+is amd64-only; on arm64 set `INFINITY_IMAGE=michaelf34/infinity:0.0.80` (same
+release, CPU-only PyTorch) or run amd64 under emulation. For a fully offline
 start from a warmed cache, add `HF_HUB_OFFLINE=1` to the service environment in
 a local override and verify that no fetch occurs. The project sets
 `INFINITY_TRUST_REMOTE_CODE=false`.
@@ -91,6 +93,7 @@ Private networking, provider registration, probes, slot binding, offline
 behavior and qualification are in the repository's canonical guide:
 [Model answers](../../docs/guides/knowledge/models.md#optional-local-model-serving).
 
-The commands above work when this directory is copied to another server. The
-static contracts are in `tests/test_model_serving.py`; CI never pulls weights or
-starts these containers.
+The commands above work on `linux/amd64` when this directory is copied to another
+server; on arm64 set the Infinity image as noted above. The static contracts are
+in `tests/test_model_serving.py`; CI never pulls weights or starts these
+containers.
