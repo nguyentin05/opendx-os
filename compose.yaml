@@ -82,6 +82,8 @@ services:
       # core.user_roles on each request (ADR 0007). Tokens carry no roles.
       HASURA_GRAPHQL_AUTH_HOOK: http://authz:8090/hasura
       HASURA_GRAPHQL_AUTH_HOOK_MODE: GET
+      # The gateway answers CORS for the Workspace UI origin; Hasura sends none.
+      HASURA_GRAPHQL_DISABLE_CORS: "true"
     depends_on:
       postgres:
         condition: service_healthy
