@@ -64,7 +64,7 @@ class ApplyScript(unittest.TestCase):
 
     def test_refuses_development_defaults_before_touching_the_cluster(self):
         for key, bad in [('KEYCLOAK_ADMIN_PASSWORD', 'admin'),
-                         ('S3_ACCESS_KEY_ID', 'dxos_s3_access_key'),
+                         ('S3_ACCESS_KEY_ID', 'change-me-local-s3-access-key'),
                          ('KESTRA_PASSWORD', 'change-me-local-kestra'),
                          ('HASURA_ADMIN_SECRET', '')]:
             with self.subTest(key=key), tempfile.TemporaryDirectory() as directory:
@@ -88,7 +88,8 @@ class ApplyScript(unittest.TestCase):
             secrets = dict(l.split('=', 1) for l in (capture / 'secrets.env').read_text().split())
             self.assertEqual(set(secrets), set(SECRETS))
             s3 = (capture / 's3.json').read_text()
-            self.assertNotIn('dxos_s3_', s3)
+            self.assertNotIn('${', s3)
+            self.assertIn(secrets['S3_ACCESS_KEY_ID'], s3)
             self.assertIn(secrets['S3_SECRET_ACCESS_KEY'], s3)
             self.assertIn('@postgres.dxos.svc:5432/dxos_db', (capture / 'operator.env').read_text())
             # Without the optional KEDA password, no dxos-keda; the setup Jobs run again.

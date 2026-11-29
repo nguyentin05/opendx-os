@@ -16,8 +16,9 @@
 
 # Writes a .env from .env.example with a fresh random value for every secret:
 # database and runtime role passwords, the Hasura admin secret, Keycloak's
-# admin password, Kestra's credentials, the restricted AI database logins, the
-# knowledge service client secrets and the model credential key. Refuses to
+# admin password, Kestra's credentials, the object-store key pair, the restricted
+# AI database logins, the knowledge service client secrets and the model
+# credential key. Refuses to
 # overwrite an existing file unless --force is given.
 #
 #   scripts/init-env.sh [--force] [path]      (default path: .env)
@@ -54,6 +55,9 @@ SECRETS=(
     HR_DATABASE_PASSWORD
     KEYCLOAK_DIRECTORY_SECRET
     KEYCLOAK_DATABASE_PASSWORD
+    # SeaweedFS S3 key pair, shared by SeaweedFS and cap-process.
+    S3_ACCESS_KEY_ID
+    S3_SECRET_ACCESS_KEY
     # Restricted AI logins and broker, used by the compose.rag.yaml overlay.
     AI_DATABASE_PASSWORD
     AI_WORKER_DATABASE_PASSWORD

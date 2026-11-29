@@ -4,8 +4,8 @@
       "name": "cap-process-s3",
       "credentials": [
         {
-          "accessKey": "dxos_s3_access_key",
-          "secretKey": "dxos_s3_secret_key"
+          "accessKey": "${S3_ACCESS_KEY_ID}",
+          "secretKey": "${S3_SECRET_ACCESS_KEY}"
         }
       ],
       "actions": [
