@@ -32,12 +32,24 @@ if [ ! -f "${BACKUP_DIR}/database.sql" ] || [ ! -f "${BACKUP_DIR}/database.sql.s
     echo "ERROR: incomplete backup archive in ${BACKUP_DIR}" >&2
     exit 1
 fi
+# A store in the backup must have a target, so a restore is never silently partial.
+if [ -f "${BACKUP_DIR}/kestra.sql" ] && [ -z "${KESTRA_DATABASE_URL:-}" ]; then
+    echo "ERROR: the backup holds the Kestra database; set KESTRA_DATABASE_URL" >&2
+    exit 1
+fi
+if [ -d "${BACKUP_DIR}/keycloak" ] && [ -z "${KEYCLOAK_DATA_DIR:-}" ]; then
+    echo "ERROR: the backup holds the Keycloak store; set KEYCLOAK_DATA_DIR" >&2
+    exit 1
+fi
 
 # An installation without files has an empty objects.sha256, which sha256sum -c rejects.
 if [ -s "${BACKUP_DIR}/objects.sha256" ]; then
     (cd "${BACKUP_DIR}" && sha256sum -c objects.sha256 >/dev/null)
 fi
 (cd "${BACKUP_DIR}" && sha256sum -c database.sql.sha256 >/dev/null)
+if [ -d "${BACKUP_DIR}/keycloak" ]; then
+    (cd "${BACKUP_DIR}" && sha256sum -c keycloak.sha256 >/dev/null)
+fi
 
 server_major=$(( $(psql -X -At "$DATABASE_URL" -c 'SHOW server_version_num') / 10000 ))
 client_major=$(psql --version | awk '{print $3}' | cut -d. -f1)
@@ -48,10 +60,18 @@ fi
 
 # One transaction per database: a failed replay leaves the target unchanged.
 psql -X -q -v ON_ERROR_STOP=1 --single-transaction "$DATABASE_URL" -f "${BACKUP_DIR}/database.sql" >/dev/null
+if [ -f "${BACKUP_DIR}/kestra.sql" ]; then
+    psql -X -q -v ON_ERROR_STOP=1 --single-transaction "$KESTRA_DATABASE_URL" -f "${BACKUP_DIR}/kestra.sql" >/dev/null
+fi
 
 mkdir -p "${OBJECTS_DIR}"
 rm -rf "${OBJECTS_DIR:?}"/*
 cp -R "${BACKUP_DIR}/objects/." "${OBJECTS_DIR}/"
+if [ -d "${BACKUP_DIR}/keycloak" ]; then
+    mkdir -p "${KEYCLOAK_DATA_DIR}"
+    rm -rf "${KEYCLOAK_DATA_DIR:?}"/*
+    cp -R "${BACKUP_DIR}/keycloak/." "${KEYCLOAK_DATA_DIR}/"
+fi
 
 # Verify every core.file_objects row has matching object bytes and SHA-256 digest on disk
 psql -v ON_ERROR_STOP=1 -At "$DATABASE_URL" -c "SELECT object_key || '|' || sha256_hash FROM core.files" | while IFS='|' read -r obj_key expected_hash; do
@@ -99,5 +119,10 @@ for check in "${checks[@]}"; do
         exit 1
     fi
 done
+if [ -f "${BACKUP_DIR}/kestra.sql" ] \
+    && ! psql -X -q -v ON_ERROR_STOP=1 "$KESTRA_DATABASE_URL" -c "SET ROLE dxos_kestra" -c "SELECT 1 FROM flows, queues LIMIT 1" >/dev/null; then
+    echo "ERROR: restored Kestra database refuses dxos_kestra: SELECT 1 FROM flows, queues LIMIT 1" >&2
+    exit 1
+fi
 
 echo "[restore] Coordinated database and object store restore verified."

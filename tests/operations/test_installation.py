@@ -195,7 +195,7 @@ class TestBackupRestoreDatabase(unittest.TestCase):
             self.assertEqual(res.returncode, 0, file + ": " + res.stderr)
 
     def run_script(self, script: str, url: str, backup: pathlib.Path) -> subprocess.CompletedProcess:
-        env = os.environ.copy()
+        env = {k: v for k, v in os.environ.items() if k not in ("KESTRA_DATABASE_URL", "KEYCLOAK_DATA_DIR")}
         env.update(DATABASE_URL=url, OBJECTS_DIR=str(self.tmp / "objects"))
         return subprocess.run(["bash", str(ROOT / "scripts" / script), str(backup)],
                               cwd=ROOT, env=env, capture_output=True, text=True, check=False)

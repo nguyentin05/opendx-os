@@ -40,8 +40,22 @@ mkdir -p "${BACKUP_DIR}/objects"
 # Owners and grants stay in the dump: the runtime roles exist on every
 # installation (06_runtime_roles.sql), and the services need their grants back.
 pg_dump --clean --if-exists "$DATABASE_URL" > "${BACKUP_DIR}/database.sql"
+dumps=(database.sql)
+if [ -n "${KESTRA_DATABASE_URL:-}" ]; then
+    pg_dump --clean --if-exists "$KESTRA_DATABASE_URL" > "${BACKUP_DIR}/kestra.sql"
+    dumps+=(kestra.sql)
+else
+    echo "[backup] WARNING: KESTRA_DATABASE_URL unset; the Kestra database is not included" >&2
+fi
 cp -R "${OBJECTS_DIR}/." "${BACKUP_DIR}/objects/"
 (cd "${BACKUP_DIR}" && find objects -type f -exec sha256sum {} + | sort > objects.sha256)
-(cd "${BACKUP_DIR}" && sha256sum database.sql > database.sql.sha256)
+if [ -n "${KEYCLOAK_DATA_DIR:-}" ]; then
+    mkdir -p "${BACKUP_DIR}/keycloak"
+    cp -R "${KEYCLOAK_DATA_DIR}/." "${BACKUP_DIR}/keycloak/"
+    (cd "${BACKUP_DIR}" && find keycloak -type f -exec sha256sum {} + | sort > keycloak.sha256)
+else
+    echo "[backup] WARNING: KEYCLOAK_DATA_DIR unset; Keycloak accounts are not included" >&2
+fi
+(cd "${BACKUP_DIR}" && sha256sum "${dumps[@]}" > database.sql.sha256)
 
 echo "[backup] Coordinated database and object store backup saved to ${BACKUP_DIR}"
