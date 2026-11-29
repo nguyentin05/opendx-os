@@ -47,14 +47,25 @@ are outside the public APISIX route.
 
 ## Model-processing policy
 
-Hosted egress requires an explicit applicable allow for the bound
-revision, purpose and each data class in the prompt. An applicable denial
-takes precedence. Local access still requires current actor or job
-authority and a valid destination. A current Platform Admin registers the
+Two installation-wide hosted knowledge switches govern model-processing
+admission; all four purposes and every app share them. Local processing
+permits any known nonempty data-class context. Hosted processing permits a
+QUERY-only context; hosted PERSONAL requires `allow_hosted_personal` and
+hosted APPLICATION requires `allow_hosted_application`. A mixed context
+requires every represented class, and QUERY never overrides a denied source.
+Both flags default false and a missing settings row denies hosted knowledge.
+
+This table covers model-processing admission only. Current actor or job
+authority, live source READ and readiness, provenance, a valid model binding,
+destination security and operation replay protection still apply. An
+applicable denial takes precedence. A current Platform Admin registers the
 provider endpoint, and that registration is the destination authority; it
-does not authorize sending tenant data. Enforce purpose limits, exact
-transport URL, DNS-pinned connections, address-class rules and no
-redirects before sending credentials or content.
+does not by itself authorize sending tenant data. Enforce purpose limits,
+exact transport URL, DNS-pinned connections, address-class rules and no
+redirects before sending credentials or content. A stale decision cannot
+authorize a later send: the gateway rechecks admission under the shared lock
+immediately before transport. See
+[ADR 0014](../../adr/0014-global-model-processing-policy.md).
 
 The persisted operation key protects against replay after uncertainty.
 Run no second send for the key, including retries from the task executor,

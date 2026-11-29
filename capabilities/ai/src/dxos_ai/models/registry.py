@@ -185,12 +185,39 @@ class SlotInput(Input):
     revision: UUID | None
 
 
-class PolicyInput(Input):
-    app_id: Annotated[str | None, Field(pattern=r"^[a-z][a-z0-9_]{0,127}$")] = None
-    data_class: DataClass
-    purpose: ModelPurpose
-    revision: UUID | None
-    decision: Literal["ALLOW", "DENY"]
+class ProcessingSettings(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    allow_hosted_personal: bool
+    allow_hosted_application: bool
+
+
+class ProcessingSettingsPatch(Input):
+    allow_hosted_personal: Annotated[bool | None, Field(strict=True)] = None
+    allow_hosted_application: Annotated[bool | None, Field(strict=True)] = None
+
+    @model_validator(mode="after")
+    def require_boolean_change(self):
+        provided = self.model_fields_set
+        if not provided:
+            raise ValueError("At least one processing setting is required")
+        if any(getattr(self, name) is None for name in provided):
+            raise ValueError("Processing settings must be booleans")
+        return self
+
+
+class ProcessingConfigurationError(RuntimeError):
+    pass
+
+
+def read_processing_settings(session: Session) -> ProcessingSettings:
+    row = session.execute(text("""
+        SELECT allow_hosted_personal, allow_hosted_application
+        FROM cap_ai.processing_settings WHERE singleton
+    """)).mappings().one_or_none()
+    if row is None:
+        raise ProcessingConfigurationError("Processing settings are not configured")
+    return ProcessingSettings.model_validate(row)
 
 
 def write_access(actor: Actor, session: Session) -> None:
@@ -216,7 +243,6 @@ def read_registry(actor: ActorDep, session: SessionDep) -> dict:
         """,
         "models": "SELECT * FROM cap_ai.models ORDER BY name, revision",
         "slots": "SELECT * FROM cap_ai.model_slots ORDER BY purpose",
-        "policies": "SELECT * FROM cap_ai.processing_policies ORDER BY data_class, app_id, purpose",
         "audit": "SELECT * FROM cap_ai.model_audit ORDER BY id DESC LIMIT 50",
         "operations": """
             SELECT revision, purpose, state, input_tokens, output_tokens, created_at, finished_at
@@ -226,7 +252,7 @@ def read_registry(actor: ActorDep, session: SessionDep) -> dict:
     return {
         key: [dict(row) for row in session.execute(text(query)).mappings()]
         for key, query in queries.items()
-    }
+    } | {"processing_settings": read_processing_settings(session).model_dump()}
 
 
 @router.post("/providers", status_code=201)
@@ -309,39 +335,37 @@ def select_model(
     return Response(status_code=204)
 
 
-@router.put("/policy")
-def put_policy(body: PolicyInput, actor: ActorDep, session: SessionDep) -> dict:
+@router.patch("/processing-settings")
+def update_processing_settings(
+    body: ProcessingSettingsPatch, actor: ActorDep, session: SessionDep,
+) -> dict:
     write_access(actor, session)
-    if body.app_id and body.data_class != "APPLICATION":
-        raise HTTPException(422, "Application overrides require application data")
-    if body.decision == "ALLOW" and body.revision is None:
-        raise HTTPException(422, "Processing approval requires a reviewed model revision")
-    if body.revision and not binding(session, body.purpose, body.revision):
-        raise HTTPException(422, "Enabled model with this purpose required")
-    try:
-        item = session.scalar(text("""
-            INSERT INTO cap_ai.processing_policies(app_id, data_class, purpose, revision, decision)
-            VALUES (:app_id, :data_class, :purpose, :revision, :decision)
-            ON CONFLICT (app_id, data_class, purpose, revision)
-            DO UPDATE SET decision=EXCLUDED.decision RETURNING id
-        """), body.model_dump())
-    except IntegrityError:
-        raise HTTPException(422, "Invalid application policy") from None
-    audit(session, actor, "SET_POLICY", str(item), **body.model_dump(mode="json"))
+    current = read_processing_settings(session)
+    changes = {name: getattr(body, name) for name in body.model_fields_set}
+    updated = ProcessingSettings(**current.model_dump() | changes)
+    session.execute(text("""
+        UPDATE cap_ai.processing_settings
+        SET allow_hosted_personal=:allow_hosted_personal,
+            allow_hosted_application=:allow_hosted_application
+        WHERE singleton
+    """), updated.model_dump())
+    audit(
+        session, actor, "SET_PROCESSING_SETTINGS", "processing_settings",
+        old=current.model_dump(), new=updated.model_dump(),
+    )
     session.commit()
-    return {"id": item}
+    return updated.model_dump()
 
 
 @router.delete("/{kind}/{item}", status_code=204)
 def remove_registry_entry(
-    kind: Literal["providers", "models", "policy"],
+    kind: Literal["providers", "models"],
     item: UUID, actor: ActorDep, session: SessionDep,
 ) -> Response:
     write_access(actor, session)
     table, pk = {
         "providers": ("model_providers", "id"),
         "models": ("models", "revision"),
-        "policy": ("processing_policies", "id"),
     }[kind]
     try:
         result = session.execute(text(f"DELETE FROM cap_ai.{table} WHERE {pk}=:id"), {"id": item})
