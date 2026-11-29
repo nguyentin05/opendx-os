@@ -5,7 +5,7 @@ diataxis: how-to
 audience: [platform-developer]
 status: active
 owner: platform
-last_reviewed: 2026-11-23
+last_reviewed: 2026-11-29
 ---
 
 # Verification and evidence
@@ -107,7 +107,7 @@ toolchain bump fails instead of silently downloading another Go release.
 | `lint (operator)`, `lint (capabilities)` | golangci-lint v2.15.0 with the root `.golangci.yml` (errcheck, govet, ineffassign, staticcheck, unused) over the whole module | none | `cd <module> && golangci-lint run --config ../.golangci.yml` |
 | `unit-test` | `python3 -m unittest discover -s tests -p 'test_*.py' -v` | none | `python3 -m pip install pyyaml && python3 -m unittest discover -s tests -p 'test_*.py' -v` |
 | `ui` | `npm ci`, `npm test`, `npm run build` in `workspace-ui/` | none | `cd workspace-ui && npm ci && npm test && npm run build` |
-| `integration` | `go test -tags=integration -p 1 -count=1 ./...` in both modules, then the same pair again against one server | `pgvector/pgvector:pg17`, superuser login, database name containing `test`, passwordless host auth for test roles | see below |
+| `integration` | `scripts/test-platform.sh`; `TestBackupRestoreDatabase` with the PostgreSQL 17 client from the PostgreSQL apt repository, failing if it is skipped; `go test -tags=integration -p 1 -count=1 ./...` in both modules, then the same pair again against one server | `pgvector/pgvector:pg17`, superuser login, database name containing `test`, passwordless host auth for test roles | see below |
 | `ai` | Locked Python dependencies, Ruff and the focused AI suite | Disposable PostgreSQL with PGMQ and pgvector, Docling and Tesseract | `make test-ai` |
 
 The Go jobs publish a coverage total in the job summary. Every job that runs a
@@ -141,6 +141,8 @@ export TEST_DATABASE_URL='postgres://postgres:ci-local@localhost:5432/postgres_t
 scripts/ci/provision-test-db.sh
 (cd operator && go test -tags=integration -p 1 -count=1 ./...)
 (cd capabilities && go test -tags=integration -p 1 -count=1 ./...)
+# Needs pg_dump, pg_restore and psql 17 first on PATH.
+python3 -m unittest tests.operations.test_installation.TestBackupRestoreDatabase -v
 ```
 
 Run `actionlint .github/workflows/*.yml` after editing a workflow; it checks
