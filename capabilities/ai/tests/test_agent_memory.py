@@ -7,7 +7,7 @@ from hashlib import sha256
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from test_agent import CONVERSATIONS, create
@@ -258,6 +258,16 @@ def test_save_checks_current_state_after_snapshot(admin_db, actors, history, sou
         assert saved == ("Initial durable summary", 4 if change == "cursor" else 2)
 
 
+def change_reader_role(admin_db, admin, actor, reader, *, grant):
+    function = "grant_role" if grant else "revoke_role"
+    with Session(admin_db) as session, session.begin():
+        session.execute(text("SET LOCAL lock_timeout = '150ms'"))
+        session.execute(text("SET LOCAL SESSION AUTHORIZATION dxos_authz"))
+        assert session.scalar(text(f"SELECT core.{function}(:admin,:role,:actor,:reader)"), {
+            "admin": admin.user_id, "role": admin.role, "actor": actor.user_id, "reader": reader,
+        })
+
+
 @pytest.mark.parametrize("change", ["role", "embedding"])
 def test_checkpoint_serializes_concurrent_source_revocation(
     admin_db, actors, history, sources, change,
@@ -270,15 +280,7 @@ def test_checkpoint_serializes_concurrent_source_revocation(
 
     def revoke():
         if change == "role":
-            with Session(admin_db) as session, session.begin():
-                session.execute(text("SET LOCAL lock_timeout = '150ms'"))
-                session.execute(text("SET LOCAL SESSION AUTHORIZATION dxos_authz"))
-                assert session.scalar(text("""
-                    SELECT core.revoke_role(:admin,:role,:actor,:reader)
-                """), {
-                    "admin": admin.user_id, "role": admin.role,
-                    "actor": actor.user_id, "reader": reader,
-                })
+            change_reader_role(admin_db, admin, actor, reader, grant=False)
         else:
             with Session(engine()) as session:
                 session.execute(text("SET LOCAL lock_timeout = '150ms'"))
@@ -301,6 +303,29 @@ def test_checkpoint_serializes_concurrent_source_revocation(
         snapshot = load_memory(checkpoint, actor, conversation, active)
         assert snapshot.summary == ""
         assert snapshot.summarized_through_seq == 2
+
+
+def test_checkpoint_ignores_role_granted_after_reader_lock(admin_db, actors, history, sources):
+    actor, conversation, active = history
+    (source, _, _), reader = sources
+    with admin_db.begin() as db:
+        set_pair_sources(db, conversation, 2, pack_sources((source,)))
+    change_reader_role(admin_db, actors["admin"], actor, reader, grant=False)
+    update = SummaryUpdate("Compact checkpoint", (source,), 0, 2)
+    grants = []
+
+    def grant_after_lock(_connection, _cursor, statement, *_):
+        if "cap_ai.lock_summary_reader_roles(" in statement:
+            change_reader_role(admin_db, actors["admin"], actor, reader, grant=True)
+            grants.append(reader)
+
+    with Session(engine()) as checkpoint, checkpoint.begin():
+        event.listen(checkpoint.connection(), "after_cursor_execute", grant_after_lock)
+        assert not save_summary(checkpoint, actor, conversation, active, update)
+    assert grants == [reader]
+
+    with Session(engine()) as checkpoint, checkpoint.begin():
+        assert save_summary(checkpoint, actor, conversation, active, update)
 
 
 @pytest.mark.parametrize(("result", "short_history"), [

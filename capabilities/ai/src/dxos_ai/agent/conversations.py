@@ -172,7 +172,6 @@ def save_summary(
     if not holds_role(session, actor, lock=True):
         return False
     if update.sources:
-        session.execute(text("SELECT cap_ai.lock_summary_reader_roles(:actor)"), args)
         # Ingestion locks the document before changing its active version or chunks.
         session.execute(text("""
             SELECT id FROM cap_ai.documents WHERE id=ANY(:ids) ORDER BY id FOR SHARE
@@ -180,6 +179,10 @@ def save_summary(
         session.execute(text("""
             SELECT id FROM cap_ai.document_versions WHERE id=ANY(:ids) ORDER BY id FOR SHARE
         """), {"ids": list({source.version_id for source in update.sources})})
+        if not session.scalar(text("""
+            SELECT cap_ai.lock_summary_reader_roles(:actor,:role,CAST(:sources AS jsonb))
+        """), args):
+            return False
     return session.scalar(text("""
         UPDATE cap_ai.conversations SET summary=:summary,summary_sources=CAST(:sources AS jsonb),
             summarized_through_seq=:through
@@ -195,15 +198,6 @@ def save_summary(
                 AND a.role='assistant' AND a.status='ANSWERED'
                 AND a.response->>'mode' IN ('GENERAL','GROUNDED')
                 AND u.role='user' AND u.status='RECEIVED'
-          )
-          AND NOT EXISTS (
-              SELECT FROM jsonb_to_recordset(CAST(:sources AS jsonb))
-                AS ref(document_id uuid,version_id uuid)
-              WHERE NOT EXISTS (
-                  SELECT FROM cap_ai.documents d WHERE d.id=ref.document_id
-                    AND d.active_version=ref.version_id AND cap_ai.embedding_ready(d.active_version)
-                    AND cap_ai.can_search_source(:actor,:role,d.id,d.active_version)
-              )
           )
         RETURNING true
     """), args) is True
