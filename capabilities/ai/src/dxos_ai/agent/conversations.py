@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from dxos_ai.agent.graph import Turn, run_agent
 from dxos_ai.agent.memory import build_context, pack_sources, unpack_sources, usable
 from dxos_ai.knowledge.retrieval import resolve_citation
-from dxos_ai.models.registry import Input
+from dxos_ai.models.registry import AssistantConfigurationError, Input, read_assistant_settings
 from dxos_ai.security.identity import Actor, SessionDep, holds_role, subject
 
 router = APIRouter(prefix="/api/cap/ai/conversations")
@@ -99,7 +99,7 @@ def delete_conversation(
 ) -> Response:
     changed = session.execute(text("""
         UPDATE cap_ai.conversations SET deleted_at=clock_timestamp(),
-            summary='',summary_sources='[]'
+            summary='',summary_sources='[]',summarized_through_seq=0
         WHERE id=:id AND owner_id=:owner AND deleted_at IS NULL
     """), {"id": conversation_id, "owner": actor.user_id})
     if not changed.rowcount:
@@ -184,6 +184,13 @@ def reply(
             clock_timestamp()+interval '200 seconds'
         FROM cap_ai.messages WHERE conversation_id=:id RETURNING seq
     """), args)
+    try:
+        read_assistant_settings(session)
+    except AssistantConfigurationError:
+        result = Turn("UNAVAILABLE", "INSUFFICIENT", reason="ASSISTANT_UNAVAILABLE")
+        payload = store_turn(session, conversation_id, seq, result)
+        session.commit()
+        return payload
     context = build_context(session, actor, conversation_id, seq)
     session.commit()
 

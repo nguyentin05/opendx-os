@@ -1,0 +1,224 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 DX-OS Open-Core Contributors
+
+import os
+from uuid import uuid4
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import create_engine, text
+from test_agent import ask, create
+
+from dxos_ai.database import postgres_url
+from dxos_ai.models import registry
+from dxos_ai.models.gateway import ModelGateway
+
+PREFIX = "/api/cap/ai/admin"
+CONVERSATIONS = "/api/cap/ai/conversations"
+PROVENANCE = '[{"document_id":"00000000-0000-0000-0000-000000000001",' \
+             '"version_id":"00000000-0000-0000-0000-000000000002"}]'
+
+
+@pytest.fixture
+def restore_defaults(admin_db):
+    with admin_db.begin() as db:
+        personal, application = db.execute(text("""
+            SELECT allow_hosted_personal, allow_hosted_application
+            FROM cap_ai.processing_settings
+        """)).one()
+    yield
+    with admin_db.begin() as db:
+        db.execute(text("""
+            INSERT INTO cap_ai.assistant_settings(singleton) VALUES (true)
+            ON CONFLICT (singleton) DO UPDATE SET working_context_limit=16384
+        """))
+        db.execute(text("""
+            UPDATE cap_ai.processing_settings SET allow_hosted_personal=:personal,
+                allow_hosted_application=:application WHERE singleton
+        """), {"personal": personal, "application": application})
+
+
+def test_registry_exposes_default(client, actors, admin_db):
+    auth = client.actor_headers(actors["admin"])
+    page = client.get(f"{PREFIX}/registry", headers=auth)
+    assert page.status_code == 200, page.text
+    assert page.json()["assistant_settings"] == {"working_context_limit": 16384}
+    with admin_db.connect() as db:
+        assert registry.read_assistant_settings(db) == registry.AssistantSettings(
+            working_context_limit=16384,
+        )
+
+
+def test_patch_updates_assistant_setting_only(client, actors, admin_db, restore_defaults):
+    auth = client.actor_headers(actors["admin"])
+    with admin_db.begin() as db:
+        db.execute(text("""
+            UPDATE cap_ai.processing_settings SET allow_hosted_personal=true,
+                allow_hosted_application=false WHERE singleton
+        """))
+    before = client.get(f"{PREFIX}/registry", headers=auth).json()["processing_settings"]
+    assert before == {"allow_hosted_personal": True, "allow_hosted_application": False}
+    response = client.patch(f"{PREFIX}/assistant-settings", headers=auth, json={
+        "working_context_limit": 32768,
+    })
+    assert response.status_code == 200, response.text
+    assert response.json() == {"working_context_limit": 32768}
+    after = client.get(f"{PREFIX}/registry", headers=auth).json()
+    assert after["assistant_settings"] == response.json()
+    assert after["processing_settings"] == before
+    with admin_db.connect() as db:
+        assert db.execute(text("""
+            SELECT action, details FROM cap_ai.model_audit WHERE actor_id=:actor
+        """), {"actor": actors["admin"].user_id}).all() == [
+            ("SET_ASSISTANT_SETTINGS", {"old": 16384, "new": 32768}),
+        ]
+
+
+@pytest.mark.parametrize("body", [
+    {},
+    {"working_context_limit": 4095},
+    {"working_context_limit": 131073},
+    {"working_context_limit": True},
+    {"working_context_limit": "16384"},
+    {"working_context_limit": None},
+    {"working_context_limit": 16384, "unknown": 0},
+])
+def test_invalid_patch_rejected(client, actors, body):
+    auth = client.actor_headers(actors["admin"])
+    response = client.patch(f"{PREFIX}/assistant-settings", headers=auth, json=body)
+    assert response.status_code == 422, response.text
+
+
+def test_non_admin_and_revoked_admin_cannot_patch(client, actors, admin_db):
+    def patch(actor):
+        return client.patch(
+            f"{PREFIX}/assistant-settings", headers=client.actor_headers(actor),
+            json={"working_context_limit": 32768},
+        )
+
+    assert patch(actors["user"]).status_code == 403
+    admin = actors["admin"]
+    with admin_db.begin() as db:
+        db.execute(text("""
+            DELETE FROM core.user_roles WHERE user_id=:actor AND role_name=:role
+        """), {"actor": admin.user_id, "role": admin.role})
+    assert patch(admin).status_code == 403
+
+
+def test_assistant_settings_grants_are_narrow(admin_db):
+    with admin_db.connect() as db:
+        assert db.scalar(text("""
+            SELECT has_table_privilege('dxos_ai_api','cap_ai.assistant_settings','SELECT')
+              AND has_column_privilege('dxos_ai_api','cap_ai.assistant_settings',
+                  'working_context_limit','UPDATE')
+              AND NOT has_table_privilege('dxos_ai_api','cap_ai.assistant_settings','UPDATE')
+              AND NOT has_table_privilege('dxos_ai_api','cap_ai.assistant_settings','INSERT')
+              AND NOT has_table_privilege('dxos_ai_api','cap_ai.assistant_settings','DELETE')
+              AND NOT has_column_privilege('dxos_ai_api','cap_ai.assistant_settings',
+                  'singleton','UPDATE')
+              AND NOT has_table_privilege('dxos_ai_worker','cap_ai.assistant_settings','SELECT')
+              AND NOT has_any_column_privilege(
+                  'dxos_ai_worker','cap_ai.assistant_settings','UPDATE')
+              AND has_column_privilege('dxos_ai_api','cap_ai.conversations',
+                  'summarized_through_seq','UPDATE')
+              AND NOT has_column_privilege('dxos_ai_api','cap_ai.conversations',
+                  'owner_id','UPDATE')
+              AND NOT has_any_column_privilege('dxos_ai_worker','cap_ai.conversations','UPDATE')
+        """))
+
+
+def test_missing_singleton_fails_closed(client, actors, admin_db, monkeypatch, restore_defaults):
+    with admin_db.begin() as db:
+        db.execute(text("DELETE FROM cap_ai.assistant_settings"))
+    auth = client.actor_headers(actors["admin"])
+    for response in (
+        client.get(f"{PREFIX}/registry", headers=auth),
+        client.patch(f"{PREFIX}/assistant-settings", headers=auth, json={
+            "working_context_limit": 32768,
+        }),
+    ):
+        assert response.status_code == 503, response.text
+        assert response.json() == {"error": {"code": "ASSISTANT_SETTINGS_MISSING"}}
+
+    used_provider = []
+    monkeypatch.setattr(ModelGateway, "generate", lambda *args, **kwargs: used_provider.append(1))
+    actor = actors["user"]
+    result = ask(client, actor, create(client, actor))
+    assert result["status"] == "UNAVAILABLE"
+    assert result["reason"] == "ASSISTANT_UNAVAILABLE"
+    assert not used_provider
+    with admin_db.connect() as db:
+        assert db.scalar(text("SELECT count(*) FROM cap_ai.assistant_settings")) == 0
+
+
+def test_deletion_clears_all_memory_fields(client, actors, admin_db):
+    actor = actors["user"]
+    conversation_id = create(client, actor)
+    with admin_db.begin() as db:
+        db.execute(text("""
+            UPDATE cap_ai.conversations SET summary='previous summary',
+                summary_sources=CAST(:sources AS jsonb), summarized_through_seq=2
+            WHERE id=:id
+        """), {"id": conversation_id, "sources": PROVENANCE})
+    response = client.delete(
+        f"{CONVERSATIONS}/{conversation_id}", headers=client.actor_headers(actor),
+    )
+    assert response.status_code == 204, response.text
+    with admin_db.connect() as db:
+        assert db.execute(text("""
+            SELECT deleted_at IS NOT NULL, summary, summary_sources, summarized_through_seq
+            FROM cap_ai.conversations WHERE id=:id
+        """), {"id": conversation_id}).one() == (True, "", [], 0)
+
+
+def test_upgrade_from_0009_preserves_transcript_and_resets_memory(monkeypatch):
+    dsn = os.environ.get("AI_TEST_ASSISTANT_UPGRADE_DATABASE_URL")
+    if not dsn:
+        pytest.skip("requires a separate disposable database migrated to revision 0009")
+    url = postgres_url(dsn)
+    assert url.database and url.database.endswith("_test")
+    database = create_engine(url)
+    try:
+        owner, conversation, turn = uuid4(), uuid4(), uuid4()
+        with database.begin() as db:
+            assert db.scalar(text("SELECT version_num FROM cap_ai.alembic_version")) == "0009"
+            db.execute(text("""
+                INSERT INTO core.users(id, email, display_name) VALUES (:id,:email,'Upgrade test')
+            """), {"id": owner, "email": f"{owner}@test.invalid"})
+            db.execute(text("""
+                INSERT INTO cap_ai.conversations(id,owner_id,title,summary,summary_sources)
+                VALUES (:id,:owner,'Legacy','legacy excerpts',CAST(:sources AS jsonb))
+            """), {"id": conversation, "owner": owner, "sources": PROVENANCE})
+            messages = text("""
+                SELECT * FROM cap_ai.messages WHERE conversation_id=:id ORDER BY seq
+            """)
+            db.execute(text("""
+                INSERT INTO cap_ai.messages(
+                    conversation_id,seq,role,content,status,client_turn_id,response,sources
+                ) VALUES
+                    (:id,1,'user','Original question','RECEIVED',:turn,NULL,'[]'),
+                    (:id,2,'assistant','Original answer','ANSWERED',NULL,
+                     '{"mode":"GROUNDED"}',CAST(:sources AS jsonb))
+            """), {"id": conversation, "turn": turn, "sources": PROVENANCE})
+            before = db.execute(messages, {"id": conversation}).all()
+            processing = text("SELECT * FROM cap_ai.processing_settings")
+            db.execute(text("""
+                UPDATE cap_ai.processing_settings SET allow_hosted_application=true
+                WHERE singleton
+            """))
+            hosted_flags = db.execute(processing).all()
+        monkeypatch.setenv("AI_MIGRATION_DATABASE_URL", dsn)
+        command.upgrade(Config("alembic.ini"), "head")
+        with database.connect() as db:
+            assert db.execute(messages, {"id": conversation}).all() == before
+            assert db.execute(processing).all() == hosted_flags
+            assert db.execute(text("""
+                SELECT summary,summary_sources,summarized_through_seq
+                FROM cap_ai.conversations WHERE id=:id
+            """), {"id": conversation}).one() == ("", [], 0)
+            assert db.execute(text("""
+                SELECT singleton,working_context_limit FROM cap_ai.assistant_settings
+            """)).all() == [(True, 16384)]
+    finally:
+        database.dispose()
