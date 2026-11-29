@@ -145,7 +145,8 @@ def run_agent(
     revision = capabilities.budget.model_revision
 
     def model(state: State) -> dict:
-        calls = len(state["observations"])
+        observations = state["observations"]
+        calls = len(observations)
         tools = TOOLS if calls < MAX_SEARCHES else None
         messages, evidence, sources = pack_for_generation(
             state, context, query, capabilities, tools,
@@ -163,12 +164,13 @@ def run_agent(
         answer = _final_answer(result)
         if answer is not None:
             mode, content, ids = answer
+            empty_search = bool(observations) and not any(rows for _, rows in observations)
             if mode == "GENERAL" and content.strip() and not ids:
                 if calls == 0:
                     return {"result": Turn("ANSWERED", mode, content[:8000], sources=sources)}
-                if not evidence:
+                if empty_search:
                     return {"recover_empty_search": True}
-            if mode == "INSUFFICIENT" and not content and not ids and calls and not evidence:
+            if mode == "INSUFFICIENT" and not content and not ids and empty_search:
                 return {"recover_empty_search": True}
             if (
                 mode == "GROUNDED" and content.strip() and 0 < len(ids) <= 8

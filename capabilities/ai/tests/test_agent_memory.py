@@ -21,6 +21,7 @@ from dxos_ai.agent.compaction import SummaryUpdate, compact
 from dxos_ai.agent.context import budget_for, fits, load_capabilities
 from dxos_ai.agent.conversations import save_summary
 from dxos_ai.agent.memory import assemble_context, load_memory, pack_sources
+from dxos_ai.config import settings
 from dxos_ai.database import engine
 from dxos_ai.models import gateway
 from dxos_ai.models.gateway import ChatResult, ModelError, ProviderResult
@@ -79,6 +80,59 @@ def test_recent_pair_supplies_follow_up_without_compaction(client, actors, monke
     assert ask(client, actor, conversation, "Name this signal.")["status"] == "ANSWERED"
     assert ask(client, actor, conversation, "What was its name?")["answer"] == "Oriole."
     assert len(payloads) == 2 and all("tools" in payload for payload in payloads)
+
+
+@pytest.mark.parametrize("limit,input_chars,medium_size", [
+    (16384, 2300, 390), (4096, 24000, 1180),
+], ids=["characters", "serialized-tokens"])
+def test_oversized_history_leaves_room_for_older_complete_pairs(
+    client, actors, admin_db, monkeypatch, llm, set_context_limit, limit, input_chars, medium_size,
+):
+    monkeypatch.setenv("AI_MODEL_TIMEOUT_SECONDS", "120")
+    settings.cache_clear()
+    set_context_limit(limit)
+    actor = actors["user"]
+    conversation = create(client, actor)
+    history = [
+        ("Older short question", "Older short answer"),
+        ("Earlier fitting question " + "x" * medium_size, "Earlier answer"),
+        ("Đổi? " * 600, "Oversized answer"),
+        ("Latest fitting question " + "y" * medium_size, "Latest answer"),
+    ]
+    with admin_db.begin() as db:
+        db.execute(text("UPDATE cap_ai.models SET input_chars=:cap WHERE revision=:revision"), {
+            "cap": input_chars, "revision": llm,
+        })
+        active = add_history(db, conversation, len(history), reserve=False)
+        for seq, content in enumerate((value for pair in history for value in pair), start=1):
+            db.execute(text("""
+                UPDATE cap_ai.messages SET content=:content WHERE conversation_id=:id AND seq=:seq
+            """), {"id": conversation, "seq": seq, "content": content})
+    with Session(engine()) as session:
+        oldest = load_memory(session, actor, UUID(conversation), active, max_chars=2000)
+    assert oldest.newer_pairs_omitted
+    assert [pair.assistant_seq for pair in oldest.pairs] == [2, 4]
+
+    payloads = []
+
+    def invoke(model, payload, before_send):
+        before_send()
+        assert fits(payload["messages"], payload.get("tools"), budget_for(model, limit))
+        payloads.append(payload)
+        return ProviderResult(final("GENERAL", "The answer follows from the retained history."))
+
+    monkeypatch.setattr(gateway, "invoke", invoke)
+    query = "What were the two details?"
+    assert ask(client, actor, conversation, query)["status"] == "ANSWERED"
+    [payload] = payloads
+    assert payload["messages"][1:] == [
+        {"role": "user", "content": history[0][0]},
+        {"role": "assistant", "content": history[0][1]},
+        {"role": "user", "content": history[3][0]},
+        {"role": "assistant", "content": history[3][1]},
+        {"role": "user", "content": query},
+    ]
+    assert payload["tools"]
 
 
 def test_follow_up_search_carries_sources_from_the_prior_answer(

@@ -784,3 +784,34 @@ def test_evidence_shrinks_by_complete_hits_but_keeps_earlier_provenance(
         assert {source["document_id"] for source in sources} == {
             earlier["document_id"], current["document_id"],
         }
+
+
+@pytest.mark.parametrize("mode", ["GENERAL", "INSUFFICIENT"])
+def test_search_with_only_oversized_hits_does_not_recover(
+    client, actors, admin_db, monkeypatch, set_context_limit, mode,
+):
+    set_context_limit(4096)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    active_chunk(client, admin_db, library.app, library.owner, "maintenance " * 400)
+    payloads = []
+
+    def invoke(model, payload, before_send):
+        before_send()
+        payloads.append(payload)
+        if len(payloads) == 1:
+            return ProviderResult(tool())
+        if len(payloads) == 2 and mode == "INSUFFICIENT":
+            return ProviderResult(tool("nonexistentterm", call_id="empty-search"))
+        if payload["messages"][-1]["role"] == "tool":
+            answer = "Unsupported general answer" if mode == "GENERAL" else ""
+            return ProviderResult(final(mode, answer))
+        return ProviderResult(final("GENERAL", "I can offer general advice."))
+
+    monkeypatch.setattr(gateway, "invoke", invoke)
+    monkeypatch.setattr(ModelGateway, "embed", unavailable)
+    monkeypatch.setattr(ModelGateway, "rerank", unavailable)
+    result = ask(client, library.owner, create(client, library.owner))
+    assert result["status"] == "NO_EVIDENCE" and not result["citations"]
+    assert len(payloads) == (2 if mode == "GENERAL" else 3)
+    for payload in payloads[1:]:
+        assert json.loads(payload["messages"][-1]["content"]) == []

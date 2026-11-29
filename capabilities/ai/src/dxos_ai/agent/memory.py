@@ -95,7 +95,7 @@ def load_memory(
     session: Session, actor: Actor, conversation_id: UUID, before_seq: int, *,
     limit: int | None = None, newest: bool = False, max_chars: int | None = None,
 ) -> MemorySnapshot:
-    """Read whole pairs in transcript order, with optional pair and raw-text character caps."""
+    """Read a strict oldest prefix or as many newest whole pairs as the caps allow."""
     args = {"id": conversation_id, "actor": actor.user_id, "before": before_seq}
     if not holds_role(session, actor):
         return MemorySnapshot("", (), 0, ())
@@ -128,7 +128,7 @@ def load_memory(
           AND m.response->>'mode' IN ('GENERAL','GROUNDED')
         ORDER BY m.seq {direction} LIMIT 32
     """)
-    while not omitted:
+    while True:
         rows = session.execute(query, args | {"cursor": cursor, "boundary": boundary}).all()
         if not rows:
             break
@@ -137,13 +137,20 @@ def load_memory(
             sources = _readable_sources(session, actor, row.sources)
             if sources is None or (row.mode == "GROUNDED" and not sources):
                 continue
-            total_chars += len(row.question) + len(row.answer)
-            if (limit is not None and len(pairs) >= limit) or (
-                max_chars is not None and total_chars > max_chars
-            ):
+            if limit is not None and len(pairs) >= limit:
                 omitted = True
                 break
+            chars = len(row.question) + len(row.answer)
+            if max_chars is not None and total_chars + chars > max_chars:
+                omitted = True
+                if newest:
+                    continue
+                break
+            total_chars += chars
             pairs.append(MemoryPair(row.seq, row.question, row.answer, sources))
+        else:
+            continue
+        break
     if newest:
         pairs.reverse()
     return MemorySnapshot(
@@ -159,12 +166,11 @@ def fit_memory(
     if fits(generation_messages(query, context.messages, observations), tools, budget):
         return context
     pairs = ()
-    for start in range(len(context.pairs) - 1, -1, -1):
-        candidate = context.pairs[start:]
+    for pair in reversed(context.pairs):
+        candidate = (pair, *pairs)
         messages = generation_messages(query, memory_messages("", candidate), observations)
-        if not fits(messages, tools, budget):
-            break
-        pairs = candidate
+        if fits(messages, tools, budget):
+            pairs = candidate
     if context.summary and fits(
         generation_messages(query, memory_messages(context.summary, pairs), observations),
         tools, budget,
