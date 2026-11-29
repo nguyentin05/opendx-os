@@ -2,10 +2,11 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 
 import json
+import logging
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.encoders import jsonable_encoder
 from pydantic import Field
 from sqlalchemy import text
@@ -13,12 +14,14 @@ from sqlalchemy.orm import Session
 
 from dxos_ai.agent.graph import Turn, run_agent
 from dxos_ai.agent.memory import build_context, pack_sources, unpack_sources, usable
+from dxos_ai.agent.title import DEFAULT_TITLE, DEFAULT_TITLES, generate_conversation_title
 from dxos_ai.knowledge.retrieval import resolve_citation
 from dxos_ai.models.registry import Input
 from dxos_ai.security.identity import Actor, SessionDep, holds_role, subject
 
 router = APIRouter(prefix="/api/cap/ai/conversations")
 NO_CONVERSATION = "Conversation unavailable"
+logger = logging.getLogger(__name__)
 
 
 def agent_actor(request: Request, session: SessionDep) -> Actor:
@@ -33,7 +36,7 @@ AgentActor = Annotated[Actor, Depends(agent_actor)]
 
 
 class ConversationInput(Input):
-    title: str = Field(default="Private conversation", min_length=1, max_length=160)
+    title: str = Field(default=DEFAULT_TITLE, min_length=1, max_length=160)
 
 
 class TurnInput(Input):
@@ -43,11 +46,13 @@ class TurnInput(Input):
 def get_conversation(session: Session, actor: Actor, conversation_id: UUID, *, lock=False):
     suffix = "FOR UPDATE" if lock else ""
     row = session.execute(text(f"""
-        SELECT id FROM cap_ai.conversations WHERE id=:id AND owner_id=:owner AND deleted_at IS NULL
+        SELECT title FROM cap_ai.conversations
+        WHERE id=:id AND owner_id=:owner AND deleted_at IS NULL
         {suffix}
     """), {"id": conversation_id, "owner": actor.user_id}).one_or_none()
     if not row:
         raise HTTPException(404, NO_CONVERSATION)
+    return row.title
 
 
 @router.get("")
@@ -80,15 +85,24 @@ def create_conversation(body: ConversationInput, actor: AgentActor, session: Ses
 def transcript(
     conversation_id: UUID, actor: AgentActor, session: SessionDep, after_seq: int = 0,
 ) -> dict:
-    get_conversation(session, actor, conversation_id)
     rows = session.execute(text("""
-        SELECT m.id,m.seq,m.role,m.status,m.content,m.response FROM cap_ai.messages m
-        JOIN cap_ai.conversations c ON c.id=m.conversation_id
+        SELECT c.title,m.id,m.seq,m.role,m.status,m.content,m.response
+        FROM cap_ai.conversations c
+        LEFT JOIN LATERAL (
+            SELECT id,seq,role,status,content,response FROM cap_ai.messages
+            WHERE conversation_id=c.id AND seq>:seq ORDER BY seq LIMIT 51
+        ) m ON true
         WHERE c.id=:id AND c.owner_id=:owner AND c.deleted_at IS NULL
-          AND m.seq>:seq ORDER BY m.seq LIMIT 51
+        ORDER BY m.seq
     """), {"id": conversation_id, "owner": actor.user_id, "seq": after_seq}).mappings().all()
+    if not rows:
+        raise HTTPException(404, NO_CONVERSATION)
     return {
-        "messages": [dict(row) for row in rows[:50]],
+        "title": rows[0]["title"],
+        "messages": [
+            {key: value for key, value in row.items() if key != "title"}
+            for row in rows[:50] if row["id"] is not None
+        ],
         "next_after_seq": rows[49]["seq"] if len(rows) > 50 else None,
     }
 
@@ -143,8 +157,9 @@ def store_turn(
 
 def reply(
     session: Session, actor: Actor, conversation_id: UUID, client_turn_id: UUID, query: str,
+    *, background_tasks: BackgroundTasks | None = None,
 ) -> dict:
-    get_conversation(session, actor, conversation_id, lock=True)
+    original_title = get_conversation(session, actor, conversation_id, lock=True)
     args = {"id": conversation_id, "key": client_turn_id, "query": query}
     pending = session.execute(text("""
         SELECT seq,lease_until<=clock_timestamp() AS expired FROM cap_ai.messages
@@ -192,7 +207,7 @@ def reply(
     except Exception:
         result = Turn("UNAVAILABLE", "INSUFFICIENT", reason="ASSISTANT_UNAVAILABLE")
 
-    get_conversation(session, actor, conversation_id, lock=True)
+    title = get_conversation(session, actor, conversation_id, lock=True)
     active = session.scalar(text("""
         SELECT status='RUNNING' AND lease_until>clock_timestamp()
         FROM cap_ai.messages WHERE conversation_id=:id AND seq=:seq
@@ -203,13 +218,24 @@ def reply(
         result = Turn("NO_EVIDENCE", "INSUFFICIENT", reason="AUTHORIZATION_CHANGED")
     payload = store_turn(session, conversation_id, seq, result)
     session.commit()
+    if (
+        background_tasks is not None
+        and seq == 1
+        and original_title in DEFAULT_TITLES
+        and title in DEFAULT_TITLES
+        and result.reason != "AUTHORIZATION_CHANGED"
+    ):
+        try:
+            background_tasks.add_task(generate_conversation_title, actor, conversation_id, query)
+        except Exception:
+            logger.warning("Conversation title task could not be scheduled")
     return payload
 
 
 @router.post("/{conversation_id}/messages")
 def send(
     conversation_id: UUID, body: TurnInput, request: Request,
-    actor: AgentActor, session: SessionDep,
+    actor: AgentActor, session: SessionDep, background_tasks: BackgroundTasks,
 ) -> dict:
     keys = request.headers.getlist("idempotency-key")
     try:
@@ -218,7 +244,9 @@ def send(
         key = UUID(keys[0])
     except ValueError:
         raise HTTPException(422, "A client turn ID is required") from None
-    return reply(session, actor, conversation_id, key, body.query)
+    return reply(
+        session, actor, conversation_id, key, body.query, background_tasks=background_tasks,
+    )
 
 
 @router.get("/{conversation_id}/citations/{citation_id}")
