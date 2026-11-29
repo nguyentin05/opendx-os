@@ -12,7 +12,15 @@ from uuid import UUID
 from cryptography.fernet import Fernet
 from fastapi import APIRouter, HTTPException, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
+from pydantic_core import PydanticCustomError
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -149,8 +157,26 @@ def audit(session: Session, actor: Actor, action: str, target: str, **details: o
 router = APIRouter(prefix="/api/cap/ai/admin")
 
 
+def has_nul(value: object) -> bool:
+    # A nested object is an Input of its own and reports its own field path.
+    if isinstance(value, list | tuple):
+        return any(map(has_nul, value))
+    return isinstance(value, str) and "\x00" in value
+
+
 class Input(BaseModel):
+    """Base of every request body: unknown fields and NUL characters are refused."""
+
     model_config = ConfigDict(extra="forbid")
+
+    # PostgreSQL text cannot hold NUL; refuse it with the field instead of failing
+    # later. Before the field's own constraints, so a pattern cannot hide the reason.
+    @field_validator("*", mode="before")
+    @classmethod
+    def refuse_nul(cls, value: object) -> object:
+        if has_nul(value):
+            raise PydanticCustomError("nul_character", "Text must not contain the NUL character")
+        return value
 
 
 class ProviderInput(Input):
