@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 DX-OS Open-Core Contributors
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { AgentChat, type AgentLayout, type Pending } from './AgentChat';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import type { AgentLayout, Pending } from './AgentChat';
+
+const AgentChat = lazy(async () => ({ default: (await import('./AgentChat')).AgentChat }));
 
 export const agentDrawerID = 'workspace-agent-drawer';
 const overlayQuery = '(width < 64rem)';
@@ -156,8 +158,12 @@ function AgentDrawerContents({ token, open, suspended, onClose, pendingTurns }: 
         </button>}
         <button type="button" ref={closeButton} onClick={close}>Đóng trợ lý</button>
       </div>
-      {opened && <AgentChat token={token} pendingTurns={pendingTurns} visible={visible}
-        layout={mobile ? 'drawer' : layout} />}
+      {opened && (
+        <Suspense fallback={<p role="status">Đang mở trợ lý…</p>}>
+          <AgentChat token={token} pendingTurns={pendingTurns} visible={visible}
+            layout={mobile ? 'drawer' : layout} />
+        </Suspense>
+      )}
     </dialog>
   );
 }
