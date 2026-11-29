@@ -206,3 +206,41 @@ def test_competing_first_turn_schedules_one_title(client, thread, monkeypatch):
             release.set()
         assert first.result(timeout=5)["message_seq"] == 2
     assert len(calls) == 1
+
+
+def test_first_turn_with_original_custom_title_is_ineligible(client, actors, admin_db, monkeypatch):
+    actor = actors["user"]
+    conversation = create(client, actor)
+    calls = []
+
+    def generate(self, messages, context, **kwargs):
+        calls.append(context.operation_key)
+        if context.operation_key.endswith(":title"):
+            return ChatResult("Generated title", [], None, None)
+        with admin_db.begin() as db:
+            db.execute(text("UPDATE cap_ai.conversations SET title=:title WHERE id=:id"),
+                       {"title": DEFAULT, "id": conversation})
+        return final("GENERAL", "Answer")
+
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    assert ask(client, actor, conversation)["answer"] == "Answer"
+    assert len(calls) == 1
+
+
+def test_expired_first_turn_replay_does_not_generate_title(client, thread, admin_db, monkeypatch):
+    actor, conversation, _ = thread
+    key = uuid4()
+    query = "Question"
+    with admin_db.begin() as db:
+        db.execute(text("""
+            INSERT INTO cap_ai.messages(
+                conversation_id,seq,role,content,status,client_turn_id,lease_until
+            )
+            VALUES (:id,1,'user',:query,'RUNNING',:key,clock_timestamp()-interval '1 second')
+        """), {"id": conversation, "query": query, "key": key})
+
+    def generate(self, messages, context, **kwargs):
+        pytest.fail("Expired first-turn replay must not call a model")
+
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    assert ask(client, actor, conversation, query, key)["reason"] == "MODEL_CALL_UNCERTAIN"

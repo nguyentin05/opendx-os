@@ -159,7 +159,7 @@ def reply(
     session: Session, actor: Actor, conversation_id: UUID, client_turn_id: UUID, query: str,
     *, background_tasks: BackgroundTasks | None = None,
 ) -> dict:
-    get_conversation(session, actor, conversation_id, lock=True)
+    original_title = get_conversation(session, actor, conversation_id, lock=True)
     args = {"id": conversation_id, "key": client_turn_id, "query": query}
     pending = session.execute(text("""
         SELECT seq,lease_until<=clock_timestamp() AS expired FROM cap_ai.messages
@@ -218,8 +218,13 @@ def reply(
         result = Turn("NO_EVIDENCE", "INSUFFICIENT", reason="AUTHORIZATION_CHANGED")
     payload = store_turn(session, conversation_id, seq, result)
     session.commit()
-    if (background_tasks is not None and seq == 1 and title in DEFAULT_TITLES
-            and result.reason != "AUTHORIZATION_CHANGED"):
+    if (
+        background_tasks is not None
+        and seq == 1
+        and original_title in DEFAULT_TITLES
+        and title in DEFAULT_TITLES
+        and result.reason != "AUTHORIZATION_CHANGED"
+    ):
         try:
             background_tasks.add_task(generate_conversation_title, actor, conversation_id, query)
         except Exception:
