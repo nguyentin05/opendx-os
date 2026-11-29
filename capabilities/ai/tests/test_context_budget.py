@@ -1,0 +1,181 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 DX-OS Open-Core Contributors
+
+import json
+import subprocess
+import sys
+from dataclasses import replace
+from uuid import uuid4
+
+import pytest
+
+from dxos_ai.agent import context
+from dxos_ai.agent.context import (
+    Budget,
+    budget_for,
+    compaction_target,
+    fits,
+    measure_payload,
+    needs_compaction,
+)
+from dxos_ai.models.registry import ModelBinding, ModelPurpose
+
+
+@pytest.fixture
+def model():
+    return ModelBinding(
+        revision=uuid4(), purpose=ModelPurpose.LLM, dimension=None, name="gpt-4",
+        input_chars=24000, output_tokens=1024, endpoint="https://api.openai.com/v1",
+        execution="HOSTED", protocol="openai", api_key_ciphertext=None,
+    )
+
+
+def test_counts_tools_and_arguments(monkeypatch, model):
+    monkeypatch.setattr(context, "_model_catalog", lambda: {
+        "gpt-4": {"mode": "chat", "litellm_provider": "openai", "max_input_tokens": 8192},
+    })
+    monkeypatch.setattr(context, "_count_tokens", lambda text, encoding: len(text))
+    budget = budget_for(model, 16384)
+    messages = [{"role": "system", "content": "Use evidence."}]
+    tools = [{"type": "function", "function": {
+        "name": "search_knowledge", "parameters": {"type": "object"},
+    }}]
+    arguments = json.dumps({"query": 'Giá "mới"'})
+    with_call = [*messages, {"role": "assistant", "tool_calls": [{"function": {
+        "name": "search_knowledge", "arguments": arguments,
+    }}]}]
+    plain_tokens, plain_chars = measure_payload(messages, None, budget)
+    tool_tokens, tool_chars = measure_payload(messages, tools, budget)
+    call_tokens, call_chars = measure_payload(with_call, tools, budget)
+
+    assert measure_payload(messages, [], budget) == (plain_tokens, plain_chars)
+    assert plain_chars < tool_chars < call_chars
+    assert tool_tokens - plain_tokens == tool_chars - plain_chars
+    assert call_tokens - tool_tokens == call_chars - tool_chars + 16
+
+
+def test_exact_character_limit():
+    messages = [{"role": "user", "content": 'Tiếng Việt 😀 "quoted"\n'}]
+    tools = [{"type": "function", "function": {"name": "search"}}]
+    exact = len(json.dumps({"messages": messages, "tools": tools}, ensure_ascii=False))
+    budget = Budget(2000, exact, uuid4(), "unknown")
+
+    assert measure_payload(messages, tools, budget)[1] == exact
+    assert fits(messages, tools, budget)
+    assert not fits(messages, tools, replace(budget, input_chars=exact - 1))
+
+
+def test_multilingual_fallback(monkeypatch, model):
+    monkeypatch.setattr(context, "_model_catalog", lambda: {
+        "gpt-4": {"mode": "chat", "litellm_provider": "openai", "max_input_tokens": 8192},
+    })
+    messages = [
+        {"role": "system", "content": "Use evidence"},
+        {"role": "user", "content": 'Tiếng Việt 漢字 😀 "quoted"\n'},
+    ]
+    encoded = json.dumps({"messages": messages}, ensure_ascii=False)
+    budget = budget_for(model, 16384)
+
+    def failed_count(text, encoding):
+        raise RuntimeError("tokenizer unavailable")
+
+    monkeypatch.setattr(context, "_count_tokens", failed_count)
+    expected = (len(encoded.encode("utf-8")) + 128 + 16 * len(messages), len(encoded))
+    assert measure_payload(messages, None, budget) == expected
+    assert measure_payload(messages, None, Budget(1000, 1000, uuid4(), "unknown")) == expected
+
+
+def test_thresholds(monkeypatch):
+    messages = [{"role": "user", "content": "hello"}]
+    budget = Budget(100, 200, uuid4(), "unknown")
+    for tokens, chars, compact, allowed in [
+        (79, 159, False, True),
+        (80, 159, True, True),
+        (79, 160, True, True),
+        (100, 200, True, True),
+        (101, 200, True, False),
+        (100, 201, True, False),
+    ]:
+        monkeypatch.setattr(context, "measure_payload", lambda messages, tools, budget: (
+            tokens, chars,
+        ))
+        assert needs_compaction(messages, None, budget) == compact
+        assert fits(messages, None, budget) == allowed
+
+    target = compaction_target(replace(budget, input_tokens=101, input_chars=201))
+    assert target == Budget(50, 100, budget.model_revision, budget.model_name)
+
+
+def test_metadata_clamps_input(monkeypatch, model):
+    monkeypatch.setattr(context, "_model_catalog", lambda: {
+        "gpt-4": {
+            "mode": "chat", "litellm_provider": "openai",
+            "max_input_tokens": 8192, "max_tokens": 4096,
+        },
+    })
+    budget = budget_for(model, 16384)
+    assert 4096 - 1024 < budget.input_tokens < 8192 - 1024
+    assert budget.input_chars == model.input_chars
+    assert budget.model_revision == model.revision
+    assert budget.model_name == model.name
+    assert budget_for(model, 4096).input_tokens == 4096
+
+    exhausted = budget_for(model.model_copy(update={"output_tokens": 8192}), 16384)
+    assert exhausted.input_tokens <= 0
+    assert not fits([], None, exhausted)
+    assert needs_compaction([], None, exhausted)
+
+
+@pytest.mark.parametrize("changes", [
+    {"name": "gpt-4-unlisted-suffix"},
+    {"endpoint": "https://relay.test/v1"},
+    {"execution": "LOCAL"},
+])
+def test_unknown_metadata_uses_global(monkeypatch, model, changes):
+    monkeypatch.setattr(context, "_model_catalog", lambda: {
+        "gpt-4": {"mode": "chat", "litellm_provider": "openai", "max_input_tokens": 8192},
+    })
+    binding = model.model_copy(update=changes)
+    budget = budget_for(binding, 16384)
+    assert budget.input_tokens == 16384
+    assert budget.model_name == binding.name
+    serialized = json.dumps({"messages": []})
+    assert measure_payload([], None, budget) == (len(serialized) + 128, len(serialized))
+
+
+@pytest.mark.parametrize("name, expected_limit", [("gpt-4", 6912), ("gpt-4o", 16384)])
+def test_bundled_tokenizer_cold_start(monkeypatch, tmp_path, name, expected_limit):
+    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "False")
+    monkeypatch.setenv("CUSTOM_TIKTOKEN_CACHE_DIR", str(tmp_path))
+    result = subprocess.run([sys.executable, "-c", """
+import sys
+from uuid import uuid4
+
+from dxos_ai.agent.context import budget_for, measure_payload
+from dxos_ai.models.registry import ModelBinding
+
+assert "litellm" not in sys.modules
+blocked = []
+
+def audit(event, args):
+    if event in {"socket.connect", "socket.getaddrinfo"}:
+        blocked.append(event)
+        raise RuntimeError("unexpected network access")
+
+sys.addaudithook(audit)
+model = ModelBinding(
+    revision=uuid4(), purpose="LLM", dimension=None, name=sys.argv[1],
+    input_chars=24000, output_tokens=1024, endpoint="https://api.openai.com/v1",
+    execution="HOSTED", protocol="openai", api_key_ciphertext=None,
+)
+budget = budget_for(model, 16384)
+assert budget.input_tokens == int(sys.argv[2])
+short, chars = measure_payload([{"role": "user", "content": "hello world " * 6000}], None, budget)
+long, _ = measure_payload([{
+    "role": "user", "content": "hello world " * 6000 + "漢😀" * 2000,
+}], None, budget)
+assert short < chars
+assert long > short + 2000
+assert not blocked, blocked
+""", name, str(expected_limit)], check=False, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
