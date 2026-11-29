@@ -121,12 +121,13 @@ patches:
 - target: {kind: Deployment, name: apisix}
   patch: |-
     - op: add
-      path: /spec/template/spec/containers/0/env
+      path: /spec/template/spec/containers/0/env/-
+      value: {name: OTEL_APISIX_SAMPLER, value: always_on}
+    - op: add
+      path: /spec/template/spec/containers/0/env/-
       value:
-        - name: OTEL_APISIX_SAMPLER
-          value: always_on
-        - name: OTEL_COLLECTOR_ADDRESS
-          valueFrom: {configMapKeyRef: {name: dxos-otel, key: OTEL_COLLECTOR_ADDRESS}}
+        name: OTEL_COLLECTOR_ADDRESS
+        valueFrom: {configMapKeyRef: {name: dxos-otel, key: OTEL_COLLECTOR_ADDRESS}}
     - op: add
       path: /spec/template/metadata/annotations
       value:

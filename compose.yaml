@@ -363,6 +363,8 @@ services:
       # every export attempt would log an error.
       OTEL_APISIX_SAMPLER: ${OTEL_APISIX_SAMPLER:-always_off}
       OTEL_COLLECTOR_ADDRESS: ${OTEL_COLLECTOR_ADDRESS:-127.0.0.1:4318}
+      # The one browser origin the gateway allows (CORS): the Workspace UI.
+      DXOS_APP_URL: ${DXOS_APP_URL:-http://localhost:${WORKSPACE_UI_PORT:-5173}}
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${APISIX_GATEWAY_PORT:-9080}:9080"
     volumes:

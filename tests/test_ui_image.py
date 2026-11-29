@@ -31,6 +31,8 @@ class WorkspaceUIImage(unittest.TestCase):
         api = self.conf.split('\n    location ', 1)[1]
         self.assertIn('proxy_connect_timeout 3s;', api)
         self.assertIn('proxy_read_timeout 490s;', api)
+        # The gateway rate-limits per client address.
+        self.assertIn('proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;', api)
         # GraphQL subscriptions upgrade to a WebSocket through this location.
         for line in ('proxy_http_version 1.1;', 'proxy_set_header Upgrade $http_upgrade;',
                      'proxy_set_header Connection $connection_upgrade;'):
