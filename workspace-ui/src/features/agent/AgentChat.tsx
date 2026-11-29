@@ -32,6 +32,10 @@ function emptyResultMessage(result: Result, incomplete: boolean) {
       return "Lượt hỏi đang chờ";
     case "SEARCH_UNAVAILABLE":
       return "Tìm kiếm tạm thời không khả dụng.";
+    case "MODEL_INPUT_TOO_LARGE":
+      return "Câu hỏi và ngữ cảnh vượt quá giới hạn xử lý. Hãy đặt câu hỏi ngắn hơn.";
+    case "MODEL_PROCESSING_DENIED":
+      return "Chính sách hiện tại không cho phép xử lý nội dung này. Hãy hỏi thông tin chung hoặc liên hệ quản trị viên.";
   }
   if (result.status === "NO_EVIDENCE")
     return incomplete
