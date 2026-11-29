@@ -15,6 +15,8 @@
 # limitations under the License.
 
 set -euo pipefail
+# The backup holds personal data and password hashes: only its owner may read it.
+umask 077
 
 if [ $# -lt 1 ] || [ -z "${1:-}" ]; then
     echo "Usage: $0 <backup_dir>" >&2
@@ -36,6 +38,7 @@ fi
 
 BACKUP_DIR="$1"
 mkdir -p "${BACKUP_DIR}/objects"
+chmod 700 "${BACKUP_DIR}"
 
 # Owners and grants stay in the dump: the runtime roles exist on every
 # installation (06_runtime_roles.sql), and the services need their grants back.

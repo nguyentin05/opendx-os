@@ -204,6 +204,9 @@ class TestBackupRestoreDatabase(unittest.TestCase):
         backup = self.tmp / "backup"
         res = self.run_script("backup.sh", self.source, backup)
         self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(backup.stat().st_mode & 0o777, 0o700)
+        for name in ("database.sql", "database.sql.sha256", "objects.sha256"):
+            self.assertEqual((backup / name).stat().st_mode & 0o777, 0o600, name)
 
         self.install(self.target)
         res = self.run_script("restore.sh", self.target, backup)
