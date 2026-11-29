@@ -4,7 +4,6 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from dxos_ai.models.registry import DataClass, ModelBinding
@@ -31,20 +30,27 @@ class ProcessingContext:
 def processing_allowed(
     session: Session, model: ModelBinding, classes: set[tuple[DataClass, str | None]],
 ) -> bool:
-    rows = session.execute(text("""
-        SELECT app_id, data_class, decision
-        FROM cap_ai.processing_policies
-        WHERE purpose=:purpose AND (revision IS NULL OR revision=:revision)
-    """), {"purpose": model.purpose, "revision": model.revision}).mappings().all()
-    for data_class, app_id in classes:
-        matching = [
-            row for row in rows
-            if row["data_class"] == data_class and row["app_id"] in (None, app_id)
-        ]
-        decisions = {row["decision"] for row in matching}
-        if "DENY" in decisions or (model.execution == "HOSTED" and "ALLOW" not in decisions):
-            return False
-    return bool(classes)
+    if not classes or model.execution not in ("LOCAL", "HOSTED"):
+        return False
+    known = {"QUERY", "PERSONAL", "APPLICATION"}
+    if any(data_class not in known for data_class, _ in classes):
+        return False
+    if model.execution == "LOCAL":
+        return True
+    represented = {data_class for data_class, _ in classes}
+    if represented == {"QUERY"}:
+        return True
+    from dxos_ai.models.registry import ProcessingConfigurationError, read_processing_settings
+
+    try:
+        settings = read_processing_settings(session)
+    except ProcessingConfigurationError:
+        return False
+    if "PERSONAL" in represented and not settings.allow_hosted_personal:
+        return False
+    if "APPLICATION" in represented and not settings.allow_hosted_application:
+        return False
+    return True
 
 
 def may_process(session: Session, model: ModelBinding, context: ProcessingContext) -> bool:

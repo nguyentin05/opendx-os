@@ -22,12 +22,25 @@ def sends(admin_db, monkeypatch):
     with admin_db.begin() as db:
         db.execute(text("UPDATE cap_ai.model_slots SET revision=NULL WHERE purpose='EMBEDDING'"))
         db.execute(text("""
+            INSERT INTO cap_ai.processing_settings(singleton)
+            VALUES (true) ON CONFLICT (singleton) DO UPDATE
+            SET allow_hosted_personal=false, allow_hosted_application=false
+        """))
+        db.execute(text("""
             UPDATE cap_ai.ingestion_jobs SET next_dispatch_at=now()+interval '1 hour',
                 state=CASE WHEN state='READY' THEN 'FAILED' ELSE state END
         """))
     dispatched = []
     monkeypatch.setattr(app, "send_task", lambda name, *, args, retry: dispatched.extend(args))
     return dispatched
+
+
+def flags(admin_db, personal=False, application=False):
+    with admin_db.begin() as db:
+        db.execute(text("""
+            UPDATE cap_ai.processing_settings
+            SET allow_hosted_personal=:personal, allow_hosted_application=:application
+        """), {"personal": personal, "application": application})
 
 
 def register_personal(client, admin_db, actors):
@@ -71,21 +84,45 @@ def test_missing_model_waits_without_dispatch_or_attempt(
     worker_db.dispose()
 
 
-def test_policy_wait_and_approval_wake_job(client, admin_db, actors, sends):
+def test_policy_wait_and_flag_wakes_job(client, admin_db, actors, sends):
     doc = register_personal(client, admin_db, actors)
     with admin_db.begin() as db:
-        _, revision = bind_embedding(db, "HOSTED")
+        bind_embedding(db, "HOSTED")
     assert publish_pending_jobs() == 0
     assert job_row(admin_db, doc).error_code == "MODEL_PROCESSING_DENIED"
-    with admin_db.begin() as db:
-        db.execute(text("""
-            INSERT INTO cap_ai.processing_policies(data_class,purpose,revision,decision)
-            VALUES ('PERSONAL','EMBEDDING',:rev,'ALLOW')
-        """), {"rev": revision})
+    flags(admin_db, personal=True)
     due(admin_db, doc)
     assert publish_pending_jobs() == 1
     assert publish_pending_jobs() == 0
     assert sends == [doc["job_id"]]
+
+
+def test_local_embedding_does_not_wait_on_flags(client, admin_db, actors, sends):
+    doc = register_personal(client, admin_db, actors)
+    with admin_db.begin() as db:
+        bind_embedding(db)
+    flags(admin_db, personal=False, application=False)
+    due(admin_db, doc)
+    assert publish_pending_jobs() == 1
+    assert sends == [doc["job_id"]]
+
+
+def test_application_embedding_needs_application_flag(client, admin_db, actors, sends, monkeypatch):
+    app = seed_app(admin_db, actors["user"], actors["other"], mode="ROLE")
+    assert publish(client, app.app, monkeypatch).status_code == 204
+    with admin_db.begin() as db:
+        bind_embedding(db, "HOSTED")
+        job = {"job_id": db.scalar(text("""
+            SELECT j.id FROM cap_ai.ingestion_jobs j
+            JOIN cap_ai.documents d ON d.desired_version=j.version_id WHERE d.app_id=:app
+        """), {"app": app.app})}
+    flags(admin_db, personal=True, application=False)
+    assert publish_pending_jobs() == 0
+    assert job_row(admin_db, job).error_code == "MODEL_PROCESSING_DENIED"
+    flags(admin_db, personal=False, application=True)
+    due(admin_db, job)
+    assert publish_pending_jobs() == 1
+    assert sends == [str(job["job_id"])]
 
 
 def test_model_switch_requeues_stale_ready_jobs(client, admin_db, actors, sends):
@@ -116,11 +153,8 @@ def test_waiting_job_does_not_starve_eligible_job(client, admin_db, actors, send
             JOIN cap_ai.documents d ON d.desired_version=j.version_id
             WHERE d.app_id=:app
         """), {"app": app.app})}
-        _, revision = bind_embedding(db, "HOSTED")
-        db.execute(text("""
-            INSERT INTO cap_ai.processing_policies(data_class,purpose,revision,decision)
-            VALUES ('PERSONAL','EMBEDDING',:rev,'ALLOW')
-        """), {"rev": revision})
+        bind_embedding(db, "HOSTED")
+        flags(admin_db, personal=True)
         # Also exercise the existing dispatcher path for a withdrawn source.
         db.execute(text("""
             UPDATE cap_ai.documents SET deleted_at=now(),revision=revision+1 WHERE id=:doc
