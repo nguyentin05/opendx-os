@@ -5,7 +5,7 @@ diataxis: explanation
 audience: [platform-developer, operator]
 status: active
 owner: platform
-last_reviewed: 2026-11-24
+last_reviewed: 2026-11-29
 ---
 
 # Control plane
@@ -90,5 +90,29 @@ transitions are emitted as Kubernetes events. Failed reconciliations retry
 quickly a few times, then back off to one attempt per minute while the failure
 stays reported in conditions; `--concurrency` allows several resources to be
 reconciled at once, and their applies serialize on a database lock.
+
+## Drift repair
+
+Every reconcile, including the periodic requeue of a `Ready` resource and each
+`reconcile` pass under Compose, compares the installation with the plan in both
+directions. It covers the Hasura metadata (tracked tables, relationships and
+permissions) and the PostgreSQL privileges on the application's tables:
+
+- a declared permission or grant that is missing, or a permission that differs,
+  is applied again;
+- on an application table, a Hasura permission for a role or of a kind the plan
+  does not declare is dropped;
+- on an application table, a privilege the plan does not declare, held by any
+  role other than the table owner (`PUBLIC` included), is revoked, as is a grant
+  option. Column privileges are compared too.
+
+Only the plan grants on application tables, so a role the plan does not know
+loses its privileges there. Shared Core and capability tables are not compared.
+When the registry already holds the definition, the check costs one metadata
+export and one catalog query per reconcile, and only a difference triggers an
+apply. Each repair is logged (`repairing drift` and `repaired drift`, with the
+object and privilege of each difference) and recorded as a `DriftRepaired`
+event. Repeated repairs of one resource form an event series that keeps the
+first repair's note; the log names every repair.
 
 For the exact lifecycle rules, see [Manifest lifecycle](../reference/manifest/lifecycle.md).
