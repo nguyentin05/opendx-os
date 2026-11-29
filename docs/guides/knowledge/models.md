@@ -173,14 +173,14 @@ independently. A successful probe checks the endpoint, protocol and response
 shape with a fixed input. Use the model operations view to confirm success
 during each consumer check.
 
-- **LLM** — Ask the Assistant a question that requires `search_knowledge`.
+- For **LLM**, ask the Assistant a question that requires `search_knowledge`.
   Verify a grounded answer with a citation you can open.
-- **EMBEDDING** — Index a document and verify `embedded_chunks == total_chunks`.
+- For **EMBEDDING**, index a document and verify `embedded_chunks == total_chunks`.
   Run a hybrid search with a paraphrase and confirm a successful query EMBEDDING
   operation and retrieval of the expected document.
-- **VLM** — Index a PDF with a recognizable picture. Verify a successful VLM
+- For **VLM**, index a PDF with a recognizable picture. Verify a successful VLM
   operation and a stored `vlm-picture` caption that describes the picture.
-- **RERANKER** — Run a hybrid search with multiple candidates. Verify a
+- For **RERANKER**, run a hybrid search with multiple candidates. Verify a
   successful RERANKER operation and check that the result order follows its ranking.
 
 If the gateway rejects the protocol or base URL, capture the minimal request
