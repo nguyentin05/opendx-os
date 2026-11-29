@@ -34,6 +34,14 @@ is published; see [Releasing](docs/contribute/releasing.md).
   Hasura no longer sends CORS headers. The Keycloak start-up job turns on the
   wrong-password lockout of the `master` realm.
 
+### Fixed
+
+- Workflows: a committed command no longer loses its workflow effect when
+  Kestra or cap-process fails during delivery. The operator deploys effect
+  requests with a retry policy, and cap-process delivers an event again when a
+  step its application declares has not run 5 minutes after delivery. After 10
+  attempts the event keeps a visible `last_error` and an error is logged (#219).
+
 ## [0.3.0] - 2026-11-23
 
 ### Added
