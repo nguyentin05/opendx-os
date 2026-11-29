@@ -30,7 +30,8 @@ The Compose files:
 - Go 1.24+ (with `GOTOOLCHAIN=auto` for Go 1.27.4 module builds)
 - Node.js 22+ and npm (for building `workspace-ui`)
 - Python 3.12+ with `PyYAML` (for contract verification and demo seeding)
-- `postgresql-client` (`psql`, `pg_dump`) for database operations
+- `postgresql-client` version 17 (`psql`, `pg_dump`) for database operations;
+  [backup and restore](backup-restore.md#client-version) stop on an older client
 
 ## Out-of-Tree Archive Installation
 
