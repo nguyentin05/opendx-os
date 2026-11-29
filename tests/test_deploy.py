@@ -43,6 +43,7 @@ else:
 def env_file(directory, **overrides):
     values = {key: 'A1b2C3d4E5f6G7h8' + key.replace('_', '') for key in SECRETS}
     values.update(overrides)
+    values = {k: v for k, v in values.items() if v is not None}  # None leaves the key out
     path = Path(directory) / 'deploy.env'
     path.write_text('# comment\n' + ''.join(f'{k}={v}\n' for k, v in values.items()))
     return path
@@ -66,6 +67,7 @@ class ApplyScript(unittest.TestCase):
         for key, bad in [('KEYCLOAK_ADMIN_PASSWORD', 'admin'),
                          ('S3_ACCESS_KEY_ID', 'change-me-local-s3-access-key'),
                          ('KESTRA_PASSWORD', 'change-me-local-kestra'),
+                         ('KESTRA_PASSWORD', None),
                          ('HASURA_ADMIN_SECRET', '')]:
             with self.subTest(key=key), tempfile.TemporaryDirectory() as directory:
                 result, capture = self.run_script(directory, env_file(directory, **{key: bad}))
@@ -120,6 +122,15 @@ class GeneratedConfigMaps(unittest.TestCase):
         result = subprocess.run([sys.executable, str(ROOT / 'scripts/k8s/render-configmaps.py'), '--check'],
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_configmaps_hold_no_credentials(self):
+        # Secrets come only from dxos-secrets: no ConfigMap carries a development
+        # default, and Kestra has no fallback login password.
+        for path in (ROOT / 'deploy/k8s').rglob('configmap.yaml'):
+            with self.subTest(path=path.relative_to(ROOT)):
+                self.assertNotRegex(path.read_text(), r'change-me|dxos_s3_')
+        kestra = (ROOT / 'deploy/k8s/base/platform/kestra/configmap.yaml').read_text()
+        self.assertIn('password: "${KESTRA_PASSWORD}"', kestra)
 
     def test_postgres_seed_restores_the_compose_layout(self):
         doc = yaml.safe_load((ROOT / 'deploy/k8s/base/platform/postgres/configmap.yaml').read_text())

@@ -66,4 +66,4 @@ kestra:
     basic-auth:
       enabled: true
       username: "${KESTRA_USER:admin@dxos.local}"
-      password: "${KESTRA_PASSWORD:change-me-local-kestra}"
+      password: "${KESTRA_PASSWORD}"
