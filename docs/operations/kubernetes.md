@@ -5,7 +5,7 @@ diataxis: how-to
 audience: [operator]
 status: active
 owner: platform
-last_reviewed: 2026-11-27
+last_reviewed: 2026-11-29
 ---
 
 # Operate on Kubernetes
@@ -142,9 +142,11 @@ too. Use it only on a deployment that holds no real data.
 ## Back up
 
 Take these before a demo, a release or an upgrade, and keep them outside the
-cluster:
+cluster, readable only by the operators (they hold personal data and password
+hashes, hence the `umask`):
 
 ```bash
+umask 077
 kubectl -n dxos exec postgres-0 -c postgres -- sh -c 'pg_dump -U "$POSTGRES_USER" -d dxos_db -Fc' > dxos_db.dump
 kubectl -n dxos exec postgres-0 -c postgres -- sh -c 'pg_dump -U "$POSTGRES_USER" -d dxos_kestra -Fc' > dxos_kestra.dump
 kubectl -n dxos exec postgres-0 -c postgres -- sh -c 'pg_dump -U "$POSTGRES_USER" -d dxos_keycloak -Fc' > dxos_keycloak.dump
@@ -152,7 +154,10 @@ kubectl -n dxos exec postgres-0 -c postgres -- sh -c 'pg_dumpall -U "$POSTGRES_U
 ```
 
 Check a dump by restoring it into a throwaway PostgreSQL 17 (`pg_restore`). The
-role passwords are not in the dump; they come from the secrets file.
+dumps keep object owners and grants: create the roles from `roles.sql` first,
+and restore without `--no-owner` or `--no-privileges`, or the services lose
+their access to the restored objects. The role passwords are not in the dump;
+they come from the secrets file.
 `dxos_keycloak` holds Keycloak's accounts, sessions and realm settings, including
 password hashes and client secrets: keep that dump like a secret.
 [Backup and restore](backup-restore.md) describes the full procedure, including
