@@ -11,6 +11,17 @@ data:
     # OpenTelemetry is off unless the operator enables it and points the OTLP
     # endpoint at a Collector. Traces and OTLP metrics are independent switches.
     micronaut:
+      # The webhook path ends in the trigger key, so it stays out of the access
+      # log. The first three entries repeat Kestra's own exclusions, which this
+      # list replaces.
+      server:
+        netty:
+          access-logger:
+            exclusions:
+              - /ui/.+
+              - /health
+              - /prometheus
+              - /api/v1/executions/webhook/.+
       otel:
         enabled: ${KESTRA_OTEL_ENABLED:false}
       metrics:
