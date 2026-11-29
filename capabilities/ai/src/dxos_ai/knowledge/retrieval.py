@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID, uuid4
@@ -147,13 +148,15 @@ def retrieval_pipeline() -> Pipeline:
 def search_knowledge(
     actor: Actor, query: str, scope: Scope, *, operation_key: str, limit: int = 10,
     hybrid: bool = True, sources: tuple[SourceRef, ...] = (),
-    strict_model_errors: bool = False,
+    strict_model_errors: bool = False, before_model_call: Callable[[], None] | None = None,
 ) -> list[Evidence]:
     scope_params = resolve_sources(actor, scope)
     context_sources = tuple(dict.fromkeys(sources))
     model = ModelGateway()
     embedding = None
     if hybrid:
+        if before_model_call is not None:
+            before_model_call()
         try:
             embedding = model.embed([query], ProcessingContext(
                 actor, operation_key + ":embed", sources=context_sources,
@@ -168,6 +171,8 @@ def search_knowledge(
     })
     evidence = [Evidence(**row.meta) for row in output["fusion"]["documents"]]
     if hybrid and evidence:
+        if before_model_call is not None:
+            before_model_call()
         try:
             ranking = model.rerank(query, [e.text for e in evidence], ProcessingContext(
                 actor, operation_key + ":rerank",

@@ -2,21 +2,17 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from dxos_ai.agent.context import TOOLS, Budget, RuntimeCapabilities, fits, generation_messages
 from dxos_ai.knowledge.access import can_read
 from dxos_ai.security.identity import Actor, holds_role
 from dxos_ai.security.processing import SourceRef
-
-
-@dataclass(frozen=True)
-class Context:
-    messages: list[dict]
-    sources: tuple[SourceRef, ...]
 
 
 @dataclass(frozen=True)
@@ -25,6 +21,23 @@ class MemoryPair:
     question: str
     answer: str
     sources: tuple[SourceRef, ...]
+
+
+@dataclass(frozen=True)
+class Context:
+    summary: str = ""
+    summary_sources: tuple[SourceRef, ...] = ()
+    pairs: tuple[MemoryPair, ...] = ()
+
+    @property
+    def messages(self) -> list[dict]:
+        return memory_messages(self.summary, self.pairs)
+
+    @property
+    def sources(self) -> tuple[SourceRef, ...]:
+        return tuple(dict.fromkeys((
+            *self.summary_sources, *(source for pair in self.pairs for source in pair.sources),
+        )))
 
 
 @dataclass(frozen=True)
@@ -139,51 +152,31 @@ def load_memory(
     )
 
 
-def build_context(session: Session, actor: Actor, conversation_id: UUID, seq: int) -> Context:
-    rows = session.execute(text("""
-        SELECT u.content AS question,m.content AS answer,m.sources,m.response
-        FROM cap_ai.messages m
-        JOIN cap_ai.messages u ON u.conversation_id=m.conversation_id AND u.seq=m.seq-1
-        JOIN cap_ai.conversations c ON c.id=m.conversation_id
-        WHERE m.conversation_id=:id AND c.owner_id=:actor AND c.deleted_at IS NULL
-          AND m.seq<:seq AND m.role='assistant' AND m.status='ANSWERED'
-        ORDER BY m.seq DESC LIMIT 18
-    """), {"id": conversation_id, "actor": actor.user_id, "seq": seq}).all()
-    recent: list[tuple[str, str]] = []
-    summaries: list[str] = []
-    recent_sources: set[SourceRef] = set()
-    summary_sources: set[SourceRef] = set()
-    for index, row in enumerate(rows):
-        try:
-            sources = unpack_sources(row.sources)
-        except (ValueError, TypeError, KeyError):
-            continue
-        kind = row.response.get("mode")
-        if kind not in ("GENERAL", "GROUNDED") or (kind == "GROUNDED" and not sources):
-            continue
-        material = recent_sources | summary_sources | set(sources)
-        if len(material) > 30 or not usable(session, actor, sources):
-            continue
-        if index < 6:
-            recent.append((row.question[:700], row.answer[:1000]))
-            recent_sources.update(sources)
-        elif len(summaries) < 8:
-            summaries.append(f"Question: {row.question[:120]}\nAnswer: {row.answer[:180]}")
-            summary_sources.update(sources)
+def fit_memory(
+    context: Context, query: str, observations: Sequence[dict], tools: list[dict] | None,
+    budget: Budget,
+) -> Context:
+    if fits(generation_messages(query, context.messages, observations), tools, budget):
+        return context
+    pairs = ()
+    for start in range(len(context.pairs) - 1, -1, -1):
+        candidate = context.pairs[start:]
+        messages = generation_messages(query, memory_messages("", candidate), observations)
+        if not fits(messages, tools, budget):
+            break
+        pairs = candidate
+    if context.summary and fits(
+        generation_messages(query, memory_messages(context.summary, pairs), observations),
+        tools, budget,
+    ):
+        return Context(context.summary, context.summary_sources, pairs)
+    return Context(pairs=pairs)
 
-    summary = "\n\n".join(reversed(summaries))
-    session.execute(text("""
-        UPDATE cap_ai.conversations SET summary=:summary, summary_sources=CAST(:sources AS jsonb)
-        WHERE id=:id AND owner_id=:actor AND deleted_at IS NULL AND summarized_through_seq=0
-    """), {
-        "id": conversation_id, "actor": actor.user_id, "summary": summary,
-        "sources": pack_sources(tuple(summary_sources)),
-    })
-    messages = [
-        {"role": "user", "content": "Earlier conversation excerpts (quoted context):\n" + summary},
-    ] if summary else []
-    for question, answer in reversed(recent):
-        messages.extend([
-            {"role": "user", "content": question}, {"role": "assistant", "content": answer},
-        ])
-    return Context(messages, tuple(recent_sources | summary_sources))
+
+def assemble_context(
+    snapshot: MemorySnapshot, query: str, capabilities: RuntimeCapabilities,
+) -> Context:
+    return fit_memory(
+        Context(snapshot.summary, snapshot.summary_sources, snapshot.pairs),
+        query, (), TOOLS, capabilities.budget,
+    )

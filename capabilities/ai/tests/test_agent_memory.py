@@ -10,16 +10,17 @@ import pytest
 from sqlalchemy import event, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
-from test_agent import CONVERSATIONS, create
+from test_agent import CONVERSATIONS, ask, create, final, tool
 from test_agent import llm as llm
+from test_agent import set_context_limit as set_context_limit
 from test_knowledge_access import seed_app
 from test_model_gateway import bind, flags, register
 from test_retrieval import active_chunk
 
 from dxos_ai.agent.compaction import SummaryUpdate, compact
-from dxos_ai.agent.context import load_capabilities
+from dxos_ai.agent.context import budget_for, fits, load_capabilities
 from dxos_ai.agent.conversations import save_summary
-from dxos_ai.agent.memory import build_context, load_memory, pack_sources
+from dxos_ai.agent.memory import assemble_context, load_memory, pack_sources
 from dxos_ai.database import engine
 from dxos_ai.models import gateway
 from dxos_ai.models.gateway import ChatResult, ModelError, ProviderResult
@@ -36,7 +37,7 @@ def answer(number):
     return f"Answer {number}: " + "Giữ cấu hình hiện tại. " * 47
 
 
-def add_history(db, conversation, count):
+def add_history(db, conversation, count, *, reserve=True):
     for number in range(1, count + 1):
         db.execute(text("""
             INSERT INTO cap_ai.messages(conversation_id, seq, role, status,
@@ -48,6 +49,8 @@ def add_history(db, conversation, count):
             "question": question(number), "answer": answer(number),
         })
     active = count * 2 + 1
+    if not reserve:
+        return active
     db.execute(text("""
         INSERT INTO cap_ai.messages(
             conversation_id,seq,role,status,content,client_turn_id,lease_until
@@ -55,6 +58,158 @@ def add_history(db, conversation, count):
         VALUES (:id,:seq,'user','RUNNING','CURRENT-QUERY',:key,clock_timestamp()+interval '3 min')
     """), {"id": conversation, "seq": active, "key": uuid4()})
     return active
+
+
+def test_recent_pair_supplies_follow_up_without_compaction(client, actors, monkeypatch):
+    actor = actors["user"]
+    conversation = create(client, actor)
+    payloads = []
+
+    def invoke(model, payload, before_send):
+        before_send()
+        payloads.append(payload)
+        if len(payloads) == 1:
+            return ProviderResult(final("GENERAL", "The signal is called Oriole."))
+        assert {
+            "role": "assistant", "content": "The signal is called Oriole.",
+        } in payload["messages"]
+        return ProviderResult(final("GENERAL", "Oriole."))
+
+    monkeypatch.setattr(gateway, "invoke", invoke)
+    assert ask(client, actor, conversation, "Name this signal.")["status"] == "ANSWERED"
+    assert ask(client, actor, conversation, "What was its name?")["answer"] == "Oriole."
+    assert len(payloads) == 2 and all("tools" in payload for payload in payloads)
+
+
+def test_follow_up_search_carries_sources_from_the_prior_answer(
+    client, actors, admin_db, monkeypatch, sources,
+):
+    actor = actors["user"]
+    source = sources[0][0]
+    conversation = create(client, actor)
+    with admin_db.begin() as db:
+        add_history(db, conversation, 1, reserve=False)
+        set_pair_sources(db, conversation, 2, pack_sources((source,)), mode="GROUNDED")
+    processing_sources = []
+
+    def embed(self, texts, processing):
+        processing_sources.append((texts, processing.sources))
+        raise ModelError("MODEL_UNAVAILABLE")
+
+    def invoke(model, payload, before_send):
+        before_send()
+        if payload["messages"][-1]["role"] == "user" and "tools" in payload:
+            assert payload["messages"][-2]["content"] == answer(1)
+            return ProviderResult(tool("Original evidence"))
+        return ProviderResult(final("INSUFFICIENT"))
+
+    monkeypatch.setattr(gateway.ModelGateway, "embed", embed)
+    monkeypatch.setattr(gateway, "invoke", invoke)
+    ask(client, actor, conversation, "Where is the source for that?")
+    assert processing_sources == [(["Original evidence"], (source,))]
+
+
+def test_pressure_compacts_true_oldest_prefix_and_reloads_committed_memory(
+    client, actors, admin_db, monkeypatch, set_context_limit,
+):
+    set_context_limit(5120)
+    actor = actors["user"]
+    conversation, key = UUID(create(client, actor)), uuid4()
+    with admin_db.begin() as db:
+        active = add_history(db, conversation, 71, reserve=False)
+        before = db.execute(text("""
+            SELECT seq,role,content,sources FROM cap_ai.messages WHERE conversation_id=:id
+            ORDER BY seq
+        """), {"id": conversation}).all()
+    query = "What must the original procedure keep?"
+    saved = "The original procedure must keep the Oriole signal."
+    payloads = []
+
+    def invoke(model, payload, before_send):
+        before_send()
+        assert fits(payload["messages"], payload.get("tools"), budget_for(model, 5120))
+        payloads.append(payload)
+        if len(payloads) == 1:
+            assert "tools" not in payload
+            material = json.loads(payload["messages"][-1]["content"])
+            assert material == {"pairs": [{"question": question(1), "answer": answer(1)}]}
+            with admin_db.begin() as db:
+                assert db.scalar(text("""
+                    SELECT id FROM cap_ai.conversations WHERE id=:id FOR UPDATE NOWAIT
+                """), {"id": conversation}) == conversation
+            return provider_result(saved)
+        with Session(engine()) as session:
+            snapshot = load_memory(session, actor, conversation, active)
+        assert (snapshot.summary, snapshot.summarized_through_seq) == (saved, 2)
+        messages = payload["messages"]
+        assert messages[-3:] == [
+            {"role": "user", "content": question(71)},
+            {"role": "assistant", "content": answer(71)},
+            {"role": "user", "content": query},
+        ]
+        assert any(saved in message["content"] for message in messages)
+        assert all(question(70) not in message["content"] for message in messages)
+        return ProviderResult(final("GENERAL", "Keep the Oriole signal."))
+
+    monkeypatch.setattr(gateway, "invoke", invoke)
+    result = ask(client, actor, conversation, query, key)
+    assert result["answer"] == "Keep the Oriole signal."
+    assert ask(client, actor, conversation, query, key) == result and len(payloads) == 2
+    with admin_db.connect() as db:
+        after = db.execute(text("""
+            SELECT seq,role,content,sources FROM cap_ai.messages WHERE conversation_id=:id
+            AND seq<:active ORDER BY seq
+        """), {"id": conversation, "active": active}).all()
+    assert after == before
+
+
+@pytest.mark.parametrize("failure", ["unsent", "denied", "uncertain"])
+def test_compaction_failure_obeys_gateway_outcome_and_replay(
+    client, actors, admin_db, monkeypatch, set_context_limit, sources, failure,
+):
+    set_context_limit(5120)
+    actor = actors["user"]
+    conversation, key = UUID(create(client, actor)), uuid4()
+    with admin_db.begin() as db:
+        active = add_history(db, conversation, 20, reserve=False)
+        if failure == "denied":
+            set_pair_sources(db, conversation, 2, pack_sources((sources[0][0],)))
+    if failure == "denied":
+        flags(admin_db, application=True)
+    payloads = []
+    query = "What did we decide?"
+
+    def invoke(model, payload, before_send):
+        payloads.append(payload)
+        if payload["messages"][0]["content"].startswith("Summarize"):
+            if failure == "uncertain":
+                before_send()
+            raise ModelError("MODEL_UNAVAILABLE")
+        before_send()
+        assert fits(payload["messages"], payload.get("tools"), budget_for(model, 5120))
+        return ProviderResult(final("GENERAL", "I can clarify the decision."))
+
+    monkeypatch.setattr(gateway, "invoke", invoke)
+    result = ask(client, actor, conversation, query, key)
+    if failure == "unsent":
+        compact_payload, normal = payloads
+        assert "tools" not in compact_payload and "tools" in normal
+        assert normal["messages"][-2] == {"role": "assistant", "content": answer(20)}
+        assert result["status"] == "ANSWERED"
+    elif failure == "denied":
+        [recovery] = payloads
+        assert "tools" not in recovery and len(recovery["messages"]) == 2
+        assert recovery["messages"][-1] == {"role": "user", "content": query}
+        assert result["status"] == "ANSWERED"
+    else:
+        [compaction] = payloads
+        assert "tools" not in compaction
+        assert (result["status"], result["reason"]) == ("UNAVAILABLE", "MODEL_CALL_UNCERTAIN")
+    count = len(payloads)
+    assert ask(client, actor, conversation, query, key) == result and len(payloads) == count
+    with Session(engine()) as session:
+        snapshot = load_memory(session, actor, conversation, active)
+    assert (snapshot.summary, snapshot.summarized_through_seq) == ("", 0)
 
 
 def set_pair_sources(db, conversation, seq, sources, *, mode="GENERAL"):
@@ -202,11 +357,8 @@ def test_rolling_summary_reloads_source_union_without_editing_transcript(
             "Durable summary 2", (old, next_source, newest), 6,
         )
         assert [pair.assistant_seq for pair in snapshot.pairs] == [8]
-    # The task's legacy write path must not overwrite a rolling summary.
-    with Session(engine()) as session, session.begin():
-        build_context(session, actor, conversation, active)
-    with Session(engine()) as session:
-        assert load_memory(session, actor, conversation, active) == snapshot
+    context = assemble_context(snapshot, "CURRENT-QUERY", capabilities)
+    assert context.summary == "Durable summary 2" and context.pairs == snapshot.pairs
     assert client.get(path, headers=headers).json() == transcript
     with admin_db.connect() as db:
         for key in keys:

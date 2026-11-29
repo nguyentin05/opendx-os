@@ -3,6 +3,7 @@
 
 import json
 import os
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from functools import cache
 from urllib.parse import urlsplit
@@ -11,6 +12,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 from tiktoken import encoding_name_for_model
 
+from dxos_ai.agent.prompts import assistant_prompt
 from dxos_ai.models.registry import (
     AssistantConfigurationError,
     ModelBinding,
@@ -25,6 +27,24 @@ from dxos_ai.security.identity import Actor, holds_role
 
 _WINDOW_RESERVE = 256
 _BUNDLED_ENCODINGS = {"cl100k_base", "o200k_base"}
+
+TOOLS = [{
+    "type": "function",
+    "function": {
+        "name": "search_knowledge",
+        "description": "Search sources the current caller may read.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "maxLength": 500},
+                "scope": {"type": "string", "enum": ["all", "personal", "application"]},
+                "application_id": {"type": "string"},
+            },
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+    },
+}]
 
 
 @dataclass(frozen=True)
@@ -41,6 +61,15 @@ class Budget:
 class RuntimeCapabilities:
     budget: Budget
     knowledge_available: bool
+
+
+def generation_messages(
+    query: str, memory: Sequence[dict] = (), observations: Sequence[dict] = (),
+) -> list[dict]:
+    return [
+        {"role": "system", "content": assistant_prompt(True)}, *memory,
+        {"role": "user", "content": query}, *observations,
+    ]
 
 
 def load_capabilities(session: Session, actor: Actor) -> RuntimeCapabilities:

@@ -11,12 +11,27 @@ from pydantic import Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from dxos_ai.agent.compaction import SummaryUpdate
-from dxos_ai.agent.context import load_capabilities
-from dxos_ai.agent.graph import Turn, run_agent
-from dxos_ai.agent.memory import Context, build_context, pack_sources, unpack_sources, usable
+from dxos_ai.agent.compaction import SummaryUpdate, compact, select_compaction_prefix
+from dxos_ai.agent.context import (
+    TOOLS,
+    RuntimeCapabilities,
+    fits,
+    generation_messages,
+    load_capabilities,
+    needs_compaction,
+)
+from dxos_ai.agent.graph import Turn, recover_turn, run_agent
+from dxos_ai.agent.memory import (
+    Context,
+    assemble_context,
+    load_memory,
+    memory_messages,
+    pack_sources,
+    unpack_sources,
+    usable,
+)
 from dxos_ai.knowledge.retrieval import resolve_citation
-from dxos_ai.models.gateway import ModelError
+from dxos_ai.models.gateway import ModelError, model_timeout
 from dxos_ai.models.registry import Input, model_lock
 from dxos_ai.security.identity import Actor, SessionDep, holds_role, subject
 
@@ -203,6 +218,67 @@ def save_summary(
     """), args) is True
 
 
+def lease_allows(session: Session, conversation_id: UUID, seq: int, seconds: float) -> bool:
+    with session.begin():
+        return session.scalar(text("""
+            SELECT EXISTS (
+                SELECT FROM cap_ai.messages m JOIN cap_ai.conversations c ON c.id=m.conversation_id
+                WHERE c.id=:id AND c.deleted_at IS NULL AND m.seq=:seq AND m.status='RUNNING'
+                  AND m.lease_until>clock_timestamp()+:seconds*interval '1 second'
+            )
+        """), {"id": conversation_id, "seq": seq, "seconds": seconds}) is True
+
+
+def prepare_context(
+    session: Session, actor: Actor, conversation_id: UUID, active_user_seq: int, key: str,
+    query: str, capabilities: RuntimeCapabilities,
+) -> Context:
+    if not capabilities.knowledge_available:
+        return Context()
+    budget = capabilities.budget
+    if not fits(generation_messages(query), TOOLS, budget):
+        raise ModelError("MODEL_INPUT_TOO_LARGE")
+    # Each pair adds at least two messages' worth of framing to the token estimate.
+    bounds = {"limit": max(1, budget.input_tokens // 32), "max_chars": budget.input_chars}
+    with session.begin():
+        newest = load_memory(
+            session, actor, conversation_id, active_user_seq, newest=True, **bounds,
+        )
+
+    pressure = newest.older_pairs_omitted or needs_compaction(
+        generation_messages(query, memory_messages(newest.summary, newest.pairs)), TOOLS, budget,
+    )
+    if not pressure or (not newest.pairs and not newest.older_pairs_omitted):
+        return assemble_context(newest, query, capabilities)
+
+    # Optional compaction must leave time for an answer afterwards.
+    needed = 2 * model_timeout()
+    if not lease_allows(session, conversation_id, active_user_seq, needed):
+        return assemble_context(newest, query, capabilities)
+    with session.begin():
+        oldest = load_memory(session, actor, conversation_id, active_user_seq, **bounds)
+    prefix = select_compaction_prefix(oldest, query, capabilities)
+    if not prefix or not lease_allows(session, conversation_id, active_user_seq, needed):
+        return assemble_context(newest, query, capabilities)
+
+    try:
+        update = compact(actor, key, oldest, prefix, capabilities)
+    except ModelError as error:
+        if str(error) not in {
+            "MODEL_UNAVAILABLE", "MODEL_INPUT_TOO_LARGE", "ASSISTANT_UNAVAILABLE",
+        }:
+            raise
+        update = None
+    if update is not None:
+        with session.begin():
+            save_summary(session, actor, conversation_id, active_user_seq, update)
+    with session.begin():
+        newest = load_memory(
+            session, actor, conversation_id, active_user_seq, newest=True, **bounds,
+        )
+    return assemble_context(newest, query, capabilities)
+
+
 def reply(
     session: Session, actor: Actor, conversation_id: UUID, client_turn_id: UUID, query: str,
 ) -> dict:
@@ -248,17 +324,27 @@ def reply(
     """), args)
     session.commit()
 
+    key = f"turn:{conversation_id}:{client_turn_id}"
+
+    def require_time():
+        if not lease_allows(session, conversation_id, seq, model_timeout()):
+            raise ModelError("MODEL_UNAVAILABLE")
+
     try:
         with session.begin():
             capabilities = load_capabilities(session, actor)
-        context = Context([], ())
-        if capabilities.knowledge_available:
-            with session.begin():
-                context = build_context(session, actor, conversation_id, seq)
-        result = run_agent(
-            actor, f"turn:{conversation_id}:{client_turn_id}", query, context,
-            capabilities=capabilities,
-        )
+        try:
+            context = prepare_context(
+                session, actor, conversation_id, seq, key, query, capabilities,
+            )
+        except ModelError as error:
+            if str(error) != "MODEL_PROCESSING_DENIED":
+                raise
+            result = recover_turn(actor, key, query, capabilities, "policy", require_time)
+        else:
+            result = run_agent(
+                actor, key, query, context, capabilities=capabilities, require_time=require_time,
+            )
     except ModelError as error:
         result = Turn("UNAVAILABLE", "INSUFFICIENT", reason=str(error))
     except Exception:

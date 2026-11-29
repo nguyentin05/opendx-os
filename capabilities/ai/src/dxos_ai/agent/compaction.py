@@ -4,7 +4,15 @@
 import json
 from dataclasses import dataclass
 
-from dxos_ai.agent.context import RuntimeCapabilities, estimate_tokens, fits, measure_payload
+from dxos_ai.agent.context import (
+    TOOLS,
+    RuntimeCapabilities,
+    compaction_target,
+    estimate_tokens,
+    fits,
+    generation_messages,
+    measure_payload,
+)
 from dxos_ai.agent.memory import MemoryPair, MemorySnapshot, memory_messages
 from dxos_ai.models.gateway import ModelGateway
 from dxos_ai.security.identity import Actor
@@ -35,6 +43,33 @@ def compaction_messages(summary: str, prefix: tuple[MemoryPair, ...]) -> list[di
         {"role": "system", "content": COMPACTION_PROMPT},
         {"role": "user", "content": json.dumps(material, ensure_ascii=False)},
     ]
+
+
+def select_compaction_prefix(
+    snapshot: MemorySnapshot, query: str, capabilities: RuntimeCapabilities,
+) -> tuple[MemoryPair, ...]:
+    if not capabilities.knowledge_available or snapshot.older_pairs_omitted:
+        return ()
+    budget = capabilities.budget
+    target = compaction_target(budget)
+    pairs = snapshot.pairs
+    stop = len(pairs)
+    if stop > 1 and not snapshot.newer_pairs_omitted and fits(
+        generation_messages(query, memory_messages("", pairs[-1:])), TOOLS, budget,
+    ):
+        stop -= 1
+    prefix = ()
+    for end in range(1, stop + 1):
+        candidate = pairs[:end]
+        if not fits(compaction_messages(snapshot.summary, candidate), None, budget):
+            break
+        prefix = candidate
+        if not snapshot.newer_pairs_omitted and fits(
+            generation_messages(query, memory_messages(snapshot.summary, pairs[end:])),
+            TOOLS, target,
+        ):
+            break
+    return prefix
 
 
 def compact(

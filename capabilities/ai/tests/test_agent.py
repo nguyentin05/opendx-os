@@ -12,6 +12,8 @@ from test_model_gateway import bind, flags, register
 from test_retrieval import active_chunk
 
 from dxos_ai.agent import conversations, graph
+from dxos_ai.agent.context import budget_for, fits
+from dxos_ai.config import settings
 from dxos_ai.models import gateway
 from dxos_ai.models.gateway import ChatResult, ModelError, ModelGateway, ProviderResult
 from dxos_ai.models.gateway import invoke as invoke_provider
@@ -79,21 +81,21 @@ def tool(query="maintenance", *, call_id="tool-1", call_type="function", **scope
 def test_general_chat(client, actors, admin_db, monkeypatch):
     calls = []
     reservations = []
-    original_build_context = conversations.build_context
+    original_load_memory = conversations.load_memory
 
-    def build_context(session, actor, conversation, seq):
+    def load_memory(session, actor, conversation, seq, **kwargs):
         with admin_db.connect() as db:
             reservations.append(db.scalar(text("""
                 SELECT status FROM cap_ai.messages WHERE conversation_id=:id AND seq=:seq
             """), {"id": conversation, "seq": seq}))
-        return original_build_context(session, actor, conversation, seq)
+        return original_load_memory(session, actor, conversation, seq, **kwargs)
 
     def generate(self, messages, context, **kwargs):
         calls.append(context.operation_key)
         return final("GENERAL", "Paris is the capital of France.")
 
     monkeypatch.setattr(ModelGateway, "generate", generate)
-    monkeypatch.setattr(conversations, "build_context", build_context)
+    monkeypatch.setattr(conversations, "load_memory", load_memory)
     actor = actors["user"]
     conversation = create(client, actor)
     key = uuid4()
@@ -238,11 +240,12 @@ def test_hosted_without_knowledge_skips_memory_and_search(
     key = uuid4()
     calls = []
     knowledge_calls = []
-    original_build_context = conversations.build_context
 
-    def build_context(*args):
+    def load_memory(*args, **kwargs):
         knowledge_calls.append("memory")
-        return original_build_context(*args)
+
+    def compact(*args):
+        knowledge_calls.append("compaction")
 
     def search(*args, **kwargs):
         knowledge_calls.append("search")
@@ -259,7 +262,8 @@ def test_hosted_without_knowledge_skips_memory_and_search(
             """), {"id": conversation, "key": key}) == "RUNNING"
         return final("GENERAL", "Ask an administrator for the internal procedure.")
 
-    monkeypatch.setattr(conversations, "build_context", build_context)
+    monkeypatch.setattr(conversations, "load_memory", load_memory)
+    monkeypatch.setattr(conversations, "compact", compact)
     monkeypatch.setattr(graph, "search_knowledge", search)
     monkeypatch.setattr(ModelGateway, "generate", generate)
     result = ask(client, actor, conversation, query="New question", key=key)
@@ -566,3 +570,217 @@ def test_search_rechecks_capability_and_pins_binding(
     else:
         assert (result["status"], result["reason"]) == ("UNAVAILABLE", "MODEL_UNAVAILABLE")
         assert len(calls) == 1
+
+
+@pytest.fixture
+def set_context_limit(client, actors, admin_db):
+    with admin_db.connect() as db:
+        previous = db.scalar(text("SELECT working_context_limit FROM cap_ai.assistant_settings"))
+
+    def set_limit(value):
+        response = client.patch(
+            "/api/cap/ai/admin/assistant-settings", headers=client.actor_headers(actors["admin"]),
+            json={"working_context_limit": value},
+        )
+        assert response.status_code == 200, response.text
+
+    yield set_limit
+    set_limit(previous)
+
+
+@pytest.mark.parametrize("limit,input_chars,expect_send", [
+    (4096, 24000, False), (8192, 4000, False), (8192, 24000, True),
+], ids=["tokens", "characters", "fits"])
+def test_current_query_is_preserved_or_rejected_before_gateway_admission(
+    client, actors, admin_db, monkeypatch, llm, set_context_limit, limit, input_chars, expect_send,
+):
+    set_context_limit(limit)
+    with admin_db.begin() as db:
+        db.execute(text("UPDATE cap_ai.models SET input_chars=:cap WHERE revision=:revision"), {
+            "cap": input_chars, "revision": llm,
+        })
+    query = "Đổi? " * 600
+    calls = []
+
+    def invoke(model, payload, before_send):
+        before_send()
+        assert fits(payload["messages"], payload["tools"], budget_for(model, limit))
+        calls.append(payload["messages"][-1]["content"])
+        return ProviderResult(final("GENERAL", "I can help."))
+
+    monkeypatch.setattr(gateway, "invoke", invoke)
+    actor = actors["user"]
+    conversation, key = create(client, actor), uuid4()
+    result = ask(client, actor, conversation, query=query, key=key)
+    if expect_send:
+        assert calls == [query] and result["status"] == "ANSWERED"
+    else:
+        assert calls == [] and result["reason"] == "MODEL_INPUT_TOO_LARGE"
+        with admin_db.connect() as db:
+            operation = sha256(f"LLM:turn:{conversation}:{key}:generate:0".encode()).hexdigest()
+            assert db.scalar(text("""
+                SELECT state FROM cap_ai.model_operations WHERE operation_key=:key
+            """), {"key": operation}) is None
+
+
+def test_setting_lowered_after_search_decision_stops_before_next_send(
+    client, actors, monkeypatch, set_context_limit,
+):
+    set_context_limit(8192)
+    sent = []
+    generate = ModelGateway.generate
+
+    def invoke(model, payload, before_send):
+        before_send()
+        sent.append(payload)
+        return ProviderResult(tool())
+
+    def lower_after_generation(self, messages, processing, *, tools=None):
+        result = generate(self, messages, processing, tools=tools)
+        set_context_limit(4096)
+        return result
+
+    monkeypatch.setattr(gateway, "invoke", invoke)
+    monkeypatch.setattr(ModelGateway, "generate", lower_after_generation)
+    monkeypatch.setattr(ModelGateway, "embed", unavailable)
+    actor = actors["user"]
+    conversation, key = create(client, actor), uuid4()
+    query = "Đổi? " * 600
+    result = ask(client, actor, conversation, query, key)
+    assert (result["status"], result["reason"]) == ("UNAVAILABLE", "MODEL_INPUT_TOO_LARGE")
+    assert ask(client, actor, conversation, query, key) == result
+    assert len(sent) == 1 and sent[0]["messages"][-1]["content"] == query
+
+
+def test_search_checks_lease_again_before_reranking(client, actors, admin_db, monkeypatch):
+    monkeypatch.setenv("AI_MODEL_TIMEOUT_SECONDS", "18")
+    settings.cache_clear()
+    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    active_chunk(client, admin_db, library.app, library.owner, "maintenance procedure")
+    conversation = create(client, library.owner)
+    attempts = []
+
+    def generate(self, messages, context, **kwargs):
+        attempts.append("generate")
+        return tool()
+
+    def embed(self, texts, context):
+        with admin_db.begin() as db:
+            db.execute(text("""
+                UPDATE cap_ai.messages SET lease_until=clock_timestamp()+interval '10 seconds'
+                WHERE conversation_id=:id AND status='RUNNING'
+            """), {"id": conversation})
+        raise ModelError("MODEL_UNAVAILABLE")
+
+    def rerank(self, query, documents, context):
+        attempts.append("rerank")
+        return []
+
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    monkeypatch.setattr(ModelGateway, "embed", embed)
+    monkeypatch.setattr(ModelGateway, "rerank", rerank)
+    result = ask(client, library.owner, conversation)
+    assert (result["status"], result["reason"]) == ("UNAVAILABLE", "MODEL_UNAVAILABLE")
+    assert attempts == ["generate"]
+
+
+def test_expired_turn_stops_before_search_and_replays_unavailable(
+    client, actors, admin_db, monkeypatch,
+):
+    actor = actors["user"]
+    conversation, key = create(client, actor), uuid4()
+    attempts = []
+
+    def generate(self, messages, context, **kwargs):
+        with admin_db.begin() as db:
+            db.execute(text("""
+                UPDATE cap_ai.messages SET lease_until=clock_timestamp()-interval '1 second'
+                WHERE conversation_id=:id AND status='RUNNING'
+            """), {"id": conversation})
+        attempts.append("generate")
+        return tool()
+
+    def embed(self, texts, context):
+        attempts.append("embed")
+        raise ModelError("MODEL_UNAVAILABLE")
+
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    monkeypatch.setattr(ModelGateway, "embed", embed)
+    failed = client.post(
+        f"{CONVERSATIONS}/{conversation}/messages",
+        headers=client.actor_headers(actor) | {"Idempotency-Key": str(key)},
+        json={"query": "question"},
+    )
+    assert failed.status_code == 409
+    replay = ask(client, actor, conversation, key=key)
+    assert (replay["status"], replay["reason"]) == ("UNAVAILABLE", "MODEL_CALL_UNCERTAIN")
+    assert attempts == ["generate"]
+
+
+def test_short_search_can_run_at_maximum_supported_timeout(client, actors, admin_db, monkeypatch):
+    monkeypatch.setenv("AI_MODEL_TIMEOUT_SECONDS", "120")
+    settings.cache_clear()
+    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance procedure")
+    calls = iter([tool(), final("GROUNDED", "Inspect the equipment.", [doc["chunk_id"]])])
+    monkeypatch.setattr(ModelGateway, "generate", lambda *a, **kw: next(calls))
+    result = ask(client, library.owner, create(client, library.owner))
+    assert result["mode"] == "GROUNDED"
+
+
+@pytest.mark.parametrize("cite_earlier", [True, False])
+def test_evidence_shrinks_by_complete_hits_but_keeps_earlier_provenance(
+    client, actors, admin_db, monkeypatch, set_context_limit, cite_earlier,
+):
+    set_context_limit(4608)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    earlier_text = "alpha " + "a" * 1340
+    current_text = "beta " + "b" * 2180
+    earlier = active_chunk(client, admin_db, library.app, library.owner, earlier_text)
+    current = active_chunk(client, admin_db, library.app, library.owner, current_text)
+    payloads, embed_sources = [], []
+
+    def embed(self, texts, processing):
+        embed_sources.append({str(source.document_id) for source in processing.sources})
+        raise ModelError("MODEL_UNAVAILABLE")
+
+    def invoke(model, payload, before_send):
+        before_send()
+        payloads.append(payload)
+        assert fits(payload["messages"], payload.get("tools"), budget_for(model, 4608))
+        if len(payloads) == 1:
+            return ProviderResult(tool("alpha", call_id="earlier"))
+        if len(payloads) == 2:
+            return ProviderResult(tool("beta", call_id="current"))
+        cited = earlier if cite_earlier else current
+        return ProviderResult(final(
+            "GROUNDED", "Based on the supplied evidence.", [cited["chunk_id"]],
+        ))
+
+    monkeypatch.setattr(ModelGateway, "embed", embed)
+    monkeypatch.setattr(gateway, "invoke", invoke)
+    conversation = create(client, library.owner)
+    result = ask(client, library.owner, conversation, query="Compare the two procedures. " * 15)
+    assert len(payloads) == 3 and "tools" in payloads[0] and "tools" not in payloads[-1]
+    [earlier_hit] = json.loads(payloads[1]["messages"][-1]["content"])
+    assert earlier_hit["text"] == earlier_text
+    tool_messages = payloads[-1]["messages"][-4:]
+    for i, call_id in [(0, "earlier"), (2, "current")]:
+        call, response = tool_messages[i:i + 2]
+        assert call["role"] == "assistant" and response["role"] == "tool"
+        assert call["tool_calls"][0]["id"] == response["tool_call_id"] == call_id
+    assert json.loads(payloads[-1]["messages"][-3]["content"]) == []
+    [current_hit] = json.loads(payloads[-1]["messages"][-1]["content"])
+    assert current_hit["text"] == current_text
+    assert embed_sources == [set(), {earlier["document_id"]}]
+    if cite_earlier:
+        assert result["status"] == "NO_EVIDENCE" and result["citations"] == []
+    else:
+        assert [cite["id"] for cite in result["citations"]] == [current["chunk_id"]]
+        with admin_db.connect() as db:
+            sources = db.scalar(text("""
+                SELECT sources FROM cap_ai.messages WHERE conversation_id=:id AND role='assistant'
+            """), {"id": conversation})
+        assert {source["document_id"] for source in sources} == {
+            earlier["document_id"], current["document_id"],
+        }
