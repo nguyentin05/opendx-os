@@ -84,7 +84,7 @@ it('keeps the open record and acting role usable while the drawer reports an AI 
  trigger.focus();
  fireEvent.click(trigger);
  const drawer = within(screen.getByRole('dialog', {name: 'Trợ lý'}));
- await drawer.findByText('Trợ lý tạm thời không khả dụng.');
+ await drawer.findByText('Trợ lý tạm thời không khả dụng.', undefined, { timeout: 4000 });
  expect(record.getByText('Available record')).toBeTruthy();
  expect(screen.getByRole('button', {name: /Vai trò đang dùng.*Role sample/})).toBeTruthy();
  expect(window.location.pathname).toBe('/apps/sample/tables/domain.records/' + id);

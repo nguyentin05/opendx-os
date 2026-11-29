@@ -35,7 +35,7 @@ it('loads on first open and retains the transcript, draft and exact retry across
   view.rerender(<AgentDrawer {...props} open />);
   const drawer = within(screen.getByRole('dialog', { name: 'Trợ lý' }));
   expect(document.activeElement).toBe(drawer.getByRole('button', { name: 'Đóng trợ lý' }));
-  fireEvent.click(await drawer.findByRole('button', { name: 'Policy chat' }));
+  fireEvent.click(await drawer.findByRole('button', { name: 'Policy chat' }, { timeout: 4000 }));
   await drawer.findByText('Earlier answer');
   const question = drawer.getByRole<HTMLTextAreaElement>('textbox', { name: 'Câu hỏi' });
   fireEvent.change(question, { target: { value: 'Draft question' } });

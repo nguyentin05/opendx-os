@@ -838,3 +838,18 @@ it("discards a switched thread's title response and stops on denial or deletion"
   expect(polls).toBe(2);
   expect(screen.queryByRole("button", { name: defaultTitle })).toBeNull();
 });
+
+it("preserves a new draft typed while a submitted question is running", async () => {
+  let finish!: (response: Response) => void;
+  await openDefaultThread(vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") return new Promise<Response>(resolve => { finish = resolve; });
+    if (String(input).endsWith("/c1")) return Response.json({ messages: [], next_after_seq: null });
+    return Response.json({ conversations: [{ id: "c1", title: defaultTitle }], next_cursor: null });
+  }));
+  sendQuestion("First question");
+  const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Câu hỏi" });
+  fireEvent.change(field, { target: { value: "Next draft" } });
+  finish(Response.json({ status: "ANSWERED", answer: "Reply", citations: [] }));
+  await screen.findByText("Reply");
+  expect(field.value).toBe("Next draft");
+});

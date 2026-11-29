@@ -4,7 +4,13 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { AgentLayout, Pending } from './AgentChat';
 
-const AgentChat = lazy(async () => ({ default: (await import('./AgentChat')).AgentChat }));
+const AgentChat = lazy(async () => {
+  try {
+    return { default: (await import('./AgentChat')).AgentChat };
+  } catch {
+    return { default: () => <p role="alert">Trợ lý tạm thời không khả dụng.</p> };
+  }
+});
 
 export const agentDrawerID = 'workspace-agent-drawer';
 const overlayQuery = '(width < 64rem)';

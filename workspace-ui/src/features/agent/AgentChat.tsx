@@ -332,7 +332,7 @@ export function AgentChat({
         );
         delete pendingByConversation.current[selected];
         setPending(null);
-        setQuestion("");
+        setQuestion((current) => current === question ? "" : current);
       } catch (e) {
         if (!signal.aborted) {
           setError(
