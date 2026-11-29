@@ -35,6 +35,29 @@ func fileError(w http.ResponseWriter, status int) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": http.StatusText(status), "message": http.StatusText(status)}}) // Best-effort response; the client may have disconnected.
 }
 
+// refuseContent answers an upload the client can correct with a code and a
+// message; other content refusals keep the status-only envelope.
+func refuseContent(w http.ResponseWriter, e error, private bool) {
+	refusal := map[string]any{}
+	status := 400
+	switch {
+	case errors.Is(e, ErrFormat):
+		status = 415
+		refusal["code"], refusal["message"], refusal["accepted"] = "UNSUPPORTED_FORMAT", "This file format is not accepted", AttachmentTypes
+		if private {
+			refusal["accepted"] = LibraryTypes
+		}
+	case errors.Is(e, ErrFileName):
+		refusal["code"], refusal["message"], refusal["field"] = "INVALID_FILE_NAME", "The file name is empty, too long or contains control characters", "file"
+	default:
+		fileError(w, status)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": refusal}) // Best-effort response; the client may have disconnected.
+}
+
 func (s *Service) AuthenticatedHandler(v auth.Authorizer) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/cap/process/files/upload", s.uploadHTTP)
@@ -61,6 +84,7 @@ func (s *Service) uploadHTTP(w http.ResponseWriter, r *http.Request) {
 		fileError(w, 400)
 		return
 	}
+	private := r.URL.Path == "/api/cap/process/files/private/upload"
 	var app, name string
 	var content []byte
 	seen := map[string]bool{}
@@ -90,14 +114,14 @@ func (s *Service) uploadHTTP(w http.ResponseWriter, r *http.Request) {
 			app = string(b)
 		} else {
 			var e error
-			if r.URL.Path == "/api/cap/process/files/private/upload" {
+			if private {
 				content, _, e = readPrivateContent(p.FileName(), p)
 			} else {
 				content, _, e = readContent(p)
 			}
 			if e != nil {
 				_ = p.Close()
-				fileError(w, 400)
+				refuseContent(w, e, private)
 				return
 			}
 			name = p.FileName()
@@ -109,7 +133,7 @@ func (s *Service) uploadHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var f *FileObject
-	if r.URL.Path == "/api/cap/process/files/private/upload" {
+	if private {
 		f, e = s.UploadPrivate(r.Context(), id, app, name, bytes.NewReader(content))
 	} else {
 		f, e = s.Upload(r.Context(), id, app, name, bytes.NewReader(content))
@@ -119,7 +143,8 @@ func (s *Service) uploadHTTP(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(e, ErrDenied) {
 			status = 403
 		} else if errors.Is(e, ErrContent) {
-			status = 400
+			refuseContent(w, e, private)
+			return
 		}
 		fileError(w, status)
 		return
