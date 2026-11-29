@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
 
-"""Static contracts for the optional Tier 1 model-serving Compose projects.
+"""Static contracts for the local model-serving example under deploy/examples.
 
 These checks read the deployment files only. They never pull an image, start a
 container or download model weights.
@@ -14,7 +14,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-SERVING = ROOT / "platform" / "model-serving"
+SERVING = ROOT / "deploy" / "examples" / "model-serving"
 
 RUNTIMES = {
     "ollama": {
@@ -204,7 +204,7 @@ class CoreBoundary(unittest.TestCase):
                 for name in ("ollama", "infinity"):
                     self.assertNotIn(name, services)
                 for marker in (
-                    "platform/model-serving",
+                    "model-serving",
                     "opendx-model-ollama",
                     "opendx-model-infinity",
                 ):

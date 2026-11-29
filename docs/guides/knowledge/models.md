@@ -35,11 +35,22 @@ use renewing client credentials.
 Existing Go AI installations require a deliberate cutover. [Installation and
 rebuild](../../operations/installation.md#rebuilding-an-existing-model-installation).
 
-## Optional local model serving
+## Bring your own models
 
-Two standalone Compose projects provide self-hosted inference. They are not
-services in `compose.yaml` or `compose.rag.yaml`; the platform and the AI
-services start without them. Each runs one unmodified upstream runtime:
+OpenDX-OS does not provide or require model serving. The organization chooses
+its models and runs them itself: a hosted provider, its own inference platform,
+or a self-hosted runtime. Any endpoint that speaks the protocols in
+[Configure a model in Workspace](#configure-a-model-in-workspace) can be
+registered. The same applies to its hardware, scaling, authentication and model
+licenses.
+
+## Example: run models locally
+
+`deploy/examples/model-serving/` is a reference example for trying the AI
+features on one host, not a component of OpenDX-OS. It holds two standalone
+Compose projects that are not services in `compose.yaml` or `compose.rag.yaml`;
+the platform and the AI services start without them. Each runs one unmodified
+upstream runtime:
 
 | Runtime | Project | Serves | Default image |
 | --- | --- | --- | --- |
@@ -54,7 +65,7 @@ does not distribute weights or claim that every supported model is open source.
 ### Run Ollama
 
 ```bash
-cd platform/model-serving/ollama
+cd deploy/examples/model-serving/ollama
 cp .env.example .env
 docker compose up -d
 docker compose exec ollama ollama pull <chosen-llm>
@@ -89,7 +100,7 @@ The selected reranker is required. An empty `INFINITY_MODEL_ID` fails before
 the container starts, so nothing is downloaded implicitly.
 
 ```bash
-cd platform/model-serving/infinity
+cd deploy/examples/model-serving/infinity
 cp .env.example .env
 # edit .env: INFINITY_MODEL_ID=<model-id-or-local-path>
 docker compose up -d

@@ -40,7 +40,6 @@ flowchart TB
         KESTRA["Kestra workflow engine"]
         PG[("PostgreSQL 17<br/>core.* shared + domain.* per app<br/>(pgvector with the models overlay)")]
         S3[("SeaweedFS + ClamAV<br/>quarantined files")]
-        MS["Optional model serving<br/>Ollama + Infinity v2"]
     end
 
     subgraph CP["Out-of-band control plane (operator/)"]
@@ -58,7 +57,6 @@ flowchart TB
     CPROC ==> PG & S3
     CHR ==> PG
     CAI ==> PG & S3
-    CAI -. "registered LOCAL endpoints" .-> MS
     CPROC -. "outbox events" .-> KESTRA
     KESTRA -. "workflow effects" .-> CPROC
     DISP -.-> CAI
@@ -71,16 +69,6 @@ Tier 1 is the headless platform. It provides the database, authentication
 object storage and scanning. Tier 1 never references Tier 2 or Tier 3 tables.
 Anchoring audit checkpoints outside PostgreSQL is a requirement that is not
 implemented yet ([audit](../reference/data-contracts/writes-and-versions.md#version-command-audit-and-retry)).
-
-Optional model serving under `platform/model-serving/` belongs to the same
-logical tier but is a separate deployment. One Ollama project serves LLM,
-EMBEDDING and VLM; one Infinity Python/v2 project serves RERANKER. Neither is a
-service in the root Compose files, and either may run on the same host as the
-platform or on a separate private host: the tier is logical, not a requirement
-that every component share a machine. The inference runtime holds weights and
-protocol adapters, never Core authority or domain logic.
-[Model answers](../guides/knowledge/models.md#optional-local-model-serving)
-documents deployment, private networking and model administration.
 
 ## Tier 2: capabilities and App Shell
 
@@ -102,10 +90,13 @@ data.
 AI uses PostgreSQL full-text search, pgvector and PGMQ. Alembic owns
 `cap_ai`, and Core remains the authority for users, roles, applications and
 originals. The [Model Gateway](../reference/rag/api.md#model-gateway) is
-the only provider dispatch path. It may dispatch to registered LOCAL providers,
-including the optional model-serving runtimes above; Core does not depend on
-them. [ADR 0011](../adr/0011-python-intelligence-runtime.md) describes the
-runtime and parser trust boundary.
+the only provider dispatch path. Models are not part of any tier: the
+organization runs or buys them and registers hosted or local providers, and
+Core does not depend on them.
+[Model answers](../guides/knowledge/models.md#example-run-models-locally) has
+an example for running models locally.
+[ADR 0011](../adr/0011-python-intelligence-runtime.md) describes the runtime
+and parser trust boundary.
 
 ## Tier 3: application packages
 

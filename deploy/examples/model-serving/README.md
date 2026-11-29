@@ -1,8 +1,12 @@
-# Optional local model serving
+# Example: local models with Ollama and Infinity
 
-Two standalone Compose projects for self-hosted Tier 1 inference. They are not
-services in the repository's `compose.yaml` or `compose.rag.yaml`: the platform
-and the AI services start and run without them.
+**This is a reference example, not part of OpenDX-OS.** OpenDX-OS neither
+provides nor requires model serving: the organization chooses its models and
+runs them itself (a hosted provider, its own inference platform, or a runtime
+like these), then registers the endpoint in Workspace AI Management. These two
+standalone Compose projects show one way to try the AI features on a single
+host. They are not services in the repository's `compose.yaml` or
+`compose.rag.yaml`, and the platform and the AI services run without them.
 
 | Runtime | Directory | Compose project | Serves |
 | --- | --- | --- | --- |
@@ -94,11 +98,11 @@ restrict ingress, and verify the actual listener. For authenticated remote
 access, use a separately managed authenticated TLS proxy or VPN; none is
 bundled here.
 
-## Canonical guide
+## Full guide
 
 Private networking, provider registration, probes, slot binding, offline
 behavior and qualification are in the repository's canonical guide:
-[Model answers](../../docs/guides/knowledge/models.md#optional-local-model-serving).
+[Model answers](../../../docs/guides/knowledge/models.md#example-run-models-locally).
 
 The commands above work on `linux/amd64` when this directory is copied to another
 server; on arm64 set the Infinity image as noted above. The static contracts are

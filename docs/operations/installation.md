@@ -74,11 +74,10 @@ The Compose files:
    Workspace AI Management to enable generated answers.
    [AI installation and setup](../guides/knowledge/models.md).
 
-   Optional self-hosted inference is a separate deployment, not part of this
-   stack. The `platform/model-serving/` projects run Ollama for LLM, EMBEDDING
-   and VLM and Infinity Python/v2 for RERANKER, on the same host or a separate
-   private host. See [Optional local model
-   serving](../guides/knowledge/models.md#optional-local-model-serving).
+   Models are not part of this stack: the organization brings its own.
+   For a local trial, `deploy/examples/model-serving/` is an example that runs
+   Ollama for LLM, EMBEDDING and VLM and Infinity Python/v2 for RERANKER. See
+   [Example: run models locally](../guides/knowledge/models.md#example-run-models-locally).
 
    Sign-in uses Keycloak (realm `dxos`, client `dxos-portal`, browser flow with
    PKCE). Create accounts in the Keycloak admin console
