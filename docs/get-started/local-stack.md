@@ -5,7 +5,7 @@ diataxis: tutorial
 audience: [evaluator, operator]
 status: active
 owner: platform
-last_reviewed: 2026-11-23
+last_reviewed: 2026-11-29
 ---
 
 # Run the local stack
@@ -34,6 +34,9 @@ changing them, recreate the volume with `docker compose down -v`.
 | Kestra | <http://localhost:8082> |
 | cap-process (direct; clients go through the gateway) | <http://localhost:8091> |
 | PostgreSQL | `localhost:5432` |
+
+These are the default ports; with other `*_PORT` values in `.env`, use those
+([other ports](prerequisites.md#other-ports)).
 
 The knowledge services (cap-ai, the personal library and the Assistant) are not
 in this stack; start them with `make ai-up`

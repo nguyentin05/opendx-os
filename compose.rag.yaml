@@ -69,7 +69,7 @@ services:
       AI_MODEL_TIMEOUT_SECONDS: &model-timeout ${AI_MODEL_TIMEOUT_SECONDS:-18}
       AI_MODEL_BACKGROUND_TIMEOUT_SECONDS: &model-background-timeout ${AI_MODEL_BACKGROUND_TIMEOUT_SECONDS:-120}
       AI_BROKER_URL: &broker-db pgmq://dxos_ai_broker:${AI_BROKER_DATABASE_PASSWORD}@postgres:5432/${POSTGRES_DB:-dxos_db}
-      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-http://localhost:8085/realms/dxos}
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-http://localhost:${KEYCLOAK_PORT:-8085}/realms/dxos}
       OIDC_JWKS_URL: ${OIDC_JWKS_URL:-http://keycloak:8085/realms/dxos/protocol/openid-connect/certs}
       OIDC_AUDIENCE: ${OIDC_AUDIENCE:-dxos-runtime}
       RAG_DISPATCHER_SERVICE_SUBJECT: ${RAG_DISPATCHER_SERVICE_SUBJECT:?set the dispatcher OIDC subject}

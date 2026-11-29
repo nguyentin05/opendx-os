@@ -13,6 +13,11 @@ is published; see [Releasing](docs/contribute/releasing.md).
 
 ### Changed
 
+- Compose: `OIDC_ISSUER_URL`, `KEYCLOAK_HOSTNAME` and `DXOS_OIDC_ORIGIN`
+  follow `KEYCLOAK_PORT`, and the Keycloak realm's `DXOS_APP_URL` follows
+  `WORKSPACE_UI_PORT`, so changing a port in `.env` is enough. A `.env` written
+  from an older `.env.example` still pins the first two to `8085`; see
+  [other ports](docs/get-started/prerequisites.md#other-ports).
 - AI: providers are registered in Workspace AI Management. The
   `AI_HOSTED_MODEL_ENDPOINTS` and `AI_LOCAL_MODEL_ENDPOINTS` deployment
   allowlists are removed with no replacement, and values left in an older
