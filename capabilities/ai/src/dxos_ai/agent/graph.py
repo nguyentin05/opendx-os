@@ -82,7 +82,7 @@ def _generate_clean(
             {"role": "user", "content": query},
         ], ProcessingContext(
             actor, operation_key,
-            expected_model_revision=capabilities.budget.model_revision, assistant_budget=True,
+            expected_model_revision=capabilities.budget.model_revision, assistant=True,
         ))
     except ModelError as error:
         return Turn("UNAVAILABLE", "INSUFFICIENT", reason=str(error))
@@ -118,7 +118,7 @@ def run_agent(
         sources = tuple(dict.fromkeys((*context.sources, *retrieved)))
         result = gateway.generate(state["messages"], ProcessingContext(
             actor, f"{key}:generate:{calls}", sources=sources,
-            expected_model_revision=revision, assistant_budget=True,
+            expected_model_revision=revision, assistant=True,
         ), tools=TOOLS if calls < MAX_SEARCHES else None)
 
         if result.tool_calls and calls < MAX_SEARCHES:
@@ -155,6 +155,7 @@ def run_agent(
             args = json.loads(function["arguments"])
             if (
                 not isinstance(call_id, str) or not call_id.strip() or len(call_id) > 128
+                or operation["type"] != "function"
                 or function["name"] != "search_knowledge"
                 or not isinstance(args, dict)
                 or set(args) - {"query", "scope", "application_id"}

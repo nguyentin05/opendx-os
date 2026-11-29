@@ -216,7 +216,7 @@ class ModelGateway:
     def call(
         self, purpose: ModelPurpose, payload: dict, context: ProcessingContext,
     ) -> ChatResult | EmbeddingResult | list[int]:
-        assistant_budget = purpose == ModelPurpose.LLM and context.assistant_budget
+        assistant_budget = purpose == ModelPurpose.LLM and context.assistant
         key = sha256(f"{purpose}:{context.operation_key}".encode()).hexdigest()
         with Session(engine()) as session, session.begin():
             model_lock(session, shared=True)
@@ -273,7 +273,7 @@ class ModelGateway:
             if sent:
                 raise ModelError("MODEL_CALL_UNCERTAIN") from None
             # The SDK can wrap a request hook rejection as a connection error.
-            if assistant_budget and fence_error is not None:
+            if context.assistant and fence_error is not None:
                 raise fence_error from None
             if isinstance(exc, ModelError):
                 raise exc from None

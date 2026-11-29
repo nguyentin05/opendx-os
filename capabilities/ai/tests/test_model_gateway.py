@@ -657,7 +657,7 @@ def test_assistant_send_rechecks_live_admission(
     ctx = ProcessingContext(
         library.owner, str(uuid4()),
         sources=(SourceRef(UUID(doc["document_id"]), UUID(doc["version_id"])),),
-        expected_model_revision=UUID(revision), assistant_budget=True,
+        expected_model_revision=UUID(revision), assistant=True,
     )
     changed = []
     sent = []
@@ -717,7 +717,7 @@ def test_assistant_oversized_tool_schema_fails_before_invoke(
     auth = client.actor_headers(actors["admin"])
     _, revision = register(client, auth, ModelPurpose.LLM)
     ctx = ProcessingContext(
-        actors["user"], str(uuid4()), expected_model_revision=UUID(revision), assistant_budget=True,
+        actors["user"], str(uuid4()), expected_model_revision=UUID(revision), assistant=True,
     )
     invoked = []
     monkeypatch.setattr(gateway, "invoke", lambda *args: invoked.append(True))
@@ -739,7 +739,7 @@ def test_assistant_budget_denial_survives_sdk_exception_wrapping(
         client, auth, ModelPurpose.LLM, endpoint="http://127.0.0.1:8000/v1", execution="LOCAL",
     )
     ctx = ProcessingContext(
-        actors["user"], str(uuid4()), expected_model_revision=UUID(revision), assistant_budget=True,
+        actors["user"], str(uuid4()), expected_model_revision=UUID(revision), assistant=True,
     )
     sent = []
 
@@ -772,7 +772,7 @@ def test_assistant_holds_model_lock_during_transport(client, admin_db, actors, m
     auth = client.actor_headers(actors["admin"])
     _, revision = register(client, auth, ModelPurpose.LLM)
     ctx = ProcessingContext(
-        actors["user"], str(uuid4()), expected_model_revision=UUID(revision), assistant_budget=True,
+        actors["user"], str(uuid4()), expected_model_revision=UUID(revision), assistant=True,
     )
 
     def invoke(model, payload, before_send):

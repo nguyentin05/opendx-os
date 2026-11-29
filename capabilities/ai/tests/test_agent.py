@@ -8,12 +8,13 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import text
 from test_knowledge_access import seed_app
-from test_model_gateway import flags, register
+from test_model_gateway import bind, flags, register
 from test_retrieval import active_chunk
 
 from dxos_ai.agent import conversations, graph
 from dxos_ai.models import gateway
 from dxos_ai.models.gateway import ChatResult, ModelError, ModelGateway, ProviderResult
+from dxos_ai.models.gateway import invoke as invoke_provider
 from dxos_ai.models.registry import ModelPurpose
 
 CONVERSATIONS = "/api/cap/ai/conversations"
@@ -67,9 +68,9 @@ def final(mode, answer="", ids=()):
     }), [], None, None)
 
 
-def tool(query="maintenance", *, call_id="tool-1", **scope):
+def tool(query="maintenance", *, call_id="tool-1", call_type="function", **scope):
     return ChatResult(None, [{
-        "id": call_id, "function": {
+        "id": call_id, "type": call_type, "function": {
             "name": "search_knowledge", "arguments": json.dumps({"query": query, **scope}),
         },
     }], None, None)
@@ -202,6 +203,7 @@ def test_conversation_owner_only_and_revoked_memory(client, actors, admin_db, mo
     ChatResult("not JSON", [], None, None),
     tool(" "),
     tool(call_id=""),
+    pytest.param(tool(call_type="bogus"), id="unsupported-tool-type"),
 ])
 def test_invalid_output_after_empty_search_cannot_recover(client, actors, monkeypatch, response):
     calls = []
@@ -221,7 +223,7 @@ def assert_clean_call(call, query, revision, operation_key):
     assert [row["role"] for row in messages] == ["system", "user"]
     assert messages[0]["content"] and messages[1] == {"role": "user", "content": query}
     assert tools is None and processing.sources == () and processing.query
-    assert processing.expected_model_revision == revision and processing.assistant_budget
+    assert processing.expected_model_revision == revision and processing.assistant
     assert processing.operation_key == operation_key
 
 
@@ -304,7 +306,7 @@ def test_processing_denial_recovers_with_only_original_query(
     assert [call[1].operation_key for call in calls] == [
         *(f"{prefix}:generate:{i}" for i in range(1 + after_search)), f"{prefix}:recovery",
     ]
-    assert all(c[1].expected_model_revision == llm and c[1].assistant_budget for c in calls)
+    assert all(c[1].expected_model_revision == llm and c[1].assistant for c in calls)
     assert_clean_call(calls[-1], query, llm, f"{prefix}:recovery")
     with admin_db.connect() as db:
         assert db.scalar(text("""
@@ -427,11 +429,13 @@ def test_model_errors_stop_normal_path(client, actors, admin_db, monkeypatch, st
             raise ModelError(reason)
         return tool()
 
-    def embed(*args):
+    def embed(self, texts, context):
+        assert context.assistant
         calls.append("embed")
         raise ModelError(reason if stage == "embed" else "MODEL_UNAVAILABLE")
 
-    def rerank(*args):
+    def rerank(self, query, documents, context):
+        assert context.assistant
         calls.append("rerank")
         raise ModelError(reason)
 
@@ -450,6 +454,83 @@ def test_model_errors_stop_normal_path(client, actors, admin_db, monkeypatch, st
     else:
         assert (result["status"], result["reason"]) == ("UNAVAILABLE", reason)
     assert calls == expected_calls
+
+
+@pytest.mark.parametrize("assistant", [True, False], ids=["assistant", "fixed-answers"])
+def test_wrapped_reranker_policy_denial(client, actors, admin_db, monkeypatch, assistant):
+    auth = client.actor_headers(actors["admin"])
+    register(client, auth, ModelPurpose.LLM, endpoint="http://127.0.0.1:8000/v1", execution="LOCAL")
+    with admin_db.connect() as db:
+        previous_reranker = db.scalar(text(
+            "SELECT revision FROM cap_ai.model_slots WHERE purpose='RERANKER'"
+        ))
+    _, reranker = register(client, auth, ModelPurpose.RERANKER)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    active_chunk(client, admin_db, library.app, library.owner, "maintenance valve procedure")
+    pre_send_checks, rerank_requests, generations = [], [], []
+    original_validate = gateway.validate_payload
+
+    def validate_payload(model, payload):
+        original_validate(model, payload)
+        if model.purpose == ModelPurpose.RERANKER:
+            response = client.patch("/api/cap/ai/admin/processing-settings", headers=auth, json={
+                "allow_hosted_personal": False, "allow_hosted_application": False,
+            })
+            assert response.status_code == 200, response.text
+
+    def rerank_transport(request):
+        rerank_requests.append(request)
+        return gateway.httpx.Response(500)
+
+    class OfflineClient(gateway.httpx.Client):
+        def __init__(self, **kwargs):
+            super().__init__(transport=gateway.httpx.MockTransport(rerank_transport), **kwargs)
+
+    def invoke(model, payload, before_send):
+        if model.purpose == ModelPurpose.RERANKER:
+            def check():
+                pre_send_checks.append(True)
+                before_send()
+
+            return invoke_provider(model, payload, check)
+        if model.purpose != ModelPurpose.LLM:
+            raise ModelError("MODEL_UNAVAILABLE")
+        before_send()
+        generations.append(payload)
+        if assistant and len(generations) == 1:
+            return ProviderResult(tool())
+        return ProviderResult(final("GENERAL", "Ask your maintenance team."))
+
+    monkeypatch.setattr(gateway.httpx, "Client", OfflineClient)
+    monkeypatch.setattr(gateway, "resolve_destination", lambda model: "93.184.216.34")
+    monkeypatch.setattr(gateway, "validate_payload", validate_payload)
+    monkeypatch.setattr(gateway, "invoke", invoke)
+    try:
+        if assistant:
+            conversation, key = create(client, library.owner), uuid4()
+            result = ask(client, library.owner, conversation, query="maintenance", key=key)
+        else:
+            response = client.post(
+                "/api/cap/ai/answers", headers=client.actor_headers(library.owner),
+                json={"query": "maintenance", "scope": {"kind": "PERSONAL"}},
+            )
+            assert response.status_code == 200, response.text
+            result = response.json()
+        assert pre_send_checks == [True] and rerank_requests == []
+        with admin_db.connect() as db:
+            assert db.scalar(text("""
+                SELECT state FROM cap_ai.model_operations WHERE revision=:rev
+            """), {"rev": reranker}) == "FAILED_UNSENT"
+        assert result["status"] == "ANSWERED", result
+        if assistant:
+            assert len(generations) == 2 and list(generations[1]) == ["messages"]
+            assert [m["role"] for m in generations[1]["messages"]] == ["system", "user"]
+            assert result["citations"] == []
+        else:
+            assert len(generations) == 1 and len(result["citations"]) == 1
+    finally:
+        bind(client, auth, ModelPurpose.RERANKER,
+             str(previous_reranker) if previous_reranker else None)
 
 
 @pytest.mark.parametrize("change", ["policy", "binding"])
