@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 DX-OS Open-Core Contributors
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AgentChat } from './AgentChat';
-import type { Pending } from './AgentChat';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { AgentChat, type AgentLayout, type Pending } from './AgentChat';
 
 export const agentDrawerID = 'workspace-agent-drawer';
 const overlayQuery = '(width < 64rem)';
+const minWidth = 24;
+const expandedWidth = 36;
+
+function maxWidth() {
+  const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  return Math.max(minWidth, Math.floor(window.innerWidth / rem - 35));
+}
 
 function closeDialog(dialog: HTMLDialogElement) {
   if (!dialog.open) return;
@@ -30,37 +36,53 @@ export function AgentDrawer(props: AgentDrawerProps) {
 function AgentDrawerContents({ token, open, suspended, onClose, pendingTurns }: AgentDrawerProps) {
   const visible = open && !suspended;
   const [opened, setOpened] = useState(visible);
-  const [modal, setModal] = useState(false);
+  const [mobile, setMobile] = useState(() => window.matchMedia?.(overlayQuery).matches ?? false);
+  const [widthLimit, setWidthLimit] = useState(maxWidth);
+  const [layout, setLayout] = useState<AgentLayout>('drawer');
+  const [widths, setWidths] = useState({ drawer: minWidth, expanded: expandedWidth });
+  const beforeFullscreen = useRef<'drawer' | 'expanded'>('drawer');
   const drawer = useRef<HTMLDialogElement>(null);
   const wasOpen = useRef(false);
   const closeButton = useRef<HTMLButtonElement>(null);
+  const presentedAsModal = useRef(false);
+  const desktopLayout = layout === 'fullscreen' ? beforeFullscreen.current : layout;
+  const width = Math.min(widths[desktopLayout], widthLimit);
+  const modal = mobile || layout === 'fullscreen';
 
   if (visible && !opened) setOpened(true);
 
   useLayoutEffect(() => {
-    const dialog = drawer.current;
-    if (!visible || !dialog) return;
-
+    if (!visible) return;
     const viewport = window.matchMedia?.(overlayQuery);
-    function syncPresentation() {
-      if (!dialog) return;
-      const isOverlay = viewport?.matches ?? false;
-      const focused = document.activeElement;
-      const focusInside = focused instanceof HTMLElement && dialog.contains(focused);
-      closeDialog(dialog);
-      if (isOverlay && typeof dialog.showModal === 'function') dialog.showModal();
-      else dialog.setAttribute('open', '');
-      if (focusInside) focused.focus();
-      setModal(isOverlay);
+    function syncViewport() {
+      setMobile(viewport?.matches ?? false);
+      setWidthLimit(maxWidth());
     }
-
-    syncPresentation();
-    viewport?.addEventListener('change', syncPresentation);
+    syncViewport();
+    viewport?.addEventListener('change', syncViewport);
+    window.addEventListener('resize', syncViewport);
     return () => {
-      viewport?.removeEventListener('change', syncPresentation);
-      closeDialog(dialog);
+      viewport?.removeEventListener('change', syncViewport);
+      window.removeEventListener('resize', syncViewport);
     };
   }, [visible]);
+
+  useLayoutEffect(() => {
+    const dialog = drawer.current;
+    if (!dialog) return;
+    if (!visible) {
+      closeDialog(dialog);
+      return;
+    }
+    if (dialog.open && modal === presentedAsModal.current) return;
+    const focused = document.activeElement;
+    const focusInside = focused instanceof HTMLElement && dialog.contains(focused);
+    closeDialog(dialog);
+    if (modal && typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
+    presentedAsModal.current = modal;
+    if (focusInside) focused.focus();
+  }, [visible, modal]);
 
   useLayoutEffect(() => {
     if (visible && !wasOpen.current) closeButton.current?.focus();
@@ -69,35 +91,73 @@ function AgentDrawerContents({ token, open, suspended, onClose, pendingTurns }: 
 
   function close() {
     if (drawer.current) closeDialog(drawer.current);
+    if (layout === 'fullscreen') setLayout(beforeFullscreen.current);
     onClose();
+  }
+
+  function toggleFullscreen() {
+    if (layout === 'fullscreen') {
+      setLayout(beforeFullscreen.current);
+    } else {
+      beforeFullscreen.current = layout;
+      setLayout('fullscreen');
+    }
+  }
+
+  function dismiss() {
+    if (!mobile && layout === 'fullscreen') toggleFullscreen();
+    else close();
   }
 
   useEffect(() => {
     if (!visible) return;
     function handleEscape(event: KeyboardEvent) {
-      if (event.key === 'Escape' && !event.defaultPrevented) {
+      if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) {
         event.preventDefault();
-        close();
+        dismiss();
       }
     }
     window.addEventListener('keydown', handleEscape);
     return () => window.removeEventListener('keydown', handleEscape);
-  }, [visible, onClose]);
+  }, [visible, layout, mobile, onClose]);
 
   return (
     <dialog
       ref={drawer}
       id={agentDrawerID}
-      className="workspace-agent-drawer"
+      className={`workspace-agent-drawer${layout === 'fullscreen' ? ' agent-fullscreen' : ''}`}
+      style={{ '--agent-width': `${width}rem` } as CSSProperties}
       aria-label="Trợ lý"
       aria-modal={visible && modal ? true : undefined}
       onCancel={event => {
         event.preventDefault();
-        close();
+        dismiss();
       }}
     >
-      <button type="button" ref={closeButton} onClick={close}>Đóng trợ lý</button>
-      {opened && <AgentChat token={token} pendingTurns={pendingTurns} visible={visible} />}
+      <div className="agent-window-controls" role="group" aria-label="Hiển thị trợ lý">
+        {!mobile && layout !== 'fullscreen' && (
+          <>
+            <label className="agent-width">
+              <span>Độ rộng trợ lý</span>
+              <input type="range" min={minWidth} max={widthLimit} value={width}
+                aria-valuetext={`${width} rem`}
+                onChange={event => {
+                  const next = event.currentTarget.valueAsNumber;
+                  setWidths(current => ({ ...current, [desktopLayout]: next }));
+                }} />
+            </label>
+            <button type="button" onClick={() => setLayout(layout === 'expanded' ? 'drawer' : 'expanded')}>
+              {layout === 'expanded' ? 'Thu gọn trợ lý' : 'Mở rộng trợ lý'}
+            </button>
+          </>
+        )}
+        {!mobile && <button type="button" onClick={toggleFullscreen}>
+          {layout === 'fullscreen' ? 'Thoát toàn màn hình' : 'Toàn màn hình'}
+        </button>}
+        <button type="button" ref={closeButton} onClick={close}>Đóng trợ lý</button>
+      </div>
+      {opened && <AgentChat token={token} pendingTurns={pendingTurns} visible={visible}
+        layout={mobile ? 'drawer' : layout} />}
     </dialog>
   );
 }

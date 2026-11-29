@@ -454,7 +454,7 @@ section[aria-label="Lịch sử hồ sơ"] li::before {
 
 .workspace-agent-drawer {
   box-sizing: border-box;
-  width: min(24rem, 88vw);
+  width: var(--agent-width, 24rem);
   max-width: none;
   height: 100dvh;
   max-height: 100dvh;
@@ -474,8 +474,33 @@ section[aria-label="Lịch sử hồ sơ"] li::before {
   overflow: hidden;
 }
 
-.workspace-agent-drawer > button {
-  align-self: end;
+.agent-window-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 0.4rem;
+  margin-block-end: 0.4rem;
+}
+
+.agent-width {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--workspace-muted);
+  font-size: 0.8rem;
+}
+
+.agent-width input {
+  width: 4rem;
+  accent-color: var(--workspace-accent);
+}
+
+.workspace-agent-drawer::backdrop {
+  background: rgb(23 38 58 / 42%);
+}
+
+body:has(.workspace-agent-drawer[open][aria-modal="true"]) {
+  overflow: hidden;
 }
 
 .agent-chat,
@@ -663,12 +688,20 @@ section[aria-label="Lịch sử hồ sơ"] li::before {
     inset: 0 auto auto;
     align-self: start;
   }
+
+  .workspace-agent-drawer.agent-fullscreen {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    grid-area: auto;
+  }
 }
 
 @media (width < 64rem) {
   .workspace-agent-drawer {
     position: fixed;
-    inset: 0 0 0 auto;
+    inset: 0;
+    width: 100%;
     z-index: 2;
     height: 100dvh;
     overscroll-behavior: contain;
