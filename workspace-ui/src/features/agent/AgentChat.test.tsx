@@ -584,3 +584,95 @@ it("keeps a failed transcript distinct from an empty conversation", async () => 
   await screen.findByRole("alert");
   expect(screen.queryByText("Chưa có tin nhắn nào.")).toBeNull();
 });
+
+it("renders historic lowercase roles safely and copies the raw assistant answer", async () => {
+  const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error());
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) =>
+    String(input).endsWith("/c1")
+      ? Response.json({
+        messages: [
+          { id: "u", seq: 1, role: "user", content: "# Plain user question" },
+          { id: "a", seq: 2, role: "assistant", content: "# Stored answer" },
+          { id: "x", seq: 3, role: "other", content: "# Plain unknown role" },
+        ],
+        next_after_seq: null,
+      })
+      : Response.json({ conversations: [{ id: "c1", title: "Existing" }], next_cursor: null }),
+  ));
+  render(<AgentChat token="token" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
+  await screen.findByRole("heading", { name: "Stored answer" });
+  expect(screen.getByText("Bạn")).toBeTruthy();
+  expect(screen.getByText("# Plain user question")).toBeTruthy();
+  expect(screen.getByText("# Plain unknown role")).toBeTruthy();
+  const copy = screen.getByRole("button", { name: "Sao chép câu trả lời" });
+  fireEvent.click(copy);
+  await screen.findByText("Đã sao chép.");
+  expect(writeText).toHaveBeenCalledWith("# Stored answer");
+  fireEvent.click(copy);
+  await screen.findByText("Không sao chép được.");
+});
+
+it("toggles history without dropping draft and submits with Enter after composing", async () => {
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      return Response.json({ status: "ANSWERED", answer: "## Reply", citations: [], message_seq: 2 });
+    }
+    return String(input).endsWith("/c1")
+      ? Response.json({ messages: [], next_after_seq: null })
+      : Response.json({ conversations: [{ id: "c1", title: "Existing" }], next_cursor: null });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<AgentChat token="token" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
+  await screen.findByText("Chưa có tin nhắn nào.");
+  const question = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Câu hỏi" });
+  fireEvent.keyDown(question, { key: "Enter" });
+  fireEvent.change(question, { target: { value: "Câu hỏi" } });
+  expect(fireEvent.keyDown(question, { key: "Enter", shiftKey: true })).toBe(true);
+  fireEvent.compositionStart(question);
+  expect(fireEvent.keyDown(question, { key: "Enter", isComposing: true })).toBe(true);
+  fireEvent.compositionEnd(question);
+  expect(fireEvent.keyDown(question, { key: "Enter", keyCode: 229 })).toBe(true);
+  const history = screen.getByRole("button", { name: "Lịch sử trò chuyện" });
+  fireEvent.click(history);
+  expect(screen.getByRole("button", { name: "Existing" }).getAttribute("aria-current")).toBe("page");
+  fireEvent.click(history);
+  expect(screen.getByRole("textbox", { name: "Câu hỏi" })).toBe(question);
+  expect(question.value).toBe("Câu hỏi");
+  expect(fetcher.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
+  fireEvent.keyDown(question, { key: "Enter" });
+  await screen.findByRole("heading", { name: "Reply" });
+  expect(fetcher.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+});
+
+it("preserves an older reading position when paging and follows an explicit send", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST")
+      return Response.json({ status: "ANSWERED", answer: "Sent", citations: [], message_seq: 4 });
+    if (String(input).includes("after_seq"))
+      return Response.json({ messages: [{ id: "a", seq: 2, role: "assistant", content: "Paged" }], next_after_seq: null });
+    return String(input).endsWith("/c1")
+      ? Response.json({ messages: [{ id: "u", seq: 1, role: "user", content: "Earlier" }], next_after_seq: 1 })
+      : Response.json({ conversations: [{ id: "c1", title: "Existing" }], next_cursor: null });
+  }));
+  render(<AgentChat token="token" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
+  await screen.findByText("Earlier");
+  const transcript = screen.getByRole("region", { name: "Nội dung trao đổi" });
+  Object.defineProperties(transcript, { scrollHeight: { value: 1000 }, clientHeight: { value: 300 } });
+  transcript.scrollTop = 100;
+  fireEvent.scroll(transcript);
+  fireEvent.click(screen.getByRole("button", { name: "Tải thêm tin nhắn" }));
+  await screen.findByText("Paged");
+  expect(transcript.scrollTop).toBe(100);
+  fireEvent.click(screen.getByRole("button", { name: "Đến tin nhắn mới nhất" }));
+  expect(transcript.scrollTop).toBe(1000);
+  transcript.scrollTop = 100;
+  fireEvent.scroll(transcript);
+  fireEvent.change(screen.getByLabelText("Câu hỏi"), { target: { value: "Question" } });
+  fireEvent.click(screen.getByRole("button", { name: "Gửi" }));
+  await screen.findByText("Sent");
+  expect(transcript.scrollTop).toBe(1000);
+});

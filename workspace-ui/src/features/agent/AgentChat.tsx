@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 DX-OS Open-Core Contributors
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { dateTimeFormat } from "../../core/labels";
 import {
   AgentClient,
@@ -10,6 +10,9 @@ import {
   Message,
   Result,
 } from "./client";
+import { CopyButton, MarkdownRenderer } from "./MarkdownRenderer";
+
+export type AgentLayout = "drawer" | "expanded" | "fullscreen";
 export type Pending = { query: string; key: string };
 
 function mergeMessages(messages: Message[], incoming: Message[]): Message[] {
@@ -45,14 +48,30 @@ function conversationTitle(title: string) {
   return title === "Private conversation" ? "Cuộc trò chuyện riêng" : title;
 }
 
+const historyDate = new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium" });
+
+function groupHistory(conversations: Conversation[]) {
+  const groups = new Map<string, Conversation[]>();
+  for (const conversation of conversations) {
+    const date = conversation.created_at ? new Date(conversation.created_at) : null;
+    const label = date && Number.isFinite(date.getTime()) ? historyDate.format(date) : "";
+    const entries = groups.get(label) ?? [];
+    entries.push(conversation);
+    groups.set(label, entries);
+  }
+  return groups;
+}
+
 export function AgentChat({
   token,
   pendingTurns,
   visible = true,
+  layout = "drawer",
 }: {
   token: string;
   pendingTurns?: Record<string, Pending>;
   visible?: boolean;
+  layout?: AgentLayout;
 }) {
   const client = useMemo(() => new AgentClient(token), [token]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -62,7 +81,18 @@ export function AgentChat({
   const [after, setAfter] = useState<number | null>(null);
   const [question, setQuestion] = useState("");
   const [pending, setPending] = useState<Pending | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [listLoading, setListLoading] = useState(false);
+  const [transcriptLoading, setTranscriptLoading] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const [showHistory, setShowHistory] = useState(true);
+  const [showLatest, setShowLatest] = useState(false);
+  const transcript = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const composing = useRef(false);
+  const followLatest = useRef(true);
+  const historyID = useId();
+  const questionID = useId();
+  const showChat = !showHistory || layout === "fullscreen";
   const [listReady, setListReady] = useState(false);
   const [transcriptReady, setTranscriptReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -74,6 +104,24 @@ export function AgentChat({
     pendingTurns ?? {},
   );
   const previewRequest = useRef(0);
+  function scrollLatest() {
+    followLatest.current = true;
+    setShowLatest(false);
+    if (transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight;
+  }
+
+  useLayoutEffect(() => {
+    if (visible && showChat && followLatest.current && transcript.current) {
+      transcript.current.scrollTop = transcript.current.scrollHeight;
+    }
+  }, [messages, waiting, visible, showChat]);
+
+  useLayoutEffect(() => {
+    if (!visible || !showChat || !composer.current) return;
+    composer.current.style.height = "auto";
+    composer.current.style.height = `${composer.current.scrollHeight + 2}px`;
+  }, [question, selected, visible, showChat, layout]);
+
   useEffect(() => {
     if (visible) return;
     // Reopening a protected preview requires a fresh authorization check.
@@ -88,7 +136,7 @@ export function AgentChat({
     setConversations([]);
     setListReady(false);
     setSelected("");
-    setLoading(true);
+    setListLoading(true);
     void client
       .list(controller.signal)
       .then((r) => {
@@ -102,7 +150,7 @@ export function AgentChat({
         if (!controller.signal.aborted) setError(errorMessage(e));
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) setListLoading(false);
       });
     return () => {
       controller.abort();
@@ -114,6 +162,10 @@ export function AgentChat({
     const controller = new AbortController();
     scope.current = controller;
     setSelected(id);
+    if (layout !== "fullscreen") setShowHistory(false);
+    followLatest.current = true;
+    setShowLatest(false);
+    setWaiting(false);
     setMessages([]);
     setTranscriptReady(false);
     setAfter(null);
@@ -124,7 +176,8 @@ export function AgentChat({
     setPreview(null);
     setPreviewError("");
     setBusy(false);
-    setLoading(true);
+    setListLoading(false);
+    setTranscriptLoading(true);
     void client
       .transcript(id, controller.signal)
       .then((r) => {
@@ -138,7 +191,7 @@ export function AgentChat({
         if (!controller.signal.aborted) setError(errorMessage(e));
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) setTranscriptLoading(false);
       });
   };
   const run = async (fn: (signal: AbortSignal) => Promise<void>) => {
@@ -165,6 +218,8 @@ export function AgentChat({
       return;
     const turn =
       pending?.query === query ? pending : { query, key: crypto.randomUUID() };
+    scrollLatest();
+    setWaiting(true);
     setPending(turn);
     pendingByConversation.current[selected] = turn;
     void run(async (signal) => {
@@ -212,6 +267,8 @@ export function AgentChat({
               : errorMessage(e),
           );
         }
+      } finally {
+        if (!signal.aborted) setWaiting(false);
       }
     });
   };
@@ -233,176 +290,187 @@ export function AgentChat({
           );
       });
   };
-  const resultView = (result: Result) => {
-    const incomplete = result.warnings?.includes("SEARCH_INCOMPLETE") ?? false;
-    return (
-      <>
-        <p>{result.answer || emptyResultMessage(result, incomplete)}</p>
-        {incomplete && <p>Một số nguồn chưa tìm được. Hãy thử lại.</p>}
-        {result.citations?.map((c, i) => (
-          <button key={i} onClick={() => showCitation(c)}>
-            {c.title || "Trích dẫn"}
-          </button>
-        ))}
-      </>
-    );
-  };
+  function createConversation() {
+    void run(async (signal) => {
+      const conversation = await client.create(signal);
+      if (!signal.aborted) {
+        setConversations((current) => [conversation, ...current]);
+        choose(conversation.id);
+      }
+    });
+  }
+
+  function deleteConversation() {
+    void run(async (signal) => {
+      await client.delete(selected, signal);
+      if (!signal.aborted) {
+        setConversations((current) => current.filter((conversation) => conversation.id !== selected));
+        delete pendingByConversation.current[selected];
+        setPending(null);
+        setQuestion("");
+        setPreviewError("");
+        scope.current.abort();
+        scope.current = new AbortController();
+        setBusy(false);
+        setSelected("");
+        setMessages([]);
+        setPreview(null);
+        setShowHistory(true);
+      }
+    });
+  }
+
+  const activeConversation = conversations.find((conversation) => conversation.id === selected);
   return (
-    <section>
-      <h1>Trợ lý</h1>
-      <p>Hỏi thông tin chung hoặc tìm câu trả lời từ tài liệu bạn được xem.</p>
-      {error && <p role="alert">{error}</p>}
-      <button
-        disabled={busy}
-        onClick={() =>
-          void run(async (signal) => {
-            const c = await client.create(signal);
-            if (!signal.aborted) {
-              setConversations((v) => [c, ...v]);
-              choose(c.id);
-            }
-          })
-        }
-      >
-        Cuộc trò chuyện mới
-      </button>
-      <h2>Cuộc trò chuyện</h2>
-      {loading && <p role="status">Đang tải…</p>}
-      {!loading && listReady && !conversations.length && <p>Chưa có cuộc trò chuyện nào. Hãy đặt câu hỏi đầu tiên.</p>}
-      <ul className="agent-conversations">
-        {conversations.map((c) => (
-          <li key={c.id}>
-            <button
-              aria-current={selected === c.id ? "page" : undefined}
-              onClick={() => choose(c.id)}
-            >
-              {conversationTitle(c.title)}
-              {c.created_at && (
-                <time dateTime={c.created_at}>
-                  {" · "}
-                  {dateTimeFormat.format(new Date(c.created_at))}
-                </time>
-              )}
-            </button>
-          </li>
-        ))}
-      </ul>
-      {cursor && (
-        <button
-          disabled={busy}
-          onClick={() =>
-            void run(async (signal) => {
-              const r = await client.list(signal, cursor);
-              if (!signal.aborted) {
-                setConversations((v) => [...v, ...r.conversations]);
-                setCursor(r.next_cursor);
-              }
-            })
-          }
-        >
-          Tải thêm cuộc trò chuyện
-        </button>
-      )}
-      {selected && (
-        <>
-          <button
-            disabled={busy}
-            onClick={() =>
-              void run(async (signal) => {
-                await client.delete(selected, signal);
-                if (!signal.aborted) {
-                  setConversations((v) => v.filter((c) => c.id !== selected));
-                  delete pendingByConversation.current[selected];
-                  setPending(null);
-                  setQuestion("");
-                  setPreviewError("");
-                  scope.current.abort();
-                  scope.current = new AbortController();
-                  setBusy(false);
-                  setSelected("");
-                  setMessages([]);
-                  setPreview(null);
-                }
-              })
-            }
-          >
-            Xoá cuộc trò chuyện
+    <section className="agent-chat">
+      <header className="agent-chat-header">
+        <h1>{activeConversation ? conversationTitle(activeConversation.title) : "Trợ lý"}</h1>
+        <div className="agent-actions">
+          <button type="button" aria-controls={historyID} aria-expanded={showHistory}
+            onClick={() => setShowHistory((open) => !open)}>
+            Lịch sử trò chuyện
           </button>
-          <h2>Nội dung trao đổi</h2>
-          {!transcriptReady && <p role="status">Đang tải nội dung trao đổi…</p>}
-          {transcriptReady && !messages.length && <p>Chưa có tin nhắn nào.</p>}
-          <ol>
-            {messages.map((m) => (
-              <li key={m.id}>
-                <strong>{m.role === "USER" ? "Bạn" : "Trợ lý"}</strong>
-                {m.response ? resultView(m.response) : <p>{m.content}</p>}
-              </li>
-            ))}
-          </ol>
-          {after !== null && (
-            <button
-              disabled={busy}
-              onClick={() =>
-                void run(async (signal) => {
-                  const r = await client.transcript(selected, signal, after);
-                  if (!signal.aborted) {
-                    setMessages((messages) =>
-                      mergeMessages(messages, r.messages),
+          <button type="button" disabled={busy || listLoading} onClick={createConversation}>
+            Cuộc trò chuyện mới
+          </button>
+        </div>
+      </header>
+      {error && <p className="agent-error" role="alert">{error}</p>}
+      <div className={`agent-chat-body agent-chat-${layout}`}>
+        <aside className="agent-history" id={historyID} aria-label="Lịch sử trò chuyện" hidden={!showHistory}>
+          {listLoading && <p role="status">Đang tải cuộc trò chuyện…</p>}
+          {!listLoading && listReady && !conversations.length && <p>Chưa có cuộc trò chuyện nào.</p>}
+          {[...groupHistory(conversations)].map(([date, entries]) => (
+            <div key={date}>
+              {date && <h2>{date}</h2>}
+              <ul className="agent-conversations">
+                {entries.map((conversation) => (
+                  <li key={conversation.id}>
+                    <button type="button" aria-current={selected === conversation.id ? "page" : undefined}
+                      onClick={() => choose(conversation.id)}>
+                      {conversationTitle(conversation.title)}
+                      {conversation.created_at && (
+                        <time dateTime={conversation.created_at}>
+                          {" · "}{dateTimeFormat.format(new Date(conversation.created_at))}
+                        </time>
+                      )}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          {cursor && (
+            <button type="button" disabled={busy} onClick={() => void run(async (signal) => {
+              const page = await client.list(signal, cursor);
+              if (!signal.aborted) {
+                setConversations((current) => [...current, ...page.conversations]);
+                setCursor(page.next_cursor);
+              }
+            })}>
+              Tải thêm cuộc trò chuyện
+            </button>
+          )}
+        </aside>
+        <div className="agent-thread" hidden={!showChat}>
+          {!selected ? <p>Chọn cuộc trò chuyện hoặc bắt đầu câu hỏi mới.</p> : (
+            <>
+              <div className="agent-thread-actions">
+                <button type="button" disabled={busy} onClick={deleteConversation}>Xoá cuộc trò chuyện</button>
+              </div>
+              <div className="agent-transcript" ref={transcript} role="region"
+                aria-label="Nội dung trao đổi" tabIndex={0}
+                onScroll={(event) => {
+                  const { scrollHeight, clientHeight, scrollTop } = event.currentTarget;
+                  followLatest.current = scrollHeight - clientHeight - scrollTop <= 80;
+                  setShowLatest(!followLatest.current);
+                }}>
+                {transcriptLoading && <p role="status">Đang tải nội dung trao đổi…</p>}
+                {transcriptReady && !messages.length && !waiting && <p>Chưa có tin nhắn nào.</p>}
+                <ol className="agent-messages">
+                  {messages.map((message) => {
+                    const role = message.role.toLowerCase();
+                    const result = role === "assistant" ? message.response : undefined;
+                    const answer = result?.answer ?? (result ? "" : message.content);
+                    const incomplete = result?.warnings?.includes("SEARCH_INCOMPLETE") ?? false;
+                    return (
+                      <li key={message.id} className={role === "user" ? "agent-user-message" : "agent-message"}>
+                        <strong>{role === "user" ? "Bạn" : role === "assistant" ? "Trợ lý" : "Tin nhắn"}</strong>
+                        {role === "assistant" && answer
+                          ? <>
+                              <MarkdownRenderer content={answer} />
+                              <CopyButton label="Sao chép câu trả lời" text={() => answer} />
+                            </>
+                          : <p className="agent-plain">{result ? emptyResultMessage(result, incomplete) : message.content}</p>}
+                        {incomplete && <p>Một số nguồn chưa tìm được. Hãy thử lại.</p>}
+                        {result?.citations?.map((citation, index) => (
+                          <button className="agent-citation" type="button" key={index} onClick={() => showCitation(citation)}>
+                            <strong>{citation.title || "Trích dẫn"}</strong>
+                          </button>
+                        ))}
+                      </li>
                     );
-                    setAfter(r.next_after_seq);
-                  }
-                })
-              }
-            >
-              Tải thêm tin nhắn
-            </button>
+                  })}
+                </ol>
+                {after !== null && (
+                  <button type="button" disabled={busy} onClick={() => void run(async (signal) => {
+                    const page = await client.transcript(selected, signal, after);
+                    if (!signal.aborted) {
+                      setMessages((current) => mergeMessages(current, page.messages));
+                      setAfter(page.next_after_seq);
+                    }
+                  })}>
+                    Tải thêm tin nhắn
+                  </button>
+                )}
+              </div>
+              {showLatest && <button type="button" className="agent-latest" onClick={scrollLatest}>Đến tin nhắn mới nhất</button>}
+              {previewError && <p role="alert">{previewError}</p>}
+              {preview && (
+                <aside className="agent-preview">
+                  <h3>{preview.title}</h3>
+                  <p>{preview.snippet}</p>
+                </aside>
+              )}
+              <div className="agent-composer">
+                <label htmlFor={questionID}>Câu hỏi</label>
+                <textarea id={questionID} ref={composer} rows={1} maxLength={2000} value={question}
+                  onChange={(event) => setQuestion(event.target.value)}
+                  onCompositionStart={() => { composing.current = true; }}
+                  onCompositionEnd={() => { composing.current = false; }}
+                  onBlur={() => { composing.current = false; }}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter" || event.shiftKey || composing.current
+                      || event.nativeEvent.isComposing || event.keyCode === 229) return;
+                    event.preventDefault();
+                    if (!event.repeat) send();
+                  }} />
+                <div className="agent-actions">
+                  {pending && (
+                    <button type="button" disabled={busy} onClick={() => {
+                      delete pendingByConversation.current[selected];
+                      setPending(null);
+                    }}>
+                      Bỏ lượt hỏi đang chờ
+                    </button>
+                  )}
+                  <button type="button" disabled={
+                    busy || !transcriptReady || !question.trim() || Boolean(pending && pending.query !== question.trim())
+                  } onClick={send}>
+                    {pending?.query === question.trim() ? "Thử lại" : "Gửi"}
+                  </button>
+                </div>
+                {pending && pending.query !== question.trim() && (
+                  <p role="status">
+                    Khôi phục câu hỏi đang chờ để thử lại, hoặc bỏ nó để bắt đầu câu hỏi mới.
+                  </p>
+                )}
+                {waiting && <p role="status">Đang chờ trợ lý trả lời…</p>}
+              </div>
+            </>
           )}
-          <div className="agent-composer">
-            <label htmlFor="agent-question">Câu hỏi</label>
-            <textarea
-              id="agent-question"
-              maxLength={2000}
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-            />
-            {pending && pending.query !== question.trim() && (
-              <p role="status">
-                Khôi phục câu hỏi đang chờ để thử lại, hoặc bỏ nó để bắt đầu câu hỏi mới.
-              </p>
-            )}
-            {pending && (
-              <button
-                disabled={busy}
-                onClick={() => {
-                  delete pendingByConversation.current[selected];
-                  setPending(null);
-                }}
-              >
-                Bỏ lượt hỏi đang chờ
-              </button>
-            )}
-            <button
-              disabled={
-                busy ||
-                !transcriptReady ||
-                !question.trim() ||
-                Boolean(pending && pending.query !== question.trim())
-              }
-              onClick={send}
-            >
-              {pending?.query === question.trim() ? "Thử lại" : "Gửi"}
-            </button>
-          </div>
-          {busy && <p role="status">Đang xử lý…</p>}
-          {previewError && <p role="alert">{previewError}</p>}
-          {preview && (
-            <aside>
-              <h3>{preview.title}</h3>
-              <p>{preview.snippet}</p>
-            </aside>
-          )}
-        </>
-      )}
+        </div>
+      </div>
     </section>
   );
 }
