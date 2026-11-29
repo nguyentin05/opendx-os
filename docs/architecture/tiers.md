@@ -5,7 +5,7 @@ diataxis: explanation
 audience: [evaluator, platform-developer]
 status: active
 owner: platform
-last_reviewed: 2026-11-24
+last_reviewed: 2026-11-28
 ---
 
 # Three tiers
@@ -90,8 +90,13 @@ data.
 AI uses PostgreSQL full-text search, pgvector and PGMQ. Alembic owns
 `cap_ai`, and Core remains the authority for users, roles, applications and
 originals. The [Model Gateway](../reference/rag/api.md#model-gateway) is
-the only provider dispatch path. [ADR 0011](../adr/0011-python-intelligence-runtime.md)
-describes the runtime and parser trust boundary.
+the only provider dispatch path. Models are not part of any tier: the
+organization runs or buys them and registers hosted or local providers, and
+Core does not depend on them.
+[Model answers](../guides/knowledge/models.md#example-run-models-locally) has
+an example for running models locally.
+[ADR 0011](../adr/0011-python-intelligence-runtime.md) describes the runtime
+and parser trust boundary.
 
 ## Tier 3: application packages
 

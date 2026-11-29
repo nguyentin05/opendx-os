@@ -9,6 +9,7 @@
 | Example overlay: Google GKE | `deploy/k8s/overlays/gke` | Reference only, not run on a cluster |
 | Example overlay: Azure AKS | `deploy/k8s/overlays/aks` | Reference only, not run on a cluster |
 | Example overlay: your own cluster (on-premises) | `deploy/k8s/overlays/onprem` | Reference only |
+| Example: local models with Ollama and Infinity | `deploy/examples/model-serving` | Reference only; not part of OpenDX-OS. The organization chooses and runs its own models |
 
 `deploy/` is added beside the other deployment files; none of them is replaced.
 In this file, paths such as `overlays/eks` and `apply.sh` are relative to

@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 DX-OS Open-Core Contributors
+#
+# Optional NVIDIA GPU override. Merge with:
+#   docker compose -f compose.yaml -f compose.gpu.yaml up -d
+#
+# The GPU variant is the CUDA-enabled image of the same 0.0.80 release and
+# selects the CUDA device instead of CPU.
+
+services:
+  infinity:
+    image: ${INFINITY_GPU_IMAGE:-michaelf34/infinity:0.0.80}
+    command:
+      - v2
+      - --model-id
+      - "${INFINITY_MODEL_ID:?set INFINITY_MODEL_ID to an operator-selected reranker}"
+      - --port
+      - "7997"
+      - --device
+      - cuda
+      - --engine
+      - torch
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

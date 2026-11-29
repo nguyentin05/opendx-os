@@ -5,7 +5,7 @@ diataxis: how-to
 audience: [operator]
 status: active
 owner: platform
-last_reviewed: 2026-11-23
+last_reviewed: 2026-11-28
 ---
 
 # OpenDX-OS Installation Guide
@@ -73,6 +73,11 @@ The Compose files:
    Personal Library after its application is Ready. Configure an LLM in
    Workspace AI Management to enable generated answers.
    [AI installation and setup](../guides/knowledge/models.md).
+
+   Models are not part of this stack: the organization brings its own.
+   For a local trial, `deploy/examples/model-serving/` is an example that runs
+   Ollama for LLM, EMBEDDING and VLM and Infinity Python/v2 for RERANKER. See
+   [Example: run models locally](../guides/knowledge/models.md#example-run-models-locally).
 
    Sign-in uses Keycloak (realm `dxos`, client `dxos-portal`, browser flow with
    PKCE). Create accounts in the Keycloak admin console
