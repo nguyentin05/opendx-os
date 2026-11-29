@@ -5,12 +5,13 @@ import { useRef, useState, type ReactNode } from 'react';
 import Markdown from 'react-markdown';
 import rehypeHighlight from 'rehype-highlight';
 import remarkGfm from 'remark-gfm';
+import { AgentIconButton } from './AgentIcons';
 
 export function CopyButton({ label, text }: { label: string; text: () => string }) {
   const [status, setStatus] = useState('');
   return (
     <span className="agent-copy">
-      <button type="button" onClick={async () => {
+      <AgentIconButton icon="copy" label={label} onClick={async () => {
         setStatus('');
         try {
           await navigator.clipboard.writeText(text());
@@ -18,18 +19,21 @@ export function CopyButton({ label, text }: { label: string; text: () => string 
         } catch {
           setStatus('Không sao chép được.');
         }
-      }}>{label}</button>
+      }} />
       <span role="status">{status}</span>
     </span>
   );
 }
 
-function CodeBlock({ children }: { children?: ReactNode }) {
+function CodeBlock({ children, language }: { children?: ReactNode; language?: string }) {
   const code = useRef<HTMLPreElement>(null);
   return (
     <div className="agent-code">
-      <CopyButton label="Sao chép mã" text={() => (code.current?.textContent ?? '').replace(/\n$/, '')} />
-      <pre ref={code}>{children}</pre>
+      <div className="agent-code-header">
+        <span>{language || 'Mã nguồn'}</span>
+        <CopyButton label="Sao chép mã" text={() => (code.current?.textContent ?? '').replace(/\n$/, '')} />
+      </div>
+      <pre ref={code} tabIndex={0} role="region" aria-label="Mã nguồn">{children}</pre>
     </div>
   );
 }
@@ -61,7 +65,14 @@ export function MarkdownRenderer({ content }: { content: string }) {
           a: ({ href, children }) => href
             ? <a href={href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{children}</a>
             : <span>{children}</span>,
-          pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+          pre: ({ node, children }) => {
+            const code = node?.children[0];
+            const classes = code?.type === 'element' ? code.properties.className : undefined;
+            const language = Array.isArray(classes)
+              ? classes.find((name): name is string => typeof name === 'string' && name.startsWith('language-'))?.slice(9)
+              : undefined;
+            return <CodeBlock language={language}>{children}</CodeBlock>;
+          },
           table: ({ children }) => (
             <div className="agent-table" tabIndex={0} role="region" aria-label="Bảng trong câu trả lời">
               <table>{children}</table>

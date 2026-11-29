@@ -61,6 +61,47 @@ it("continues a conversation with cited answers and safely handles denied previe
     ),
   ).toBe(true);
 });
+it("dismisses an authenticated citation preview and clears it on thread selection", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes("/citations/")) {
+      expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer token");
+      return Response.json({ title: "Source excerpt", snippet: "Protected text" });
+    }
+    if (url.endsWith("/c1")) return Response.json({
+      next_after_seq: null,
+      messages: [{ id: "answer", seq: 2, role: "ASSISTANT", response: {
+        status: "ANSWERED", answer: "A reply", citations: [{
+          title: "Source",
+          url: "/api/cap/ai/conversations/c1/citations/k?document_id=d&version_id=v&message_seq=2",
+        }],
+      } }],
+    });
+    if (url.endsWith("/c2")) return Response.json({ messages: [], next_after_seq: null });
+    return Response.json({
+      conversations: [{ id: "c1", title: "First" }, { id: "c2", title: "Second" }], next_cursor: null,
+    });
+  }));
+  render(<AgentChat token="token" />);
+  const history = screen.getByRole("button", { name: "Lịch sử trò chuyện" });
+  fireEvent.click(history);
+  fireEvent.click(await screen.findByRole("button", { name: "First" }));
+  expect(await screen.findByText("Nguồn tham khảo")).toBeTruthy();
+  const source = screen.getByRole("button", { name: "Source" });
+  expect(within(source).getByText("Xem trích dẫn tài liệu")).toBeTruthy();
+  fireEvent.click(source);
+  await screen.findByText("Protected text");
+  fireEvent.click(screen.getByRole("button", { name: "Đóng trích dẫn" }));
+  expect(screen.queryByText("Protected text")).toBeNull();
+  expect(document.activeElement).toBe(source);
+  fireEvent.click(source);
+  await screen.findByText("Protected text");
+  fireEvent.click(history);
+  fireEvent.click(screen.getByRole("button", { name: "Second" }));
+  await screen.findByText("Chưa có tin nhắn nào.");
+  expect(screen.queryByText("Protected text")).toBeNull();
+});
+
 it("does not display a delayed response after unmount", async () => {
   let resolve!: (r: Response) => void;
   vi.stubGlobal(

@@ -142,6 +142,7 @@ export function AgentChat({
     pendingTurns ?? {},
   );
   const previewRequest = useRef(0);
+  const previewSource = useRef<HTMLButtonElement | null>(null);
   const activeConversation = conversations.find((conversation) => conversation.id === selected);
   const pendingTitleUntil = isDefaultTitle(activeConversation?.title) ? titleWindows[selected] : undefined;
   const wasVisible = useRef(visible);
@@ -410,7 +411,8 @@ export function AgentChat({
       }
     });
   };
-  const showCitation = (citation: Citation) => {
+  const showCitation = (citation: Citation, source: HTMLButtonElement) => {
+    previewSource.current = source;
     const request = ++previewRequest.current;
     setPreview(null);
     setPreviewError("");
@@ -566,17 +568,28 @@ export function AgentChat({
                           <div className="agent-message-content">
                             <span className="agent-sr-only">{role === "user" ? "Bạn" : role === "assistant" ? "Trợ lý" : "Tin nhắn"}</span>
                             {role === "assistant" && answer
-                              ? <>
-                                  <MarkdownRenderer content={answer} />
-                                  <CopyButton label="Sao chép câu trả lời" text={() => answer} />
-                                </>
+                              ? <MarkdownRenderer content={answer} />
                               : <p className="agent-plain">{result ? emptyResultMessage(result, incomplete) : message.content}</p>}
                             {incomplete && <p>Một số nguồn chưa tìm được. Hãy thử lại.</p>}
-                            {result?.citations?.map((citation, index) => (
-                              <button className="agent-citation" type="button" key={index} onClick={() => showCitation(citation)}>
-                                <strong>{citation.title || "Trích dẫn"}</strong>
-                              </button>
-                            ))}
+                            {Boolean(result?.citations?.length) && (
+                              <div className="agent-citations">
+                                <p>Nguồn tham khảo</p>
+                                {result?.citations.map((citation, index) => (
+                                  <button className="agent-citation" type="button" key={index}
+                                    aria-label={citation.title || "Trích dẫn"} aria-description="Xem trích dẫn tài liệu"
+                                    onClick={(event) => showCitation(citation, event.currentTarget)}>
+                                    <AgentIcon name="file" />
+                                    <span>
+                                      <strong>{citation.title || "Trích dẫn"}</strong>
+                                      <small>Xem trích dẫn tài liệu</small>
+                                    </span>
+                                    <AgentIcon name="chevron" />
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                            {role === "assistant" && answer &&
+                              <CopyButton label="Sao chép câu trả lời" text={() => answer} />}
                           </div>
                         </li>
                       );
@@ -612,10 +625,16 @@ export function AgentChat({
                 </div>
               </div>
               {showLatest && <button type="button" className="agent-latest" onClick={scrollLatest}>Đến tin nhắn mới nhất</button>}
-              {previewError && <p role="alert">{previewError}</p>}
+              {previewError && <p className="agent-preview-error" role="alert">{previewError}</p>}
               {preview && (
-                <aside className="agent-preview">
-                  <h3>{preview.title}</h3>
+                <aside className="agent-preview" aria-label="Trích dẫn tài liệu">
+                  <div className="agent-preview-heading">
+                    <h3>{preview.title}</h3>
+                    <AgentIconButton icon="close" label="Đóng trích dẫn" onClick={() => {
+                      setPreview(null);
+                      previewSource.current?.focus();
+                    }} />
+                  </div>
                   <p>{preview.snippet}</p>
                 </aside>
               )}

@@ -18,12 +18,14 @@ it('renders GFM and highlights known languages with plain fallback', () => {
     '', '```unknown', 'plain', '```',
   ].join('\n')} />);
   expect(screen.getByRole('heading', { name: 'Guide' })).toBeTruthy();
-  expect(screen.getByRole('table')).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Bảng trong câu trả lời' }).contains(screen.getByRole('table'))).toBe(true);
   expect(screen.getByRole<HTMLInputElement>('checkbox').disabled).toBe(true);
   expect(container.querySelector('blockquote')).toBeTruthy();
   expect(container.querySelector('strong')?.textContent).toBe('Done');
   expect(container.querySelector('.hljs-keyword')?.textContent).toBe('const');
   expect(container.querySelector('.language-unknown')?.textContent).toBe('plain\n');
+  expect(screen.getByText('js')).toBeTruthy();
+  expect(screen.getByText('unknown')).toBeTruthy();
 });
 
 it('omits raw elements and remote media and only activates ordinary links', () => {
@@ -48,6 +50,7 @@ it('copies raw code and announces clipboard success or failure', async () => {
   const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error());
   vi.stubGlobal('navigator', { clipboard: { writeText } });
   render(<MarkdownRenderer content={'```js\n  const x = 1;\n\n```'} />);
+  expect(screen.getByRole('region', { name: 'Mã nguồn' }).tabIndex).toBe(0);
   const copy = screen.getByRole('button', { name: 'Sao chép mã' });
   fireEvent.click(copy);
   expect(writeText).toHaveBeenCalledWith('  const x = 1;\n');
