@@ -15,6 +15,8 @@
 # limitations under the License.
 
 set -euo pipefail
+# The backup holds personal data and password hashes: only its owner may read it.
+umask 077
 
 if [ $# -lt 1 ] || [ -z "${1:-}" ]; then
     echo "Usage: $0 <backup_dir>" >&2
@@ -26,12 +28,37 @@ if [ -z "${DATABASE_URL:-}" ] || [ -z "${OBJECTS_DIR:-}" ]; then
     exit 1
 fi
 
+# pg_dump refuses a server newer than itself; say which client to use instead.
+server_major=$(( $(psql -X -At "$DATABASE_URL" -c 'SHOW server_version_num') / 10000 ))
+client_major=$(pg_dump --version | awk '{print $3}' | cut -d. -f1)
+if [ "$client_major" -lt "$server_major" ]; then
+    echo "ERROR: pg_dump ${client_major} cannot dump PostgreSQL ${server_major}; install the PostgreSQL ${server_major} client or run this script in a postgres:${server_major} container" >&2
+    exit 1
+fi
+
 BACKUP_DIR="$1"
 mkdir -p "${BACKUP_DIR}/objects"
+chmod 700 "${BACKUP_DIR}"
 
-pg_dump --clean --if-exists --no-owner --no-privileges "$DATABASE_URL" > "${BACKUP_DIR}/database.sql"
+# Owners and grants stay in the dump: the runtime roles exist on every
+# installation (06_runtime_roles.sql), and the services need their grants back.
+pg_dump --clean --if-exists "$DATABASE_URL" > "${BACKUP_DIR}/database.sql"
+dumps=(database.sql)
+if [ -n "${KESTRA_DATABASE_URL:-}" ]; then
+    pg_dump --clean --if-exists "$KESTRA_DATABASE_URL" > "${BACKUP_DIR}/kestra.sql"
+    dumps+=(kestra.sql)
+else
+    echo "[backup] WARNING: KESTRA_DATABASE_URL unset; the Kestra database is not included" >&2
+fi
 cp -R "${OBJECTS_DIR}/." "${BACKUP_DIR}/objects/"
-(cd "${BACKUP_DIR}" && find objects -type f -exec sha256sum {} + | sort > "${BACKUP_DIR}/objects.sha256")
-sha256sum "${BACKUP_DIR}/database.sql" > "${BACKUP_DIR}/database.sql.sha256"
+(cd "${BACKUP_DIR}" && find objects -type f -exec sha256sum {} + | sort > objects.sha256)
+if [ -n "${KEYCLOAK_DATA_DIR:-}" ]; then
+    mkdir -p "${BACKUP_DIR}/keycloak"
+    cp -R "${KEYCLOAK_DATA_DIR}/." "${BACKUP_DIR}/keycloak/"
+    (cd "${BACKUP_DIR}" && find keycloak -type f -exec sha256sum {} + | sort > keycloak.sha256)
+else
+    echo "[backup] WARNING: KEYCLOAK_DATA_DIR unset; Keycloak accounts are not included" >&2
+fi
+(cd "${BACKUP_DIR}" && sha256sum "${dumps[@]}" > database.sql.sha256)
 
 echo "[backup] Coordinated database and object store backup saved to ${BACKUP_DIR}"

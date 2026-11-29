@@ -42,9 +42,20 @@ spec:
       labels:
         app: hasura
     spec:
+      # Same pod hardening as deploy/k8s/base/platform/hasura.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
       - name: hasura
         image: hasura/graphql-engine:v2.45.1-ce
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
         env:
         - name: HASURA_GRAPHQL_DATABASE_URL
           valueFrom:
@@ -77,3 +88,9 @@ spec:
             memory: 256Mi
           limits:
             memory: 1Gi
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+      volumes:
+      - name: tmp
+        emptyDir: {}

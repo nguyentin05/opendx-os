@@ -7,9 +7,8 @@
 #   deploy/k8s/apply.sh <overlay directory> <env file>
 #   deploy/k8s/apply.sh deploy/k8s/overlays/eks ~/dxos-k8s.env   (any overlay; eks is the example)
 #
-# The env file holds the secrets, as written by `scripts/init-env.sh <file>`
-# plus S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY. Keep it outside the
-# repository. Every secret must be at least 16 letters or digits: the development
+# The env file holds the secrets, as written by `scripts/init-env.sh <file>`.
+# Keep it outside the repository. Every secret must be at least 16 letters or digits: the development
 # defaults of compose.yaml are refused.
 #
 # The script creates only the Secrets, which are never committed, then applies
@@ -95,10 +94,9 @@ done >"$tmp/secrets.env"
 "$KUBECTL" -n "$NS" create secret generic dxos-secrets --from-env-file="$tmp/secrets.env" \
     --dry-run=client -o yaml | apply
 
-# SeaweedFS reads its S3 identity from a file; the shared one holds the
-# development keys, so the deployment's keys replace them.
-sed -e "s/dxos_s3_access_key/${value[S3_ACCESS_KEY_ID]}/" \
-    -e "s/dxos_s3_secret_key/${value[S3_SECRET_ACCESS_KEY]}/" \
+# SeaweedFS reads its S3 identity from a file: fill the template's key pair.
+sed -e "s|\${S3_ACCESS_KEY_ID}|${value[S3_ACCESS_KEY_ID]}|" \
+    -e "s|\${S3_SECRET_ACCESS_KEY}|${value[S3_SECRET_ACCESS_KEY]}|" \
     "$ROOT/platform/seaweedfs/s3.json" >"$tmp/s3.json"
 "$KUBECTL" -n "$NS" create secret generic seaweedfs-s3 --from-file=s3.json="$tmp/s3.json" \
     --dry-run=client -o yaml | apply

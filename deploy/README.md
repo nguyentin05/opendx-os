@@ -9,6 +9,7 @@
 | Example overlay: Google GKE | `deploy/k8s/overlays/gke` | Reference only, not run on a cluster |
 | Example overlay: Azure AKS | `deploy/k8s/overlays/aks` | Reference only, not run on a cluster |
 | Example overlay: your own cluster (on-premises) | `deploy/k8s/overlays/onprem` | Reference only |
+| Example: local models with Ollama and Infinity | `deploy/examples/model-serving` | Reference only; not part of OpenDX-OS. The organization chooses and runs its own models |
 
 `deploy/` is added beside the other deployment files; none of them is replaced.
 In this file, paths such as `overlays/eks` and `apply.sh` are relative to
@@ -167,10 +168,11 @@ nothing else:
 | `APP_HOST` | `/` (prefix) | `workspace-ui:8080` |
 | `AUTH_HOST` | `/` (prefix) | `keycloak:8085` |
 
-On `AUTH_HOST`, `/admin` and `/realms/master` must not be reachable: they are
-the Keycloak administration console and master realm. The EKS overlay answers
+On `AUTH_HOST`, `/admin`, `/realms/master` and the start page `/` (exact) must
+not be reachable: they are the Keycloak administration console, the master
+realm, and a redirect to the console. The EKS overlay answers
 404 with an ALB fixed response. Neither a plain Ingress nor Gateway API's
-standard routes have a fixed response, so the other overlays send both paths to
+standard routes have a fixed response, so the other overlays send these paths to
 `not-found`, a Service that selects no pod; the load balancer answers 502 or 503
 (Gateway API specifies 503) and Keycloak is never reached. Use that, or
 your controller's equivalent rule. `tests/test_deploy.py` checks every overlay
@@ -201,9 +203,6 @@ Write a secrets file outside the repository:
 
 ```bash
 scripts/init-env.sh ~/dxos-k8s.env
-# add two more random values of at least 16 letters or digits:
-echo "S3_ACCESS_KEY_ID=$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | head -c 32)" >> ~/dxos-k8s.env
-echo "S3_SECRET_ACCESS_KEY=$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | head -c 32)" >> ~/dxos-k8s.env
 ```
 
 `apply.sh` refuses any secret that is shorter or keeps a development default.
@@ -229,8 +228,9 @@ committed, and then runs `kubectl apply --server-side` on the overlay. Without
 the script:
 
 1. Create `dxos-secrets` in namespace `dxos` with the keys listed in `apply.sh`
-   (`SECRETS=`), `seaweedfs-s3` from `platform/seaweedfs/s3.json` with your two S3
-   keys in place of the development ones, and `dxos-operator-config` in
+   (`SECRETS=`), `seaweedfs-s3` from the template `platform/seaweedfs/s3.json`
+   with your two S3 keys in place of `${S3_ACCESS_KEY_ID}` and
+   `${S3_SECRET_ACCESS_KEY}`, and `dxos-operator-config` in
    `dxos-operator-system` (`DATABASE_URL`, `HASURA_URL`, `HASURA_ADMIN_SECRET`,
    `KESTRA_URL`, `KESTRA_USER`, `KESTRA_PASSWORD`).
 2. `kubectl apply --server-side -k deploy/k8s/overlays/<your-overlay>`.

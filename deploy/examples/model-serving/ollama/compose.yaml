@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 DX-OS Open-Core Contributors
+#
+# Standalone Ollama project for LLM, EMBEDDING and VLM slots.
+# Models are pulled explicitly by the operator; nothing is downloaded on start.
+
+name: opendx-model-ollama
+
+services:
+  ollama:
+    image: ${OLLAMA_IMAGE:-ollama/ollama:0.40.19}
+    restart: "no"
+    environment:
+      # The server binds loopback inside the container by default; the published
+      # port below is the only host exposure.
+      OLLAMA_HOST: 0.0.0.0:11434
+      # Run only local weights; never use Ollama cloud models or web search.
+      OLLAMA_NO_CLOUD: "1"
+    ports:
+      - target: 11434
+        host_ip: "${OLLAMA_BIND_ADDRESS:-127.0.0.1}"
+        published: "${OLLAMA_HOST_PORT:-11434}"
+        protocol: tcp
+    volumes:
+      - ollama-models:/root/.ollama
+
+volumes:
+  ollama-models:

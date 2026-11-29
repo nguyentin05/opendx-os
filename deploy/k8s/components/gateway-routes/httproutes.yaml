@@ -3,8 +3,8 @@
 # The platform's public surface as Gateway API routes, for overlays whose entry
 # point is a Gateway named dxos with the listeners http, https-app and
 # https-auth. Only the UI, the gateway routes and the Keycloak realm endpoints
-# are public. The standard channel has no fixed-response filter, so /admin and
-# /realms/master go to not-found, a Service without endpoints, which a Gateway
+# are public. The standard channel has no fixed-response filter, so /admin,
+# /realms/master and / (exact) go to not-found, a Service without endpoints, which a Gateway
 # answers with 503: the Keycloak console is never reached.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -64,6 +64,8 @@ spec:
   - matches:
     - path: {type: PathPrefix, value: /admin}
     - path: {type: PathPrefix, value: /realms/master}
+    # Keycloak's start page only redirects to the admin console.
+    - path: {type: Exact, value: /}
     backendRefs:
     - name: not-found
       port: 80
