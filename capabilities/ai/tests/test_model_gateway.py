@@ -2,22 +2,39 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 
 import json
+from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
 from cryptography.fernet import Fernet
 from sqlalchemy import text
 from sqlalchemy.orm import Session
-from test_knowledge_access import seed_app
+from test_knowledge_access import publish, seed_app
 from test_retrieval import active_chunk
 
 from dxos_ai.config import settings
 from dxos_ai.database import engine
 from dxos_ai.models import gateway
-from dxos_ai.models.gateway import ChatResult, ModelError, ModelGateway, ProviderResult
-from dxos_ai.models.registry import ModelPurpose, binding
+from dxos_ai.models.gateway import (
+    ChatResult,
+    EmbeddingResult,
+    ModelError,
+    ModelGateway,
+    ProviderResult,
+)
+from dxos_ai.models.registry import (
+    AssistantSettingsPatch,
+    ModelPurpose,
+    ProcessingSettingsPatch,
+    SlotInput,
+    binding,
+    select_model,
+    update_assistant_settings,
+    update_processing_settings,
+)
 from dxos_ai.security.identity import Actor
 from dxos_ai.security.processing import ProcessingContext, SourceRef, processing_allowed
 
@@ -598,3 +615,219 @@ def test_final_send_fence_rechecks_flags(client, admin_db, actors, monkeypatch):
     with pytest.raises(ModelError, match="MODEL_PROCESSING_DENIED"):
         ModelGateway().generate([], context)
     assert calls == ["invoked"]
+
+
+@pytest.fixture
+def small_assistant_budget(client, actors, admin_db):
+    auth = client.actor_headers(actors["admin"])
+    response = client.patch(f"{PREFIX}/assistant-settings", headers=auth, json={
+        "working_context_limit": 4096,
+    })
+    assert response.status_code == 200, response.text
+    yield
+    with admin_db.begin() as db:
+        db.execute(text("UPDATE cap_ai.assistant_settings SET working_context_limit=16384"))
+
+
+def recorded_operation(admin_db, context):
+    key = sha256(f"LLM:{context.operation_key}".encode()).hexdigest()
+    with admin_db.connect() as db:
+        return db.execute(text(
+            "SELECT revision,state FROM cap_ai.model_operations WHERE operation_key=:key"
+        ), {"key": key}).one()
+
+
+@pytest.mark.parametrize(("change", "reason"), [
+    ("budget", "MODEL_INPUT_TOO_LARGE"),
+    ("binding", "MODEL_PROCESSING_DENIED"),
+    ("policy", "MODEL_PROCESSING_DENIED"),
+    ("source", "MODEL_PROCESSING_DENIED"),
+    ("actor", "MODEL_PROCESSING_DENIED"),
+])
+def test_assistant_send_rechecks_live_admission(
+    client, admin_db, actors, monkeypatch, change, reason,
+):
+    admin = actors["admin"]
+    auth = client.actor_headers(admin)
+    provider, revision = register(client, auth, ModelPurpose.LLM)
+    next_revision = add_model(client, auth, provider, ModelPurpose.LLM)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance")
+    flags(admin_db, personal=True)
+    ctx = ProcessingContext(
+        library.owner, str(uuid4()),
+        sources=(SourceRef(UUID(doc["document_id"]), UUID(doc["version_id"])),),
+        expected_model_revision=UUID(revision), assistant_budget=True,
+    )
+    changed = []
+    sent = []
+
+    def transport(request):
+        sent.append(request.content)
+        return httpx.Response(200)
+
+    def invoke(model, payload, before_send):
+        with Session(engine()) as session:
+            session.execute(text("SET LOCAL lock_timeout = '500ms'"))
+            if change == "budget":
+                settings = update_assistant_settings(
+                    AssistantSettingsPatch(working_context_limit=4096), admin, session,
+                )
+                assert settings.working_context_limit == 4096
+            elif change == "binding":
+                assert select_model(
+                    ModelPurpose.LLM, SlotInput(revision=next_revision), admin, session,
+                ).status_code == 204
+            elif change == "policy":
+                assert not update_processing_settings(
+                    ProcessingSettingsPatch(allow_hosted_personal=False), admin, session,
+                )["allow_hosted_personal"]
+        with admin_db.begin() as db:
+            if change == "source":
+                db.execute(text("UPDATE cap_ai.documents SET active_version=NULL WHERE id=:doc"),
+                           {"doc": doc["document_id"]})
+            elif change == "actor":
+                db.execute(text(
+                    "DELETE FROM core.user_roles WHERE user_id=:id AND role_name=:role"
+                ), {"id": library.owner.user_id, "role": library.owner.role})
+        changed.append(change)
+        guard = gateway.destination_guard(model, "192.0.2.1", before_send)
+        with httpx.Client(
+            event_hooks={"request": [guard]}, transport=httpx.MockTransport(transport),
+        ) as http:
+            http.post(f"{model.endpoint}/chat/completions", json=payload)
+        return ProviderResult(ChatResult("hello", [], 1, 1), 1, 1)
+
+    monkeypatch.setattr(gateway, "invoke", invoke)
+    try:
+        with pytest.raises(ModelError, match=f"^{reason}$"):
+            ModelGateway().generate([{"role": "user", "content": "x" * 5000}], ctx)
+        assert changed == [change]
+        assert sent == []
+        assert recorded_operation(admin_db, ctx) == (UUID(revision), "FAILED_UNSENT")
+    finally:
+        if change == "budget":
+            with admin_db.begin() as db:
+                db.execute(text("UPDATE cap_ai.assistant_settings SET working_context_limit=16384"))
+
+
+def test_assistant_oversized_tool_schema_fails_before_invoke(
+    client, admin_db, actors, monkeypatch, small_assistant_budget,
+):
+    auth = client.actor_headers(actors["admin"])
+    _, revision = register(client, auth, ModelPurpose.LLM)
+    ctx = ProcessingContext(
+        actors["user"], str(uuid4()), expected_model_revision=UUID(revision), assistant_budget=True,
+    )
+    invoked = []
+    monkeypatch.setattr(gateway, "invoke", lambda *args: invoked.append(True))
+    tools = [{"type": "function", "function": {"name": "search", "description": "x" * 5000}}]
+
+    with pytest.raises(ModelError, match="MODEL_INPUT_TOO_LARGE"):
+        ModelGateway().generate([{"role": "user", "content": "search"}], ctx, tools=tools)
+
+    assert invoked == []
+    assert recorded_operation(admin_db, ctx) == (UUID(revision), "FAILED_UNSENT")
+
+
+def test_assistant_budget_denial_survives_sdk_exception_wrapping(
+    client, admin_db, actors, monkeypatch,
+):
+    admin = actors["admin"]
+    auth = client.actor_headers(admin)
+    _, revision = register(
+        client, auth, ModelPurpose.LLM, endpoint="http://127.0.0.1:8000/v1", execution="LOCAL",
+    )
+    ctx = ProcessingContext(
+        actors["user"], str(uuid4()), expected_model_revision=UUID(revision), assistant_budget=True,
+    )
+    sent = []
+
+    def transport(request):
+        sent.append(request.content)
+        return gateway.httpx2.Response(500)
+
+    class OfflineClient(gateway.httpx2.Client):
+        def __init__(self, **kwargs):
+            with Session(engine()) as session:
+                session.execute(text("SET LOCAL lock_timeout = '500ms'"))
+                updated = update_assistant_settings(
+                    AssistantSettingsPatch(working_context_limit=4096), admin, session,
+                )
+                assert updated.working_context_limit == 4096
+            super().__init__(transport=gateway.httpx2.MockTransport(transport), **kwargs)
+
+    monkeypatch.setattr(gateway.httpx2, "Client", OfflineClient)
+    try:
+        with pytest.raises(ModelError, match="^MODEL_INPUT_TOO_LARGE$"):
+            ModelGateway().generate([{"role": "user", "content": "x" * 5000}], ctx)
+        assert sent == []
+        assert recorded_operation(admin_db, ctx) == (UUID(revision), "FAILED_UNSENT")
+    finally:
+        with admin_db.begin() as db:
+            db.execute(text("UPDATE cap_ai.assistant_settings SET working_context_limit=16384"))
+
+
+def test_assistant_holds_model_lock_during_transport(client, admin_db, actors, monkeypatch):
+    auth = client.actor_headers(actors["admin"])
+    _, revision = register(client, auth, ModelPurpose.LLM)
+    ctx = ProcessingContext(
+        actors["user"], str(uuid4()), expected_model_revision=UUID(revision), assistant_budget=True,
+    )
+
+    def invoke(model, payload, before_send):
+        before_send()
+        with admin_db.begin() as db:
+            assert not db.scalar(text(
+                "SELECT pg_try_advisory_xact_lock(hashtext('dxos.ai.models'))"
+            ))
+        return ProviderResult(ChatResult("hello", [], 1, 1), 1, 1)
+
+    monkeypatch.setattr(gateway, "invoke", invoke)
+    assert ModelGateway().generate([{"role": "user", "content": "hello"}], ctx).text == "hello"
+    assert recorded_operation(admin_db, ctx) == (UUID(revision), "SUCCEEDED")
+
+
+def test_application_answer_keeps_model_character_limit(
+    client, admin_db, actors, monkeypatch, small_assistant_budget,
+):
+    auth = client.actor_headers(actors["admin"])
+    register(client, auth, ModelPurpose.LLM, endpoint="http://127.0.0.1:8000/v1", execution="LOCAL")
+    register(client, auth, ModelPurpose.EMBEDDING, endpoint="http://127.0.0.1:8000/v1",
+             execution="LOCAL")
+    app = seed_app(admin_db, actors["user"], actors["other"], mode="ROLE")
+    assert publish(client, app.app, monkeypatch).status_code == 204
+    evidence = "maintenance " * 450
+    with admin_db.begin() as db:
+        document, version = db.execute(text("""
+            SELECT id,desired_version FROM cap_ai.documents WHERE app_id=:app
+        """), {"app": app.app}).one()
+        revision = db.scalar(text(
+            "SELECT revision FROM cap_ai.model_slots WHERE purpose='EMBEDDING'"
+        ))
+        db.execute(text("""
+            UPDATE cap_ai.document_versions SET status='READY',chunk_count=1,
+                indexed_embedding_revision=:rev WHERE id=:version
+        """), {"rev": revision, "version": version})
+        db.execute(text("UPDATE cap_ai.documents SET active_version=:version WHERE id=:doc"),
+                   {"version": version, "doc": document})
+        db.execute(text("""
+            INSERT INTO cap_ai.document_chunks(
+                version_id,ordinal,body,provenance,embedding,dimension,model_revision
+            ) VALUES (:version,0,:body,'{"pages":[],"section_path":[],"element_ids":[]}',
+                '[0,1]',2,:rev)
+        """), {"version": version, "body": evidence, "rev": revision})
+
+    def invoke(model, payload, before_send):
+        if model.purpose == ModelPurpose.EMBEDDING:
+            before_send()
+            return ProviderResult(EmbeddingResult(model.revision, 2, [[0.0, 1.0]]))
+        assert evidence in payload["messages"][-1]["content"]
+        return confirmed(model, payload, before_send)
+
+    monkeypatch.setattr(gateway, "invoke", invoke)
+    response = client.post("/api/cap/ai/answers", headers=client.actor_headers(app.owner), json={
+        "query": "maintenance", "scope": {"kind": "APP", "app_id": app.app},
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "ANSWERED", response.text

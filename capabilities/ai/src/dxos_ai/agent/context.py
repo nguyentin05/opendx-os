@@ -8,9 +8,20 @@ from functools import cache
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from sqlalchemy.orm import Session
 from tiktoken import encoding_name_for_model
 
-from dxos_ai.models.registry import ModelBinding
+from dxos_ai.models.registry import (
+    AssistantConfigurationError,
+    ModelBinding,
+    ModelPurpose,
+    ProcessingConfigurationError,
+    binding,
+    model_lock,
+    read_assistant_settings,
+    read_processing_settings,
+)
+from dxos_ai.security.identity import Actor, holds_role
 
 _WINDOW_RESERVE = 256
 _BUNDLED_ENCODINGS = {"cl100k_base", "o200k_base"}
@@ -23,6 +34,36 @@ class Budget:
     model_revision: UUID
     model_name: str
     _encoding: str | None = field(default=None, kw_only=True, repr=False)
+
+
+@dataclass(frozen=True)
+class RuntimeCapabilities:
+    budget: Budget
+    knowledge_available: bool
+
+
+def load_capabilities(session: Session, actor: Actor) -> RuntimeCapabilities:
+    from dxos_ai.models.gateway import ModelError
+
+    model_lock(session, shared=True)
+    if actor is None or not holds_role(session, actor, lock=True):
+        raise ModelError("MODEL_PROCESSING_DENIED")
+    try:
+        settings = read_assistant_settings(session)
+    except AssistantConfigurationError:
+        raise ModelError("ASSISTANT_UNAVAILABLE") from None
+    model = binding(session, ModelPurpose.LLM)
+    if model is None:
+        raise ModelError("MODEL_UNAVAILABLE")
+    budget = budget_for(model, settings.working_context_limit)
+    if model.execution == "LOCAL":
+        return RuntimeCapabilities(budget, True)
+    try:
+        policy = read_processing_settings(session)
+    except ProcessingConfigurationError:
+        return RuntimeCapabilities(budget, False)
+    knowledge_available = policy.allow_hosted_personal or policy.allow_hosted_application
+    return RuntimeCapabilities(budget, knowledge_available)
 
 
 def _model_catalog() -> dict:

@@ -25,6 +25,7 @@ class ProcessingContext:
     ingestion_job_id: UUID | None = None
     ingestion_lease: UUID | None = None
     expected_model_revision: UUID | None = None
+    assistant_budget: bool = False
 
 
 def processing_allowed(
