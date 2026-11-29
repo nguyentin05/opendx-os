@@ -24,6 +24,10 @@ class WorkspaceUIImage(unittest.TestCase):
         self.assertNotIn('unsafe-inline', csp)
         self.assertIn('add_header X-Content-Type-Options nosniff always;', server)
         self.assertIn('add_header Referrer-Policy no-referrer always;', server)
+        # HSTS only when the load balancer in front received HTTPS.
+        self.assertIn('add_header Strict-Transport-Security $hsts always;', server)
+        self.assertRegex(self.conf, r'map \$http_x_forwarded_proto \$hsts \{\s*https\s+"max-age=31536000";\s*default\s+"";')
+        self.assertNotIn('preload', self.conf)
         # A location with its own add_header would drop the server-level ones.
         self.assertNotIn('add_header', self.conf.split('\n    location ', 1)[1])
 
