@@ -109,6 +109,7 @@ export function AgentChat({
   const [after, setAfter] = useState<number | null>(null);
   const [question, setQuestion] = useState("");
   const [pending, setPending] = useState<Pending | null>(null);
+  const [recoveredKey, setRecoveredKey] = useState<string>();
   const [listLoading, setListLoading] = useState(false);
   const [transcriptLoading, setTranscriptLoading] = useState(false);
   const [waiting, setWaiting] = useState(false);
@@ -147,6 +148,17 @@ export function AgentChat({
   const pendingTitleUntil = isDefaultTitle(activeConversation?.title) ? titleWindows[selected] : undefined;
   const wasVisible = useRef(visible);
   const latestSeq = useRef(0);
+  // A recovered turn has no sequence until replay completes. Keep any matching
+  // canonical question visible while the server checks the key.
+  const awaitingReplay = waiting && pending && pending.key === recoveredKey
+    && messages.some((message) => message.role.toLowerCase() === "user" && message.content === pending.query);
+
+  const clearPreview = useCallback(() => {
+    previewRequest.current++;
+    previewSource.current = null;
+    setPreview(null);
+    setPreviewError("");
+  }, []);
 
   const updateTitle = useCallback((id: string, title: string | undefined) => {
     if (!title || isDefaultTitle(title)) return;
@@ -236,19 +248,31 @@ export function AgentChat({
   }, [messages, waiting, visible, showChat]);
 
   useLayoutEffect(() => {
-    if (!visible || !showChat || !composer.current) return;
-    composer.current.style.height = "auto";
-    composer.current.style.height = `${composer.current.scrollHeight + 2}px`;
+    const field = composer.current;
+    const box = field?.parentElement;
+    if (!visible || !showChat || !field || !box) return;
+    const fit = () => {
+      field.style.height = "auto";
+      field.style.height = `${field.scrollHeight + 2}px`;
+    };
+    fit();
+    if (typeof ResizeObserver !== "function") return;
+    let width = box.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (box.clientWidth === width) return;
+      width = box.clientWidth;
+      fit();
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
   }, [question, selected, visible, showChat, layout]);
 
   useEffect(() => {
     if (visible) return;
-    // Reopening a protected preview requires a fresh authorization check.
     setMenuOpen(false);
-    previewRequest.current++;
-    setPreview(null);
-    setPreviewError("");
-  }, [visible]);
+    // Reopening a protected preview requires a fresh authorization check.
+    clearPreview();
+  }, [visible, clearPreview]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -279,24 +303,26 @@ export function AgentChat({
     };
   }, [client]);
   const choose = (id: string) => {
+    if (!fullscreen) setNarrowHistory(false);
+    setMenuOpen(false);
+    clearPreview();
+    if (id === selected && (transcriptReady || transcriptLoading)) return;
+
     scope.current.abort();
     const controller = new AbortController();
     scope.current = controller;
     setSelected(id);
-    if (!fullscreen) setNarrowHistory(false);
-    setMenuOpen(false);
     followLatest.current = true;
     setShowLatest(false);
     setWaiting(false);
     setMessages([]);
     setTranscriptReady(false);
     setAfter(null);
-    setPending(pendingByConversation.current[id] ?? null);
-    setQuestion(pendingByConversation.current[id]?.query ?? "");
+    const savedTurn = pendingByConversation.current[id];
+    setPending(savedTurn ?? null);
+    setRecoveredKey(savedTurn?.key);
+    setQuestion(savedTurn?.query ?? "");
     setError("");
-    previewRequest.current++;
-    setPreview(null);
-    setPreviewError("");
     setBusy(false);
     setListLoading(false);
     setTranscriptLoading(true);
@@ -449,13 +475,12 @@ export function AgentChat({
         setTitleWindows(({ [selected]: _deleted, ...current }) => current);
         setPending(null);
         setQuestion("");
-        setPreviewError("");
+        clearPreview();
         scope.current.abort();
         scope.current = new AbortController();
         setBusy(false);
         setSelected("");
         setMessages([]);
-        setPreview(null);
         setNarrowHistory(false);
       }
     });
@@ -596,10 +621,10 @@ export function AgentChat({
                     })}
                     {waiting && pending && (
                       <>
-                        <li className="agent-user-message">
+                        {!awaitingReplay && <li className="agent-user-message">
                           <span className="agent-sr-only">Bạn</span>
                           <p className="agent-plain">{pending.query}</p>
-                        </li>
+                        </li>}
                         <li className="agent-message">
                           <span className="agent-mark agent-avatar" aria-hidden="true">AI</span>
                           <div className="agent-waiting" role="status" aria-label="Đang chờ trợ lý trả lời…">
@@ -631,8 +656,8 @@ export function AgentChat({
                   <div className="agent-preview-heading">
                     <h3>{preview.title}</h3>
                     <AgentIconButton icon="close" label="Đóng trích dẫn" onClick={() => {
-                      setPreview(null);
                       previewSource.current?.focus();
+                      clearPreview();
                     }} />
                   </div>
                   <p>{preview.snippet}</p>

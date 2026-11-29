@@ -657,7 +657,7 @@ body:has(.workspace-agent-drawer[open][aria-modal="true"]) {
   box-sizing: border-box;
   flex: 0 0 16.25rem;
   border-inline-end: 1px solid var(--workspace-line);
-  background: var(--workspace-surface-soft, var(--workspace-surface));
+  background: color-mix(in srgb, var(--workspace-selected) 24%, var(--workspace-surface));
 }
 
 .agent-conversations,

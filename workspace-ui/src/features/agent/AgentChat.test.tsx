@@ -573,7 +573,8 @@ it("preserves two identical sent turns while canonical pages arrive separately",
 
 it("keeps a reopened completed turn singular after an uncertain retry", async () => {
   const result = { status: "ANSWERED", answer: "Stored answer", citations: [], message_seq: 2 };
-  const send = vi.fn(async () => Response.json(result));
+  let finish!: (response: Response) => void;
+  const send = vi.fn(() => new Promise<Response>(resolve => { finish = resolve; }));
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     if (init?.method === "POST") return send();
     if (String(input).endsWith("/c1")) {
@@ -592,7 +593,10 @@ it("keeps a reopened completed turn singular after an uncertain retry", async ()
   fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
   await screen.findByText("Stored answer");
   fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
-  await waitFor(() => expect(screen.queryByRole("button", {name: "Thử lại"})).toBeNull());
+  const thread = within(screen.getByRole("region", { name: "Nội dung trao đổi" }));
+  expect(thread.getByRole("status", { name: "Đang chờ trợ lý trả lời…" })).toBeTruthy();
+  expect(thread.getAllByText("Stored question")).toHaveLength(1);
+  await act(async () => finish(Response.json(result)));
   expect(send).toHaveBeenCalledOnce();
   expect(screen.getAllByText("Stored question")).toHaveLength(1);
   expect(screen.getAllByText("Stored answer")).toHaveLength(1);
@@ -741,6 +745,30 @@ it("toggles history without dropping draft and submits with Enter after composin
   fireEvent.keyDown(question, { key: "Enter" });
   await screen.findByRole("heading", { name: "Reply" });
   expect(fetcher.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+});
+
+it("returns from narrow history to the current draft and in-flight turn", async () => {
+  let finish!: (response: Response) => void;
+  const historyReads = vi.fn(() => Response.json({ messages: [], next_after_seq: null }));
+  await openDefaultThread(vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") return new Promise<Response>(resolve => { finish = resolve; });
+    if (String(input).endsWith("/c1")) return historyReads();
+    return Response.json({ conversations: [{ id: "c1", title: defaultTitle }], next_cursor: null });
+  }));
+  const returnFromHistory = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
+    fireEvent.click(screen.getByRole("button", { name: defaultTitle }));
+  };
+  const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Câu hỏi" });
+  fireEvent.change(field, { target: { value: "Draft to keep" } });
+  returnFromHistory();
+  expect(field.value).toBe("Draft to keep");
+  fireEvent.keyDown(field, { key: "Enter" });
+  returnFromHistory();
+  expect(screen.getByRole("status", { name: "Đang chờ trợ lý trả lời…" })).toBeTruthy();
+  await act(async () => finish(Response.json({ status: "ANSWERED", answer: "Reply", citations: [] })));
+  expect(screen.getByText("Reply")).toBeTruthy();
+  expect(historyReads).toHaveBeenCalledOnce();
 });
 
 it("preserves an older reading position when paging and follows an explicit send", async () => {
