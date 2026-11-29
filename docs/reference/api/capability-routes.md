@@ -69,4 +69,5 @@ Reusing a key with different text or posting a competing intent returns 409.
 Unauthorized callers receive 401, foreign conversations and inaccessible
 citations return 404, and an unavailable model yields a distinct Assistant outcome. Source
 revocation preserves the owner's delivered transcript and restricts future
-citation access and model context. See the [processing policy](../rag/authorization.md).
+citation access and model context. See the
+[processing policy](../rag/authorization.md#model-processing-policy).

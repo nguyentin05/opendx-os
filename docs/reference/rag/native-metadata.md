@@ -49,3 +49,13 @@ legacy indexes published, and queues current desired legacy READY
 versions with missing or incompatible vectors. Existing failed jobs
 require an authorized retry. Protected originals remain in Core File
 Service storage or immutable package artifacts.
+
+Alembic revision `0009` replaces the per-app/per-purpose policy table with
+the constrained `cap_ai.processing_settings` singleton and preserves every
+other table. Upgrade starts both hosted knowledge switches disabled; a
+missing singleton denies hosted knowledge. The dispatcher treats a disabled
+class the same way it treats a missing model: the job waits with
+`MODEL_PROCESSING_DENIED`, keeps its staged text and ledger, and resumes
+when the class is enabled. Disabling hosted knowledge never deletes
+documents, vectors or history and does not bypass the current READ and
+readiness checks. See [ADR 0014](../../adr/0014-global-model-processing-policy.md).

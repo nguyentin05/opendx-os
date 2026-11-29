@@ -86,13 +86,37 @@ does not prove that its audit history was not rewritten.
 
 ## Model operation state
 
-For optional semantic retrieval, model policy and durable operation state, follow
-[model retrieval and answers](../guides/knowledge/models.md). Keep model features
-disabled until predecessor and model gates pass and classification, provider,
-retention, and deployment-adapter approvals exist. There is no reservation or
-settlement to reconcile and no monetary account to release. An operation row in
-`MAY_HAVE_SENT` or `UNCERTAIN` records that a call may have reached the provider:
-never resend it, and never treat an expired period as permission to retry. If the
-database applied the earlier model migration checksums, restore is not a valid
-upgrade path; rebuild a named database as described in
-[installation](installation.md#rebuilding-an-existing-model-installation).
+For optional semantic retrieval, model processing settings and durable
+operation state, follow [model retrieval and answers](../guides/knowledge/models.md).
+Keep model features disabled until predecessor and model gates pass. There is
+no reservation or settlement to reconcile and no monetary account to release.
+An operation row in `MAY_HAVE_SENT` or `UNCERTAIN` records that a call may
+have reached the provider: never resend it, and never treat an expired period
+as permission to retry. If the database applied the earlier model migration
+checksums, restore is not a valid upgrade path; rebuild a named database as
+described in [installation](installation.md#rebuilding-an-existing-model-installation).
+
+## Global processing settings cutover
+
+Alembic revision `0009` replaces `cap_ai.processing_policies` with the
+`cap_ai.processing_settings` singleton. The upgrade removes legacy policy rows
+and starts both hosted knowledge switches disabled; it does not convert a
+legacy allow into a global allow. To cut over:
+
+1. Back up the database and `cap_ai.model_audit`; this change is destructive
+   to old policy rows and is not reversible with an automatic Alembic downgrade.
+2. Review legacy denies. If hosted prompts must stay blocked, disable or unbind
+   every hosted model slot before the cutover, because QUERY prompts need no
+   separate approval once a hosted model is bound.
+3. Stop the old AI API, worker and dispatcher together; there is no rolling
+   compatibility or policy shim.
+4. Apply the migration with the current deployment mechanism (`ai-migrate`
+   runs `alembic upgrade head`).
+5. Deploy a compatible API, worker, dispatcher and Workspace UI together and
+   verify both switches read disabled.
+6. Deliberately enable only the required hosted knowledge classes after review.
+
+Rollback after the table removal requires a tested backup and restore
+procedure and a matching older code deployment, not an automatic schema
+downgrade. No production migration is authorized by planning documentation
+alone.
