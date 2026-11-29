@@ -279,6 +279,11 @@ func (r *Runner) Run(ctx context.Context, plan planner.Plan, targets []string) e
 				return markFailed(fmt.Errorf("execute DDL for %s: %w", app.Metadata.Name, err))
 			}
 		}
+		// The DDL granted what the plan declares; only the plan grants on
+		// application tables, so anything else is revoked.
+		if err := r.revokeUndeclaredGrants(ctx, plan); err != nil {
+			return markFailed(err)
+		}
 	}
 
 	// 3. Apply Hasura DropOps and HasuraOps (restore snapshot on error)
@@ -290,6 +295,16 @@ func (r *Runner) Run(ctx context.Context, plan planner.Plan, targets []string) e
 	if r.cfg.HasuraURL != "" {
 		for _, dropOp := range plan.DropOps {
 			_ = r.callHasuraIdempotent(ctx, dropOp, true)
+		}
+		tables, err := exportedTables(snapshot)
+		if err != nil {
+			return markFailed(err)
+		}
+		for _, op := range undeclaredPermissions(tables, plan) {
+			if err := r.callHasuraIdempotent(ctx, op, true); err != nil {
+				restore()
+				return markFailed(fmt.Errorf("drop undeclared Hasura permission: %w", err))
+			}
 		}
 		relationships := relationshipIndex(snapshot)
 		for _, op := range plan.HasuraOps {

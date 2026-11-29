@@ -327,7 +327,7 @@ func runReconcileCmd(args []string, stdout, stderr io.Writer, applier *apply.Run
 		_, _ = fmt.Fprintf(stdout, "Uninstalled %s\n", name)
 	}
 	if len(res.Repaired) > 0 {
-		_, _ = fmt.Fprintf(stdout, "Repaired Hasura metadata drift: %s\n", strings.Join(res.Repaired, "; "))
+		_, _ = fmt.Fprintf(stdout, "Repaired drift: %s\n", strings.Join(res.Repaired, "; "))
 	}
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "Reconcile failed: %v\n", err)

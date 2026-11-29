@@ -20,6 +20,7 @@ package controller
 import (
 	"context"
 	"database/sql"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -189,6 +190,43 @@ func TestReconcileLifecycle(t *testing.T) {
 	// 1b. Manual drift: a permission removed out of band is restored by requeue.
 	hasura.Drop(insertPerm)
 	waitFor(t, "drift repaired", func() bool { return hasura.Has(insertPerm) })
+
+	// 1c. A table grant revoked by hand is restored by requeue.
+	const hasuraInsert = `SELECT count(*) FROM information_schema.role_table_grants
+	  WHERE table_schema = 'domain' AND table_name = 'procurement_requests' AND grantee = 'dxos_hasura' AND privilege_type = $1`
+	if _, err := db.Exec(`REVOKE INSERT ON domain.procurement_requests FROM dxos_hasura`); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "grant restored", func() bool { return count(t, db, hasuraInsert, "INSERT") == 1 })
+
+	// 1d. A permission and a grant the plan does not declare are removed.
+	const extraDelete = "delete:domain.procurement_requests:role_procurement_requester"
+	resp, err := http.Post(srv.URL, "application/json", strings.NewReader(`{"type":"pg_create_delete_permission","args":{"source":"default",
+	  "table":{"schema":"domain","name":"procurement_requests"},"role":"role_procurement_requester","permission":{"filter":{}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if _, err := db.Exec(`GRANT DELETE ON domain.procurement_requests TO dxos_hasura`); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "undeclared permission and grant removed", func() bool {
+		return !hasura.Has(extraDelete) && count(t, db, hasuraInsert, "DELETE") == 0
+	})
+	waitFor(t, "DriftRepaired event", func() bool {
+		var list eventsv1.EventList
+		if err := k8s.List(ctx, &list); err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range list.Items {
+			// Repeated repairs form one event series, which keeps the first
+			// repair's note; the log names every repair.
+			if e.Reason == EventDriftRepaired && strings.HasPrefix(e.Note, "repaired drift at version 0.3.0: ") {
+				return true
+			}
+		}
+		return false
+	})
 
 	// 2. Breaking schema change: blocked, previous version keeps serving.
 	latest := get(cr.Name)
