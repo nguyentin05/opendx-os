@@ -12,7 +12,7 @@ services:
       - integration-keycloak-data:/opt/keycloak/data
   seaweedfs:
     volumes:
-      - ./build/integration/s3.json:/etc/seaweedfs/s3.json:ro
+      - ./build/integration/s3.json:/opt/dxos/s3.json:ro
   hasura:
     ports: !override
       - "127.0.0.1:${HASURA_PORT:-18080}:8080"

@@ -202,9 +202,6 @@ Write a secrets file outside the repository:
 
 ```bash
 scripts/init-env.sh ~/dxos-k8s.env
-# add two more random values of at least 16 letters or digits:
-echo "S3_ACCESS_KEY_ID=$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | head -c 32)" >> ~/dxos-k8s.env
-echo "S3_SECRET_ACCESS_KEY=$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | head -c 32)" >> ~/dxos-k8s.env
 ```
 
 `apply.sh` refuses any secret that is shorter or keeps a development default.
@@ -230,8 +227,9 @@ committed, and then runs `kubectl apply --server-side` on the overlay. Without
 the script:
 
 1. Create `dxos-secrets` in namespace `dxos` with the keys listed in `apply.sh`
-   (`SECRETS=`), `seaweedfs-s3` from `platform/seaweedfs/s3.json` with your two S3
-   keys in place of the development ones, and `dxos-operator-config` in
+   (`SECRETS=`), `seaweedfs-s3` from the template `platform/seaweedfs/s3.json`
+   with your two S3 keys in place of `${S3_ACCESS_KEY_ID}` and
+   `${S3_SECRET_ACCESS_KEY}`, and `dxos-operator-config` in
    `dxos-operator-system` (`DATABASE_URL`, `HASURA_URL`, `HASURA_ADMIN_SECRET`,
    `KESTRA_URL`, `KESTRA_USER`, `KESTRA_PASSWORD`).
 2. `kubectl apply --server-side -k deploy/k8s/overlays/<your-overlay>`.

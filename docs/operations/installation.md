@@ -68,6 +68,15 @@ The Compose files:
    package in `apps/` to be Ready, except a package that declares a capability
    `ENABLED_CAPABILITIES` leaves off, which the operator refuses to install.
 
+   `scripts/init-env.sh` also generates the SeaweedFS S3 key pair
+   (`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`). SeaweedFS builds its identity
+   from it at start (`platform/seaweedfs/start.sh` fills the template
+   `platform/seaweedfs/s3.json`) and cap-process signs with it. Without `.env`,
+   Compose falls back to the `change-me-local-*` development values in
+   `compose.yaml`, which suit only a local machine. To change the pair, update
+   `.env` and run `docker compose up -d seaweedfs cap-process`; the stored
+   objects are kept.
+
    For AI, start with `make ai-up` on a fresh named Compose project. It creates
    service credentials in `.env` (set `AI_ENV_FILE` to another path to keep them
    in a separate file), initializes PostgreSQL and enables the

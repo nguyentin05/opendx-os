@@ -68,6 +68,8 @@ ALLOWED = {
     ('kestra', 'OTEL_TRACES_EXPORTER'): 'compose only: the opt-in deploy/k8s/components/otel component sets it on Kubernetes',
     ('apisix', 'OTEL_APISIX_SAMPLER'): 'compose only: the opt-in deploy/k8s/components/otel component sets it on Kubernetes',
     ('apisix', 'OTEL_COLLECTOR_ADDRESS'): 'compose only: the opt-in deploy/k8s/components/otel component sets it on Kubernetes',
+    ('seaweedfs', 'S3_ACCESS_KEY_ID'): 'compose only: deploy/k8s/apply.sh fills the identity file into the seaweedfs-s3 Secret on Kubernetes',
+    ('seaweedfs', 'S3_SECRET_ACCESS_KEY'): 'compose only: deploy/k8s/apply.sh fills the identity file into the seaweedfs-s3 Secret on Kubernetes',
 }
 # The controller is configured from its own Secret (dxos-operator-config) and
 # operator/config/default, not from per-variable environment entries.
