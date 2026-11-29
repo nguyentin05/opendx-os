@@ -29,9 +29,11 @@ fi
 BACKUP_DIR="$1"
 mkdir -p "${BACKUP_DIR}/objects"
 
-pg_dump --clean --if-exists --no-owner --no-privileges "$DATABASE_URL" > "${BACKUP_DIR}/database.sql"
+# Owners and grants stay in the dump: the runtime roles exist on every
+# installation (06_runtime_roles.sql), and the services need their grants back.
+pg_dump --clean --if-exists "$DATABASE_URL" > "${BACKUP_DIR}/database.sql"
 cp -R "${OBJECTS_DIR}/." "${BACKUP_DIR}/objects/"
-(cd "${BACKUP_DIR}" && find objects -type f -exec sha256sum {} + | sort > "${BACKUP_DIR}/objects.sha256")
-sha256sum "${BACKUP_DIR}/database.sql" > "${BACKUP_DIR}/database.sql.sha256"
+(cd "${BACKUP_DIR}" && find objects -type f -exec sha256sum {} + | sort > objects.sha256)
+(cd "${BACKUP_DIR}" && sha256sum database.sql > database.sql.sha256)
 
 echo "[backup] Coordinated database and object store backup saved to ${BACKUP_DIR}"

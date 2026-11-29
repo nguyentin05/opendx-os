@@ -27,18 +27,24 @@ if [ -z "${DATABASE_URL:-}" ] || [ -z "${OBJECTS_DIR:-}" ]; then
 fi
 
 BACKUP_DIR="$1"
-if [ ! -f "${BACKUP_DIR}/database.sql" ] || [ ! -d "${BACKUP_DIR}/objects" ] || [ ! -f "${BACKUP_DIR}/objects.sha256" ]; then
+if [ ! -f "${BACKUP_DIR}/database.sql" ] || [ ! -f "${BACKUP_DIR}/database.sql.sha256" ] \
+    || [ ! -d "${BACKUP_DIR}/objects" ] || [ ! -f "${BACKUP_DIR}/objects.sha256" ]; then
     echo "ERROR: incomplete backup archive in ${BACKUP_DIR}" >&2
     exit 1
 fi
 
-(cd "${BACKUP_DIR}" && sha256sum -c objects.sha256 >/dev/null)
+# An installation without files has an empty objects.sha256, which sha256sum -c rejects.
+if [ -s "${BACKUP_DIR}/objects.sha256" ]; then
+    (cd "${BACKUP_DIR}" && sha256sum -c objects.sha256 >/dev/null)
+fi
+(cd "${BACKUP_DIR}" && sha256sum -c database.sql.sha256 >/dev/null)
+
+# One transaction per database: a failed replay leaves the target unchanged.
+psql -X -q -v ON_ERROR_STOP=1 --single-transaction "$DATABASE_URL" -f "${BACKUP_DIR}/database.sql" >/dev/null
 
 mkdir -p "${OBJECTS_DIR}"
 rm -rf "${OBJECTS_DIR:?}"/*
 cp -R "${BACKUP_DIR}/objects/." "${OBJECTS_DIR}/"
-
-psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f "${BACKUP_DIR}/database.sql" >/dev/null
 
 # Verify every core.file_objects row has matching object bytes and SHA-256 digest on disk
 psql -v ON_ERROR_STOP=1 -At "$DATABASE_URL" -c "SELECT object_key || '|' || sha256_hash FROM core.files" | while IFS='|' read -r obj_key expected_hash; do
@@ -51,6 +57,38 @@ psql -v ON_ERROR_STOP=1 -At "$DATABASE_URL" -c "SELECT object_key || '|' || sha2
     actual_hash="$(sha256sum "$target_file" | awk '{print $1}')"
     if [ "$actual_hash" != "$expected_hash" ]; then
         echo "ERROR: digest mismatch for ${obj_key}: expected ${expected_hash}, got ${actual_hash}" >&2
+        exit 1
+    fi
+done
+
+# Each runtime role must still read what its service needs first.
+checks=(
+    "dxos_authz|SELECT 1 FROM core.users, core.user_roles, core.roles, core.apps, core.capabilities LIMIT 1"
+    "dxos_process|SELECT 1 FROM core.apps, core.files, core.outbox_events LIMIT 1"
+    "dxos_hr|SELECT 1 FROM core.users, core.user_roles, core.roles, core.apps LIMIT 1"
+)
+has() { [ "$(psql -X -At "$DATABASE_URL" -c "SELECT to_regclass('$1') IS NOT NULL")" = t ]; }
+if has hdb_catalog.hdb_metadata; then
+    checks+=("dxos_hasura|SELECT 1 FROM hdb_catalog.hdb_metadata LIMIT 1")
+fi
+if has cap_hr.staff; then
+    checks+=("dxos_hr|SELECT 1 FROM cap_hr.org_units, cap_hr.staff LIMIT 1")
+fi
+if has cap_work.work_items; then
+    checks+=("dxos_process|SELECT 1 FROM cap_work.work_items LIMIT 1")
+fi
+if has cap_ai.alembic_version; then
+    checks+=(
+        "dxos_ai_api|SELECT 1 FROM cap_ai.alembic_version, cap_ai.documents LIMIT 1"
+        "dxos_ai_worker|SELECT 1 FROM cap_ai.alembic_version, cap_ai.document_chunks LIMIT 1"
+        "dxos_ai_dispatcher|DO \$\$ BEGIN IF NOT has_function_privilege('core.claim_knowledge_publication(uuid)', 'EXECUTE') THEN RAISE EXCEPTION 'permission denied for function core.claim_knowledge_publication'; END IF; END \$\$"
+    )
+fi
+for check in "${checks[@]}"; do
+    role="${check%%|*}"
+    statement="${check#*|}"
+    if ! psql -X -q -v ON_ERROR_STOP=1 "$DATABASE_URL" -c "SET ROLE ${role}" -c "$statement" >/dev/null; then
+        echo "ERROR: restored database refuses ${role}: ${statement}" >&2
         exit 1
     fi
 done
