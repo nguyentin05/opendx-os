@@ -14,6 +14,19 @@
 # limitations under the License.
 
 version: 2
+
+# compose.yaml and deploy/k8s pin the same third-party images by digest, and
+# scripts/k8s/check-compose-parity.py fails when the two differ, so both are
+# updated in one pull request.
+multi-ecosystem-groups:
+  third-party-images:
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "04:00"
+    labels:
+      - "dependencies"
+
 updates:
   - package-ecosystem: "github-actions"
     directory: "/"
@@ -148,3 +161,26 @@ updates:
         update-types:
           - "minor"
           - "patch"
+
+  - package-ecosystem: "docker-compose"
+    directory: "/"
+    patterns: ["*"]
+    multi-ecosystem-group: "third-party-images"
+    commit-message:
+      prefix: "build(deps)"
+    # Upgrades past a patch release change behaviour; they are reviewed by hand.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  - package-ecosystem: "docker"
+    directories:
+      - "/deploy/k8s/base/platform/*"
+      - "/deploy/k8s/components/*"
+    patterns: ["*"]
+    multi-ecosystem-group: "third-party-images"
+    commit-message:
+      prefix: "build(deps)"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
