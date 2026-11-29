@@ -26,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	eventsv1 "k8s.io/api/events/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -108,6 +109,7 @@ func TestReconcileLifecycle(t *testing.T) {
 		Applier: applier,
 		// Short period so the test observes drift repair and the absence of churn.
 		RequeueInterval: 300 * time.Millisecond,
+		EventRecorder:   mgr.GetEventRecorder("dxos-controller"),
 	}
 	if err := rec.SetupWithManager(mgr); err != nil {
 		t.Fatal(err)
@@ -144,6 +146,18 @@ func TestReconcileLifecycle(t *testing.T) {
 	if v, st := appRow(t, db, "procurement"); v != "0.3.0" || st != "Ready" {
 		t.Fatalf("core.apps = %s %s, want 0.3.0 Ready", v, st)
 	}
+	waitFor(t, "Applied event", func() bool {
+		var list eventsv1.EventList
+		if err := k8s.List(ctx, &list); err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range list.Items {
+			if e.Regarding.UID == get(cr.Name).UID && e.Reason == EventApplied {
+				return true
+			}
+		}
+		return false
+	})
 	if n := count(t, db, `SELECT count(*) FROM core.roles WHERE app_id = 'procurement'`); n != 3 {
 		t.Fatalf("roles = %d, want 3", n)
 	}

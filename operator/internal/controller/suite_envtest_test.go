@@ -35,6 +35,7 @@ import (
 )
 
 var (
+	testEnv    *envtest.Environment
 	testCfg    *rest.Config
 	testClient client.Client
 	testScheme = runtime.NewScheme()
@@ -53,11 +54,11 @@ func TestMain(m *testing.M) {
 	if err := dxosv1alpha1.AddToScheme(testScheme); err != nil {
 		panic(err)
 	}
-	env := &envtest.Environment{
+	testEnv = &envtest.Environment{
 		CRDDirectoryPaths:     []string{filepath.Join("..", "..", "config", "crd", "bases")},
 		ErrorIfCRDPathMissing: true,
 	}
-	cfg, err := env.Start()
+	cfg, err := testEnv.Start()
 	if err != nil {
 		panic(err)
 	}
@@ -67,7 +68,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	code := m.Run()
-	_ = env.Stop()
+	_ = testEnv.Stop()
 	os.Exit(code)
 }
 
