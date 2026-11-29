@@ -239,8 +239,7 @@ class RenderedManifests(unittest.TestCase):
                     self.assertEqual(volume['secret']['secretName'], 'seaweedfs-s3')
 
     def test_workloads_are_hardened(self):
-        # Accepted exceptions, each recorded with its reason in .trivyignore.yaml.
-        writable_root = {'apisix', 'keycloak', 'clamav'}
+        # The image's start script prepares its directories as root (clamav/deployment.yaml).
         starts_as_root = {'clamav'}
         for workload in self.kinds('Deployment') + self.kinds('StatefulSet') + self.kinds('Job'):
             name = workload['metadata']['name']
@@ -258,8 +257,7 @@ class RenderedManifests(unittest.TestCase):
                     c = container.get('securityContext', {})
                     self.assertIs(c.get('allowPrivilegeEscalation'), False)
                     self.assertEqual(c.get('capabilities', {}).get('drop'), ['ALL'])
-                    if name not in writable_root:
-                        self.assertIs(c.get('readOnlyRootFilesystem'), True)
+                    self.assertIs(c.get('readOnlyRootFilesystem'), True)
                     if name not in starts_as_root:
                         self.assertNotIn('add', c.get('capabilities', {}))
 

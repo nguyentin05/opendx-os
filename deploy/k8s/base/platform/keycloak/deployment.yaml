@@ -68,12 +68,29 @@ spec:
         resources:
           requests: {cpu: 10m, memory: 16Mi}
           limits: {memory: 64Mi}
+      # The root filesystem is read-only. Without --optimized, Keycloak rebuilds
+      # its server into lib/quarkus at every start, so this copies the image's
+      # build there into a volume first.
+      - name: copy-build
+        image: quay.io/keycloak/keycloak:26.0.8@sha256:09a381c715ab0b111835b70f2905955274843a219c6f27efb348e4d9f4086858
+        command: ["sh", "-c", "cp -a /opt/keycloak/lib/quarkus /work/ && mkdir -p /work/tmp"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+        resources:
+          requests: {cpu: 10m, memory: 16Mi}
+          limits: {memory: 64Mi}
+        volumeMounts:
+        - name: work
+          mountPath: /work
       containers:
       - name: keycloak
         image: quay.io/keycloak/keycloak:26.0.8@sha256:09a381c715ab0b111835b70f2905955274843a219c6f27efb348e4d9f4086858
         securityContext:
           allowPrivilegeEscalation: false
-          readOnlyRootFilesystem: false
+          readOnlyRootFilesystem: true
           capabilities:
             drop: [ALL]
         # Without --optimized, Keycloak builds its configuration at start (about a minute).
@@ -133,11 +150,19 @@ spec:
         volumeMounts:
         - name: data
           mountPath: /opt/keycloak/data
+        - name: work
+          mountPath: /opt/keycloak/lib/quarkus
+          subPath: quarkus
+        - name: work
+          mountPath: /tmp
+          subPath: tmp
         - name: realm
           mountPath: /opt/keycloak/data/import/realm-export.json
           subPath: realm-export.json
           readOnly: true
       volumes:
+      - name: work
+        emptyDir: {}
       - name: data
         persistentVolumeClaim:
           claimName: keycloak-data

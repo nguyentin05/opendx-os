@@ -21,12 +21,40 @@ spec:
         # The image starts as root to prepare its directories, then drops to clamav.
         seccompProfile:
           type: RuntimeDefault
+      # The root filesystem is read-only. The image's start script writes the
+      # CLAMD_CONF_* settings into /etc/clamav, so this copies that directory
+      # and the log directory into a volume first, next to its run directory
+      # and the temporary directory clamd scans in.
+      initContainers:
+      - name: copy-conf
+        image: clamav/clamav:1.4.7@sha256:ac15046e610610347c459afabea6683a52cd041c7a10adf5f050ebb05525d62d
+        command:
+        - sh
+        - -c
+        - >-
+          rm -rf /work/conf && mkdir -p /work/conf /work/log /work/run /work/tmp &&
+          chmod 1777 /work/tmp &&
+          cp -a /etc/clamav/. /work/conf/ && cp -a /var/log/clamav/. /work/log/
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 100
+          runAsGroup: 101
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+        resources:
+          requests: {cpu: 10m, memory: 16Mi}
+          limits: {memory: 64Mi}
+        volumeMounts:
+        - name: work
+          mountPath: /work
       containers:
       - name: clamav
         image: clamav/clamav:1.4.7@sha256:ac15046e610610347c459afabea6683a52cd041c7a10adf5f050ebb05525d62d
         securityContext:
           allowPrivilegeEscalation: false
-          readOnlyRootFilesystem: false
+          readOnlyRootFilesystem: true
           capabilities:
             drop: [ALL]
             add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
@@ -56,7 +84,21 @@ spec:
         volumeMounts:
         - name: data
           mountPath: /var/lib/clamav
+        - name: work
+          mountPath: /etc/clamav
+          subPath: conf
+        - name: work
+          mountPath: /var/log/clamav
+          subPath: log
+        - name: work
+          mountPath: /run
+          subPath: run
+        - name: work
+          mountPath: /tmp
+          subPath: tmp
       volumes:
+      - name: work
+        emptyDir: {}
       - name: data
         persistentVolumeClaim:
           claimName: clamav-data
