@@ -454,7 +454,7 @@ section[aria-label="Lịch sử hồ sơ"] li::before {
 
 .workspace-agent-drawer {
   box-sizing: border-box;
-  width: var(--agent-width, 24rem);
+  width: var(--agent-width, 26.25rem);
   max-width: none;
   height: 100dvh;
   max-height: 100dvh;
@@ -474,17 +474,17 @@ section[aria-label="Lịch sử hồ sơ"] li::before {
   overflow: hidden;
 }
 
-.agent-width {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  color: var(--workspace-muted);
-  font-size: 0.8rem;
+.agent-resize {
+  position: absolute;
+  z-index: 2;
+  inset: 0 auto 0 -4px;
+  width: 8px;
+  cursor: ew-resize;
+  touch-action: none;
 }
 
-.agent-width input {
-  width: 4rem;
-  accent-color: var(--workspace-accent);
+.agent-resize:is(:hover, :focus-visible, [data-dragging]) {
+  background: var(--workspace-accent);
 }
 
 .workspace-agent-drawer::backdrop {
@@ -781,6 +781,10 @@ body:has(.workspace-agent-drawer[open][aria-modal="true"]) {
     position: sticky;
     inset: 0 auto auto;
     align-self: start;
+  }
+
+  .workspace-agent-drawer[open]:not(.agent-fullscreen) {
+    overflow: visible;
   }
 
   .workspace-agent-drawer.agent-fullscreen {

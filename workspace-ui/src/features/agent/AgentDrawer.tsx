@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 DX-OS Open-Core Contributors
 
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { AgentLayout, AgentWindowControls, Pending } from './AgentChat';
 import { AgentIconButton } from './AgentIcons';
 
@@ -32,11 +32,15 @@ function DrawerFallback({ onClose, failed }: { onClose?: () => void; failed?: bo
 export const agentDrawerID = 'workspace-agent-drawer';
 const overlayQuery = '(width < 64rem)';
 const minWidth = 24;
-const expandedWidth = 36;
+const defaultWidth = 26.25;
+const expandedWidth = 37.5;
+
+function rootPixels() {
+  return Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+}
 
 function maxWidth() {
-  const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-  return Math.max(minWidth, Math.floor(window.innerWidth / rem - 35));
+  return Math.max(minWidth, window.innerWidth / rootPixels() - 35);
 }
 
 function closeDialog(dialog: HTMLDialogElement) {
@@ -64,7 +68,7 @@ function AgentDrawerContents({ token, open, suspended, onClose, pendingTurns }: 
   const [mobile, setMobile] = useState(() => window.matchMedia?.(overlayQuery).matches ?? false);
   const [widthLimit, setWidthLimit] = useState(maxWidth);
   const [layout, setLayout] = useState<AgentLayout>('drawer');
-  const [widths, setWidths] = useState({ drawer: minWidth, expanded: expandedWidth });
+  const [widths, setWidths] = useState({ drawer: defaultWidth, expanded: expandedWidth });
   const beforeFullscreen = useRef<'drawer' | 'expanded'>('drawer');
   const drawer = useRef<HTMLDialogElement>(null);
   const wasOpen = useRef(false);
@@ -72,6 +76,25 @@ function AgentDrawerContents({ token, open, suspended, onClose, pendingTurns }: 
   const desktopLayout = layout === 'fullscreen' ? beforeFullscreen.current : layout;
   const width = Math.min(widths[desktopLayout], widthLimit);
   const modal = mobile || layout === 'fullscreen';
+  const resizable = visible && !modal;
+  const drag = useRef<{ edge: HTMLDivElement; id: number; x: number; width: number } | null>(null);
+
+  const stopResize = useCallback((id?: number, lostCapture = false) => {
+    const active = drag.current;
+    if (!active || (id !== undefined && id !== active.id)) return;
+    drag.current = null;
+    delete active.edge.dataset.dragging;
+    if (!lostCapture && active.edge.hasPointerCapture(active.id)) active.edge.releasePointerCapture(active.id);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (resizable) return () => stopResize();
+  }, [desktopLayout, resizable, stopResize]);
+
+  function resize(next: number) {
+    const clamped = Math.max(minWidth, Math.min(widthLimit, next));
+    setWidths(current => ({ ...current, [desktopLayout]: clamped }));
+  }
 
   if (visible && !opened) setOpened(true);
 
@@ -158,16 +181,33 @@ function AgentDrawerContents({ token, open, suspended, onClose, pendingTurns }: 
         dismiss();
       }}
     >
-      {!mobile && layout !== 'fullscreen' && (
-        <label className="agent-width">
-          <span>Độ rộng trợ lý</span>
-          <input type="range" min={minWidth} max={widthLimit} value={width}
-            aria-valuetext={`${width} rem`}
-            onChange={event => {
-              const next = event.currentTarget.valueAsNumber;
-              setWidths(current => ({ ...current, [desktopLayout]: next }));
-            }} />
-        </label>
+      {resizable && (
+        <div className="agent-resize" role="separator" aria-label="Độ rộng trợ lý"
+          aria-orientation="vertical" aria-valuemin={minWidth} aria-valuemax={widthLimit}
+          aria-valuenow={width} aria-valuetext={`${Math.round(width * rootPixels())} px`} tabIndex={0}
+          onKeyDown={event => {
+            const sizes: Record<string, number> = {
+              Home: minWidth, End: widthLimit, ArrowLeft: width + 1, ArrowRight: width - 1,
+            };
+            const next = sizes[event.key];
+            if (typeof next !== 'number') return;
+            event.preventDefault();
+            resize(next);
+          }}
+          onPointerDown={event => {
+            if (!event.isPrimary || event.button !== 0 || drag.current) return;
+            const edge = event.currentTarget;
+            edge.setPointerCapture(event.pointerId);
+            edge.dataset.dragging = '';
+            drag.current = { edge, id: event.pointerId, x: event.clientX, width };
+          }}
+          onPointerMove={event => {
+            const active = drag.current;
+            if (active?.id === event.pointerId) resize(active.width + (active.x - event.clientX) / rootPixels());
+          }}
+          onPointerUp={event => stopResize(event.pointerId)}
+          onPointerCancel={event => stopResize(event.pointerId)}
+          onLostPointerCapture={event => stopResize(event.pointerId, true)} />
       )}
       {opened && (
         <Suspense fallback={<DrawerFallback onClose={close} />}>
