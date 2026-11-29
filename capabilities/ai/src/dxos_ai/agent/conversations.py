@@ -11,6 +11,7 @@ from pydantic import Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from dxos_ai.agent.compaction import SummaryUpdate
 from dxos_ai.agent.context import load_capabilities
 from dxos_ai.agent.graph import Turn, run_agent
 from dxos_ai.agent.memory import Context, build_context, pack_sources, unpack_sources, usable
@@ -141,6 +142,55 @@ def store_turn(
         "sources": pack_sources(result.sources),
     })
     return payload
+
+
+def save_summary(
+    session: Session, actor: Actor, conversation_id: UUID, active_user_seq: int,
+    update: SummaryUpdate,
+) -> bool:
+    """Compare and update rolling memory inside the caller's short transaction."""
+    if not 0 <= update.expected_seq < update.through_seq < active_user_seq:
+        return False
+    if not update.summary.strip():
+        return False
+    args = {
+        "id": conversation_id, "actor": actor.user_id, "role": actor.role,
+        "active": active_user_seq, "expected": update.expected_seq, "through": update.through_seq,
+        "summary": update.summary, "sources": pack_sources(update.sources),
+    }
+    locked = session.scalar(text("""
+        SELECT id FROM cap_ai.conversations WHERE id=:id AND owner_id=:actor
+          AND deleted_at IS NULL AND summarized_through_seq=:expected FOR UPDATE
+    """), args)
+    if locked is None or not holds_role(session, actor, lock=True):
+        return False
+    return session.scalar(text("""
+        UPDATE cap_ai.conversations SET summary=:summary,summary_sources=CAST(:sources AS jsonb),
+            summarized_through_seq=:through
+        WHERE id=:id AND owner_id=:actor AND deleted_at IS NULL AND summarized_through_seq=:expected
+          AND EXISTS (
+              SELECT FROM cap_ai.messages WHERE conversation_id=:id AND seq=:active
+                AND role='user' AND status='RUNNING' AND lease_until>clock_timestamp()
+          )
+          AND EXISTS (
+              SELECT FROM cap_ai.messages a
+              JOIN cap_ai.messages u ON u.conversation_id=a.conversation_id AND u.seq=a.seq-1
+              WHERE a.conversation_id=:id AND a.seq=:through
+                AND a.role='assistant' AND a.status='ANSWERED'
+                AND a.response->>'mode' IN ('GENERAL','GROUNDED')
+                AND u.role='user' AND u.status='RECEIVED'
+          )
+          AND NOT EXISTS (
+              SELECT FROM jsonb_to_recordset(CAST(:sources AS jsonb))
+                AS ref(document_id uuid,version_id uuid)
+              WHERE NOT EXISTS (
+                  SELECT FROM cap_ai.documents d WHERE d.id=ref.document_id
+                    AND d.active_version=ref.version_id AND cap_ai.embedding_ready(d.active_version)
+                    AND cap_ai.can_search_source(:actor,:role,d.id,d.active_version)
+              )
+          )
+        RETURNING true
+    """), args) is True
 
 
 def reply(

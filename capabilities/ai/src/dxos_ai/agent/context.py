@@ -33,6 +33,7 @@ class Budget:
     input_chars: int
     model_revision: UUID
     model_name: str
+    output_tokens: int = field(default=1024, kw_only=True)
     _encoding: str | None = field(default=None, kw_only=True, repr=False)
 
 
@@ -110,7 +111,10 @@ def budget_for(model: ModelBinding, working_context_limit: int) -> Budget:
             else:
                 if name in _BUNDLED_ENCODINGS:
                     encoding = name
-    return Budget(max(0, limit), model.input_chars, model.revision, model.name, _encoding=encoding)
+    return Budget(
+        max(0, limit), model.input_chars, model.revision, model.name,
+        output_tokens=model.output_tokens, _encoding=encoding,
+    )
 
 
 @cache
@@ -125,6 +129,16 @@ def _count_tokens(serialized: str, encoding: str) -> int:
     return _bundled_tokenizer(encoding).count(serialized)
 
 
+def estimate_tokens(value: str, budget: Budget) -> int:
+    tokens = 0
+    if budget._encoding is not None:
+        try:
+            tokens = _count_tokens(value, budget._encoding)
+        except Exception:
+            pass
+    return tokens if tokens > 0 else len(value.encode("utf-8", errors="backslashreplace"))
+
+
 def measure_payload(
     messages: list[dict], tools: list[dict] | None, budget: Budget,
 ) -> tuple[int, int]:
@@ -132,16 +146,8 @@ def measure_payload(
     if tools:
         payload["tools"] = tools
     serialized = json.dumps(payload, ensure_ascii=False)
-    tokens = 0
-    if budget._encoding is not None:
-        try:
-            tokens = _count_tokens(serialized, budget._encoding)
-        except Exception:
-            pass
-    if tokens <= 0:
-        tokens = len(serialized.encode("utf-8", errors="backslashreplace"))
     # Reserve for provider chat and schema framing on top of the serialized estimate.
-    return tokens + 128 + 16 * len(messages), len(serialized)
+    return estimate_tokens(serialized, budget) + 128 + 16 * len(messages), len(serialized)
 
 
 def fits(messages: list[dict], tools: list[dict] | None, budget: Budget) -> bool:
