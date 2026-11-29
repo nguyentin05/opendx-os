@@ -18,6 +18,11 @@ is published; see [Releasing](docs/contribute/releasing.md).
   `WORKSPACE_UI_PORT`, so changing a port in `.env` is enough. A `.env` written
   from an older `.env.example` still pins the first two to `8085`; see
   [other ports](docs/get-started/prerequisites.md#other-ports).
+- Compose: the built PostgreSQL and AI images are tagged
+  `<project>-postgres:dev` and `<project>-ai:dev` instead of `dxos-postgres:dev`
+  and `dxos-ai:dev`, so building another Compose project no longer retags them.
+  The next `docker compose up --build` builds the new tag; the old one can be
+  removed.
 - AI: providers are registered in Workspace AI Management. The
   `AI_HOSTED_MODEL_ENDPOINTS` and `AI_LOCAL_MODEL_ENDPOINTS` deployment
   allowlists are removed with no replacement, and values left in an older

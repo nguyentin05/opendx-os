@@ -24,8 +24,9 @@ services:
   postgres:
     # Built from platform/postgres/image: PostgreSQL 17 Alpine, the base the
     # default stack and Kubernetes run, with pgvector and PGMQ. The AI overlay
-    # adds no image of its own; POSTGRES_IMAGE still overrides this.
-    image: ${POSTGRES_IMAGE:-dxos-postgres:dev}
+    # adds no image of its own; POSTGRES_IMAGE still overrides this. The tag
+    # carries the project name, so building another project leaves this one's.
+    image: ${POSTGRES_IMAGE:-${COMPOSE_PROJECT_NAME:-opendx-os}-postgres:dev}
     build:
       context: ./platform/postgres/image
       additional_contexts:

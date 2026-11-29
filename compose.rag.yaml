@@ -2,8 +2,9 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 # Fresh installation: docker compose -f compose.yaml -f compose.rag.yaml up --build
 # AI migrations run in ai-migrate after PostgreSQL initialization.
+# One image for every AI service, tagged per Compose project.
 x-ai-image: &ai-image
-  image: dxos-ai:dev
+  image: ${COMPOSE_PROJECT_NAME:-opendx-os}-ai:dev
 
 x-subjects: &subjects
   RAG_WORKER_SERVICE_SUBJECT: ${RAG_WORKER_SERVICE_SUBJECT:?set the worker OIDC subject}
