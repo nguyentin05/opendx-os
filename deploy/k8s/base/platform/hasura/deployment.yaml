@@ -44,6 +44,9 @@ spec:
           value: http://authz:8090/hasura
         - name: HASURA_GRAPHQL_AUTH_HOOK_MODE
           value: GET
+        # The gateway answers CORS for the Workspace UI origin; Hasura sends none.
+        - name: HASURA_GRAPHQL_DISABLE_CORS
+          value: "true"
         ports:
         - containerPort: 8080
           name: http

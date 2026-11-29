@@ -137,7 +137,8 @@ too. Use it only on a deployment that holds no real data.
   ```
 
 - Public surface: `http://` redirects to `https://`; the auth host answers 404 on
-  `/admin` and `/realms/master`; only ports 80 and 443 answer.
+  `/admin`, `/realms/master` and `/`; the app host sends
+  `Strict-Transport-Security`; only ports 80 and 443 answer.
 
 ## Back up
 
