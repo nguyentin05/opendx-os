@@ -8,6 +8,7 @@ import math
 import os
 import socket
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from hashlib import sha256
 from ipaddress import ip_address
@@ -21,6 +22,7 @@ from openai import OpenAI
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from dxos_ai.config import settings
 from dxos_ai.database import engine
 from dxos_ai.models.registry import (
     ModelBinding,
@@ -66,7 +68,15 @@ class ProviderResult:
     output_tokens: int | None = None
 
 
-MODEL_TIMEOUT = 18.0
+# Set by the caller of invoke() for worker-side calls, which get the longer limit.
+background_call: ContextVar[bool] = ContextVar("background_call", default=False)
+
+
+def model_timeout() -> float:
+    cfg = settings()
+    if background_call.get():
+        return cfg.ai_model_background_timeout_seconds
+    return cfg.ai_model_timeout_seconds
 
 
 def resolve_destination(model: ModelBinding) -> str:
@@ -122,12 +132,13 @@ def invoke(
         if model.api_key_ciphertext is not None else "dxos-local"
     )
     check_request = destination_guard(model, selected_ip, before_send)
+    timeout = model_timeout()
 
     options = {
         "model": f"{model.protocol}/{model.name}",
         "api_base": model.endpoint,
         "api_key": secret,
-        "timeout": MODEL_TIMEOUT,
+        "timeout": timeout,
         "num_retries": 0,
         "fallbacks": [],
         "caching": False,
@@ -151,7 +162,7 @@ def invoke(
     ) as http:
         client = OpenAI(
             api_key=secret, base_url=model.endpoint, http_client=http,
-            timeout=MODEL_TIMEOUT, max_retries=0,
+            timeout=timeout, max_retries=0,
         )
         if model.purpose == ModelPurpose.EMBEDDING:
             response = litellm.embedding(**options, **payload, client=client)
@@ -234,7 +245,11 @@ class ModelGateway:
                         raise ModelError("MODEL_PROCESSING_DENIED")
                     sent = True
 
-                result = invoke(model, payload, before_send)
+                limit = background_call.set(context.ingestion_job_id is not None)
+                try:
+                    result = invoke(model, payload, before_send)
+                finally:
+                    background_call.reset(limit)
                 if not sent:
                     raise ModelError("MODEL_UNAVAILABLE")
         except Exception as exc:
@@ -307,7 +322,12 @@ def probe_model(
 
     try:
         model_lock(session)
-        result = invoke(model, payload, before_send)
+        # Probe with the limit of the work the slot does: EMBEDDING and VLM index in the worker.
+        limit = background_call.set(purpose in (ModelPurpose.EMBEDDING, ModelPurpose.VLM))
+        try:
+            result = invoke(model, payload, before_send)
+        finally:
+            background_call.reset(limit)
         if not sent:
             raise ModelError("MODEL_UNAVAILABLE")
     except Exception as exc:

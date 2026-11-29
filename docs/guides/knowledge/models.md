@@ -5,7 +5,7 @@ diataxis: how-to
 audience: [operator, platform-developer]
 status: active
 owner: platform
-last_reviewed: 2026-11-28
+last_reviewed: 2026-11-29
 ---
 
 # AI installation and model administration
@@ -255,6 +255,35 @@ Personal approval to private knowledge, and Application approval to
 package knowledge. An Application policy can apply globally or to a named
 app. An applicable deny takes precedence. Every class in mixed context
 must be approved before the gateway sends it.
+
+## Slow providers
+
+Each model call has a time limit. A hosted model can be much slower than
+the defaults allow, and a free hosted tier is often the slowest: some
+embedding models take 35 to 45 seconds per call. A call that exceeds its
+limit is recorded as uncertain and is never sent again. The symptoms are:
+
+- the synthetic probe ends `UNCERTAIN`;
+- indexing stops with `MODEL_CALL_UNCERTAIN` and waits for an authorized
+  retry with `accept_uncertain`;
+- the Assistant answers `NO_EVIDENCE` for an indexed document because its
+  query embedding timed out.
+
+Set the limits in the AI environment file and recreate `cap-ai` and
+`cap-ai-worker`. Both services read both settings at start-up and refuse
+to start with a value outside the range.
+
+| Setting | Default | Range | Applies to |
+| --- | --- | --- | --- |
+| `AI_MODEL_TIMEOUT_SECONDS` | 18 | over 0, up to 120 | Interactive calls: Assistant answers, query embedding and reranking during search, and the LLM and RERANKER probes |
+| `AI_MODEL_BACKGROUND_TIMEOUT_SECONDS` | 120 | over 0, up to 180 | Worker calls: embedding and picture captions during indexing, and the EMBEDDING and VLM probes |
+
+The query embedding of an Assistant turn or a search is interactive, so
+`AI_MODEL_TIMEOUT_SECONDS` must also cover the embedding model's latency;
+for a model that answers in 45 seconds, use 60. The upper bounds follow
+the other time budgets: an Assistant turn must finish within 200 seconds
+across all its calls, and a worker task stops after 240 seconds. Raising a
+limit does not add retries.
 
 ## Credentials and model-operation logs
 

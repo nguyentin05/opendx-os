@@ -8,6 +8,9 @@ from uuid import UUID
 from celery import Celery
 from kombu import Queue
 
+from dxos_ai.config import settings
+
+settings()  # Refuse to start on invalid configuration, as the API does.
 broker_url = os.environ["AI_BROKER_URL"]
 broker = urlsplit(broker_url)
 if broker.scheme != "pgmq" or not broker.hostname or not broker.path.strip("/"):
