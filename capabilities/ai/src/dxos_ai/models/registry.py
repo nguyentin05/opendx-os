@@ -11,6 +11,7 @@ from uuid import UUID
 
 from cryptography.fernet import Fernet
 from fastapi import APIRouter, HTTPException, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -220,6 +221,14 @@ def read_processing_settings(session: Session) -> ProcessingSettings:
     return ProcessingSettings.model_validate(row)
 
 
+def processing_configuration_error(
+    error: ProcessingConfigurationError,
+) -> JSONResponse:
+    return JSONResponse(
+        {"error": {"code": "PROCESSING_SETTINGS_MISSING"}}, status_code=503,
+    )
+
+
 def write_access(actor: Actor, session: Session) -> None:
     model_lock(session)
     require_admin(actor, session, lock=True)
@@ -342,7 +351,7 @@ def update_processing_settings(
     write_access(actor, session)
     current = read_processing_settings(session)
     changes = {name: getattr(body, name) for name in body.model_fields_set}
-    updated = ProcessingSettings(**current.model_dump() | changes)
+    updated = ProcessingSettings(**(current.model_dump() | changes))
     session.execute(text("""
         UPDATE cap_ai.processing_settings
         SET allow_hosted_personal=:allow_hosted_personal,

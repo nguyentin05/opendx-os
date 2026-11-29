@@ -54,14 +54,13 @@ function KnowledgeSettings({ registry, locked, onToggle }: {
   onToggle: (field: keyof ProcessingSettings, value: boolean) => void;
 }) {
   const settings = registry.processing_settings;
-  const hosted = purposes
-    .map(purpose => activeBinding(registry, purpose))
-    .filter(binding => binding?.provider.execution === 'HOSTED');
+  const embedding = activeBinding(registry, 'EMBEDDING');
+  const hostedEmbedding = embedding?.provider.execution === 'HOSTED';
   const warnings = [
-    ...(!settings.allow_hosted_personal && hosted.length
+    ...(!settings.allow_hosted_personal && hostedEmbedding
       ? ['Tài liệu cá nhân đang chờ: bật Tri thức cá nhân để gửi tài liệu cá nhân tới mô hình bên ngoài.']
       : []),
-    ...(!settings.allow_hosted_application && hosted.length
+    ...(!settings.allow_hosted_application && hostedEmbedding
       ? ['Tài liệu ứng dụng đang chờ: bật Tri thức ứng dụng để gửi tài liệu ứng dụng tới mô hình bên ngoài.']
       : []),
   ];

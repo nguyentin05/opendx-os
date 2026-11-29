@@ -145,6 +145,21 @@ def test_missing_settings_row_is_a_configuration_error(admin_db):
             registry.read_processing_settings(db)
 
 
+def test_missing_settings_row_is_a_503_not_a_crash(client, admin_db, actors):
+    auth = client.actor_headers(actors["admin"])
+    with admin_db.begin() as db:
+        db.execute(text("DELETE FROM cap_ai.processing_settings"))
+    for method, path in (("GET", "/registry"), ("PATCH", "/processing-settings")):
+        response = client.request(
+            method, f"{PREFIX}{path}", headers=auth,
+            **({"json": {"allow_hosted_personal": True}} if method == "PATCH" else {}),
+        )
+        assert response.status_code == 503, (method, path, response.text)
+        assert response.json() == {"error": {"code": "PROCESSING_SETTINGS_MISSING"}}
+    with admin_db.connect() as db:
+        assert db.scalar(text("SELECT count(*) FROM cap_ai.processing_settings")) == 0
+
+
 def test_upgrade_from_0008_drops_legacy_policies(monkeypatch):
     import os
 

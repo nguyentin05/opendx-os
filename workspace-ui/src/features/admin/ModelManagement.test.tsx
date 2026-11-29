@@ -210,6 +210,24 @@ it('warns concisely when a hosted embedding is active and a knowledge class is d
   expect(within(warnings).getByText(/tài liệu ứng dụng/i)).toBeTruthy();
 });
 
+it('does not warn when the embedding slot is local even with a hosted LLM', async () => {
+  const region = await renderSettings({
+    providers: [hosted, local], models: [hostedLLM, localEmbedding],
+    slots: slots({ LLM: 'rev-llm-hosted', EMBEDDING: 'rev-emb-local' }),
+    ...settings(false, false),
+  });
+  expect(within(region).queryByRole('list')).toBeNull();
+});
+
+it('does not warn when the hosted embedding classes are both enabled', async () => {
+  const region = await renderSettings({
+    providers: [hosted], models: [hostedLLM, hostedEmbedding],
+    slots: slots({ LLM: 'rev-llm-hosted', EMBEDDING: 'rev-emb-hosted' }),
+    ...settings(true, true),
+  });
+  expect(within(region).queryByRole('list')).toBeNull();
+});
+
 it('does not warn about policy waiting for a local embedding', async () => {
   const region = await renderSettings({
     providers: [local], models: [hostedLLM, localEmbedding],

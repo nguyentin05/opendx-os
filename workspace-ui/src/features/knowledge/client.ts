@@ -15,7 +15,7 @@ export function indexingStatus(status: string | undefined, errorCode: string | n
  if (status === 'FAILED') return 'Đánh chỉ mục thất bại';
  if (status === 'READY' || status === 'INDEXED') return 'Sẵn sàng';
  if (errorCode === 'MODEL_UNAVAILABLE') return 'Đang chờ mô hình embedding';
- if (errorCode === 'MODEL_PROCESSING_DENIED') return 'Đang chờ phê duyệt xử lý dữ liệu';
+ if (errorCode === 'MODEL_PROCESSING_DENIED') return 'Đang chờ quản trị viên bật tri thức cho mô hình bên ngoài';
  if (status === 'INDEXING' || status === 'PROCESSING') return 'Đang đánh chỉ mục';
  return 'Đang chờ đánh chỉ mục';
 }

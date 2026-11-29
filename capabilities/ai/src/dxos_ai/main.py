@@ -21,6 +21,10 @@ from dxos_ai.knowledge.documents import router as document_router
 from dxos_ai.knowledge.retrieval import router as retrieval_router
 from dxos_ai.knowledge.sources import router as internal_router
 from dxos_ai.models.gateway import router as model_router
+from dxos_ai.models.registry import (
+    ProcessingConfigurationError,
+    processing_configuration_error,
+)
 
 
 @asynccontextmanager
@@ -47,6 +51,12 @@ def create_app() -> FastAPI:
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, error: RequestValidationError) -> JSONResponse:
         return JSONResponse({"error": {"code": "INVALID_REQUEST"}}, status_code=422)
+
+    @app.exception_handler(ProcessingConfigurationError)
+    async def settings_missing(
+        request: Request, error: ProcessingConfigurationError,
+    ) -> JSONResponse:
+        return processing_configuration_error(error)
 
     @app.get("/healthz")
     def health() -> dict[str, str]:
