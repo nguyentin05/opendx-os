@@ -35,7 +35,13 @@ it('loads on first open and retains the transcript, draft and exact retry across
   view.rerender(<AgentDrawer {...props} open />);
   const drawer = within(screen.getByRole('dialog', { name: 'Trợ lý' }));
   expect(document.activeElement).toBe(drawer.getByRole('button', { name: 'Đóng trợ lý' }));
-  fireEvent.click(await drawer.findByRole('button', { name: 'Policy chat' }, { timeout: 4000 }));
+  const header = within(await drawer.findByRole('group', { name: 'Điều khiển trợ lý' }));
+  const history = header.getByRole('button', { name: 'Lịch sử trò chuyện' });
+  expect(history.getAttribute('aria-expanded')).toBe('false');
+  expect(header.getAllByRole('button')).toHaveLength(6);
+  fireEvent.click(history);
+  fireEvent.click(await drawer.findByRole('button', { name: 'Policy chat' }));
+  expect(history.getAttribute('aria-expanded')).toBe('false');
   await drawer.findByText('Earlier answer');
   const question = drawer.getByRole<HTMLTextAreaElement>('textbox', { name: 'Câu hỏi' });
   fireEvent.change(question, { target: { value: 'Draft question' } });
@@ -89,6 +95,7 @@ it('requires a fresh request to reopen a protected citation preview', async () =
 
   const props = { token: 'token-a', userID: 'user-a', pendingTurns: {}, onClose: vi.fn() };
   const view = render(<AgentDrawer {...props} open />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Lịch sử trò chuyện' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Policy chat' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Open policy' }));
   await screen.findByText('Restricted preview text');
@@ -114,6 +121,7 @@ it('preserves the selected chat, draft and pending request through layout change
   const onClose = vi.fn();
   render(<AgentDrawer token="token" userID="user" open pendingTurns={{}} onClose={onClose} />);
   const dialog = screen.getByRole('dialog', { name: 'Trợ lý' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Lịch sử trò chuyện' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Policy chat' }));
   await screen.findByText('Chưa có tin nhắn nào.');
   const draft = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Câu hỏi' });
@@ -162,6 +170,7 @@ it('shows a mobile modal with working close and hides desktop sizing controls', 
   expect(dialog.getAttribute('aria-modal')).toBe('true');
   expect(screen.queryByRole('slider')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Toàn màn hình' })).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: 'Lịch sử trò chuyện' }));
   await screen.findByText('Chưa có cuộc trò chuyện nào.');
   fireEvent.keyDown(dialog, { key: 'Escape' });
   expect(onClose).toHaveBeenCalledOnce();

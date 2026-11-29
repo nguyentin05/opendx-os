@@ -2,15 +2,32 @@
 // Copyright 2026 DX-OS Open-Core Contributors
 
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import type { AgentLayout, Pending } from './AgentChat';
+import type { AgentLayout, AgentWindowControls, Pending } from './AgentChat';
+import { AgentIconButton } from './AgentIcons';
 
 const AgentChat = lazy(async () => {
   try {
     return { default: (await import('./AgentChat')).AgentChat };
   } catch {
-    return { default: () => <p role="alert">Trợ lý tạm thời không khả dụng.</p> };
+    return { default: ({ windowControls }: { windowControls?: AgentWindowControls }) =>
+      <DrawerFallback onClose={windowControls?.onClose} failed /> };
   }
 });
+
+function DrawerFallback({ onClose, failed }: { onClose?: () => void; failed?: boolean }) {
+  const header = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (document.activeElement === document.body && header.current?.closest("dialog[open]")) {
+      header.current.querySelector('button')?.focus();
+    }
+  }, []);
+  return <div className="agent-chat-header" ref={header}>
+    <p className="agent-heading" role={failed ? "alert" : "status"}>
+      {failed ? "Trợ lý tạm thời không khả dụng." : "Đang mở trợ lý…"}
+    </p>
+    <AgentIconButton className="agent-close" icon="close" label="Đóng trợ lý" onClick={onClose} />
+  </div>;
+}
 
 export const agentDrawerID = 'workspace-agent-drawer';
 const overlayQuery = '(width < 64rem)';
@@ -51,7 +68,6 @@ function AgentDrawerContents({ token, open, suspended, onClose, pendingTurns }: 
   const beforeFullscreen = useRef<'drawer' | 'expanded'>('drawer');
   const drawer = useRef<HTMLDialogElement>(null);
   const wasOpen = useRef(false);
-  const closeButton = useRef<HTMLButtonElement>(null);
   const presentedAsModal = useRef(false);
   const desktopLayout = layout === 'fullscreen' ? beforeFullscreen.current : layout;
   const width = Math.min(widths[desktopLayout], widthLimit);
@@ -93,7 +109,7 @@ function AgentDrawerContents({ token, open, suspended, onClose, pendingTurns }: 
   }, [visible, modal]);
 
   useLayoutEffect(() => {
-    if (visible && !wasOpen.current) closeButton.current?.focus();
+    if (visible && !wasOpen.current) drawer.current?.querySelector<HTMLButtonElement>(".agent-close")?.focus();
     wasOpen.current = open;
   }, [open, visible]);
 
@@ -142,32 +158,30 @@ function AgentDrawerContents({ token, open, suspended, onClose, pendingTurns }: 
         dismiss();
       }}
     >
-      <div className="agent-window-controls" role="group" aria-label="Hiển thị trợ lý">
-        {!mobile && layout !== 'fullscreen' && (
-          <>
-            <label className="agent-width">
-              <span>Độ rộng trợ lý</span>
-              <input type="range" min={minWidth} max={widthLimit} value={width}
-                aria-valuetext={`${width} rem`}
-                onChange={event => {
-                  const next = event.currentTarget.valueAsNumber;
-                  setWidths(current => ({ ...current, [desktopLayout]: next }));
-                }} />
-            </label>
-            <button type="button" onClick={() => setLayout(layout === 'expanded' ? 'drawer' : 'expanded')}>
-              {layout === 'expanded' ? 'Thu gọn trợ lý' : 'Mở rộng trợ lý'}
-            </button>
-          </>
-        )}
-        {!mobile && <button type="button" onClick={toggleFullscreen}>
-          {layout === 'fullscreen' ? 'Thoát toàn màn hình' : 'Toàn màn hình'}
-        </button>}
-        <button type="button" ref={closeButton} onClick={close}>Đóng trợ lý</button>
-      </div>
+      {!mobile && layout !== 'fullscreen' && (
+        <label className="agent-width">
+          <span>Độ rộng trợ lý</span>
+          <input type="range" min={minWidth} max={widthLimit} value={width}
+            aria-valuetext={`${width} rem`}
+            onChange={event => {
+              const next = event.currentTarget.valueAsNumber;
+              setWidths(current => ({ ...current, [desktopLayout]: next }));
+            }} />
+        </label>
+      )}
       {opened && (
-        <Suspense fallback={<p role="status">Đang mở trợ lý…</p>}>
+        <Suspense fallback={<DrawerFallback onClose={close} />}>
           <AgentChat token={token} pendingTurns={pendingTurns} visible={visible}
-            layout={mobile ? 'drawer' : layout} />
+            layout={mobile ? 'drawer' : layout}
+            windowControls={{
+              fullscreen: layout === 'fullscreen',
+              expanded: layout === 'expanded',
+              canExpand: !mobile,
+              canFullscreen: !mobile,
+              onToggleExpand: () => setLayout(layout === 'expanded' ? 'drawer' : 'expanded'),
+              onToggleFullscreen: toggleFullscreen,
+              onClose: close,
+            }} />
         </Suspense>
       )}
     </dialog>

@@ -10,7 +10,6 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { dateTimeFormat } from "../../core/labels";
 import { AgentChat } from "./AgentChat";
 afterEach(() => {
   cleanup();
@@ -45,6 +44,7 @@ it("continues a conversation with cited answers and safely handles denied previe
     }),
   );
   render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
   fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
   fireEvent.change(await screen.findByLabelText("Câu hỏi"), {
     target: { value: "What changed?" },
@@ -115,6 +115,7 @@ it("retries a pending or uncertain turn with the same idempotency key", async ()
     }),
   );
   render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
   fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
   fireEvent.change(await screen.findByLabelText("Câu hỏi"), {
     target: { value: "Câu hỏi" },
@@ -157,6 +158,7 @@ it("rejects an external citation without sending credentials", async () => {
   });
   vi.stubGlobal("fetch", fetcher);
   render(<AgentChat token="secret" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
   fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
   fireEvent.click(await screen.findByRole("button", { name: "External" }));
   await screen.findByText(/Trích dẫn này không khả dụng/);
@@ -178,6 +180,7 @@ it("cancels the active transcript when leaving after selecting a conversation", 
     }),
   );
   const view = render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
   fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
   await waitFor(() => expect(signal).toBeDefined());
   view.unmount();
@@ -197,10 +200,27 @@ it("can create another conversation after deletion", async () => {
     }),
   );
   render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
   fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Xoá cuộc trò chuyện" }),
-  );
+  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+  const overflow = screen.getByRole("button", { name: "Tuỳ chọn cuộc trò chuyện" });
+  expect(screen.queryByRole("button", { name: "Xoá cuộc trò chuyện" })).toBeNull();
+  fireEvent.click(overflow);
+  const remove = () => screen.getByRole("button", { name: "Xoá cuộc trò chuyện" });
+  fireEvent.keyDown(remove(), { key: "Escape" });
+  expect(document.activeElement).toBe(overflow);
+  expect(screen.queryByRole("button", { name: "Xoá cuộc trò chuyện" })).toBeNull();
+  fireEvent.click(overflow);
+  fireEvent.pointerDown(document.body);
+  expect(screen.queryByRole("button", { name: "Xoá cuộc trò chuyện" })).toBeNull();
+  fireEvent.click(overflow);
+  fireEvent.click(remove());
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(screen.getByRole("heading", { name: "Existing" })).toBeTruthy();
+  fireEvent.click(overflow);
+  fireEvent.click(remove());
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "Existing" })).toBeNull());
+  confirm.mockRestore();
   await waitFor(() =>
     expect(
       (
@@ -234,6 +254,7 @@ it("shows the unconfirmed model call without resending automatically", async () 
     }),
   );
   render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
   fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
   fireEvent.change(await screen.findByLabelText("Câu hỏi"), {
     target: { value: "Câu hỏi" },
@@ -268,6 +289,7 @@ it("shows the public uncertainty HTTP code and does not resubmit on 503", async 
     }),
   );
   render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
   fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
   fireEvent.change(await screen.findByLabelText("Câu hỏi"), {
     target: { value: "Câu hỏi" },
@@ -333,6 +355,7 @@ it("merges a sent turn with its canonical transcript when paging", async () => {
     }),
   );
   render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
   fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
   fireEvent.change(await screen.findByLabelText("Câu hỏi"), {
     target: { value: "New question" },
@@ -361,6 +384,7 @@ it("waits for the initial transcript before allowing a send", async () => {
     ),
   );
   render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
   fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
   fireEvent.change(screen.getByLabelText("Câu hỏi"), {
     target: { value: "Câu hỏi" },
@@ -420,6 +444,7 @@ it("rejects redirects on the actual protected preview request", async () => {
     }),
   );
   render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
   fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
   fireEvent.click(await screen.findByRole("button", { name: "Source" }));
   await screen.findByText(/Trích dẫn này không khả dụng/);
@@ -484,6 +509,7 @@ it("preserves two identical sent turns while canonical pages arrive separately",
     }),
   );
   render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
   fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
   await screen.findByText("Old");
   for (let i = 0; i < 2; i++) {
@@ -520,6 +546,7 @@ it("keeps a reopened completed turn singular after an uncertain retry", async ()
     return Response.json({ conversations: [{id: "c1", title: "Existing"}], next_cursor: null });
   }));
   render(<AgentChat token="token" pendingTurns={{c1: {query: "Stored question", key: "accepted-key"}}} />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
   fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
   await screen.findByText("Stored answer");
   fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
@@ -541,6 +568,7 @@ it("shows search outage and partial coverage without implying all sources were s
     return Response.json({ conversations: [{id: "c1", title: "Existing"}], next_cursor: null });
   }));
   render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
   fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
   expect(await screen.findByText("Tìm kiếm tạm thời không khả dụng.")).toBeTruthy();
   expect(screen.getByText("Một số nguồn chưa tìm được. Hãy thử lại.")).toBeTruthy();
@@ -554,8 +582,28 @@ it("renders a stored English default title in Vietnamese with a vi-VN time", asy
     next_cursor: null,
   })));
   render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
   const entry = await screen.findByRole("button", { name: /^Cuộc trò chuyện riêng/ });
-  expect(entry.textContent).toContain(dateTimeFormat.format(new Date(createdAt)));
+  expect(entry.textContent).toBe("Cuộc trò chuyện riêng");
+  expect(await screen.findByRole("heading", { name: new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium" }).format(new Date(createdAt)) })).toBeTruthy();
+});
+
+it("groups local today and yesterday and appends a page of history", async () => {
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => Response.json(
+    String(input).endsWith("?cursor=next")
+      ? { conversations: [{ id: "previous", title: "Earlier chat", created_at: yesterday.toISOString() }], next_cursor: null }
+      : { conversations: [{ id: "current", title: "Current chat", created_at: today.toISOString() }], next_cursor: "next" },
+  )));
+  render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
+  expect(await screen.findByRole("heading", { name: "Hôm nay" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Tải thêm cuộc trò chuyện" }));
+  expect(await screen.findByRole("heading", { name: "Hôm qua" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Earlier chat/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Tải thêm cuộc trò chuyện" })).toBeNull();
 });
 
 it("distinguishes conversations with the same default title by creation time", async () => {
@@ -567,9 +615,10 @@ it("distinguishes conversations with the same default title by creation time", a
     next_cursor: null,
   })));
   render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
   const entries = await screen.findAllByRole("button", { name: /^Cuộc trò chuyện riêng/ });
   expect(entries).toHaveLength(2);
-  expect(entries[0].textContent).not.toBe(entries[1].textContent);
+  expect(entries[0].getAttribute("aria-label")).not.toBe(entries[1].getAttribute("aria-label"));
 });
 
 it("keeps a failed transcript distinct from an empty conversation", async () => {
@@ -582,6 +631,7 @@ it("keeps a failed transcript distinct from an empty conversation", async () => 
         }),
   );
   render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
   fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
   await screen.findByRole("alert");
   expect(screen.queryByText("Chưa có tin nhắn nào.")).toBeNull();
@@ -603,6 +653,7 @@ it("renders historic lowercase roles safely and copies the raw assistant answer"
       : Response.json({ conversations: [{ id: "c1", title: "Existing" }], next_cursor: null }),
   ));
   render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
   fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
   await screen.findByRole("heading", { name: "Stored answer" });
   expect(screen.getByText("Bạn")).toBeTruthy();
@@ -627,6 +678,7 @@ it("toggles history without dropping draft and submits with Enter after composin
   });
   vi.stubGlobal("fetch", fetcher);
   render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
   fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
   await screen.findByText("Chưa có tin nhắn nào.");
   const question = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Câu hỏi" });
@@ -660,6 +712,7 @@ it("preserves an older reading position when paging and follows an explicit send
       : Response.json({ conversations: [{ id: "c1", title: "Existing" }], next_cursor: null });
   }));
   render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
   fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
   await screen.findByText("Earlier");
   const transcript = screen.getByRole("region", { name: "Nội dung trao đổi" });
@@ -684,6 +737,7 @@ const defaultTitle = "Cuộc trò chuyện riêng";
 async function openDefaultThread(fetcher: typeof fetch) {
   vi.stubGlobal("fetch", fetcher);
   const view = render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
   fireEvent.click(await screen.findByRole("button", { name: defaultTitle }));
   await screen.findByText("Chưa có tin nhắn nào.");
   return view;
@@ -833,7 +887,10 @@ it("discards a switched thread's title response and stops on denial or deletion"
   expect(polls).toBe(2);
   await act(async () => vi.advanceTimersByTimeAsync(2000));
   expect(polls).toBe(2);
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  fireEvent.click(screen.getByRole("button", { name: "Tuỳ chọn cuộc trò chuyện" }));
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Xoá cuộc trò chuyện" })));
+  confirm.mockRestore();
   await act(async () => vi.advanceTimersByTimeAsync(150000));
   expect(polls).toBe(2);
   expect(screen.queryByRole("button", { name: defaultTitle })).toBeNull();

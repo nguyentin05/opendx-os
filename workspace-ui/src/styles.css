@@ -461,7 +461,7 @@ section[aria-label="Lịch sử hồ sơ"] li::before {
   margin: 0;
   overflow: auto;
   overflow-wrap: anywhere;
-  padding: 1rem 1.25rem;
+  padding: 0;
   border: 0;
   border-inline-start: 1px solid var(--workspace-line);
   background: var(--workspace-surface);
@@ -472,14 +472,6 @@ section[aria-label="Lịch sử hồ sơ"] li::before {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-}
-
-.agent-window-controls {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: end;
-  gap: 0.4rem;
-  margin-block-end: 0.4rem;
 }
 
 .agent-width {
@@ -512,16 +504,116 @@ body:has(.workspace-agent-drawer[open][aria-modal="true"]) {
   min-inline-size: 0;
 }
 
-.agent-chat-header,
-.agent-thread-actions,
-.agent-composer {
-  padding-block: 0.5rem;
+.agent-chat-header {
+  box-sizing: border-box;
+  display: flex;
+  flex: 0 0 4rem;
+  align-items: center;
+  gap: 0.5rem;
+  padding-inline: 0.75rem;
   border-block-end: 1px solid var(--workspace-line);
 }
 
-.agent-chat-header h1 {
-  margin: 0 0 0.4rem;
-  font-size: 1.15rem;
+.agent-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.625rem;
+  background: var(--workspace-selected);
+  color: var(--workspace-accent);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.agent-heading {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.agent-name,
+.agent-heading h1,
+.agent-conversations span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-name {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.agent-heading h1 {
+  margin: 0.125rem 0 0;
+  color: var(--workspace-muted);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.agent-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.workspace-shell .agent-icon-button {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 2.125rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+}
+
+.agent-icon-button svg,
+.agent-conversations svg {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.workspace-shell .agent-icon-button:is([aria-expanded="true"], :hover:not(:disabled)) {
+  background: var(--workspace-selected);
+  color: var(--workspace-accent);
+}
+
+.agent-overflow {
+  position: relative;
+}
+
+.agent-popover {
+  position: absolute;
+  z-index: 1;
+  inset: 100% 0 auto auto;
+  width: max-content;
+  padding: 0.25rem;
+  border: 1px solid var(--workspace-line);
+  border-radius: 0.625rem;
+  background: var(--workspace-surface);
+  box-shadow: 0 0.25rem 1rem rgb(23 38 58 / 15%);
+}
+
+.workspace-shell .agent-popover button {
+  border: 0;
+}
+
+.agent-welcome {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  height: 100%;
+  padding: 1rem;
+  text-align: center;
+}
+
+.agent-welcome h2 {
+  font-size: 1.125rem;
 }
 
 .agent-actions {
@@ -551,7 +643,7 @@ body:has(.workspace-agent-drawer[open][aria-modal="true"]) {
   min-inline-size: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 0.3rem;
+  padding: 0.75rem;
 }
 
 .agent-history h2 {
@@ -561,9 +653,10 @@ body:has(.workspace-agent-drawer[open][aria-modal="true"]) {
 }
 
 .agent-chat-fullscreen .agent-history {
-  flex: 0 0 clamp(9rem, 24%, 18rem);
+  box-sizing: border-box;
+  flex: 0 0 16.25rem;
   border-inline-end: 1px solid var(--workspace-line);
-  margin-inline-end: 0.75rem;
+  background: var(--workspace-surface-soft, var(--workspace-surface));
 }
 
 .agent-conversations,
@@ -579,18 +672,19 @@ body:has(.workspace-agent-drawer[open][aria-modal="true"]) {
 }
 
 .agent-conversations button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
   width: 100%;
+  min-height: 2.625rem;
+  border-color: transparent;
+  background: transparent;
   text-align: start;
-  overflow-wrap: anywhere;
 }
 
 .agent-conversations button[aria-current] {
   background: var(--workspace-selected);
-}
-
-.agent-conversations time {
-  color: var(--workspace-muted);
-  font-size: 0.8rem;
+  color: var(--workspace-accent);
 }
 
 .agent-messages > li {
@@ -706,6 +800,24 @@ body:has(.workspace-agent-drawer[open][aria-modal="true"]) {
     height: 100dvh;
     overscroll-behavior: contain;
     box-shadow: 0 0 1.5rem rgb(23 38 58 / 18%);
+  }
+}
+
+@media (width < 64rem) {
+  .workspace-shell .agent-toolbar .agent-icon-button,
+  .workspace-shell .agent-chat-header > .agent-icon-button {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}
+
+@media (width <= 360px) {
+  .agent-chat-header {
+    padding-inline: 0.5rem;
+  }
+
+  .agent-chat-header .agent-mark {
+    display: none;
   }
 }
 

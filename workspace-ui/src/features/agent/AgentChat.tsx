@@ -11,10 +11,20 @@ import {
   Message,
   Result,
 } from "./client";
+import { AgentIcon, AgentIconButton } from "./AgentIcons";
 import { CopyButton, MarkdownRenderer } from "./MarkdownRenderer";
 
 export type AgentLayout = "drawer" | "expanded" | "fullscreen";
 export type Pending = { query: string; key: string };
+export type AgentWindowControls = {
+  fullscreen: boolean;
+  canExpand: boolean;
+  canFullscreen: boolean;
+  expanded: boolean;
+  onToggleExpand: () => void;
+  onToggleFullscreen: () => void;
+  onClose: () => void;
+};
 
 function mergeMessages(messages: Message[], incoming: Message[]): Message[] {
   const sequences = new Set(incoming.map((message) => message.seq));
@@ -60,10 +70,16 @@ function conversationTitle(title: string) {
 const historyDate = new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium" });
 
 function groupHistory(conversations: Conversation[]) {
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
   const groups = new Map<string, Conversation[]>();
   for (const conversation of conversations) {
     const date = conversation.created_at ? new Date(conversation.created_at) : null;
-    const label = date && Number.isFinite(date.getTime()) ? historyDate.format(date) : "";
+    const day = date?.toDateString();
+    const label = day === today.toDateString() ? "Hôm nay"
+      : day === yesterday.toDateString() ? "Hôm qua"
+      : date && Number.isFinite(date.getTime()) ? historyDate.format(date) : "";
     const entries = groups.get(label) ?? [];
     entries.push(conversation);
     groups.set(label, entries);
@@ -76,11 +92,13 @@ export function AgentChat({
   pendingTurns,
   visible = true,
   layout = "drawer",
+  windowControls,
 }: {
   token: string;
   pendingTurns?: Record<string, Pending>;
   visible?: boolean;
   layout?: AgentLayout;
+  windowControls?: AgentWindowControls;
 }) {
   const client = useMemo(() => new AgentClient(token), [token]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -94,7 +112,16 @@ export function AgentChat({
   const [listLoading, setListLoading] = useState(false);
   const [transcriptLoading, setTranscriptLoading] = useState(false);
   const [waiting, setWaiting] = useState(false);
-  const [showHistory, setShowHistory] = useState(true);
+  const [narrowHistory, setNarrowHistory] = useState(false);
+  const [wideHistory, setWideHistory] = useState(true);
+  const fullscreen = layout === "fullscreen";
+  const showHistory = fullscreen ? wideHistory : narrowHistory;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const header = useRef<HTMLElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const removeAction = useRef<HTMLButtonElement>(null);
+  const menuID = useId();
+  const menuButton = () => menu.current?.querySelector("button");
   const [showLatest, setShowLatest] = useState(false);
   const transcript = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -102,7 +129,7 @@ export function AgentChat({
   const followLatest = useRef(true);
   const historyID = useId();
   const questionID = useId();
-  const showChat = !showHistory || layout === "fullscreen";
+  const showChat = !showHistory || fullscreen;
   const [listReady, setListReady] = useState(false);
   const [transcriptReady, setTranscriptReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -125,6 +152,30 @@ export function AgentChat({
       conversation.id === id && conversation.title !== title ? { ...conversation, title } : conversation
     ));
   }, []);
+
+  const fullscreenMode = windowControls?.fullscreen ?? fullscreen;
+  useLayoutEffect(() => {
+    if (!fullscreenMode) setWideHistory(true);
+  }, [fullscreenMode]);
+
+  useLayoutEffect(() => {
+    if (visible && document.activeElement === document.body) {
+      header.current?.querySelector<HTMLButtonElement>(".agent-close")?.focus();
+    }
+  }, [visible]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    removeAction.current?.focus();
+    function outside(event: PointerEvent) {
+      if (!menu.current?.contains(event.target as Node)) {
+        menuButton()?.focus();
+        setMenuOpen(false);
+      }
+    }
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [menuOpen]);
 
   useLayoutEffect(() => {
     latestSeq.current = messages.reduce((latest, message) => Math.max(latest, message.seq), 0);
@@ -191,6 +242,7 @@ export function AgentChat({
   useEffect(() => {
     if (visible) return;
     // Reopening a protected preview requires a fresh authorization check.
+    setMenuOpen(false);
     previewRequest.current++;
     setPreview(null);
     setPreviewError("");
@@ -229,7 +281,8 @@ export function AgentChat({
     const controller = new AbortController();
     scope.current = controller;
     setSelected(id);
-    if (layout !== "fullscreen") setShowHistory(false);
+    if (!fullscreen) setNarrowHistory(false);
+    setMenuOpen(false);
     followLatest.current = true;
     setShowLatest(false);
     setWaiting(false);
@@ -390,28 +443,55 @@ export function AgentChat({
         setSelected("");
         setMessages([]);
         setPreview(null);
-        setShowHistory(true);
+        setNarrowHistory(false);
       }
     });
   }
 
   return (
     <section className="agent-chat">
-      <header className="agent-chat-header">
-        <h1>{activeConversation ? conversationTitle(activeConversation.title) : "Trợ lý"}</h1>
-        <div className="agent-actions">
-          <button type="button" aria-controls={historyID} aria-expanded={showHistory}
-            onClick={() => setShowHistory((open) => !open)}>
-            Lịch sử trò chuyện
-          </button>
-          <button type="button" disabled={busy || listLoading} onClick={createConversation}>
-            Cuộc trò chuyện mới
-          </button>
+      <header className="agent-chat-header" ref={header}>
+        <span className="agent-mark" aria-hidden="true">AI</span>
+        <div className="agent-heading">
+          <span className="agent-name">Trợ lý AI</span>
+          {activeConversation && <h1 title={conversationTitle(activeConversation.title)}>{conversationTitle(activeConversation.title)}</h1>}
+        </div>
+        <div className="agent-toolbar" role="group" aria-label="Điều khiển trợ lý">
+          <AgentIconButton icon="history" label="Lịch sử trò chuyện" aria-controls={historyID} aria-expanded={showHistory}
+            onClick={() => fullscreen ? setWideHistory(!showHistory) : setNarrowHistory(!showHistory)} />
+          <AgentIconButton icon="new" label="Cuộc trò chuyện mới" disabled={busy || listLoading} onClick={createConversation} />
+          {windowControls?.canExpand && !windowControls.fullscreen &&
+            <AgentIconButton icon={windowControls.expanded ? "restore" : "expand"}
+              label={windowControls.expanded ? "Thu gọn trợ lý" : "Mở rộng trợ lý"} onClick={windowControls.onToggleExpand} />}
+          {windowControls?.canFullscreen &&
+            <AgentIconButton icon={windowControls.fullscreen ? "exit" : "fullscreen"}
+              label={windowControls.fullscreen ? "Thoát toàn màn hình" : "Toàn màn hình"} onClick={windowControls.onToggleFullscreen} />}
+          <div className="agent-overflow" ref={menu} onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false);
+          }} onKeyDown={(event) => {
+            if (event.key === "Escape" && menuOpen && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              setMenuOpen(false);
+              menuButton()?.focus();
+            }
+          }}>
+            <AgentIconButton icon="more" label="Tuỳ chọn cuộc trò chuyện" aria-expanded={menuOpen}
+              aria-controls={menuID} disabled={!selected || busy} onClick={() => setMenuOpen(!menuOpen)} />
+            <div className="agent-popover" id={menuID} hidden={!menuOpen}>
+              <button type="button" ref={removeAction} onClick={() => {
+                setMenuOpen(false);
+                menuButton()?.focus();
+                if (window.confirm("Xoá cuộc trò chuyện này?")) deleteConversation();
+              }}>Xoá cuộc trò chuyện</button>
+            </div>
+          </div>
+          {windowControls && <AgentIconButton className="agent-close" icon="close" label="Đóng trợ lý" onClick={windowControls.onClose} />}
         </div>
       </header>
       {error && <p className="agent-error" role="alert">{error}</p>}
       <div className={`agent-chat-body agent-chat-${layout}`}>
         <aside className="agent-history" id={historyID} aria-label="Lịch sử trò chuyện" hidden={!showHistory}>
+          <button type="button" disabled={busy || listLoading} onClick={createConversation}>Bắt đầu cuộc trò chuyện</button>
           {listLoading && <p role="status">Đang tải cuộc trò chuyện…</p>}
           {!listLoading && listReady && !conversations.length && <p>Chưa có cuộc trò chuyện nào.</p>}
           {[...groupHistory(conversations)].map(([date, entries]) => (
@@ -421,13 +501,13 @@ export function AgentChat({
                 {entries.map((conversation) => (
                   <li key={conversation.id}>
                     <button type="button" aria-current={selected === conversation.id ? "page" : undefined}
+                      title={conversationTitle(conversation.title)}
+                      aria-label={conversation.created_at && Number.isFinite(Date.parse(conversation.created_at))
+                        ? `${conversationTitle(conversation.title)} · ${dateTimeFormat.format(new Date(conversation.created_at))}`
+                        : conversationTitle(conversation.title)}
                       onClick={() => choose(conversation.id)}>
-                      {conversationTitle(conversation.title)}
-                      {conversation.created_at && (
-                        <time dateTime={conversation.created_at}>
-                          {" · "}{dateTimeFormat.format(new Date(conversation.created_at))}
-                        </time>
-                      )}
+                      <AgentIcon name="chat" />
+                      <span>{conversationTitle(conversation.title)}</span>
                     </button>
                   </li>
                 ))}
@@ -447,11 +527,12 @@ export function AgentChat({
           )}
         </aside>
         <div className="agent-thread" hidden={!showChat}>
-          {!selected ? <p>Chọn cuộc trò chuyện hoặc bắt đầu câu hỏi mới.</p> : (
+          {!selected ? <div className="agent-welcome">
+            <span className="agent-mark" aria-hidden="true">AI</span>
+            <h2>Trợ lý có thể giúp gì cho bạn?</h2>
+            <button type="button" disabled={busy || listLoading} onClick={createConversation}>Bắt đầu cuộc trò chuyện</button>
+          </div> : (
             <>
-              <div className="agent-thread-actions">
-                <button type="button" disabled={busy} onClick={deleteConversation}>Xoá cuộc trò chuyện</button>
-              </div>
               <div className="agent-transcript" ref={transcript} role="region"
                 aria-label="Nội dung trao đổi" tabIndex={0}
                 onScroll={(event) => {
