@@ -32,7 +32,7 @@ spec:
       # init scripts only once). Idempotent.
       initContainers:
       - name: database
-        image: postgres:17-alpine
+        image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
         securityContext:
           runAsUser: 70
           runAsGroup: 70
@@ -70,7 +70,7 @@ spec:
           limits: {memory: 64Mi}
       containers:
       - name: keycloak
-        image: quay.io/keycloak/keycloak:26.0
+        image: quay.io/keycloak/keycloak:26.0.8@sha256:09a381c715ab0b111835b70f2905955274843a219c6f27efb348e4d9f4086858
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: false

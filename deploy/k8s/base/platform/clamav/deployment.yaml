@@ -23,7 +23,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: clamav
-        image: clamav/clamav:1.4
+        image: clamav/clamav:1.4.7@sha256:ac15046e610610347c459afabea6683a52cd041c7a10adf5f050ebb05525d62d
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: false
