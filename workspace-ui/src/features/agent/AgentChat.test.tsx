@@ -9,6 +9,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { AgentChat } from "./AgentChat";
 afterEach(() => {
@@ -894,6 +895,60 @@ it("discards a switched thread's title response and stops on denial or deletion"
   await act(async () => vi.advanceTimersByTimeAsync(150000));
   expect(polls).toBe(2);
   expect(screen.queryByRole("button", { name: defaultTitle })).toBeNull();
+});
+
+it("projects a waiting turn and restores the exact draft for a manual retry", async () => {
+  let finish!: (response: Response) => void;
+  const keys: (string | null)[] = [];
+  await openDefaultThread(vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      keys.push(new Headers(init.headers).get("Idempotency-Key"));
+      return new Promise<Response>(resolve => { finish = resolve; });
+    }
+    if (String(input).includes("/c1")) {
+      return Response.json({ messages: [], next_after_seq: null });
+    }
+    return Response.json({ conversations: [{ id: "c1", title: defaultTitle }], next_cursor: null });
+  }));
+  const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Câu hỏi" });
+  const thread = within(screen.getByRole("region", {name: "Nội dung trao đổi"}));
+  expect(field.placeholder).toBe("Hỏi trợ lý bất kỳ điều gì...");
+  sendQuestion("  Chờ phản hồi  ");
+  expect(field.value).toBe("");
+  expect(thread.getAllByText("Chờ phản hồi")).toHaveLength(1);
+  expect(screen.getByRole("status", { name: "Đang chờ trợ lý trả lời…" })).toBeTruthy();
+  await act(async () => finish(Response.json({ status: "SEARCH_ONLY", reason: "TURN_PENDING" })));
+  expect(field.value).toBe("  Chờ phản hồi  ");
+  expect(thread.queryByText("Chờ phản hồi")).toBeNull();
+  fireEvent.click(screen.getByRole("button", {name: "Thử lại"}));
+  expect(thread.getAllByText("Chờ phản hồi")).toHaveLength(1);
+  await act(async () => finish(Response.json({ status: "ANSWERED", answer: "Phản hồi", citations: [], message_seq: 2 })));
+  expect(thread.getAllByText("Chờ phản hồi")).toHaveLength(1);
+  expect(thread.getAllByText("Phản hồi")).toHaveLength(1);
+  expect(keys).toEqual([keys[0], keys[0]]);
+  expect(keys[0]).toBeTruthy();
+});
+
+it("keeps a switched thread free of the previous waiting turn and retry draft", async () => {
+  let finish!: (response: Response) => void;
+  await openDefaultThread(vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") return new Promise<Response>(resolve => { finish = resolve; });
+    if (/\/c[12]$/.test(String(input))) return Response.json({ messages: [], next_after_seq: null });
+    return Response.json({ conversations: [{ id: "c1", title: defaultTitle }, { id: "c2", title: "Second chat" }], next_cursor: null });
+  }));
+  sendQuestion("Private pending");
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
+  fireEvent.click(screen.getByRole("button", { name: "Second chat" }));
+  const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Câu hỏi" });
+  fireEvent.change(field, { target: { value: "Second draft" } });
+  await act(async () => finish(new Response(null, { status: 503 })));
+  expect(field.value).toBe("Second draft");
+  expect(screen.queryByText("Private pending")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
+  fireEvent.click(screen.getByRole("button", { name: defaultTitle }));
+  expect(field.value).toBe("Private pending");
+  expect(await screen.findByRole("button", { name: "Thử lại" })).toBeTruthy();
 });
 
 it("preserves a new draft typed while a submitted question is running", async () => {

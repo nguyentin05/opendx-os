@@ -125,6 +125,7 @@ export function AgentChat({
   const [showLatest, setShowLatest] = useState(false);
   const transcript = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
+  const draftRevision = useRef(0);
   const composing = useRef(false);
   const followLatest = useRef(true);
   const historyID = useId();
@@ -339,11 +340,14 @@ export function AgentChat({
       return;
     const turn =
       pending?.query === query ? pending : { query, key: crypto.randomUUID() };
+    const revision = draftRevision.current;
     scrollLatest();
+    setQuestion("");
     setWaiting(true);
     setPending(turn);
     pendingByConversation.current[selected] = turn;
     void run(async (signal) => {
+      let accepted = false;
       try {
         const result = await client.send(
           selected,
@@ -356,6 +360,10 @@ export function AgentChat({
           setError(
             "Lượt hỏi này đang chờ. Hãy gửi lại đúng câu hỏi để kiểm tra kết quả.",
           );
+          return;
+        }
+        if (result.reason === "MODEL_CALL_UNCERTAIN" && !result.message_seq) {
+          setError(emptyResultMessage(result, false));
           return;
         }
         if (result.message_seq === 2 && result.reason !== "AUTHORIZATION_CHANGED"
@@ -385,7 +393,7 @@ export function AgentChat({
         );
         delete pendingByConversation.current[selected];
         setPending(null);
-        setQuestion((current) => current === question ? "" : current);
+        accepted = true;
       } catch (e) {
         if (!signal.aborted) {
           setError(
@@ -395,7 +403,10 @@ export function AgentChat({
           );
         }
       } finally {
-        if (!signal.aborted) setWaiting(false);
+        if (!signal.aborted) {
+          if (!accepted && draftRevision.current === revision) setQuestion(question);
+          setWaiting(false);
+        }
       }
     });
   };
@@ -540,45 +551,65 @@ export function AgentChat({
                   followLatest.current = scrollHeight - clientHeight - scrollTop <= 80;
                   setShowLatest(!followLatest.current);
                 }}>
-                {transcriptLoading && <p role="status">Đang tải nội dung trao đổi…</p>}
-                {transcriptReady && !messages.length && !waiting && <p>Chưa có tin nhắn nào.</p>}
-                <ol className="agent-messages">
-                  {messages.map((message) => {
-                    const role = message.role.toLowerCase();
-                    const result = role === "assistant" ? message.response : undefined;
-                    const answer = result?.answer ?? (result ? "" : message.content);
-                    const incomplete = result?.warnings?.includes("SEARCH_INCOMPLETE") ?? false;
-                    return (
-                      <li key={message.id} className={role === "user" ? "agent-user-message" : "agent-message"}>
-                        <strong>{role === "user" ? "Bạn" : role === "assistant" ? "Trợ lý" : "Tin nhắn"}</strong>
-                        {role === "assistant" && answer
-                          ? <>
-                              <MarkdownRenderer content={answer} />
-                              <CopyButton label="Sao chép câu trả lời" text={() => answer} />
-                            </>
-                          : <p className="agent-plain">{result ? emptyResultMessage(result, incomplete) : message.content}</p>}
-                        {incomplete && <p>Một số nguồn chưa tìm được. Hãy thử lại.</p>}
-                        {result?.citations?.map((citation, index) => (
-                          <button className="agent-citation" type="button" key={index} onClick={() => showCitation(citation)}>
-                            <strong>{citation.title || "Trích dẫn"}</strong>
-                          </button>
-                        ))}
-                      </li>
-                    );
-                  })}
-                </ol>
-                {after !== null && (
-                  <button type="button" disabled={busy} onClick={() => void run(async (signal) => {
-                    const page = await client.transcript(selected, signal, after);
-                    if (!signal.aborted) {
-                      updateTitle(selected, page.title);
-                      setMessages((current) => mergeMessages(current, page.messages));
-                      setAfter(page.next_after_seq);
-                    }
-                  })}>
-                    Tải thêm tin nhắn
-                  </button>
-                )}
+                <div className="agent-transcript-content">
+                  {transcriptLoading && <p role="status">Đang tải nội dung trao đổi…</p>}
+                  {transcriptReady && !messages.length && !waiting && <p>Chưa có tin nhắn nào.</p>}
+                  <ol className="agent-messages">
+                    {messages.map((message) => {
+                      const role = message.role.toLowerCase();
+                      const result = role === "assistant" ? message.response : undefined;
+                      const answer = result?.answer ?? (result ? "" : message.content);
+                      const incomplete = result?.warnings?.includes("SEARCH_INCOMPLETE") ?? false;
+                      return (
+                        <li key={message.id} className={role === "user" ? "agent-user-message" : "agent-message"}>
+                          {role === "assistant" && <span className="agent-mark agent-avatar" aria-hidden="true">AI</span>}
+                          <div className="agent-message-content">
+                            <span className="agent-sr-only">{role === "user" ? "Bạn" : role === "assistant" ? "Trợ lý" : "Tin nhắn"}</span>
+                            {role === "assistant" && answer
+                              ? <>
+                                  <MarkdownRenderer content={answer} />
+                                  <CopyButton label="Sao chép câu trả lời" text={() => answer} />
+                                </>
+                              : <p className="agent-plain">{result ? emptyResultMessage(result, incomplete) : message.content}</p>}
+                            {incomplete && <p>Một số nguồn chưa tìm được. Hãy thử lại.</p>}
+                            {result?.citations?.map((citation, index) => (
+                              <button className="agent-citation" type="button" key={index} onClick={() => showCitation(citation)}>
+                                <strong>{citation.title || "Trích dẫn"}</strong>
+                              </button>
+                            ))}
+                          </div>
+                        </li>
+                      );
+                    })}
+                    {waiting && pending && (
+                      <>
+                        <li className="agent-user-message">
+                          <span className="agent-sr-only">Bạn</span>
+                          <p className="agent-plain">{pending.query}</p>
+                        </li>
+                        <li className="agent-message">
+                          <span className="agent-mark agent-avatar" aria-hidden="true">AI</span>
+                          <div className="agent-waiting" role="status" aria-label="Đang chờ trợ lý trả lời…">
+                            <span className="agent-sr-only">Đang chờ trợ lý trả lời…</span>
+                            <span aria-hidden="true"><i /><i /><i /></span>
+                          </div>
+                        </li>
+                      </>
+                    )}
+                  </ol>
+                  {after !== null && (
+                    <button type="button" disabled={busy} onClick={() => void run(async (signal) => {
+                      const page = await client.transcript(selected, signal, after);
+                      if (!signal.aborted) {
+                        updateTitle(selected, page.title);
+                        setMessages((current) => mergeMessages(current, page.messages));
+                        setAfter(page.next_after_seq);
+                      }
+                    })}>
+                      Tải thêm tin nhắn
+                    </button>
+                  )}
+                </div>
               </div>
               {showLatest && <button type="button" className="agent-latest" onClick={scrollLatest}>Đến tin nhắn mới nhất</button>}
               {previewError && <p role="alert">{previewError}</p>}
@@ -589,39 +620,41 @@ export function AgentChat({
                 </aside>
               )}
               <div className="agent-composer">
-                <label htmlFor={questionID}>Câu hỏi</label>
-                <textarea id={questionID} ref={composer} rows={1} maxLength={2000} value={question}
-                  onChange={(event) => setQuestion(event.target.value)}
-                  onCompositionStart={() => { composing.current = true; }}
-                  onCompositionEnd={() => { composing.current = false; }}
-                  onBlur={() => { composing.current = false; }}
-                  onKeyDown={(event) => {
-                    if (event.key !== "Enter" || event.shiftKey || composing.current
-                      || event.nativeEvent.isComposing || event.keyCode === 229) return;
-                    event.preventDefault();
-                    if (!event.repeat) send();
-                  }} />
-                <div className="agent-actions">
-                  {pending && (
+                {pending && !waiting && (
+                  <div className="agent-actions">
+                    {pending.query !== question.trim() && <button type="button" disabled={busy} onClick={() => {
+                      setQuestion(pending.query);
+                      composer.current?.focus();
+                    }}>Khôi phục câu hỏi đang chờ</button>}
                     <button type="button" disabled={busy} onClick={() => {
                       delete pendingByConversation.current[selected];
                       setPending(null);
-                    }}>
-                      Bỏ lượt hỏi đang chờ
-                    </button>
-                  )}
-                  <button type="button" disabled={
-                    busy || !transcriptReady || !question.trim() || Boolean(pending && pending.query !== question.trim())
-                  } onClick={send}>
-                    {pending?.query === question.trim() ? "Thử lại" : "Gửi"}
-                  </button>
-                </div>
-                {pending && pending.query !== question.trim() && (
-                  <p role="status">
-                    Khôi phục câu hỏi đang chờ để thử lại, hoặc bỏ nó để bắt đầu câu hỏi mới.
-                  </p>
+                    }}>Bỏ lượt hỏi đang chờ</button>
+                  </div>
                 )}
-                {waiting && <p role="status">Đang chờ trợ lý trả lời…</p>}
+                <div className="agent-composer-input">
+                  <label className="agent-sr-only" htmlFor={questionID}>Câu hỏi</label>
+                  <textarea id={questionID} ref={composer} rows={1} maxLength={2000} value={question}
+                    placeholder="Hỏi trợ lý bất kỳ điều gì..."
+                    onChange={(event) => {
+                      draftRevision.current++;
+                      setQuestion(event.target.value);
+                    }}
+                    onCompositionStart={() => { composing.current = true; }}
+                    onCompositionEnd={() => { composing.current = false; }}
+                    onBlur={() => { composing.current = false; }}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter" || event.shiftKey || composing.current
+                        || event.nativeEvent.isComposing || event.keyCode === 229) return;
+                      event.preventDefault();
+                      if (!event.repeat) send();
+                    }} />
+                  <AgentIconButton icon="send" className="agent-send"
+                    label={pending && !waiting ? "Thử lại" : "Gửi"} disabled={
+                      busy || !transcriptReady || !question.trim() || Boolean(pending && pending.query !== question.trim())
+                    } onClick={send} />
+                </div>
+                <p className="agent-disclaimer">AI có thể mắc lỗi. Hãy kiểm tra thông tin quan trọng.</p>
               </div>
             </>
           )}
