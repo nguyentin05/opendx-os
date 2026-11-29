@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
 
+import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from threading import Event
 from types import SimpleNamespace
 from uuid import uuid4
@@ -244,3 +246,39 @@ def test_expired_first_turn_replay_does_not_generate_title(client, thread, admin
 
     monkeypatch.setattr(ModelGateway, "generate", generate)
     assert ask(client, actor, conversation, query, key)["reason"] == "MODEL_CALL_UNCERTAIN"
+
+
+def test_actor_expiration_while_waiting_for_title_write(client, thread, admin_db, monkeypatch):
+    from dxos_ai.agent import title
+
+    actor, conversation, headers = thread
+    now = [time.time()]
+    actor = replace(actor, expires_at=now[0] + 10)
+    test_clock = SimpleNamespace(time=lambda: now[0])
+    monkeypatch.setattr(identity, "time", test_clock)
+    monkeypatch.setattr(title, "time", test_clock, raising=False)
+    monkeypatch.setattr(ModelGateway, "generate", lambda *a, **kw: ChatResult(
+        "Generated title", [], None, None,
+    ))
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with admin_db.begin() as lock:
+            lock.execute(text("SELECT 1 FROM cap_ai.conversations WHERE id=:id FOR UPDATE"), {
+                "id": conversation,
+            })
+            task = pool.submit(title.generate_conversation_title, actor, conversation, "Question")
+            limit = time.monotonic() + 5
+            while time.monotonic() < limit:
+                with admin_db.connect() as db:
+                    blocked = db.scalar(text("""
+                        SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE usename='dxos_ai_api'
+                            AND wait_event_type='Lock' AND query LIKE '%title IN%')
+                    """))
+                if blocked:
+                    break
+                time.sleep(0.01)
+            assert blocked
+            now[0] = actor.expires_at + 1
+        task.result(timeout=5)
+
+    assert client.get(f"{CONVERSATIONS}/{conversation}", headers=headers).json()["title"] == DEFAULT

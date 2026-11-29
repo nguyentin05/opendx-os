@@ -3,6 +3,7 @@
 
 import logging
 import re
+import time
 from unicodedata import category
 from uuid import UUID
 
@@ -44,13 +45,14 @@ def generate_conversation_title(actor: Actor, conversation_id: UUID, first_query
         "id": conversation_id, "owner": actor.user_id,
         "default": DEFAULT_TITLE, "localized": LOCALIZED_DEFAULT_TITLE,
     }
+    eligible = """
+        SELECT 1 FROM cap_ai.conversations
+        WHERE id=:id AND owner_id=:owner AND deleted_at IS NULL
+          AND title IN (:default, :localized)
+    """
     try:
         with Session(engine()) as session:
-            if not holds_role(session, actor) or not session.scalar(text("""
-                SELECT 1 FROM cap_ai.conversations
-                WHERE id=:id AND owner_id=:owner AND deleted_at IS NULL
-                  AND title IN (:default, :localized)
-            """), args):
+            if not holds_role(session, actor) or not session.scalar(text(eligible), args):
                 return
 
         result = ModelGateway().generate(
@@ -62,7 +64,11 @@ def generate_conversation_title(actor: Actor, conversation_id: UUID, first_query
             return
 
         with Session(engine()) as session, session.begin():
-            if holds_role(session, actor, lock=True):
+            if (
+                session.scalar(text(eligible + " FOR UPDATE"), args)
+                and holds_role(session, actor, lock=True)
+                and actor.expires_at > time.time()
+            ):
                 session.execute(text("""
                     UPDATE cap_ai.conversations SET title=:title
                     WHERE id=:id AND owner_id=:owner AND deleted_at IS NULL
