@@ -121,7 +121,11 @@ configuration, and checks that:
   image built from the same source), the same container port and the same
   environment variable names (`scripts/k8s/check-compose-parity.py`). Values are
   not compared. An intended difference goes in `ALLOWED` in that script, with its
-  reason; an entry that is no longer needed fails too.
+  reason; an entry that is no longer needed fails too;
+- every third-party image, in both files and in init containers and components,
+  is pinned as `name:tag@sha256:<digest>`, with the same pin everywhere. The
+  PostgreSQL image Kubernetes runs is the base Compose builds `opendx-postgres`
+  from (`platform/postgres/image/Dockerfile`).
 
 Run both locally with `make k8s-config` and
 `python3 scripts/k8s/check-compose-parity.py`.
