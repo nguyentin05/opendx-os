@@ -45,9 +45,22 @@ spec:
       labels:
         app: postgres
     spec:
+      # Same pod hardening as deploy/k8s/base/platform/postgres.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile:
+          type: RuntimeDefault
       containers:
       - name: postgres
         image: postgres:17-alpine
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
         env:
         - name: POSTGRES_USER
           value: dxos_admin
@@ -76,18 +89,23 @@ spec:
           initialDelaySeconds: 5
           periodSeconds: 5
         resources:
-          requests:
-            cpu: 100m
-            memory: 256Mi
-          limits:
-            memory: 1Gi
+          requests: {cpu: 250m, memory: 512Mi}
+          limits: {memory: 2Gi}
         volumeMounts:
+        - name: run
+          mountPath: /var/run/postgresql
+        - name: tmp
+          mountPath: /tmp
         - name: initdb
           mountPath: /docker-entrypoint-initdb.d
           readOnly: true
         - name: data
           mountPath: /var/lib/postgresql/data
       volumes:
+      - name: run
+        emptyDir: {}
+      - name: tmp
+        emptyDir: {}
       - name: initdb
         projected:
           sources:
