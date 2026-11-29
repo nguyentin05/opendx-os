@@ -21,7 +21,7 @@
 #                                     remove a Hasura permission by hand and wait for repair
 #   scripts/k8s/dev-cluster.sh down   delete the kind cluster
 #
-# Requires docker and kubectl. kind and kustomize are taken from PATH or operator/bin
+# Requires docker and kubectl (the demo also needs curl and jq). kind and kustomize are taken from PATH or operator/bin
 # (`make -C operator kustomize`; `GOBIN=$PWD/operator/bin go install sigs.k8s.io/kind@v0.33.0`).
 # The cluster holds generated credentials and disposable data only.
 set -euo pipefail
@@ -155,9 +155,18 @@ hasura_metadata() {
         -H "Content-Type: application/json" -H "X-Hasura-Admin-Secret: ${admin}" -d "$body"
 }
 
+# Succeeds when Hasura holds the insert permission of role $2 on table $3 (schema.name).
+has_insert_permission() {
+    hasura_metadata "$1" '{"type":"export_metadata","args":{}}' \
+        | jq -e --arg role "$2" --arg schema "${3%%.*}" --arg table "${3#*.}" '[.sources[].tables[]
+            | select(.table.schema == $schema and .table.name == $table)
+            | .insert_permissions[]? | select(.role == $role)] | length > 0' >/dev/null
+}
+
 demo() {
     require
     command -v curl >/dev/null || die "curl is required"
+    command -v jq >/dev/null || die "jq is required"
     local name="${DEMO_APP//_/-}"
     log "applying apps/${DEMO_APP} as a DXApplication"
     (cd "$ROOT/operator" && go run ./cmd/dxos-operator export-crd "../apps/${DEMO_APP}") | kc apply -f -
@@ -182,8 +191,10 @@ demo() {
     role="$(kc get dxapplication "$name" -o jsonpath='{.spec.tables[0].access.insert[0].role}')"
     log "simulating drift: dropping insert permission of ${role} on ${table}"
     hasura_metadata "$admin" "{\"type\":\"pg_drop_insert_permission\",\"args\":{\"source\":\"default\",\"table\":{\"schema\":\"${table%%.*}\",\"name\":\"${table#*.}\"},\"role\":\"${role}\"}}" >/dev/null
+    # The drift must exist before the repair can prove anything.
+    ! has_insert_permission "$admin" "$role" "$table" || die "insert permission of ${role} on ${table} is still present after the drop"
     local deadline=$((SECONDS + 120))
-    until hasura_metadata "$admin" '{"type":"export_metadata","args":{}}' | grep -q "\"insert_permissions\":\[{\"role\":\"${role}\""; do
+    until has_insert_permission "$admin" "$role" "$table"; do
         [ "$SECONDS" -lt "$deadline" ] || die "permission was not repaired within 120s"
         sleep 2
     done
