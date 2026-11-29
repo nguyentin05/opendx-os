@@ -7,6 +7,7 @@ usage() {
     cat <<'EOF'
 Usage: models.sh <command>
 
+  init-env         Create .env from .env.example if needed.
   run <model-id>   Save the selected reranker in .env and start Infinity.
   up               Start Infinity with the configured reranker.
   list             List models served after Infinity finishes loading.
@@ -36,10 +37,13 @@ fi
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 compose=(docker compose -f compose.yaml)
 
+init_env() {
+    [[ -f .env ]] || (umask 077; cp -nT -- .env.example .env)
+    [[ -f .env ]] || { printf 'Expected .env to be a file.\n' >&2; return 1; }
+}
+
 save_model() {
-    if [[ ! -e .env ]]; then
-        cp -- .env.example .env
-    fi
+    init_env
     local assignment='^[[:blank:]]*(export[[:blank:]]+)?INFINITY_MODEL_ID[[:blank:]]*[:=]'
     if grep -Eq "$assignment" .env; then
         sed -Ei --follow-symlinks "s|$assignment.*|INFINITY_MODEL_ID=$1|" .env
@@ -49,6 +53,7 @@ save_model() {
 }
 
 case "${1:-help}" in
+    init-env) init_env ;;
     run)
         save_model "$2"
         INFINITY_MODEL_ID="$2" "${compose[@]}" up -d

@@ -15,10 +15,16 @@ Neither API authenticates by default, so do not publish it publicly. Set
 `COMPOSE_PROJECT_NAME` in the environment or `.env` when several deployments
 share a host.
 
+In either directory, `./models.sh init-env` creates `.env` from `.env.example`
+and preserves an existing `.env`. Edit that file before `run` to customize the
+bind address or port.
+
 ## Ollama
 
 ```bash
 cd ollama
+./models.sh init-env
+# Edit .env if OpenDX-OS needs to reach Ollama over a private network.
 ./models.sh run qwen3:1.7b qwen3-embedding:0.6b
 ./models.sh list
 ```
@@ -29,9 +35,6 @@ VLM. Choose a chat model that supports tool calls and an embedding model with
 a known vector dimension. Ollama loads each model into memory when requested.
 `OLLAMA_NO_CLOUD=1` keeps the runtime on local weights.
 
-To customize the bind address or port, copy `.env.example` to `.env` if it
-does not exist, then edit `.env` before starting Ollama.
-
 ```bash
 ./models.sh down  # Remove the container and keep the ollama-models volume.
 ./models.sh up    # Start Ollama with the saved models.
@@ -41,6 +44,8 @@ does not exist, then edit `.env` before starting Ollama.
 
 ```bash
 cd infinity
+./models.sh init-env
+# Edit .env if OpenDX-OS needs to reach Infinity over a private network.
 ./models.sh run mixedbread-ai/mxbai-rerank-xsmall-v1
 docker compose logs -f infinity  # Follow startup. Press Ctrl+C to exit the log view.
 ./models.sh list                 # Run after Infinity finishes loading the model.

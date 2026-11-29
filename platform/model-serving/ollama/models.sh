@@ -7,6 +7,7 @@ usage() {
     cat <<'EOF'
 Usage: models.sh <command>
 
+  init-env                     Create .env from .env.example if needed.
   run <llm> <embedding> [vlm]  Start Ollama and pull the selected models.
   up                           Start serving models from the saved volume.
   list                         List installed models while Ollama is running.
@@ -50,6 +51,10 @@ wait_for_ollama() {
 }
 
 case "${1:-help}" in
+    init-env)
+        [[ -f .env ]] || (umask 077; cp -nT -- .env.example .env)
+        [[ -f .env ]] || { printf 'Expected .env to be a file.\n' >&2; exit 1; }
+        ;;
     run)
         shift
         "${compose[@]}" up -d
