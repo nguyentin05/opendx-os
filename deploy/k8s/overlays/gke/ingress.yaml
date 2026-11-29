@@ -4,7 +4,7 @@
 # Ingress), TLS from a Google-managed certificate (managedcertificate.yaml),
 # HTTP redirected to HTTPS (frontendconfig.yaml). Only the UI, the gateway routes
 # and the Keycloak realm endpoints are public. GKE Ingress has no fixed
-# response, so /admin and /realms/master go to not-found, a Service without
+# response, so /admin, /realms/master and / (exact) go to not-found, a Service without
 # endpoints, and answer 502: the Keycloak console is never reached.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -41,6 +41,11 @@ spec:
           service: {name: not-found, port: {number: 80}}
       - path: /realms/master
         pathType: Prefix
+        backend:
+          service: {name: not-found, port: {number: 80}}
+      # Keycloak's start page only redirects to the admin console.
+      - path: /
+        pathType: Exact
         backend:
           service: {name: not-found, port: {number: 80}}
       - path: /

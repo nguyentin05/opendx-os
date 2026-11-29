@@ -5,7 +5,7 @@ diataxis: how-to
 audience: [operator]
 status: active
 owner: platform
-last_reviewed: 2026-11-28
+last_reviewed: 2026-11-29
 ---
 
 # OpenDX-OS Installation Guide
@@ -133,7 +133,10 @@ The Compose files:
 
    `DXOS_APP_URL` is the Workspace UI address that the realm import accepts as a
    sign-in redirect; like the other realm settings it only applies to a new
-   `keycloak-data` volume. Browsers sign in only on HTTPS or `localhost`.
+   `keycloak-data` volume. Browsers sign in only on HTTPS or `localhost`. It is
+   also the one browser origin the gateway answers cross-origin requests for
+   (CORS; default `http://localhost:<WORKSPACE_UI_PORT>`), and Hasura sends no
+   CORS headers of its own. See [gateway limits](#gateway-limits-and-timeouts).
 
    For a demo organization, run `scripts/seed-demo.py seed`. It creates three
    departments and six Keycloak accounts (password `DEMO_PASSWORD`, default
@@ -185,6 +188,46 @@ The Compose files:
    DATABASE_URL='postgres://<POSTGRES_USER>:<POSTGRES_PASSWORD>@localhost:5432/<POSTGRES_DB>?sslmode=disable' \
    operator/bin/dxos-operator apply apps/procurement/manifest.yaml
    ```
+
+## Gateway limits and timeouts
+
+APISIX (`platform/apisix`, the same files on Kubernetes) applies these to every
+installation. The rate limits count requests per client address and per route,
+over a fixed 60-second window, and answer `429` above it:
+
+| Route | Requests per minute per client address |
+| --- | --- |
+| `/v1/graphql` | 1,200 |
+| `/api/cap/process/*`, `/api/cap/hr/*`, `/api/cap/ai/*` | 600 each |
+| `/api/auth/*` | 300 |
+| `/realms/dxos/*` (discovery, tokens, keys) | 120 |
+
+The demo, the Workspace UI and the test scripts stay well below these. The
+client address is the connecting address, or, when that is a private or
+loopback address (the UI proxy, a load balancer), the last address in
+`X-Forwarded-For` that is not. Every browser on one workstation, and the
+scripts run there, therefore share one allowance; clients on a private network
+can name their own address, so these limits guard against runaway clients
+rather than enforce a quota.
+
+A GraphQL request may hold at most 256 KiB and 100 selection sets (each
+`{ ... }` outside strings and arguments counts once), and a JSON-array (batch)
+body is refused; both answer `400`. Hasura CE 2.45 has no depth or node limit
+of its own: it accepts `set_api_limits` but does not apply it. GraphQL
+subscriptions over the WebSocket are not counted. Row counts are bounded by the
+`limit` argument the client sends, not by a per-role maximum.
+
+The gateway gives up on a service it cannot connect to within 2 seconds, so a
+stopped service answers `502`, `503` or `504` promptly, and it never retries a
+request. Answers may take up to 20 seconds on `/v1/graphql`, 10 on
+`/api/auth/*`, 60 on `/api/cap/hr/*`, 120 on `/api/cap/process/*` (uploads and
+commands) and 480 on `/api/cap/ai/*` (the Assistant). Only the `dxos` realm is
+forwarded: other realms, `master` included, and the admin console answer `404`
+on the gateway. Answers on `/api/*` and
+`/v1/graphql` carry `X-Content-Type-Options: nosniff` and
+`Cache-Control: no-store`. The Keycloak start-up job turns on the lockout after
+five wrong passwords for the `master` realm as well, on new and existing
+installations.
 
 ## Rebuilding an existing model installation
 

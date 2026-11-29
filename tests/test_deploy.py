@@ -372,7 +372,7 @@ class EveryOverlay(unittest.TestCase):
                 routes = self.routes(docs)
                 self.assertEqual({backend for _, _, backend in routes},
                                  {'apisix', 'workspace-ui', 'keycloak', 'not-found'})
-                for path in ('/admin', '/realms/master'):
+                for path in ('/admin', '/realms/master', '/'):
                     self.assertIn(('auth.example.com', path, 'not-found'), routes)
                 self.assertIn(('auth.example.com', '/', 'keycloak'), routes)
                 self.assertIn(('app.example.com', '/v1/graphql', 'apisix'), routes)

@@ -26,6 +26,14 @@ is published; see [Releasing](docs/contribute/releasing.md).
   before the next `make ai-up`, because PostgreSQL applies role passwords only
   on first initialization and a fresh value would not match the existing volume.
 
+- Gateway: rate limits now count per client address on every route (GraphQL
+  1,200 per minute instead of 600 per bearer token; see the installation
+  guide), a GraphQL request may hold at most 100 selection sets, a stopped
+  service answers within about 2 seconds, and only the `dxos` realm is
+  forwarded. Cross-origin calls are allowed for `DXOS_APP_URL` only, and
+  Hasura no longer sends CORS headers. The Keycloak start-up job turns on the
+  wrong-password lockout of the `master` realm.
+
 ## [0.3.0] - 2026-11-23
 
 ### Added

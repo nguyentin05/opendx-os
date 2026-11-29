@@ -26,6 +26,10 @@ spec:
       containers:
       - name: apisix
         image: apache/apisix:3.10.0-debian
+        env:
+        # The one browser origin the gateway allows (CORS): the Workspace UI.
+        - name: DXOS_APP_URL
+          valueFrom: {configMapKeyRef: {name: dxos-public, key: DXOS_APP_URL}}
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: false
