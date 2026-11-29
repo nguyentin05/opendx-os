@@ -11,51 +11,49 @@ and the AI services start and run without them.
 
 Both publish to `127.0.0.1` by default. That is suitable for host-side
 diagnostics only; `cap-ai` and `cap-ai-worker` need a private host or VPN address.
-Neither API authenticates by default, so do not publish it publicly. Override a
-project name with `docker compose -p <name>` when several deployments share a
-host.
+Neither API authenticates by default, so do not publish it publicly. Set
+`COMPOSE_PROJECT_NAME` in the environment or `.env` when several deployments
+share a host.
 
 ## Ollama
 
 ```bash
 cd ollama
-cp .env.example .env
-docker compose up -d
-docker compose exec ollama ollama pull <chosen-llm>
-docker compose exec ollama ollama pull <chosen-embedding-model>
-docker compose exec ollama ollama pull <chosen-vlm>   # optional
-docker compose exec ollama ollama list
+./models.sh run qwen3:1.7b qwen3-embedding:0.6b
+./models.sh list
 ```
 
-Choose a tool-capable chat model for the Assistant, a model whose vector
-dimension you know for EMBEDDING, and an image-capable chat model for VLM.
+`./models.sh run <llm> <embedding> [vlm]` starts Ollama and pulls the selected
+models. For example, pass `granite3.2-vision:2b` as the third argument to add a
+VLM. Choose a chat model that supports tool calls and an embedding model with
+a known vector dimension. Ollama loads each model into memory when requested.
 `OLLAMA_NO_CLOUD=1` keeps the runtime on local weights.
 
-Lifecycle:
+To customize the bind address or port, copy `.env.example` to `.env` if it
+does not exist, then edit `.env` before starting Ollama.
 
 ```bash
-docker compose stop
-docker compose start
-docker compose down       # keeps the named volume
-docker compose down -v    # deletes cached weights
+./models.sh down  # Remove the container and keep the ollama-models volume.
+./models.sh up    # Start Ollama with the saved models.
 ```
 
 ## Infinity v2 (RERANKER)
 
 ```bash
 cd infinity
-cp .env.example .env
-# edit .env: INFINITY_MODEL_ID=<model-id-or-local-path>
-docker compose up -d
-docker compose logs -f infinity
-curl http://127.0.0.1:7997/health
-curl http://127.0.0.1:7997/models
+./models.sh run mixedbread-ai/mxbai-rerank-xsmall-v1
+docker compose logs -f infinity  # Follow startup. Press Ctrl+C to exit the log view.
+./models.sh list                 # Run after Infinity finishes loading the model.
+./models.sh down                 # Remove the container and keep the model cache.
+./models.sh up                   # Restart with the saved selection.
 ```
 
-`INFINITY_MODEL_ID` is required; an empty selection fails before the container
-starts. The runtime fetches only that model on first start and caches it in the
-`infinity-models` volume. Later restarts reuse the cache. The `0.0.80-cpu` image
-is amd64-only; on arm64 set `INFINITY_IMAGE=michaelf34/infinity:0.0.80` (same
+`./models.sh run <model-id>` saves the selection as `INFINITY_MODEL_ID` in
+`.env` and starts Infinity. It creates `.env` from `.env.example` when needed.
+An empty selection fails before the container starts. The runtime fetches the
+selected model on first start and caches it in the `infinity-models` volume.
+Later restarts reuse the cache. The `0.0.80-cpu` image is amd64-only. On arm64,
+set `INFINITY_IMAGE=michaelf34/infinity:0.0.80` (same
 release, CPU-only PyTorch) or run amd64 under emulation. For a fully offline
 start from a warmed cache, add `HF_HUB_OFFLINE=1` to the service environment in
 a local override and verify that no fetch occurs. The project sets
@@ -63,7 +61,11 @@ a local override and verify that no fetch occurs. The project sets
 
 ## Optional NVIDIA GPU
 
-Merge the override for both start and lifecycle commands:
+The scripts use the base CPU configurations. To enable NVIDIA GPU access, use
+the merged Compose files for startup and subsequent lifecycle commands. Set
+`INFINITY_MODEL_ID` in `.env` before starting Infinity. For Ollama, pull each
+selected model with `docker compose -f compose.yaml -f compose.gpu.yaml exec
+ollama ollama pull` followed by the model name.
 
 ```bash
 docker compose -f compose.yaml -f compose.gpu.yaml up -d
