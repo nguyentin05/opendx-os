@@ -80,15 +80,24 @@ def create_conversation(body: ConversationInput, actor: AgentActor, session: Ses
 def transcript(
     conversation_id: UUID, actor: AgentActor, session: SessionDep, after_seq: int = 0,
 ) -> dict:
-    get_conversation(session, actor, conversation_id)
     rows = session.execute(text("""
-        SELECT m.id,m.seq,m.role,m.status,m.content,m.response FROM cap_ai.messages m
-        JOIN cap_ai.conversations c ON c.id=m.conversation_id
+        SELECT c.title,m.id,m.seq,m.role,m.status,m.content,m.response
+        FROM cap_ai.conversations c
+        LEFT JOIN LATERAL (
+            SELECT id,seq,role,status,content,response FROM cap_ai.messages
+            WHERE conversation_id=c.id AND seq>:seq ORDER BY seq LIMIT 51
+        ) m ON true
         WHERE c.id=:id AND c.owner_id=:owner AND c.deleted_at IS NULL
-          AND m.seq>:seq ORDER BY m.seq LIMIT 51
+        ORDER BY m.seq
     """), {"id": conversation_id, "owner": actor.user_id, "seq": after_seq}).mappings().all()
+    if not rows:
+        raise HTTPException(404, NO_CONVERSATION)
     return {
-        "messages": [dict(row) for row in rows[:50]],
+        "title": rows[0]["title"],
+        "messages": [
+            {key: value for key, value in row.items() if key != "title"}
+            for row in rows[:50] if row["id"] is not None
+        ],
         "next_after_seq": rows[49]["seq"] if len(rows) > 50 else None,
     }
 
