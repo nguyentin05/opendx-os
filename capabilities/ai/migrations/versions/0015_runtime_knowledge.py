@@ -53,10 +53,16 @@ def upgrade() -> None:
                 SELECT cap_ai.ready_app(app) #> '{knowledge,application}'
             ) policy(value)
             WHERE a.app_id=app AND a.publication_generation>0
-              AND jsonb_typeof(policy.value->'allowedRoles')='array'
-              AND jsonb_typeof(policy.value->'manageRoles')='array'
-              AND policy.value->'allowedRoles'<>'[]'::jsonb
-              AND policy.value->'manageRoles'<>'[]'::jsonb
+              AND a.spec #> '{knowledge,version}'='1'::jsonb
+              AND NOT EXISTS (
+                  SELECT FROM (VALUES (policy.value->'allowedRoles'),
+                                      (policy.value->'manageRoles')) lists(roles)
+                  WHERE CASE WHEN jsonb_typeof(roles)='array' THEN
+                      jsonb_array_length(roles)=0 OR jsonb_array_length(roles)<>(
+                          SELECT count(*) FROM core.roles r WHERE r.app_id=app AND roles ? r.name
+                      )
+                  ELSE true END
+              )
               AND EXISTS (
                   SELECT FROM core.app_capabilities ac JOIN core.capabilities c USING (cap_id)
                   WHERE ac.app_id=app AND c.cap_id='cap-process' AND c.enabled

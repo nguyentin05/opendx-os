@@ -306,3 +306,23 @@ def test_runtime_schema_upgrade_preserves_personal():
                 )
                 == "OWNER_ONLY"
             )
+
+
+@pytest.mark.parametrize("defect", ["foreign", "missing", "duplicate", "wrong_version"])
+def test_malformed_installed_policy_denies_all_application_authority(admin_db, actors, defect):
+    with admin_db.begin() as db:
+        args = seed_runtime(db, actors["user"].user_id, actors["other"].user_id, mode="ROLE")
+        policy = args["policy"]["knowledge"]
+        if defect == "wrong_version":
+            policy["version"] = "1"
+        elif defect == "duplicate":
+            policy["application"]["allowedRoles"].append(args["read"])
+        elif defect == "foreign":
+            policy["application"]["manageRoles"].append("role_operator")
+        else:
+            policy["application"]["manageRoles"].append("role_missing")
+        db.execute(text("UPDATE core.apps SET spec=CAST(:malformed AS jsonb) WHERE app_id=:app"),
+                   args | {"malformed": json.dumps(args["policy"])})
+        assert not db.scalar(text("SELECT cap_ai.source_current(:doc,:ver)"), args)
+        assert not db.scalar(text("SELECT cap_ai.app_knowledge_role(:actor,:app,:manage,true)"), args)
+        assert not db.scalar(text("SELECT cap_ai.source_access(:reader,:read,:doc,:ver,false)"), args)
