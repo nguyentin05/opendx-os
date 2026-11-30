@@ -68,6 +68,12 @@ def test_runtime_source_authority(admin_db, actors):
             return db.scalar(text(f"SELECT {query}"), args)
 
         assert check("cap_ai.source_current(:doc,:ver)")
+        db.execute(text("UPDATE cap_ai.document_versions SET size_bytes=20 WHERE id=:ver"), args)
+        assert not check("cap_ai.source_current(:doc,:ver)")
+        db.execute(text("UPDATE cap_ai.document_versions SET size_bytes=19 WHERE id=:ver"), args)
+        db.execute(text("UPDATE core.files SET scan_status='QUARANTINED' WHERE id=:file"), args)
+        assert not check("cap_ai.source_current(:doc,:ver)")
+        db.execute(text("UPDATE core.files SET scan_status='CLEAN' WHERE id=:file"), args)
         assert check("cap_ai.source_access(:actor,:manage,:doc,:ver,true)")
         assert not check("cap_ai.source_access(:actor,:manage,:doc,:ver,false)")
         assert check("cap_ai.source_access(:reader,:read,:doc,:ver,false)")

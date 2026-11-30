@@ -62,7 +62,7 @@ SECRETS=(
     AI_DATABASE_PASSWORD
     AI_WORKER_DATABASE_PASSWORD
     AI_BROKER_DATABASE_PASSWORD
-    # Keycloak service clients the worker, File Service and dispatcher use.
+    # Keycloak service clients for the worker and File Service.
     RAG_WORKER_CLIENT_SECRET
     RAG_FILE_CLIENT_SECRET
 )

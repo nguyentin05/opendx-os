@@ -129,3 +129,70 @@ def test_knowledge_read_validation_checks_service_and_current_acl(
         path + "/" + str(args["reader"]), headers=manager | {"If-Match": '"2"'},
     ).status_code == 204
     assert client.post(route, headers=service_headers, json=body).status_code == 404
+
+
+def test_application_grant_and_acl_use_one_current_revision(client, runtime):
+    from concurrent.futures import ThreadPoolExecutor
+
+    args, manager, _, payload = runtime
+    created = client.post(f"{PREFIX}/documents", headers=manager, json=payload)
+    assert created.status_code == 201
+    doc = f"{PREFIX}/documents/{created.json()['document_id']}"
+    headers = manager | {"If-Match": '"1"'}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        grant = pool.submit(client.post, doc + "/grants", headers=headers, json={
+            "user_id": str(args["reader"]),
+        })
+        patch = pool.submit(client.patch, doc + "/access", headers=headers, json={
+            "access": payload["access"] | {"mode": "ROLE"},
+        })
+        assert sorted([grant.result().status_code, patch.result().status_code]) == [204, 409]
+    assert client.get(doc + "/grant-management", headers=manager).json()["revision"] == 2
+
+
+def test_application_worker_proof_expires_with_the_lease_and_document(
+    client, admin_db, runtime, monkeypatch,
+):
+    from hashlib import sha256
+    from time import time
+    from uuid import uuid4
+
+    from dxos_ai.config import settings
+
+    args, manager, _, payload = runtime
+    created = client.post(f"{PREFIX}/documents", headers=manager, json=payload)
+    assert created.status_code == 201
+    doc = created.json()
+    token = uuid4().hex
+    lease, worker = uuid4(), uuid4()
+    service = Actor(uuid4(), "role_auditor", time() + 1800)
+    monkeypatch.setenv("RAG_FILE_SERVICE_SUBJECT", str(service.user_id))
+    monkeypatch.setenv("RAG_WORKER_SERVICE_SUBJECT", str(worker))
+    settings.cache_clear()
+    headers = client.actor_headers(service)
+    del headers["X-Hasura-Role"]
+    params = {"job": doc["job_id"], "lease": lease, "digest": sha256(token.encode()).hexdigest()}
+    with admin_db.begin() as db:
+        db.execute(text("""
+            UPDATE cap_ai.ingestion_jobs SET state='INDEXING',lease_token=:lease,
+                lease_until=clock_timestamp()+interval '1 minute',delegation_hash=:digest
+            WHERE id=:job
+        """), params)
+    route = "/internal/v1/source-delegations/validate"
+    body = {"token": token, "worker_id": str(worker), "source_id": payload["file_id"]}
+    assert client.post(route, headers=headers, json=body | {
+        "worker_id": str(uuid4()),
+    }).status_code == 404
+    proof = client.post(route, headers=headers, json=body)
+    assert proof.status_code == 200, proof.text
+    assert proof.json() | {"expires_at": None} == {
+        "source_kind": "UPLOAD", "source_id": payload["file_id"], "owner_id": str(args["actor"]),
+        "sha256": args["hash"], "app_id": args["app"], "read_policy": "APP_KNOWLEDGE",
+        "document_id": doc["document_id"], "version_id": doc["version_id"],
+        "job_id": doc["job_id"], "lease_id": str(lease), "worker_id": str(worker),
+        "expires_at": None,
+    }
+    assert client.delete(
+        f"{PREFIX}/documents/{doc['document_id']}", headers=manager | {"If-Match": '"1"'},
+    ).status_code == 204
+    assert client.post(route, headers=headers, json=body).status_code == 404

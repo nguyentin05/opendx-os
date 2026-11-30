@@ -261,3 +261,14 @@ func TestKnowledgeDownloadRechecksRead(t *testing.T) {
 		t.Fatalf("revoked original leaked: HTTP %d, %d checks", w.Code, checks.Load())
 	}
 }
+
+func TestKnowledgeUploadRequiresLiveAppCapabilityBindings(t *testing.T) {
+	s, p, manager, _ := knowledgeFixture(t)
+	migrateKnowledge(t, p)
+	if _, err := p.Admin.Exec("DELETE FROM core.app_capabilities WHERE app_id='procurement' AND cap_id='cap-ai'"); err != nil {
+		t.Fatal(err)
+	}
+	if w := postKnowledge(t, s, manager); w.Code != http.StatusForbidden {
+		t.Fatalf("declared but unbound AI dependency admitted an upload: HTTP %d", w.Code)
+	}
+}

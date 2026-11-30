@@ -82,6 +82,7 @@ function ScopedAppKnowledge({token, appID, role}: Pick<Props, 'token' | 'appID' 
   let interactions: AbortController | undefined;
   let verifiedSources: AppSource[] = [];
   let previouslyAllowed = false;
+  let previouslyPaged = false;
   let timer: ReturnType<typeof setTimeout>;
 
   function clearInteractions() {
@@ -110,7 +111,7 @@ function ScopedAppKnowledge({token, appID, role}: Pick<Props, 'token' | 'appID' 
      clearInteractions();
     } else if (sourceAuthorityChanged(verifiedSources, page.sources)) {
      clearInteractions();
-    } else if (cursor || page.next_cursor) {
+    } else if (cursor || page.next_cursor || previouslyPaged) {
      // Search covers the app. Recheck any displayed evidence outside this page.
      const pageIDs = new Set(page.sources.map(source => source.document_id));
      const outside = new Map(displayedEvidence.current.filter(hit => !pageIDs.has(hit.document_id))
@@ -122,6 +123,7 @@ function ScopedAppKnowledge({token, appID, role}: Pick<Props, 'token' | 'appID' 
      }
     }
     previouslyAllowed = Boolean(page.can_upload);
+    previouslyPaged = Boolean(page.next_cursor);
     setUploadAllowed(previouslyAllowed);
     setRoles(page.allowed_roles ?? []);
     setNextCursor(page.next_cursor ?? null);
@@ -137,6 +139,7 @@ function ScopedAppKnowledge({token, appID, role}: Pick<Props, 'token' | 'appID' 
     clearInteractions();
     verifiedSources = [];
     previouslyAllowed = false;
+    previouslyPaged = false;
     setUploadAllowed(false);
     setFile(null);
     setAccess(defaultAccess);

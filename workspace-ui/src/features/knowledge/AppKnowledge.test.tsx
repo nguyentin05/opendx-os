@@ -285,7 +285,8 @@ it('clears an answer when access to evidence on a different page is revoked', as
   const url = String(input);
   if (url.endsWith('/answers')) return json(answer);
   if (url.includes('/citations/')) return revoked ? new Response(null, {status: 404}) : json(evidence);
-  return json({sources: [{...source, document_id: 'different'}], next_cursor: 'different'});
+  return json({sources: [{...source, document_id: 'different'}],
+   next_cursor: revoked ? null : 'different'});
  });
  render(<AppKnowledge {...props}/>);
  await act(async () => {});

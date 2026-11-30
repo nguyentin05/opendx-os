@@ -72,18 +72,140 @@ def assert_revoked_metadata(status, raw):
             'stale session retained metadata')
 
 
-def upload(who, app, role, content):
+def upload(who, app, role, content, *, knowledge=False, expected=200):
     boundary = 'rag' + uuid.uuid4().hex
+    filename = 'source.md' if knowledge else 'source.pdf'
+    mime = 'text/markdown' if knowledge else 'application/pdf'
     body = (f'--{boundary}\r\nContent-Disposition: form-data; name="app_id"\r\n\r\n{app}\r\n'
-            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="source.pdf"\r\n'
-            'Content-Type: application/pdf\r\n\r\n').encode() + content + f'\r\n--{boundary}--\r\n'.encode()
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+            f'Content-Type: {mime}\r\n\r\n').encode() + content + f'\r\n--{boundary}--\r\n'.encode()
     h = headers(who, role)
     h['Content-Type'] = 'multipart/form-data; boundary=' + boundary
-    status, raw = request(os.environ['RAG_TEST_FILE_API_URL'].rstrip('/') + '/api/cap/process/files/private/upload', body, h)
-    require(status == 200, 'private upload unavailable or denied')
-    result = json.loads(raw)
-    return str(uuid.UUID(result['file_id']))
+    policy = 'knowledge' if knowledge else 'private'
+    url = os.environ['RAG_TEST_FILE_API_URL'].rstrip('/') + f'/api/cap/process/files/{policy}/upload'
+    status, raw = request(url, body, h)
+    require(status == expected, f'{policy} upload returned HTTP {status}, expected {expected}')
+    return str(uuid.UUID(json.loads(raw)['file_id'])) if expected == 200 else None
 
+
+def probe_app_knowledge(actors, private_file):
+    ai_base = os.environ.get('RAG_TEST_AI_API_URL')
+    require(ai_base, 'NOT_RUN: RAG_TEST_AI_API_URL is required for the application knowledge gate')
+    ai_base = ai_base.rstrip('/') + '/api/cap/ai'
+    files = os.environ['RAG_TEST_FILE_API_URL'].rstrip('/') + '/api/cap/process/files'
+    app = 'procurement'
+    reader, manager = 'role_procurement_requester', 'role_procurement_manager'
+    policy = db("""
+        SELECT concat_ws('|', spec#>>'{knowledge,application,allowedRoles,0}',
+                              spec#>>'{knowledge,application,manageRoles,0}')
+        FROM core.apps WHERE app_id='procurement' AND status='Ready'
+    """)
+    require(policy == f'{reader}|{manager}',
+            'NOT_RUN: install the procurement knowledge policy from the application knowledge guide')
+
+    def grant_role(who, role):
+        db(f"""
+            INSERT INTO core.user_roles(user_id,role_name) VALUES ('{actors[who]}','{role}')
+            ON CONFLICT DO NOTHING;
+        """)
+
+    for who, selected in [('A', manager), ('A', reader), ('B', reader), ('ADMIN', 'role_operator')]:
+        grant_role(who, selected)
+
+    def ai(who, role, path, *, payload=None, method='GET', revision=None, expected=200):
+        h = headers(who, role)
+        h['Content-Type'] = 'application/json'
+        if revision is not None:
+            h['If-Match'] = f'"{revision}"'
+        body = None if payload is None else json.dumps(payload).encode()
+        status, raw = request(ai_base + path, body, h, method)
+        require(status == expected, f'{method} {path.split("?")[0]} returned HTTP {status}, expected {expected}')
+        return json.loads(raw) if raw and expected < 400 else None
+
+    content = b'# Runtime source gate\n\nApplication document fixture.\n'
+    upload('B', app, reader, content, knowledge=True, expected=403)
+    file = upload('A', app, manager, content, knowledge=True)
+    original = f'{files}/{file}'
+    scan_url = f'{files}/knowledge/{file}/status'
+    for _ in range(80):
+        status, raw = request(scan_url, headers=headers('A', manager))
+        require(status == 200, 'current manager could not poll their app upload')
+        result = json.loads(raw)
+        require(set(result) == {'file_id', 'scan_status'} and result['file_id'] == file,
+                'application scan status exposed extra metadata or changed file identity')
+        if result['scan_status'] == 'CLEAN':
+            break
+        require(result['scan_status'] == 'QUARANTINED', 'clean application fixture got rejected')
+        time.sleep(0.5)
+    else:
+        raise RuntimeError('scanner did not qualify the application fixture')
+    require(request(scan_url, headers=headers('A', reader))[0] == 404,
+            'uploader without selected MANAGE could poll the app file')
+
+    query = f'{{core_files_by_pk(id:"{file}"){{id file_name}}}}'
+    for who, role in [('A', manager), ('A', reader), ('B', reader)]:
+        require(gql(query, who, role)['core_files_by_pk'] is None, 'app file exposed in Hasura')
+        require(request(original, headers=headers(who, role))[0] == 404,
+                'unregistered file bypassed document READ')
+
+    mutation = ('mutation { insert_domain_procurement_requests_one(object:{'
+                'vendor_name:"Source gate",item_description:"Attachment guard",quoted_amount:123,'
+                f'quote_file_id:"{file}"'
+                '}){id}}')
+    h = headers('A', reader) | {'Content-Type': 'application/json'}
+    status, raw = request(os.environ['RAG_TEST_HASURA_URL'].rstrip('/') + '/v1/graphql',
+                          json.dumps({'query': mutation}).encode(), h)
+    denied = json.loads(raw)
+    require(status == 200 and any(
+        'only a file you uploaded to this application can be attached' in error.get('message', '')
+        for error in denied.get('errors', [])
+    ), 'ordinary attachment write did not reach the application file guard')
+
+    access = {'mode': 'RESTRICTED', 'allowedRoles': [reader]}
+    ai('A', manager, '/documents', method='POST',
+       payload={'file_id': private_file, 'access': access}, expected=404)
+    registered = ai('A', manager, '/documents', method='POST',
+                    payload={'file_id': file, 'access': access}, expected=201)
+    doc = str(uuid.UUID(registered['document_id']))
+    route = f'/documents/{doc}'
+    rev = int(registered['revision'])
+    page = ai('A', manager, f'/app-knowledge?app_id={app}')
+    row = next((row for row in page['sources'] if row['document_id'] == doc), {})
+    require(row.get('manageable') and not row.get('readable') and row.get('title') is None
+            and row.get('error_code') is None and not row.get('can_retry'), 'MANAGE view revealed READ metadata')
+    require(request(original, headers=headers('A', manager))[0] == 404, 'MANAGE granted content READ')
+    require(request(original, headers=headers('ADMIN', 'role_operator'))[0] == 404,
+            'platform admin bypassed document READ')
+    ai('A', manager, route + '/grants', method='POST',
+       payload={'user_id': actors['B']}, revision=rev, expected=204)
+    rev += 1
+    require(request(original, headers=headers('B', reader)) == (200, content),
+            'named reader could not fetch the exact verified original')
+    db(f"DELETE FROM core.user_roles WHERE user_id='{actors['A']}' AND role_name='{manager}'")
+    try:
+        require(request(scan_url, headers=headers('A', manager))[0] in (401, 403, 404),
+                'revoked uploader could still poll')
+        require(request(original, headers=headers('B', reader)) == (200, content),
+                'registered application source depended on uploader membership')
+    finally:
+        grant_role('A', manager)
+    ai('A', manager, route + '/grants/' + actors['B'], method='DELETE',
+       revision=rev, expected=204)
+    rev += 1
+    require(request(original, headers=headers('B', reader))[0] == 404,
+            'same-token read retained a revoked named grant')
+    ai('A', manager, route + '/grants', method='POST',
+       payload={'user_id': actors['B']}, revision=rev, expected=204)
+    rev += 1
+    db("UPDATE core.apps SET status='Removed' WHERE app_id='procurement'")
+    try:
+        require(request(original, headers=headers('B', reader))[0] in (403, 404),
+                'withdrawn app retained source access')
+    finally:
+        db("UPDATE core.apps SET status='Ready' WHERE app_id='procurement'")
+    ai('A', manager, route, method='DELETE', revision=rev, expected=204)
+    require(request(original, headers=headers('B', reader))[0] == 404,
+            'deleted application source retained bytes')
 
 
 def infected_pdf():
@@ -195,7 +317,8 @@ def main():
         raise RuntimeError('scanner did not detect infected fixture')
     status, _ = request(os.environ['RAG_TEST_FILE_API_URL'].rstrip('/') + '/api/cap/process/files/' + infected, headers=headers('A', role))
     require(status == 422, 'infected original accessible')
-    print('PASS: live source original/metadata/subscription/storage/scanner isolation')
+    probe_app_knowledge(actors, a)
+    print('PASS: live personal and application source, attachment, grant and scanner isolation')
 
 
 if __name__ == '__main__':

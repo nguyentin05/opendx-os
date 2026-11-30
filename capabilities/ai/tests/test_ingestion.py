@@ -36,7 +36,8 @@ def invoke(model, payload, before_send):
     return gateway.ProviderResult(gateway.EmbeddingResult(model.revision, 2, vectors))
 
 gateway.invoke = invoke
-app.worker_main(["worker", "--loglevel=INFO", "--without-gossip", "--without-mingle",
+app.worker_main(["worker", "--loglevel=INFO", "--pool=solo", "--without-gossip",
+                 "--without-mingle",
                  "--without-heartbeat"])
 """
 

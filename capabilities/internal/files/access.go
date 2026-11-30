@@ -159,8 +159,7 @@ func (s *Service) manageKnowledge(ctx context.Context, actor *auth.Identity, app
 	if err := CheckIdentity(ctx, s.db, actor); err != nil {
 		return privateAuthorityError(err)
 	}
-	app, err := s.apps.Load(ctx, appID)
-	if err != nil || !app.ManagesApplicationKnowledge(actor.Role) {
+	if _, err := s.apps.LoadApplicationKnowledge(ctx, appID, actor.Role); err != nil {
 		return ErrDenied
 	}
 	return nil

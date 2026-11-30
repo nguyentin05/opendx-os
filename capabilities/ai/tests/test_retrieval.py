@@ -26,6 +26,10 @@ PREFIX = "/api/cap/ai"
 def active_chunk(client, admin_db, app, actor, body, page=1, revision=None):
     file = seed_file(admin_db, app, actor, body.encode())
     doc = register_file(client, actor, file)
+    return ready_chunk(admin_db, doc, body, page, revision)
+
+
+def ready_chunk(admin_db, doc, body, page=1, revision=None):
     with admin_db.begin() as db:
         if revision is None:
             revision = db.scalar(text(
