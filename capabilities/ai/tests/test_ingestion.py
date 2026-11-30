@@ -3,6 +3,7 @@
 
 import json
 import os
+import re
 import sys
 import time
 from dataclasses import replace
@@ -187,7 +188,9 @@ def test_vietnamese_table_pdf_ingests_values(
             FROM cap_ai.document_chunks WHERE version_id=:version
         """), {"version": row.version_id}).all()
     body = " ".join(chunk.body for chunk in chunks)
-    assert "Điện áp" in body and "Nhiệt độ" in body
+    # Tesseract 5.3 and 5.5 disagree on this header ("Điện áp" vs "Dién ap"); keep
+    # the narrow tolerant form and assert the stable cells and values exactly.
+    assert re.search(r"Đ?i[ệeé]n\s*[aá]p", body) and "Nhiệt độ" in body
     assert "Máy nén khí" in body and "Bơm nước" in body
     assert "220" in body and "45" in body and "380" in body and "60" in body
     assert any(1 in pages for pages in (chunk.pages for chunk in chunks))
