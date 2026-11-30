@@ -13,6 +13,16 @@ is published; see [Releasing](docs/contribute/releasing.md).
 
 ### Changed
 
+- Compose: `OIDC_ISSUER_URL`, `KEYCLOAK_HOSTNAME` and `DXOS_OIDC_ORIGIN`
+  follow `KEYCLOAK_PORT`, and the Keycloak realm's `DXOS_APP_URL` follows
+  `WORKSPACE_UI_PORT`, so changing a port in `.env` is enough. A `.env` written
+  from an older `.env.example` still pins the first two to `8085`; see
+  [other ports](docs/get-started/prerequisites.md#other-ports).
+- Compose: the built PostgreSQL and AI images are tagged
+  `<project>-postgres:dev` and `<project>-ai:dev` instead of `dxos-postgres:dev`
+  and `dxos-ai:dev`, so building another Compose project no longer retags them.
+  The next `docker compose up --build` builds the new tag; the old one can be
+  removed.
 - AI: providers are registered in Workspace AI Management. The
   `AI_HOSTED_MODEL_ENDPOINTS` and `AI_LOCAL_MODEL_ENDPOINTS` deployment
   allowlists are removed with no replacement, and values left in an older
@@ -33,6 +43,21 @@ is published; see [Releasing](docs/contribute/releasing.md).
   forwarded. Cross-origin calls are allowed for `DXOS_APP_URL` only, and
   Hasura no longer sends CORS headers. The Keycloak start-up job turns on the
   wrong-password lockout of the `master` realm.
+- Deployment: Compose and Kubernetes pin every third-party image by digest,
+  with the same pins on both sides, and the drift check fails when one is
+  missing or they differ. Hasura moves to v2.45.12-ce and ClamAV to 1.4.7
+  (patch releases); Keycloak is pinned to 26.0.8, the release `26.0` already
+  pointed to. On Kubernetes, APISIX, Keycloak and ClamAV now run on a
+  read-only root filesystem, with init containers copying the files each one
+  rewrites at start into a volume.
+
+### Fixed
+
+- Workflows: a committed command no longer loses its workflow effect when
+  Kestra or cap-process fails during delivery. The operator deploys effect
+  requests with a retry policy, and cap-process delivers an event again when a
+  step its application declares has not run 5 minutes after delivery. After 10
+  attempts the event keeps a visible `last_error` and an error is logged (#219).
 
 ## [0.3.0] - 2026-11-23
 

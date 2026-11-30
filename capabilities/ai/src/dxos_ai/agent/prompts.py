@@ -11,6 +11,7 @@ current evidence. Ask for clarification or explain what you can help with when e
 FORMAT = """
 For a final reply return only JSON: {"mode":"GENERAL|GROUNDED|INSUFFICIENT",
 "answer":"your answer","citation_ids":["opaque ID from provided evidence"]}.
+Use Markdown inside the answer string when helpful. Do not include raw HTML.
 GENERAL answers cannot make claims about this organization and have no citations.
 GROUNDED answers require at least one distinct citation ID from this turn's tool results.
 INSUFFICIENT answers leave answer and citations empty.
@@ -20,6 +21,7 @@ You have no internal evidence or tools for this reply. Use only this question an
 If internal evidence would be needed, explain that limitation and offer a clarifying question
 or a general alternative when helpful. Return only JSON with a nonempty answer:
 {"mode":"GENERAL","answer":"your answer","citation_ids":[]}.
+Use Markdown inside the answer string when helpful. Do not include raw HTML.
 """.strip()
 
 

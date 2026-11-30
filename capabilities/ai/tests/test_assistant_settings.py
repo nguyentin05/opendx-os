@@ -172,17 +172,17 @@ def test_deletion_clears_all_memory_fields(client, actors, admin_db):
         """), {"id": conversation_id}).one() == (True, "", [], 0)
 
 
-def test_upgrade_from_0009_preserves_transcript_and_resets_memory(monkeypatch):
+def test_upgrade_from_0010_preserves_title_transcript_and_resets_memory(monkeypatch):
     dsn = os.environ.get("AI_TEST_ASSISTANT_UPGRADE_DATABASE_URL")
     if not dsn:
-        pytest.skip("requires a separate disposable database migrated to revision 0009")
+        pytest.skip("requires a separate disposable database migrated to revision 0010")
     url = postgres_url(dsn)
     assert url.database and url.database.endswith("_test")
     database = create_engine(url)
     try:
         owner, conversation, turn = uuid4(), uuid4(), uuid4()
         with database.begin() as db:
-            assert db.scalar(text("SELECT version_num FROM cap_ai.alembic_version")) == "0009"
+            assert db.scalar(text("SELECT version_num FROM cap_ai.alembic_version")) == "0010"
             db.execute(text("""
                 INSERT INTO core.users(id, email, display_name) VALUES (:id,:email,'Upgrade test')
             """), {"id": owner, "email": f"{owner}@test.invalid"})
@@ -214,9 +214,14 @@ def test_upgrade_from_0009_preserves_transcript_and_resets_memory(monkeypatch):
             assert db.execute(messages, {"id": conversation}).all() == before
             assert db.execute(processing).all() == hosted_flags
             assert db.execute(text("""
-                SELECT summary,summary_sources,summarized_through_seq
+                SELECT title,summary,summary_sources,summarized_through_seq
                 FROM cap_ai.conversations WHERE id=:id
-            """), {"id": conversation}).one() == ("", [], 0)
+            """), {"id": conversation}).one() == ("Legacy", "", [], 0)
+            assert db.scalar(text("""
+                SELECT has_column_privilege(
+                    'dxos_ai_api', 'cap_ai.conversations', 'title', 'UPDATE'
+                )
+            """))
             assert db.execute(text("""
                 SELECT singleton,working_context_limit FROM cap_ai.assistant_settings
             """)).all() == [(True, 16384)]

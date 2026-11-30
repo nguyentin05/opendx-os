@@ -27,6 +27,22 @@ from dxos_ai.models.registry import (
 )
 
 
+def validation_detail(error: RequestValidationError) -> dict[str, str]:
+    """The first refused field, a NUL character first, as a dotted path in the body."""
+    errors = error.errors()
+    first = next((e for e in errors if e["type"] == "nul_character"), errors[0] if errors else {})
+    loc = list(first.get("loc", ()))
+    detail = {
+        "code": "INVALID_CHARACTER" if first.get("type") == "nul_character" else "INVALID_REQUEST",
+        "message": str(first.get("msg", "Invalid request")),
+    }
+    if loc[:1] == ["body"]:
+        loc = loc[1:]
+    if loc:
+        detail["field"] = ".".join(map(str, loc))
+    return detail
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     if not os.environ.get("AI_BROKER_URL"):
@@ -50,7 +66,7 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, error: RequestValidationError) -> JSONResponse:
-        return JSONResponse({"error": {"code": "INVALID_REQUEST"}}, status_code=422)
+        return JSONResponse({"error": validation_detail(error)}, status_code=422)
 
     @app.exception_handler(ProcessingConfigurationError)
     async def settings_missing(

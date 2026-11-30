@@ -51,10 +51,17 @@ source-app roles. Its base path is `/api/cap/ai/conversations`.
 | --- | --- |
 | `POST` (base path) | Send `{"title":"…"}` to create an owned conversation. Returns 201 with `id`, `title` and `created_at`. |
 | `GET` (base path) | List up to 50 owned conversations. Optional UUID `cursor`. Returns `conversations` with their creation timestamps and nullable `next_cursor`. |
-| `GET /{id}` | Read up to 50 ordered owner messages. Optional `after_seq`. Returns `messages` and nullable `next_after_seq`. |
+| `GET /{id}` | Read up to 50 ordered owner messages. Optional `after_seq`. Returns the current `title`, `messages` and nullable `next_after_seq`. |
 | `DELETE /{id}` | End access to the conversation. Returns 204. |
 | `POST /{id}/messages` | Send `{"query":"…"}` and one UUID `Idempotency-Key` per intent. Returns a non-streaming turn. Reuse that key and question on transport retry. |
 | `GET /{id}/citations/{chunk}` | Fetch the returned citation URL with its exact `document_id`, `version_id` and assistant `message_seq`. Current READ is checked on every fetch. |
+
+After the first eligible turn, the service can generate a short title for
+a conversation that still has its default title. It starts after sending
+the turn response and sends a title instruction and the first question to
+the turn's pinned LLM, subject to the current context limit and processing
+policy. Unavailable turns, replays and later turns keep the existing title.
+The owner can read the saved title from the conversation list or history.
 
 Turn responses contain `status` (`ANSWERED`, `NO_EVIDENCE` or `UNAVAILABLE`),
 `mode` (`GENERAL`, `GROUNDED` or `INSUFFICIENT`), nullable `answer` and

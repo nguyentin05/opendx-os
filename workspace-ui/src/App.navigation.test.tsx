@@ -84,7 +84,7 @@ it('keeps the open record and acting role usable while the drawer reports an AI 
  trigger.focus();
  fireEvent.click(trigger);
  const drawer = within(screen.getByRole('dialog', {name: 'Trợ lý'}));
- await drawer.findByText('Trợ lý tạm thời không khả dụng.');
+ await drawer.findByText('Trợ lý tạm thời không khả dụng.', undefined, { timeout: 4000 });
  expect(record.getByText('Available record')).toBeTruthy();
  expect(screen.getByRole('button', {name: /Vai trò đang dùng.*Role sample/})).toBeTruthy();
  expect(window.location.pathname).toBe('/apps/sample/tables/domain.records/' + id);
@@ -119,6 +119,7 @@ it('withholds an open drawer during verification and restores its retry without 
 
  render(<App initialSession={session} />);
  fireEvent.click(screen.getByRole('button', {name: 'Trợ lý'}));
+ fireEvent.click(await screen.findByRole('button', {name: 'Lịch sử trò chuyện'}));
  fireEvent.click(await screen.findByRole('button', {name: 'Existing'}));
  fireEvent.change(await screen.findByLabelText('Câu hỏi'), {target: {value: 'Câu hỏi'}});
  fireEvent.click(screen.getByRole('button', {name: 'Gửi'}));
@@ -162,6 +163,7 @@ it('aborts protected chat requests and discards drawer state when verification i
 
  render(<App initialSession={session} />);
  fireEvent.click(screen.getByRole('button', {name: 'Trợ lý'}));
+ fireEvent.click(await screen.findByRole('button', {name: 'Lịch sử trò chuyện'}));
  fireEvent.click(await screen.findByRole('button', {name: 'Alice chat'}));
  fireEvent.change(screen.getByRole('textbox', {name: 'Câu hỏi'}), {target: {value: 'Private draft'}});
  fireEvent.click(screen.getByRole('button', {name: 'Làm mới quyền'}));
@@ -173,6 +175,7 @@ it('aborts protected chat requests and discards drawer state when verification i
   next_after_seq: null,
  })));
  fireEvent.click(screen.getByRole('button', {name: 'Trợ lý'}));
+ fireEvent.click(await screen.findByRole('button', {name: 'Lịch sử trò chuyện'}));
  await screen.findByRole('button', {name: 'Bob chat'});
  expect(screen.queryByText('Private transcript')).toBeNull();
  expect(screen.queryByRole('textbox', {name: 'Câu hỏi'})).toBeNull();

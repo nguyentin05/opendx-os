@@ -77,8 +77,8 @@ the expected previous cursor. The model call runs outside that write
 transaction. A failed checkpoint keeps the prior memory, and deleting
 a conversation clears all three memory fields.
 
-Revision `0010` clears legacy excerpt summaries and initializes the
+Revision `0011` clears legacy excerpt summaries and initializes the
 cursor and the `cap_ai.assistant_settings` singleton. The migration
 preserves original messages, their IDs and provenance, and the model
-operation ledger. Revision `0011` adds an API-only helper to lock and
+operation ledger. Revision `0012` adds an API-only helper to lock and
 validate current reader roles when saving a checkpoint.

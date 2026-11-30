@@ -743,7 +743,7 @@ def test_evidence_shrinks_by_complete_hits_but_keeps_earlier_provenance(
     set_context_limit(4608)
     library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
     earlier_text = "alpha " + "a" * 1340
-    current_text = "beta " + "b" * 2180
+    current_text = "beta " + "b" * 2000
     earlier = active_chunk(client, admin_db, library.app, library.owner, earlier_text)
     current = active_chunk(client, admin_db, library.app, library.owner, current_text)
     payloads, embed_sources = [], []
@@ -823,3 +823,25 @@ def test_search_with_only_oversized_hits_does_not_recover(
     assert len(payloads) == (2 if mode == "GENERAL" else 3)
     for payload in payloads[1:]:
         assert json.loads(payload["messages"][-1]["content"]) == []
+
+
+def test_agent_requests_markdown_and_preserves_grounding(client, actors, admin_db, monkeypatch):
+    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance safety valve")
+    answer = "# Inspection\n\n| Step | Result |\n| --- | --- |\n| 1 | Pass |\n\n```text\nOK\n```"
+    prompts = []
+
+    def generate(self, messages, context, **kwargs):
+        prompts.append(messages[0]["content"])
+        if messages[-1]["role"] != "tool":
+            return tool()
+        return final("GROUNDED", answer, [doc["chunk_id"]])
+
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    actor = actors["user"]
+    result = ask(client, actor, create(client, actor))
+    assert result["answer"] == answer
+    assert [row["id"] for row in result["citations"]] == [doc["chunk_id"]]
+    for prompt in prompts:
+        assert "Markdown" in prompt and "raw HTML" in prompt
+        assert "only JSON" in prompt and "citation_ids" in prompt

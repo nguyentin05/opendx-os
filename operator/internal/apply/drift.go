@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -54,9 +55,10 @@ type exportedMetadata struct {
 
 // MetadataDrift compares live Hasura metadata with the plan. It returns one
 // description per difference: a desired table, permission or relationship that
-// is missing or differs, or a permission the plan drops that still exists. An
-// empty result means no metadata write is needed. Without a Hasura URL there is
-// nothing to compare.
+// is missing or differs, a permission the plan drops that still exists, or a
+// permission on an application table of the plan that the plan does not
+// declare (an undeclared role or permission kind). An empty result means no
+// metadata write is needed. Without a Hasura URL there is nothing to compare.
 func (r *Runner) MetadataDrift(ctx context.Context, plan planner.Plan) ([]string, error) {
 	if r.cfg.HasuraURL == "" {
 		return nil, nil
@@ -65,18 +67,9 @@ func (r *Runner) MetadataDrift(ctx context.Context, plan planner.Plan) ([]string
 	if err != nil {
 		return nil, fmt.Errorf("export Hasura metadata: %w", err)
 	}
-	var meta exportedMetadata
-	if err := json.Unmarshal(raw, &meta); err != nil {
-		return nil, fmt.Errorf("decode Hasura metadata: %w", err)
-	}
-	tables := map[string]exportedTable{}
-	for _, src := range meta.Sources {
-		if src.Name != "default" {
-			continue
-		}
-		for _, t := range src.Tables {
-			tables[t.Table.Schema+"."+t.Table.Name] = t
-		}
+	tables, err := exportedTables(raw)
+	if err != nil {
+		return nil, err
 	}
 
 	var drift []string
@@ -144,23 +137,89 @@ func (r *Runner) MetadataDrift(ctx context.Context, plan planner.Plan) ([]string
 			drift = append(drift, fmt.Sprintf("excess %s permission for %s on %s.%s", kind, role, ref.Schema, ref.Name))
 		}
 	}
+	for _, op := range undeclaredPermissions(tables, plan) {
+		args := op.Args.(map[string]any)
+		ref := args["table"].(planner.TableRef)
+		kind := strings.TrimSuffix(strings.TrimPrefix(op.Type, "pg_drop_"), "_permission")
+		drift = append(drift, fmt.Sprintf("excess %s permission for %s on %s.%s", kind, args["role"], ref.Schema, ref.Name))
+	}
 	sort.Strings(drift)
-	return drift, nil
+	return slices.Compact(drift), nil
+}
+
+// exportedTables indexes the tables of the default source of exported
+// metadata by "<schema>.<table>".
+func exportedTables(raw json.RawMessage) (map[string]exportedTable, error) {
+	var meta exportedMetadata
+	if err := json.Unmarshal(raw, &meta); err != nil {
+		return nil, fmt.Errorf("decode Hasura metadata: %w", err)
+	}
+	tables := map[string]exportedTable{}
+	for _, src := range meta.Sources {
+		if src.Name != "default" {
+			continue
+		}
+		for _, t := range src.Tables {
+			tables[t.Table.Schema+"."+t.Table.Name] = t
+		}
+	}
+	return tables, nil
+}
+
+// undeclaredPermissions returns a drop operation for each permission on an
+// application table of the plan that the plan does not create: one for a role
+// the plan does not declare on that table, or of a kind it does not declare
+// for that role. Only the plan grants on application tables; shared Core and
+// capability tables are not managed here.
+func undeclaredPermissions(tables map[string]exportedTable, plan planner.Plan) []planner.HasuraMetadataPayload {
+	declared := map[string]bool{}
+	for _, op := range plan.HasuraOps {
+		args, ok := op.Args.(map[string]any)
+		if !ok || !strings.HasPrefix(op.Type, "pg_create_") || !strings.HasSuffix(op.Type, "_permission") {
+			continue
+		}
+		ref, _ := args["table"].(planner.TableRef)
+		role, _ := args["role"].(string)
+		kind := strings.TrimSuffix(strings.TrimPrefix(op.Type, "pg_create_"), "_permission")
+		declared[kind+":"+ref.Schema+"."+ref.Name+":"+role] = true
+	}
+	managed, _ := declaredGrants(plan)
+	var drops []planner.HasuraMetadataPayload
+	for _, name := range managed {
+		t, ok := tables[name]
+		if !ok {
+			continue
+		}
+		for _, kind := range []string{"select", "insert", "update", "delete"} {
+			for _, p := range permissionsOf(t, kind) {
+				if !declared[kind+":"+name+":"+p.Role] {
+					drops = append(drops, planner.HasuraMetadataPayload{
+						Type: "pg_drop_" + kind + "_permission",
+						Args: map[string]any{"source": "default", "table": t.Table, "role": p.Role},
+					})
+				}
+			}
+		}
+	}
+	return drops
+}
+
+func permissionsOf(t exportedTable, kind string) []exportedPermission {
+	switch kind {
+	case "select":
+		return t.SelectPermissions
+	case "insert":
+		return t.InsertPermissions
+	case "update":
+		return t.UpdatePermissions
+	case "delete":
+		return t.DeletePermissions
+	}
+	return nil
 }
 
 func findPermission(t exportedTable, kind, role string) (map[string]any, bool) {
-	var list []exportedPermission
-	switch kind {
-	case "select":
-		list = t.SelectPermissions
-	case "insert":
-		list = t.InsertPermissions
-	case "update":
-		list = t.UpdatePermissions
-	case "delete":
-		list = t.DeletePermissions
-	}
-	for _, p := range list {
+	for _, p := range permissionsOf(t, kind) {
 		if p.Role == role {
 			return p.Permission, true
 		}

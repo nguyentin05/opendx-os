@@ -105,6 +105,17 @@ func WriteError(w http.ResponseWriter, status int) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": http.StatusText(status), "message": http.StatusText(status)}}) // Best-effort response; the client may have disconnected.
 }
 
+// writeFieldError answers with the refused field. It bypasses the envelope
+// writer, which would replace the body with the status-only envelope.
+func writeFieldError(w http.ResponseWriter, refusal *FieldError) {
+	if envelope, ok := w.(*envelopeWriter); ok {
+		w = envelope.ResponseWriter
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(refusal.Status)
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": refusal}) // Best-effort response; the client may have disconnected.
+}
+
 func (e *Engine) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id, err := auth.ExtractIdentity(r)
@@ -118,6 +129,11 @@ func (e *Engine) Handler() http.Handler {
 			return
 		}
 		resp, status, err := e.Execute(r.Context(), id, r.PathValue("app_id"), r.PathValue("command"), r.Header.Get("Idempotency-Key"), req)
+		var refusal *FieldError
+		if errors.As(err, &refusal) {
+			writeFieldError(w, refusal)
+			return
+		}
 		if err != nil {
 			WriteError(w, status)
 			return

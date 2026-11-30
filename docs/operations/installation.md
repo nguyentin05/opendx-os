@@ -46,6 +46,11 @@ The Compose files:
    tar -xzf dist/dxos-open-core-0.3.0.tar.gz -C /tmp
    /tmp/dxos-open-core-0.3.0/scripts/install.sh /opt/opendx-os
    ```
+   To test the archive, run `/tmp/dxos-open-core-0.3.0/scripts/test-installation.sh`
+   from the extracted archive. It packs and installs the source tree again in a
+   temporary directory, so it needs Go and the archive's `tests/`, which
+   `install.sh` does not copy: in the installed directory it stops with
+   `NOT_RUN`.
 
 3. Configure environment variables and start services:
    ```bash
@@ -119,8 +124,11 @@ The Compose files:
 
    The Workspace UI sends a `Content-Security-Policy` that lets the browser call
    only its own origin and the Keycloak origin in `DXOS_OIDC_ORIGIN` (default
-   `http://localhost:8085`), and signs in with the realm in `OIDC_ISSUER_URL`,
-   which it reads from `/config.js` at start-up. To serve the platform on other
+   `http://localhost:<KEYCLOAK_PORT>`), and signs in with the realm in
+   `OIDC_ISSUER_URL` (default `http://localhost:<KEYCLOAK_PORT>/realms/dxos`),
+   which it reads from `/config.js` at start-up. For other ports on `localhost`
+   only the `*_PORT` values change
+   ([other ports](../get-started/prerequisites.md#other-ports)). To serve the platform on other
    addresses, set these in the environment of `docker compose` (or as container
    environment variables when you run the images elsewhere), for example:
 
@@ -212,7 +220,11 @@ rather than enforce a quota.
 
 A GraphQL request may hold at most 256 KiB and 100 selection sets (each
 `{ ... }` outside strings and arguments counts once), and a JSON-array (batch)
-body is refused; both answer `400`. Hasura CE 2.45 has no depth or node limit
+body is refused; both answer `400`. Text with a NUL character, in the
+variables or as a `\u0000` escape in the query, answers `422` with the code
+`INVALID_CHARACTER` and the `field` (for example
+`variables.object.item_description`): Hasura would otherwise store the text cut
+at that character. Mutations sent over the WebSocket are not checked. Hasura CE 2.45 has no depth or node limit
 of its own: it accepts `set_api_limits` but does not apply it. GraphQL
 subscriptions over the WebSocket are not counted. Row counts are bounded by the
 `limit` argument the client sends, not by a per-role maximum.

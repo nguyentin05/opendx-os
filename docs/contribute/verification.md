@@ -5,7 +5,7 @@ diataxis: how-to
 audience: [platform-developer]
 status: active
 owner: platform
-last_reviewed: 2026-11-23
+last_reviewed: 2026-11-29
 ---
 
 # Verification and evidence
@@ -55,6 +55,42 @@ event delivery, or complete acceptance coverage. Integration verification must
 identify the test, environment, and observed behavior for each affected group.
 The Python AI suite runs separately from the Go capability module.
 
+## Stack test scripts
+
+These scripts check a running Compose stack (the platform stack layer of the
+release test plan). Run them from the directory the stack was started in, the
+checkout or the installed directory, after `docker compose up -d`. They find the
+stack as `docker compose` does (`COMPOSE_PROJECT_NAME` and the ports in `.env`),
+and a variable exported in the shell wins over `.env`, so unset stale exports
+such as `POSTGRES_PORT` first. Each script can also check another installation
+through the variables in the last column.
+
+`scripts/test-rag.sh source` needs a stack made for it, because it writes
+fixture rows and refuses a database whose name does not contain `test`. Start
+it on a new Compose project and volumes:
+
+```sh
+scripts/init-env.sh
+sed -i 's/^POSTGRES_DB=.*/POSTGRES_DB=dxos_test/' .env  # before the first start
+echo COMPOSE_PROJECT_NAME=dxos-rag-test >> .env
+make ai-up
+scripts/seed-demo.py seed
+scripts/test-rag.sh source
+```
+
+Without `TEST_DATABASE_URL` the script signs in as `an.nguyen`, `binh.tran` and
+`quan.tri` through the temporary client that `seed-demo.py` uses, grants them
+the library role, and runs the probe in a container on the stack network that
+installs Python and `websocket-client` from the Alpine package mirror.
+
+| Script | What it checks | Inputs for the Compose stack | Inputs for another installation |
+| --- | --- | --- | --- |
+| `scripts/test-compose.sh` | Services healthy, runtime role logins, applications Ready, HTTP entry points | `.env`; `WAIT_SECONDS` (default 300) | Compose only |
+| `scripts/test-identity.sh` | OIDC discovery; the gateway refuses spoofed identity headers | `KEYCLOAK_PORT` (or `OIDC_ISSUER_URL`) and `APISIX_GATEWAY_PORT` from `.env` | `OIDC_ISSUER_URL`, `APISIX_URL` |
+| `scripts/test-platform.sh` | Platform schema and SQL contract assertions on an empty database | None: it creates a scratch database `contract_test_<pid>` in the stack's PostgreSQL and drops it at exit | `TEST_DATABASE_URL`, an empty disposable PostgreSQL 17 database whose login may create schemas; needs `psql` |
+| `scripts/test-supporting-services.sh` | S3 answers `AccessDenied`, the Kestra API `401`, ClamAV `PONG` | None: it probes from a container on the stack network (S3 and ClamAV are not published), which installs Python from the Alpine package mirror | `S3_ENDPOINT`, `CLAMAV_ADDRESS` (`host:port`) and `KESTRA_URL` (a Kestra API URL); Python 3 |
+| `scripts/test-rag.sh source` | Private knowledge sources: owner-only originals and metadata, revoked subscriptions, private storage, scanner | A stack prepared as below; leave `TEST_DATABASE_URL` unset | `TEST_DATABASE_URL` (a name containing `test`) and the `RAG_TEST_*` variables in [acceptance](../reference/security/acceptance.md#native-private-source-qualification); Python 3 with `websocket-client`, `psql` 17 |
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on pull requests and pushes to `main`. Each job
@@ -71,7 +107,7 @@ toolchain bump fails instead of silently downloading another Go release.
 | `lint (operator)`, `lint (capabilities)` | golangci-lint v2.15.0 with the root `.golangci.yml` (errcheck, govet, ineffassign, staticcheck, unused) over the whole module | none | `cd <module> && golangci-lint run --config ../.golangci.yml` |
 | `unit-test` | `python3 -m unittest discover -s tests -p 'test_*.py' -v` | none | `python3 -m pip install pyyaml && python3 -m unittest discover -s tests -p 'test_*.py' -v` |
 | `ui` | `npm ci`, `npm test`, `npm run build` in `workspace-ui/` | none | `cd workspace-ui && npm ci && npm test && npm run build` |
-| `integration` | `go test -tags=integration -p 1 -count=1 ./...` in both modules, then the same pair again against one server | `pgvector/pgvector:pg17`, superuser login, database name containing `test`, passwordless host auth for test roles | see below |
+| `integration` | `scripts/test-platform.sh`; `TestBackupRestoreDatabase` with the PostgreSQL 17 client from the PostgreSQL apt repository, failing if it is skipped; `go test -tags=integration -p 1 -count=1 ./...` in both modules, then the same pair again against one server | `pgvector/pgvector:pg17`, superuser login, database name containing `test`, passwordless host auth for test roles | see below |
 | `ai` | Locked Python dependencies, Ruff and the focused AI suite | Disposable PostgreSQL with PGMQ and pgvector, Docling and Tesseract | `make test-ai` |
 
 The Go jobs publish a coverage total in the job summary. Every job that runs a
@@ -105,6 +141,8 @@ export TEST_DATABASE_URL='postgres://postgres:ci-local@localhost:5432/postgres_t
 scripts/ci/provision-test-db.sh
 (cd operator && go test -tags=integration -p 1 -count=1 ./...)
 (cd capabilities && go test -tags=integration -p 1 -count=1 ./...)
+# Needs pg_dump, pg_restore and psql 17 first on PATH.
+python3 -m unittest tests.operations.test_installation.TestBackupRestoreDatabase -v
 ```
 
 Run `actionlint .github/workflows/*.yml` after editing a workflow; it checks
@@ -171,4 +209,4 @@ direction; distinguish contract defects from unimplemented requirements.
 The Python AI suite uses `make test-ai` with disposable PostgreSQL,
 PGMQ, Docling and a fake model provider. Run a synthetic provider probe
 for each deployed protocol you need. The Core source gate remains
-`scripts/test-rag.sh source` with its live prerequisites.
+`scripts/test-rag.sh source`; see [stack test scripts](#stack-test-scripts).

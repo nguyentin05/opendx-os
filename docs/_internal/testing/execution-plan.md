@@ -5,7 +5,7 @@ diataxis: how-to
 audience: [platform-developer, operator, evaluator]
 status: active
 owner: platform
-last_reviewed: 2026-11-25
+last_reviewed: 2026-11-29
 ---
 
 # Release execution plan
@@ -75,7 +75,7 @@ Known before the first candidate. Blocking ones are fixed before the freeze.
 | Record detail page has no layout | 2026-11-24 | No, but fixed before screenshots | #162 |
 | UI proxy waits about 14 s per request while the gateway is down | 2026-11-24 fault run | No | #163 |
 | UI cannot sign in on any host other than localhost | 2026-11-25 | Yes for EKS | #167 |
-| NUL byte cut from text input | 2026-11-24 fault run | No | Roadmap |
+| NUL byte cut from text input | 2026-11-24 fault run | No | Fixed: refused with `422` (#225) |
 
 The 2026-11-24 run on the Compose stack (concurrency, malformed input, forged
 roles, file abuse, GraphQL abuse, stopping or killing Kestra, ClamAV, authz,

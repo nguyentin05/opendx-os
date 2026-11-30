@@ -176,16 +176,17 @@ Comment:
  and upstream (https://busybox.net).
  .
  4. Services run as separate, unmodified upstream containers (not distributed
-    in this repository or its archive; pulled at deployment time)
+    in this repository or its archive; pulled at deployment time). compose.yaml
+    and deploy/k8s pin each one by digest to the version reviewed here.
  .
   postgres:17-alpine                      PostgreSQL License
-  hasura/graphql-engine:v2.45.1-ce        Apache-2.0 (the -ce image contains only
+  hasura/graphql-engine:v2.45.12-ce       Apache-2.0 (the -ce image contains only
                                           the open-source components)
-  quay.io/keycloak/keycloak:26.0          Apache-2.0
+  quay.io/keycloak/keycloak:26.0.8        Apache-2.0
   apache/apisix:3.10.0-debian             Apache-2.0
   kestra/kestra:v0.20.7                   Apache-2.0
   chrislusf/seaweedfs:3.80                Apache-2.0
-  clamav/clamav:1.4                       GPL-2.0-only (scanner reached over its
+  clamav/clamav:1.4.7                     GPL-2.0-only (scanner reached over its
                                           network protocol, not linked)
  .
  5. Development and documentation tools (not shipped)

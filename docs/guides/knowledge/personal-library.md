@@ -5,7 +5,7 @@ diataxis: how-to
 audience: [app-author, operator]
 status: active
 owner: platform
-last_reviewed: 2026-11-28
+last_reviewed: 2026-11-29
 ---
 
 # Personal Library
@@ -17,9 +17,14 @@ opens the library independently of the current application view.
 
 ## Upload and search
 
-1. Choose a Markdown or PDF file up to 20 MiB. The File Service stores an
-   immutable owner-only original and quarantines it for scanning.
-2. When the scan is clean, Workspace registers the document. The worker
+1. Choose a Markdown (`.md`, `text/markdown`) or PDF (`application/pdf`) file
+   up to 20 MiB. Other formats, such as DOCX or images, are refused with `415`
+   and the code `UNSUPPORTED_FORMAT`, which lists the accepted types. The File
+   Service stores an immutable owner-only original and quarantines it for
+   scanning.
+2. When the scan is clean, Workspace registers the document. Registering a
+   file the scan rejected answers `422` with the code `FILE_INFECTED`; a file
+   still being scanned answers `422` with `FILE_NOT_SCANNED`. The worker
    extracts text and provenance through Docling, including English OCR for
    scanned PDFs. Workspace shows pending, indexing, ready or failed status.
 3. Search the library, open a citation for a protected preview, or download

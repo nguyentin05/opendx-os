@@ -61,7 +61,7 @@ export class AgentClient {
     });
   }
   transcript(id: string, signal: AbortSignal, after?: number) {
-    return this.request<{ messages: Message[]; next_after_seq: number | null }>(
+    return this.request<{ title?: string; messages: Message[]; next_after_seq: number | null }>(
       `${base}/${encodeURIComponent(id)}` +
         (after ? "?after_seq=" + after : ""),
       signal,

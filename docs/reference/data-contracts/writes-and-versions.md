@@ -5,7 +5,7 @@ diataxis: reference
 audience: [app-author, platform-developer, security-reviewer]
 status: active
 owner: platform
-last_reviewed: 2026-11-23
+last_reviewed: 2026-11-29
 ---
 
 # Writes, versions, and audit
@@ -40,7 +40,10 @@ A command that declares a `payload` writes those columns in the statement that
 changes the status, so the new state and its data share one version, one audit
 row and one event. The request's payload may hold only the declared columns; a
 required one must be present and not empty, and each value must fit its
-column's type (a refused payload is a `400` and changes nothing). A column the
+column's type (a refused payload is a `400` and changes nothing). The refusal
+names the key as `field` (`payload.<column>`) with the code `FIELD_REQUIRED` or
+`INVALID_PAYLOAD`; text with a NUL character is refused with `422` and the code
+`INVALID_CHARACTER`, never stored shortened. A column the
 payload omits keeps its value. A command without a declared payload takes an
 empty one.
 
