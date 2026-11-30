@@ -427,9 +427,28 @@ def test_recovery_rejects_invalid_outputs_and_does_not_retry(
 
 @pytest.mark.parametrize("stage", ["generate", "embed", "rerank"])
 @pytest.mark.parametrize("reason", ["MODEL_PROCESSING_DENIED", "MODEL_CALL_UNCERTAIN"])
-def test_model_errors_stop_normal_path(client, actors, admin_db, monkeypatch, stage, reason):
+def test_model_errors_stop_normal_path(
+    client, actors, admin_db, monkeypatch, request, stage, reason,
+):
     library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
     active_chunk(client, admin_db, library.app, library.owner, "maintenance procedure")
+    if stage == "rerank":
+        # Retrieval only sends a rerank request to a bound reranker.
+        auth = client.actor_headers(actors["admin"])
+        with admin_db.connect() as db:
+            previous = db.scalar(text(
+                "SELECT revision FROM cap_ai.model_slots WHERE purpose='RERANKER'"
+            ))
+        bind(client, auth, ModelPurpose.RERANKER,
+             register(client, auth, ModelPurpose.RERANKER)[1])
+
+        def restore():
+            with admin_db.begin() as db:
+                db.execute(text(
+                    "UPDATE cap_ai.model_slots SET revision=:rev WHERE purpose='RERANKER'"
+                ), {"rev": previous})
+
+        request.addfinalizer(restore)
     calls = []
 
     def generate(self, messages, context, *, tools=None):

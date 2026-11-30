@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
 
+from hashlib import sha256
 from uuid import UUID
 
 import pytest
@@ -162,6 +163,78 @@ def test_stage_failure_atomic(admin_db, indexing):
     with admin_db.connect() as db:
         assert db.scalar(text("SELECT chunk_count FROM cap_ai.document_versions WHERE id=:ver"),
                          {"ver": doc["version_id"]}) is None
+
+
+def uncertain(admin_db, doc):
+    with admin_db.connect() as db:
+        return db.scalar(text("SELECT cap_ai.embedding_attempt_uncertain(:job)"),
+                         {"job": doc["job_id"]})
+
+
+def record_operation(admin_db, claim, offset, state="UNCERTAIN"):
+    operation = ingestion.embedding_key(
+        claim.job_id, claim.target_revision, claim.embedding_attempt, offset,
+    )
+    key = sha256(f"EMBEDDING:{operation}".encode()).hexdigest()
+    with admin_db.begin() as db:
+        db.execute(text("""
+            INSERT INTO cap_ai.model_operations(operation_key,revision,purpose,state)
+            VALUES (:key,:rev,'EMBEDDING',:state)
+            ON CONFLICT (operation_key) DO UPDATE SET state=:state
+        """), {"key": key, "rev": claim.target_revision, "state": state})
+    return key
+
+
+@pytest.mark.parametrize(("first_complete_chunks", "missing_offset"), [(0, 0), (8, 8)])
+def test_batch_identity_identifies_the_missing_batch(
+    admin_db, indexing, first_complete_chunks, missing_offset,
+):
+    doc, _, _ = indexing
+    claim = ingestion.claim_job(UUID(doc["job_id"]))
+    assert claim is not None
+    ingestion.stage_chunks(claim, [parser.Chunk(f"chunk {i}", (), (), ()) for i in range(9)])
+    with admin_db.begin() as db:
+        db.execute(text("""
+            UPDATE cap_ai.document_chunks SET embedding=CAST('[0.5,0.5]' AS public.vector),
+                model_revision=:rev,dimension=2
+            WHERE version_id=:ver AND ordinal<:ord
+        """), {"ver": doc["version_id"], "rev": claim.target_revision,
+               "ord": first_complete_chunks})
+    assert uncertain(admin_db, doc) is False
+    other = 8 if missing_offset == 0 else 0
+    record_operation(admin_db, claim, other)
+    assert uncertain(admin_db, doc) is False
+    record_operation(admin_db, claim, missing_offset)
+    assert uncertain(admin_db, doc) is True
+    record_operation(admin_db, claim, other, "FAILED_UNSENT")
+    assert uncertain(admin_db, doc) is True
+    record_operation(admin_db, claim, missing_offset, "FAILED_UNSENT")
+    assert uncertain(admin_db, doc) is False
+
+
+def test_uncertain_second_batch_maps_to_offset_eight(admin_db, indexing, monkeypatch):
+    doc, _, _ = indexing
+
+    def invoke(model, payload, before_send):
+        before_send()
+        if len(payload["input"]) == 1:
+            raise TimeoutError
+        return response(model, payload)
+
+    monkeypatch.setattr(gateway, "invoke", invoke)
+    call(doc)
+    assert counts(admin_db, doc) == (9, 8)
+    job = job_row(admin_db, doc)
+    assert job.error_code == "MODEL_CALL_UNCERTAIN"
+    assert uncertain(admin_db, doc) is True
+    key = sha256(
+        f"EMBEDDING:ingest:{job.id}:embedding:{job.target_embedding_revision}"
+        f":{job.embedding_attempt}:8".encode()
+    ).hexdigest()
+    with admin_db.connect() as db:
+        assert db.scalar(text(
+            "SELECT state FROM cap_ai.model_operations WHERE operation_key=:key"
+        ), {"key": key}) == "UNCERTAIN"
 
 
 def test_optional_vision_uncertainty_survives_indexing(admin_db, indexing, monkeypatch):

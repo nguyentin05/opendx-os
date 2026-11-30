@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
 
+import json
+import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -21,6 +23,7 @@ from dxos_ai.security.identity import Actor, ActorDep, SessionDep, holds_role
 from dxos_ai.security.processing import ProcessingContext, SourceRef
 
 _ASSISTANT_STOP_ERRORS = {"MODEL_PROCESSING_DENIED", "MODEL_CALL_UNCERTAIN"}
+logger = logging.getLogger(__name__)
 
 
 class Scope(Input):
@@ -145,6 +148,26 @@ def retrieval_pipeline() -> Pipeline:
     return pipeline
 
 
+def select_rerank_indices(query: str, documents: list[str], input_chars: int) -> list[int]:
+    """Return the rank-ordered indices whose rerank payload fits the model bound.
+
+    Documents are walked in rank order. A document is kept when the exact payload the
+    Model Gateway validates still fits; an oversized document is skipped and later,
+    smaller documents are still considered.
+    """
+    selected: list[int] = []
+    fitting: list[str] = []
+    for index, document in enumerate(documents):
+        candidate = [*fitting, document]
+        if len(json.dumps(
+            {"query": query, "documents": candidate}, ensure_ascii=False,
+        )) > input_chars:
+            continue
+        selected.append(index)
+        fitting = candidate
+    return selected
+
+
 def search_knowledge(
     actor: Actor, query: str, scope: Scope, *, operation_key: str, limit: int = 10,
     hybrid: bool = True, sources: tuple[SourceRef, ...] = (),
@@ -171,21 +194,42 @@ def search_knowledge(
     })
     evidence = [Evidence(**row.meta) for row in output["fusion"]["documents"]]
     if hybrid and evidence:
-        if before_model_call is not None:
-            before_model_call()
-        try:
-            ranking = model.rerank(query, [e.text for e in evidence], ProcessingContext(
-                actor, operation_key + ":rerank",
-                sources=tuple(dict.fromkeys((*context_sources, *(i.source for i in evidence)))),
-                assistant=strict_model_errors, requires_knowledge=strict_model_errors,
-            ))
-            matched = set(ranking)
-            evidence = [evidence[i] for i in ranking] + [
-                item for i, item in enumerate(evidence) if i not in matched
-            ]
-        except ModelError as error:
-            if strict_model_errors and str(error) in _ASSISTANT_STOP_ERRORS:
-                raise
+        rerank_context = ProcessingContext(
+            actor, operation_key + ":rerank", sources=context_sources,
+            assistant=strict_model_errors, requires_knowledge=strict_model_errors,
+        )
+        capacity = model.rerank_capacity(rerank_context)
+        selected = (
+            select_rerank_indices(query, [item.text for item in evidence], capacity[1])
+            if capacity is not None else []
+        )
+        if not selected:
+            logger.info(
+                "Reranked retrieval skipped: no fitting candidates (candidates=%d bound=%s)",
+                len(evidence), None if capacity is None else capacity[1],
+            )
+        else:
+            rerank_context = replace(
+                rerank_context,
+                expected_model_revision=capacity[0],
+                sources=tuple(dict.fromkeys((
+                    *context_sources, *(evidence[i].source for i in selected),
+                ))),
+            )
+            documents = [evidence[i].text for i in selected]
+            if before_model_call is not None:
+                before_model_call()
+            try:
+                ranked = [selected[index] for index in model.rerank(
+                    query, documents, rerank_context,
+                )]
+                matched = set(ranked)
+                evidence = [evidence[i] for i in ranked] + [
+                    item for i, item in enumerate(evidence) if i not in matched
+                ]
+            except ModelError as error:
+                if strict_model_errors and str(error) in _ASSISTANT_STOP_ERRORS:
+                    raise
     with Session(engine()) as session:
         if not holds_role(session, actor):
             return []

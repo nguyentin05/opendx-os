@@ -1,13 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
 
-from uuid import UUID
+import json
+from uuid import UUID, uuid4
 
 import pytest
+from haystack import Document
 from sqlalchemy import text
 from test_embedding_readiness import bind_embedding
 from test_knowledge_access import register_file, seed_app, seed_file
 
+from dxos_ai.knowledge import retrieval
+from dxos_ai.knowledge.retrieval import Scope, search_knowledge, select_rerank_indices
+from dxos_ai.models import gateway
 from dxos_ai.models.gateway import EmbeddingResult, ModelError, ModelGateway
 
 PREFIX = "/api/cap/ai"
@@ -64,6 +69,89 @@ def citation_path(doc):
     return path + "?version_id=" + doc["version_id"]
 
 
+def serialized(query, documents):
+    """Size of the exact payload representation the Model Gateway validates."""
+    return len(json.dumps({"query": query, "documents": documents}, ensure_ascii=False))
+
+
+class FusedPipeline:
+    """Hands the retrieval caller a fixed reciprocal-rank-fusion order."""
+
+    def __init__(self, documents):
+        self.documents = documents
+
+    def run(self, inputs):
+        return {"fusion": {"documents": self.documents}}
+
+
+def fused_document(doc, body):
+    return Document(id=doc["chunk_id"], content=body, meta={
+        "citation_id": UUID(doc["chunk_id"]),
+        "document_id": UUID(doc["document_id"]),
+        "version_id": UUID(doc["version_id"]),
+        "title": "Safety",
+        "text": body,
+        "provenance": {"pages": [1], "section_path": ["Safety"], "element_ids": ["#/texts/1"]},
+    })
+
+
+@pytest.fixture
+def rerank_slot(admin_db):
+    """Binds a reranker with a chosen payload bound and restores the previous slot."""
+    with admin_db.connect() as db:
+        previous = db.scalar(text(
+            "SELECT revision FROM cap_ai.model_slots WHERE purpose='RERANKER'"
+        ))
+
+    def bind(input_chars):
+        with admin_db.begin() as db:
+            if input_chars is None:
+                db.execute(text(
+                    "UPDATE cap_ai.model_slots SET revision=NULL WHERE purpose='RERANKER'"
+                ))
+                return None
+            provider = db.scalar(text("""
+                INSERT INTO cap_ai.model_providers(name,execution,endpoint,protocol)
+                VALUES (:name,'LOCAL','http://127.0.0.1:8000/v1','infinity') RETURNING id
+            """), {"name": f"rerank-{uuid4()}"})
+            revision = db.scalar(text("""
+                INSERT INTO cap_ai.models(provider_id,purpose,name,input_chars,output_tokens)
+                VALUES (:provider,'RERANKER','fake',:chars,64) RETURNING revision
+            """), {"provider": provider, "chars": input_chars})
+            db.execute(text(
+                "UPDATE cap_ai.model_slots SET revision=:rev WHERE purpose='RERANKER'"
+            ), {"rev": revision})
+        return revision
+
+    yield bind
+    with admin_db.begin() as db:
+        db.execute(text(
+            "UPDATE cap_ai.model_slots SET revision=:rev WHERE purpose='RERANKER'"
+        ), {"rev": previous})
+
+
+@pytest.fixture
+def fused_evidence(client, admin_db, actors):
+    """Seeds one readable chunk per body and returns the fused retrieval order."""
+    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+
+    def build(bodies):
+        docs = [
+            active_chunk(client, admin_db, library.app, library.owner, body) for body in bodies
+        ]
+        return library, [fused_document(doc, body) for doc, body in zip(docs, bodies, strict=True)]
+
+    return build
+
+
+def search_evidence(library, *, strict=False, before_model_call=None):
+    return search_knowledge(
+        library.owner, "maintenance", Scope(kind="PERSONAL"),
+        operation_key=f"search:{uuid4()}", limit=10,
+        strict_model_errors=strict, before_model_call=before_model_call,
+    )
+
+
 def test_authorized_candidates_before_ranking(client, admin_db, private_evidence, actors):
     library, doc = private_evidence
     other = seed_app(admin_db, actors["other"], actors["user"], with_package=False)
@@ -117,9 +205,10 @@ def test_model_switch_and_disable_gate_all_retrieval(
     assert [hit["chunk_id"] for hit in query(client, library.owner)] == [doc["chunk_id"]]
 
 
-def test_optional_reranker_unavailable(client, private_evidence, monkeypatch):
+def test_optional_reranker_unavailable(client, private_evidence, rerank_slot, monkeypatch):
     library, doc = private_evidence
     calls = []
+    rerank_slot(24000)
 
     def unavailable(*args):
         calls.append(True)
@@ -137,3 +226,167 @@ def test_valid_citation_provenance(client, private_evidence):
     assert reply.status_code == 200
     assert reply.json()["positions"] == [{"page_no": 1, "provenance": "PAGE"}]
     assert reply.json()["section_path"] == ["Safety"]
+
+
+def install_fused(monkeypatch, fused):
+    """Serve a fixed fusion order without touching lexical, semantic or provider calls."""
+    monkeypatch.setattr(retrieval, "retrieval_pipeline", lambda: FusedPipeline(fused))
+    monkeypatch.setattr(
+        ModelGateway, "embed", lambda *args: EmbeddingResult(UUID(int=1), 2, [[0.0, 1.0]]),
+    )
+
+
+def test_select_rerank_indices_uses_the_exact_serialized_payload():
+    query = 'safety "quoted" procedure'
+    documents = ["alpha\nline", "beta\\slash", "gamma"]
+    one, two, three = (serialized(query, documents[:size]) for size in (1, 2, 3))
+    assert select_rerank_indices(query, documents, three) == [0, 1, 2]
+    assert select_rerank_indices(query, documents, three - 1) == [0, 1]
+    assert select_rerank_indices(query, documents, two) == [0, 1]
+    assert select_rerank_indices(query, documents, one) == [0]
+    # Escapes, quotes and list framing count; a raw character count would wrongly fit.
+    assert three > len(query) + sum(map(len, documents))
+    assert select_rerank_indices(query, documents, len(query) + sum(map(len, documents))) == []
+
+
+def test_select_rerank_indices_keeps_rank_order_and_maps_surviving_documents():
+    query = "maintenance"
+    later = f"maintenance {'x' * 400}"
+    documents = ["maintenance alpha", later, "maintenance charlie"]
+    survived = [documents[0], documents[2]]
+    assert select_rerank_indices(query, documents, serialized(query, survived)) == [0, 2]
+    assert select_rerank_indices(query, documents, serialized(query, documents)) == [0, 1, 2]
+
+
+def test_select_rerank_indices_continues_after_a_leading_oversized_candidate():
+    query = "maintenance"
+    documents = [f"maintenance {'x' * 400}", "maintenance alpha"]
+    assert select_rerank_indices(
+        query, documents, serialized(query, documents[1:]),
+    ) == [1]
+
+
+def test_select_rerank_indices_returns_empty_when_nothing_fits():
+    assert select_rerank_indices("maintenance", ["maintenance alpha"], 1) == []
+    assert select_rerank_indices("maintenance", [], serialized("maintenance", [])) == []
+
+
+def test_rerank_payload_is_bounded_and_remaps_selected_indices(
+    fused_evidence, rerank_slot, monkeypatch,
+):
+    bodies = ("maintenance alpha", f"maintenance {'b' * 400}", "maintenance charlie")
+    library, fused = fused_evidence(bodies)
+    budget = serialized("maintenance", [bodies[0], bodies[2]])
+    revision = rerank_slot(budget)
+    install_fused(monkeypatch, fused)
+    sent = []
+
+    def rerank(self, query, documents, context):
+        sent.append((query, documents, context))
+        return [1, 0]
+
+    monkeypatch.setattr(ModelGateway, "rerank", rerank)
+    evidence = search_evidence(library)
+    assert [item.text for item in evidence] == [bodies[2], bodies[0], bodies[1]]
+    query, documents, context = sent[0]
+    assert documents == [bodies[0], bodies[2]]
+    assert serialized(query, documents) == budget
+    assert context.expected_model_revision == revision
+    assert {source.document_id for source in context.sources} == {
+        fused[0].meta["document_id"], fused[2].meta["document_id"],
+    }
+
+
+def test_rerank_without_fitting_candidates_sends_nothing(
+    fused_evidence, rerank_slot, monkeypatch,
+):
+    bodies = ("maintenance alpha", "maintenance bravo")
+    library, fused = fused_evidence(bodies)
+    rerank_slot(10)
+    install_fused(monkeypatch, fused)
+    sends, hooks = [], []
+    monkeypatch.setattr(ModelGateway, "rerank", lambda *args: sends.append(args))
+    evidence = search_evidence(library, before_model_call=lambda: hooks.append(True))
+    assert sends == []
+    assert hooks == [True]  # only the embedding pre-call ran
+    assert [item.text for item in evidence] == list(bodies)
+
+
+def test_unbound_reranker_keeps_rrf_order_without_a_send(
+    fused_evidence, rerank_slot, monkeypatch,
+):
+    bodies = ("maintenance alpha", "maintenance bravo")
+    library, fused = fused_evidence(bodies)
+    rerank_slot(None)
+    install_fused(monkeypatch, fused)
+    sends, hooks = [], []
+    monkeypatch.setattr(ModelGateway, "rerank", lambda *args: sends.append(args))
+    evidence = search_evidence(library, before_model_call=lambda: hooks.append(True))
+    assert sends == []
+    assert hooks == [True]
+    assert [item.text for item in evidence] == list(bodies)
+
+
+def test_rerank_presend_hook_runs_after_selection_and_before_the_send(
+    fused_evidence, rerank_slot, monkeypatch,
+):
+    bodies = ("maintenance alpha", "maintenance bravo", "maintenance charlie")
+    library, fused = fused_evidence(bodies)
+    rerank_slot(serialized("maintenance", bodies[:1]))
+    monkeypatch.setattr(retrieval, "retrieval_pipeline", lambda: FusedPipeline(fused))
+    events = []
+
+    def embed(*args):
+        events.append("embed")
+        return EmbeddingResult(UUID(int=1), 2, [[0.0, 1.0]])
+
+    def rerank(self, query, documents, context):
+        events.append(("rerank", documents))
+        return [0]
+
+    monkeypatch.setattr(ModelGateway, "embed", embed)
+    monkeypatch.setattr(ModelGateway, "rerank", rerank)
+    search_evidence(library, before_model_call=lambda: events.append("hook"))
+    assert events == ["hook", "embed", "hook", ("rerank", [bodies[0]])]
+
+
+def test_rerank_revision_is_pinned_between_selection_and_send(
+    fused_evidence, rerank_slot, monkeypatch,
+):
+    bodies = ("maintenance alpha", "maintenance bravo")
+    library, fused = fused_evidence(bodies)
+    rerank_slot(24000)
+    install_fused(monkeypatch, fused)
+    sends, hooks = [], []
+    monkeypatch.setattr(gateway, "invoke", lambda *args: sends.append(True))
+
+    def rebind():
+        hooks.append(True)
+        if len(hooks) == 2:  # the rerank pre-call, after the embedding pre-call
+            rerank_slot(24000)
+
+    evidence = search_evidence(library, strict=True, before_model_call=rebind)
+    assert hooks == [True, True]
+    assert sends == []
+    assert [item.text for item in evidence] == list(bodies)
+
+
+@pytest.mark.parametrize("reason", ["MODEL_PROCESSING_DENIED", "MODEL_CALL_UNCERTAIN"])
+@pytest.mark.parametrize("strict", [False, True])
+def test_rerank_errors_keep_fallback_and_strict_propagation(
+    fused_evidence, rerank_slot, monkeypatch, reason, strict,
+):
+    bodies = ("maintenance alpha", "maintenance bravo")
+    library, fused = fused_evidence(bodies)
+    rerank_slot(24000)
+    install_fused(monkeypatch, fused)
+
+    def rerank(self, query, documents, context):
+        raise ModelError(reason)
+
+    monkeypatch.setattr(ModelGateway, "rerank", rerank)
+    if strict:
+        with pytest.raises(ModelError, match=f"^{reason}$"):
+            search_evidence(library, strict=True)
+        return
+    assert [item.text for item in search_evidence(library)] == list(bodies)

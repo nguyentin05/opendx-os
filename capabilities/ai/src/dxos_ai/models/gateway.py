@@ -266,6 +266,18 @@ class ModelGateway:
             ModelPurpose.RERANKER, {"query": query, "documents": documents}, context,
         )
 
+    def rerank_capacity(self, context: ProcessingContext) -> tuple[UUID, int] | None:
+        """Return the bound reranker revision and payload bound without sending."""
+        with Session(engine()) as session, session.begin():
+            model_lock(session, shared=True)
+            model = binding(session, ModelPurpose.RERANKER)
+            if model is None or (
+                context.expected_model_revision is not None
+                and model.revision != context.expected_model_revision
+            ):
+                return None
+            return model.revision, model.input_chars
+
     def call(
         self, purpose: ModelPurpose, payload: dict, context: ProcessingContext,
     ) -> ChatResult | EmbeddingResult | list[int]:

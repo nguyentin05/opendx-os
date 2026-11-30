@@ -3,6 +3,7 @@
 
 import json
 from contextlib import contextmanager
+from dataclasses import replace
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
@@ -18,6 +19,7 @@ from test_retrieval import active_chunk
 
 from dxos_ai.config import settings
 from dxos_ai.database import engine
+from dxos_ai.knowledge.retrieval import select_rerank_indices
 from dxos_ai.models import gateway
 from dxos_ai.models.gateway import (
     ChatResult,
@@ -889,6 +891,66 @@ def test_query_embedding_response_requires_exact_indices(client, actors):
             ModelGateway().embed(["query"], context(actors["user"]))
         assert requests[0]["input"] == ["query"]
         assert len(requests) == 1
+
+
+def rerank_model(client, auth, input_chars):
+    response = client.post(f"{PREFIX}/providers", headers=auth, json={
+        "name": str(uuid4()), "endpoint": HOSTED, "execution": "HOSTED", "protocol": "infinity",
+    })
+    assert response.status_code == 201, response.text
+    response = client.post(f"{PREFIX}/models", headers=auth, json={
+        "provider_id": response.json()["id"],
+        "purpose": ModelPurpose.RERANKER,
+        "name": "fake",
+        "input_chars": input_chars,
+    })
+    assert response.status_code == 201, response.text
+    return response.json()["revision"]
+
+
+def test_rerank_capacity_reports_the_bound_revision_and_limit_without_sending(
+    client, admin_db, actors, monkeypatch,
+):
+    auth = client.actor_headers(actors["admin"])
+    revision = rerank_model(client, auth, 1234)
+    ctx = context(actors["user"])
+    models = ModelGateway()
+    invoked = []
+    monkeypatch.setattr(gateway, "invoke", lambda *args: invoked.append(True))
+    key = sha256(f"RERANKER:{ctx.operation_key}".encode()).hexdigest()
+
+    assert models.rerank_capacity(ctx) is None
+    bind(client, auth, ModelPurpose.RERANKER, revision)
+    assert models.rerank_capacity(ctx) == (UUID(revision), 1234)
+    assert models.rerank_capacity(
+        replace(ctx, expected_model_revision=uuid4())
+    ) is None
+    assert invoked == []
+    with admin_db.connect() as db:
+        assert db.scalar(text(
+            "SELECT state FROM cap_ai.model_operations WHERE operation_key=:key"
+        ), {"key": key}) is None
+    with admin_db.begin() as db:
+        db.execute(text("UPDATE cap_ai.model_providers SET enabled=false WHERE id=("
+                        "SELECT provider_id FROM cap_ai.models WHERE revision=:rev)"),
+                   {"rev": revision})
+    assert models.rerank_capacity(ctx) is None
+
+
+def test_rerank_selection_stays_within_the_authoritative_payload_bound(client, actors):
+    auth = client.actor_headers(actors["admin"])
+    revision = rerank_model(client, auth, 200)
+    with Session(engine()) as session:
+        model = binding(session, ModelPurpose.RERANKER, UUID(revision))
+    query = "maintenance"
+    documents = ["a" * 60, "b" * 60, "c" * 60]
+    selected = select_rerank_indices(query, documents, model.input_chars)
+    assert selected == [0, 1]
+    gateway.validate_payload(
+        model, {"query": query, "documents": [documents[index] for index in selected]},
+    )
+    with pytest.raises(ModelError, match="MODEL_INPUT_TOO_LARGE"):
+        gateway.validate_payload(model, {"query": query, "documents": documents})
 
 
 def test_malformed_embedding_response_stays_uncertain_without_resend(client, admin_db, actors):
