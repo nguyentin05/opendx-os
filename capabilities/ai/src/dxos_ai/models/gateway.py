@@ -133,6 +133,49 @@ def litellm_sdk():
     return litellm
 
 
+def validate_embedding_response(
+    rows, *, count: int, dimension: int,
+) -> list[list[float]]:
+    """Return provider embedding rows reordered to input order after strict validation.
+
+    A response is accepted only when it carries exactly one row per input, with the
+    distinct integer indices ``0..count-1``, and each row is a finite numeric vector of
+    the configured dimension that is not the zero vector. Anything else is an invalid
+    provider response.
+    """
+    if (
+        isinstance(count, bool) or not isinstance(count, int) or count < 0
+        or isinstance(dimension, bool) or not isinstance(dimension, int) or dimension < 1
+    ):
+        raise ModelError("MODEL_INVALID_RESPONSE")
+    if len(rows) != count:
+        raise ModelError("MODEL_INVALID_RESPONSE")
+    by_index: dict[int, list[float]] = {}
+    for row in rows:
+        try:
+            index = row["index"]
+            embedding = row["embedding"]
+        except (KeyError, TypeError):
+            raise ModelError("MODEL_INVALID_RESPONSE") from None
+        if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < count:
+            raise ModelError("MODEL_INVALID_RESPONSE")
+        if index in by_index or not isinstance(embedding, (list, tuple)):
+            raise ModelError("MODEL_INVALID_RESPONSE")
+        if len(embedding) != dimension:
+            raise ModelError("MODEL_INVALID_RESPONSE")
+        vector = []
+        for value in embedding:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ModelError("MODEL_INVALID_RESPONSE")
+            if not math.isfinite(value):
+                raise ModelError("MODEL_INVALID_RESPONSE")
+            vector.append(float(value))
+        if all(value == 0.0 for value in vector):
+            raise ModelError("MODEL_INVALID_RESPONSE")
+        by_index[index] = vector
+    return [by_index[index] for index in range(count)]
+
+
 def invoke(
     model: ModelBinding, payload: dict, before_send: Callable[[], None],
 ) -> ProviderResult:
@@ -188,12 +231,11 @@ def invoke(
     input_tokens = getattr(usage, "prompt_tokens", None)
     output_tokens = getattr(usage, "completion_tokens", None)
     if model.purpose == ModelPurpose.EMBEDDING:
-        vectors = [row["embedding"] for row in sorted(response.data, key=lambda row: row["index"])]
-        if model.dimension is None or len(vectors) != len(payload["input"]) or any(
-            len(vec) != model.dimension or not all(math.isfinite(x) for x in vec)
-            for vec in vectors
-        ):
+        if model.dimension is None:
             raise ModelError("MODEL_INVALID_RESPONSE")
+        vectors = validate_embedding_response(
+            response.data, count=len(payload["input"]), dimension=model.dimension,
+        )
         value = EmbeddingResult(model.revision, model.dimension, vectors)
     else:
         message = response.choices[0].message

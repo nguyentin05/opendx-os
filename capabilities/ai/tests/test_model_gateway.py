@@ -2,6 +2,7 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 
 import json
+from contextlib import contextmanager
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
@@ -831,3 +832,79 @@ def test_application_answer_keeps_model_character_limit(
     })
     assert response.status_code == 200, response.text
     assert response.json()["status"] == "ANSWERED", response.text
+
+
+@contextmanager
+def embedding_endpoint(data):
+    """Serves one fake embedding provider response and records request payloads."""
+    requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            payload = json.dumps({
+                "object": "list", "model": "fake", "data": data,
+                "usage": {"prompt_tokens": 1, "total_tokens": 1},
+            }).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}/v1", requests
+        finally:
+            server.shutdown()
+            thread.join(timeout=3)
+
+
+def test_embedding_response_reorders_provider_rows(client, actors):
+    auth = client.actor_headers(actors["admin"])
+    data = [
+        {"index": 2, "embedding": [0.0, 3.0]},
+        {"index": 0, "embedding": [1.0, 0.0]},
+        {"index": 1, "embedding": [0.0, 2.0]},
+    ]
+    with embedding_endpoint(data) as (endpoint, requests):
+        register(client, auth, ModelPurpose.EMBEDDING, endpoint=endpoint, execution="LOCAL")
+        result = ModelGateway().embed(["first", "second", "third"], context(actors["user"]))
+        assert result.vectors == [[1.0, 0.0], [0.0, 2.0], [0.0, 3.0]]
+        assert result.dimension == 2
+        assert len(requests) == 1
+        assert requests[0]["input"] == ["first", "second", "third"]
+
+
+def test_query_embedding_response_requires_exact_indices(client, actors):
+    auth = client.actor_headers(actors["admin"])
+    with embedding_endpoint([{"index": 1, "embedding": [0.5, 0.5]}]) as (endpoint, requests):
+        register(client, auth, ModelPurpose.EMBEDDING, endpoint=endpoint, execution="LOCAL")
+        with pytest.raises(ModelError, match="MODEL_CALL_UNCERTAIN"):
+            ModelGateway().embed(["query"], context(actors["user"]))
+        assert requests[0]["input"] == ["query"]
+        assert len(requests) == 1
+
+
+def test_malformed_embedding_response_stays_uncertain_without_resend(client, admin_db, actors):
+    auth = client.actor_headers(actors["admin"])
+    with embedding_endpoint([{"index": 0, "embedding": [0.0, 0.0]}]) as (endpoint, requests):
+        _, revision = register(
+            client, auth, ModelPurpose.EMBEDDING, endpoint=endpoint, execution="LOCAL",
+        )
+        ctx = context(actors["user"])
+        with pytest.raises(ModelError, match="MODEL_CALL_UNCERTAIN"):
+            ModelGateway().embed(["query"], ctx)
+        key = sha256(f"EMBEDDING:{ctx.operation_key}".encode()).hexdigest()
+        with admin_db.connect() as db:
+            assert db.execute(text(
+                "SELECT revision,state FROM cap_ai.model_operations WHERE operation_key=:key"
+            ), {"key": key}).one() == (UUID(revision), "UNCERTAIN")
+        with pytest.raises(ModelError, match="MODEL_CALL_UNCERTAIN"):
+            ModelGateway().embed(["query"], ctx)
+        assert len(requests) == 1
