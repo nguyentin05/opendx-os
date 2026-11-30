@@ -5,7 +5,7 @@ diataxis: reference
 audience: [platform-developer, operator]
 status: active
 owner: platform
-last_reviewed: 2026-11-16
+last_reviewed: 2026-11-30
 ---
 
 ### Workflow deployment
@@ -23,6 +23,10 @@ operator refuses a flow it cannot reason about:
   `io.kestra.plugin.core.http.Request` and `io.kestra.plugin.core.log.Log` only;
 - a request is a `POST` to
   `{{ secret('DXOS_PROCESS_URL') }}/api/cap/process/effects/<effect>`.
+
+The operator deploys every request that sets no `retry` of its own with an
+exponential retry policy (6 attempts, 5 s apart at first and up to 1 min apart,
+3 min at most), so a short cap-process outage does not fail the execution.
 
 Scripts, containers, schedules and requests to any other host are refused, and
 the package is left out until its flow is acceptable.
@@ -59,6 +63,26 @@ items and audit rows it creates. The credential only allows what installed
 applications declare: the effect is resolved from the persisted event and the
 manifest, and runs at most once per event and step. The gateway does not route
 the effect endpoints.
+
+**Effects that did not run.** An engine that accepted an event has not
+necessarily run its effects: the execution can fail, or stop for good when the
+engine is stopped while it runs. Every 30 s cap-process looks for delivered
+events, older than 5 minutes, that miss a step their application declares for
+the event's command (no `cap_process.processed_workflow_steps` row), at most 50
+at a time, and puts each back in the outbox (`pending`, `last_error` "workflow
+effect missing; delivering again"). The publisher sends it again with the same
+event id; a step that already ran is not repeated. After 10 delivery attempts
+the event stays `delivered` with `last_error` "workflow effect missing after the
+last delivery attempt", and cap-process logs an error with the event id. The
+events in that state:
+
+```sql
+SELECT id, app_id, attempt_count, delivered_at FROM core.outbox_events
+ WHERE last_error = 'workflow effect missing after the last delivery attempt';
+```
+
+Setting such an event back to `pending`, with `last_error` and `delivered_at`
+cleared and a lower `attempt_count`, delivers it again once the cause is fixed.
 
 | Setting | Used by | Meaning |
 | --- | --- | --- |

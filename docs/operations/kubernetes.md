@@ -31,7 +31,12 @@ always runs.
 
 1. Pin the new images by digest in your overlay (`images:` with `digest:`). The
    base uses the `:main` tags, which move, and a node keeps a cached `:main`
-   image across pod restarts.
+   image across pod restarts. The third-party images (PostgreSQL, Hasura,
+   Keycloak, APISIX, Kestra, SeaweedFS, ClamAV) are already pinned in the
+   base as `name:tag@sha256:<digest>`, with the same pins as `compose.yaml`.
+   To move one, change both files together:
+   `scripts/k8s/check-compose-parity.py` fails when an image has no digest or
+   the two files pin it differently.
 2. Run `deploy/k8s/apply.sh <overlay> ~/dxos-k8s.env`. It recreates the three
    Secrets (and `dxos-keda` when `KEDA_DATABASE_PASSWORD` is set), runs the
    setup Jobs again (`keycloak-directory`, `keda-setup`), then applies the

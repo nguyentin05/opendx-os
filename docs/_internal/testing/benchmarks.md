@@ -5,7 +5,7 @@ diataxis: reference
 audience: [platform-developer, operator, evaluator]
 status: proposed
 owner: platform
-last_reviewed: 2026-11-24
+last_reviewed: 2026-11-29
 ---
 
 # Benchmark plan
@@ -105,7 +105,7 @@ quickly drift is repaired.
 | `dxos-operator validate`, `plan`, `apply` | Time each command for the procurement manifest, first apply and an unchanged re-apply |
 | Install to first ready application | From an empty VM: archive download and check, `install.sh`, stack healthy, procurement `Ready`; with and without cached images |
 | Kubernetes apply to `Ready` | `kubectl apply` of a `DXApplication` until `Ready`, on EKS |
-| Drift repair | Change a grant or Hasura permission by hand; time until restored |
+| Drift repair | Revoke a declared grant, and add an undeclared grant and Hasura permission, by hand; time until each is restored or removed, and the extra time of the drift check per reconcile |
 | Scale | 1, 10 and 50 `DXApplication` resources: time to all `Ready`, controller CPU and memory |
 
 The controller exposes controller-runtime metrics when started with
