@@ -810,15 +810,17 @@ def test_application_answer_keeps_model_character_limit(
         ))
         db.execute(text("""
             UPDATE cap_ai.document_versions SET status='READY',chunk_count=1,
-                indexed_embedding_revision=:rev WHERE id=:version
+                indexed_embedding_revision=:rev,
+                index_profile=cap_ai.current_index_profile() WHERE id=:version
         """), {"rev": revision, "version": version})
         db.execute(text("UPDATE cap_ai.documents SET active_version=:version WHERE id=:doc"),
                    {"version": version, "doc": document})
         db.execute(text("""
             INSERT INTO cap_ai.document_chunks(
-                version_id,ordinal,body,provenance,embedding,dimension,model_revision
+                version_id,ordinal,body,provenance,index_text,lexical_body,
+                embedding,dimension,model_revision
             ) VALUES (:version,0,:body,'{"pages":[],"section_path":[],"element_ids":[]}',
-                '[0,1]',2,:rev)
+                :body,:body,'[0,1]',2,:rev)
         """), {"version": version, "body": evidence, "rev": revision})
 
     def invoke(model, payload, before_send):

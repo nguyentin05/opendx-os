@@ -14,7 +14,13 @@ from sqlalchemy.orm import Session
 
 from dxos_ai.database import engine
 from dxos_ai.knowledge.access import ingestion_eligibility
-from dxos_ai.knowledge.parser import MAX_CHUNK_CHARS, Chunk
+from dxos_ai.knowledge.indexing import (
+    INDEX_PROFILE,
+    build_index_text,
+    build_lexical_fields,
+    normalize_lexical,
+)
+from dxos_ai.knowledge.parser import Chunk, split_text
 from dxos_ai.knowledge.readiness import defer_ingestion, operation_state
 from dxos_ai.knowledge.sources import package_original, private_original
 from dxos_ai.models.gateway import EmbeddingResult, ModelError, ModelGateway, payload_size
@@ -142,10 +148,12 @@ def ingestion_pipeline():
                         claim.context(f"ingest:{claim.job_id}:vision"),
                     ).text
                     if caption:
-                        chunks = [
-                            *chunks,
-                            Chunk(caption[:MAX_CHUNK_CHARS], (), ("vlm-picture",), ()),
-                        ]
+                        # A derived caption is split at the same bounds as parser output,
+                        # so staging can always represent it instead of truncating it.
+                        chunks = [*chunks, *(
+                            Chunk(piece, (), ("vlm-picture",), ())
+                            for piece in split_text(caption)
+                        )]
                 except ModelError:
                     pass
             return {"chunks": chunks}
@@ -161,7 +169,8 @@ def ingestion_pipeline():
 def locked_claim(session: Session, claim: Claim, *, require_target: bool = True):
     model_lock(session, shared=True)
     row = session.execute(text("""
-        SELECT j.id,j.version_id,j.attempts,j.lease_until,v.chunk_count,d.id AS doc
+        SELECT j.id,j.version_id,j.attempts,j.lease_until,v.chunk_count,d.id AS doc,
+            d.title
         FROM cap_ai.ingestion_jobs j
         JOIN cap_ai.document_versions v ON v.id=j.version_id
         JOIN cap_ai.documents d ON d.id=v.document_id AND d.desired_version=v.id
@@ -185,6 +194,25 @@ def locked_claim(session: Session, claim: Claim, *, require_target: bool = True)
     return row
 
 
+def index_columns(title: str, chunk: Chunk) -> dict:
+    """Stored search representation of one chunk: embedding input and lexical fields.
+
+    The evidence body and the provenance are written unchanged; only this search
+    representation depends on the document title and the section path.
+    """
+    lexical_title, lexical_headings, lexical_body = build_lexical_fields(title, chunk)
+    return {
+        "index_text": build_index_text(title, chunk),
+        "chunk_type": chunk.kind,
+        "lexical_title": lexical_title,
+        "lexical_headings": lexical_headings,
+        "lexical_body": lexical_body,
+        "folded_title": normalize_lexical(lexical_title),
+        "folded_headings": normalize_lexical(lexical_headings),
+        "folded_body": normalize_lexical(lexical_body),
+    }
+
+
 def stage_chunks(claim: Claim, chunks: list[Chunk]) -> None:
     if not chunks:
         raise ValueError("No chunks to stage")
@@ -193,19 +221,32 @@ def stage_chunks(claim: Claim, chunks: list[Chunk]) -> None:
         if row.chunk_count is not None:
             return
         session.execute(text("""
-            INSERT INTO cap_ai.document_chunks(version_id,ordinal,body,provenance)
-            VALUES (:version,:ordinal,:body,CAST(:provenance AS jsonb))
+            INSERT INTO cap_ai.document_chunks(
+                version_id,ordinal,body,provenance,index_text,chunk_type,
+                lexical_title,lexical_headings,lexical_body,
+                folded_title,folded_headings,folded_body
+            ) VALUES (
+                :version,:ordinal,:body,CAST(:provenance AS jsonb),:index_text,:chunk_type,
+                :lexical_title,:lexical_headings,:lexical_body,
+                :folded_title,:folded_headings,:folded_body
+            )
         """), [
-            {"version": row.version_id, "ordinal": ordinal, "body": chunk.text,
-             "provenance": json.dumps({
-                 "section_path": chunk.section_path, "element_ids": chunk.element_ids,
-                 "pages": chunk.pages,
-             })}
+            {
+                "version": row.version_id, "ordinal": ordinal, "body": chunk.text,
+                "provenance": json.dumps({
+                    "section_path": chunk.section_path, "element_ids": chunk.element_ids,
+                    "pages": chunk.pages,
+                }),
+                **index_columns(row.title, chunk),
+            }
             for ordinal, chunk in enumerate(chunks)
         ])
+        # The current profile is published with the chunk count in the same transaction,
+        # so a partially staged version is never eligible for search.
         session.execute(text("""
-            UPDATE cap_ai.document_versions SET chunk_count=:count WHERE id=:ver
-        """), {"ver": row.version_id, "count": len(chunks)})
+            UPDATE cap_ai.document_versions SET chunk_count=:count,index_profile=:profile
+            WHERE id=:ver
+        """), {"ver": row.version_id, "count": len(chunks), "profile": INDEX_PROFILE})
 
 
 def persist_embedding_batch(claim: Claim, ordinals: list[int], result: EmbeddingResult) -> None:
@@ -328,7 +369,8 @@ def embed_staged(claim: Claim) -> None:
     with Session(engine()) as session, session.begin():
         row = locked_claim(session, claim)
         chunks = session.execute(text("""
-            SELECT ordinal,body,embedding IS NOT NULL AND public.vector_norm(embedding)>0
+            SELECT ordinal,COALESCE(index_text,body) AS embed_text,
+                embedding IS NOT NULL AND public.vector_norm(embedding)>0
                 AND model_revision=:rev AND dimension=:dim AS compatible
             FROM cap_ai.document_chunks WHERE version_id=:ver ORDER BY ordinal
         """), {"ver": row.version_id, "rev": claim.target_revision, "dim": claim.dimension}).all()
@@ -347,7 +389,7 @@ def embed_staged(claim: Claim) -> None:
             # The batch is measured against the pinned target revision's own bound.
             model = binding(session, ModelPurpose.EMBEDDING)
             limit = model.input_chars if model is not None else 0
-        payload = {"input": [chunk.body for chunk in batch]}
+        payload = {"input": [chunk.embed_text for chunk in batch]}
         if state is None and payload_size(payload) > limit:
             # A batch this revision cannot accept is terminal and never sent.
             release_claim(claim, "EMBEDDING_INPUT_TOO_LARGE", failure=True, retry=False)

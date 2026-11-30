@@ -30,19 +30,24 @@ def active_chunk(client, admin_db, app, actor, body, page=1, revision=None):
             _, revision = bind_embedding(db)
         db.execute(text("""
             UPDATE cap_ai.document_versions SET status='READY',chunk_count=1,
-                indexed_embedding_revision=:rev WHERE id=:version
+                indexed_embedding_revision=:rev,index_profile=cap_ai.current_index_profile()
+            WHERE id=:version
         """), {"rev": revision, "version": doc["version_id"]})
         db.execute(text("""
             UPDATE cap_ai.documents SET active_version=:version WHERE id=:doc
         """), {"doc": doc["document_id"], "version": doc["version_id"]})
         chunk = db.scalar(text("""
             INSERT INTO cap_ai.document_chunks(
-                version_id,ordinal,body,provenance,embedding,dimension,model_revision
+                version_id,ordinal,body,provenance,index_text,chunk_type,
+                lexical_title,lexical_headings,lexical_body,
+                folded_title,folded_headings,folded_body,
+                embedding,dimension,model_revision
             )
             VALUES (:version,0,:body,jsonb_build_object(
                 'pages',jsonb_build_array(CAST(:page AS int)), 'section_path','["Safety"]'::jsonb,
                 'element_ids','["#/texts/1"]'::jsonb
-            ),'[0,1]',2,:rev) RETURNING id
+            ),:body,'TEXT','Safety','Safety',:body,'Safety','Safety',:body,'[0,1]',2,:rev)
+            RETURNING id
         """), {
             "version": doc["version_id"], "body": body, "page": page, "rev": revision,
         })

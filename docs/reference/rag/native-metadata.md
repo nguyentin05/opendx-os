@@ -82,3 +82,36 @@ cursor and the `cap_ai.assistant_settings` singleton. The migration
 preserves original messages, their IDs and provenance, and the model
 operation ledger. Revision `0012` adds an API-only helper to lock and
 validate current reader roles when saving a checkpoint.
+
+## Contextual index profile
+
+Revision `0013` adds an internal index profile. A version's derived rows
+record what representation produced them: `document_versions.index_profile`
+is nullable, and each `document_chunks` row stores `index_text` (the text an
+embedding model sees), `chunk_type` (`TEXT`, `TABLE` or `FIGURE`), the exact
+lexical fields (`lexical_title`, `lexical_headings`, `lexical_body`) and
+folded copies of them (`folded_title`, `folded_headings`, `folded_body`).
+Two generated weighted indexes cover the lexical and folded fields
+(`search_weighted`, `folded_search`, weights A/B/C for title, headings and
+body); the original `search_vector` column is unchanged.
+
+`cap_ai.current_index_profile()` returns the internal profile name
+(`contextual-v2`). It is a database helper, not a registry table and not a
+second index: the external manifest profile stays `standard-text-v1`, so
+package declarations and their parser profile do not change. Staging writes
+`index_text` and the lexical fields, and publishes `chunk_count` with the
+current profile in one transaction. The worker embeds `index_text`, falling
+back to `body` for rows staged before this revision.
+
+Search, citations and Assistant memory reuse require the current profile in
+addition to every earlier readiness check (READY status, chunk count,
+complete compatible vectors, enabled provider and slot). Rows derived before
+revision `0013` keep `index_profile` NULL and are therefore not searchable.
+A partially staged version from before this revision keeps its staged chunks
+and is not re-staged automatically, so it stays unavailable too: staging a
+profile is all-or-nothing.
+The upgrade deletes nothing: it preserves originals, document and version
+IDs, grants, chunk bodies and provenance, the model registry, the operation
+ledger and conversations. An installation that is not explicitly rebuilt
+keeps those legacy indexes unavailable; the development-only procedure is
+[Model answers](../../guides/knowledge/models.md#rebuild-the-derived-index-development-only).

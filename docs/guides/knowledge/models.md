@@ -266,6 +266,67 @@ AI Management; denied indexing waits with `MODEL_PROCESSING_DENIED` and
 resumes when the class is enabled. Disabling a class never deletes indexed
 documents, vectors or history.
 
+## Rebuild the derived index (development only)
+
+Revision `0013` publishes the internal search representation, so indexes
+derived before it stay unavailable instead of being misread
+([metadata contract](../../reference/rag/native-metadata.md#contextual-index-profile)).
+A normal upgrade never deletes derived data. Rebuilding is a separate,
+explicitly confirmed maintenance action; run it only on a disposable
+development or test installation, never as an ordinary deployment step and
+never against a user installation.
+
+Prerequisites:
+
+1. Stop or fence every writer: `cap-ai`, `cap-ai-worker` and
+   `knowledge-dispatcher`. No claim, embedding write or dispatch may run while
+   the reset deletes rows.
+2. Take a database backup. The reset deletes derived chunks and ingestion jobs;
+   it preserves documents, versions, originals, grants, roles, the model
+   registry, the operation ledger, conversations and replay protection.
+3. Use the migration database identity (the one `ai-migrate` uses), never the
+   API, worker, dispatcher or broker login. The command refuses a runtime role
+   and refuses any database whose name does not end in `_test` unless
+   `AI_ALLOW_DESTRUCTIVE_RESET=1` is set deliberately.
+
+```bash
+# From the repository root, with the writers stopped.
+docker compose -p "${COMPOSE_PROJECT_NAME:-opendx-os-ai}" -f compose.yaml -f compose.rag.yaml \
+  stop cap-ai cap-ai-worker knowledge-dispatcher
+docker compose -p "${COMPOSE_PROJECT_NAME:-opendx-os-ai}" -f compose.yaml -f compose.rag.yaml \
+  run --rm --no-deps ai-migrate \
+  python -m dxos_ai.knowledge.rebuild --confirm "${POSTGRES_DB:-dxos_db}" --dry-run
+```
+
+`ai-migrate` already carries the migration URL and identity. A disposable
+database whose name does not end in `_test` also needs
+`-e AI_ALLOW_DESTRUCTIVE_RESET=1` on that `run` command; do not set it anywhere
+else.
+
+The dry run reports the scope: how many current desired versions are eligible,
+which ones would be reset and which stay blocked, and how many chunks would be
+deleted. It changes nothing. Repeat the same command without `--dry-run` to
+perform the reset, which requires `--confirm` to equal the current database
+name.
+
+For each eligible version, one transaction deletes only the derived chunks,
+clears `chunk_count`, `indexed_embedding_revision` and `index_profile`, sets the
+version to `PENDING`, clears the document's active version (an original download
+still resolves through the desired version) and replaces the ingestion job with
+a new job with a fresh UUID, no lease, no dispatch and no error. The fresh UUID
+means keys recorded in the model operation ledger cannot collide with the new
+attempt. Running the command again is safe: each version keeps exactly one job
+and nothing leaks between sources.
+
+A version whose previous embedding attempt is unresolved is left blocked, with
+its ledger untouched, and is listed in the report. Only add
+`--accept-uncertain` when that uncertainty was reviewed and a new attempt is
+authorized; the reset then proceeds with the fresh job UUID.
+
+After the reset, restart the writers and enable the EMBEDDING slot. The
+dispatcher stages and embeds each version again, and it returns to search when
+it is `READY`.
+
 ## Set up models from the environment
 
 On a stack that is rebuilt often, `scripts/seed-models.py` repeats the AI
