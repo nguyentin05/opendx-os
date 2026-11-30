@@ -29,12 +29,18 @@ import sys
 from uuid import uuid4
 
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
 from dxos_ai.database import postgres_url
 
 ALLOW_DESTRUCTIVE_ENV = "AI_ALLOW_DESTRUCTIVE_RESET"
 DATABASE_URL_ENV = "AI_MIGRATION_DATABASE_URL"
+# The metadata fence every model writer takes shared (``models.registry.model_lock``).
+# The reset takes it exclusively inside each per-version transaction, so a worker that
+# already claimed or is writing finishes before derived rows disappear, and a writer
+# that starts afterwards waits for the version it targets to be reset.
+MODEL_FENCE = "dxos.ai.models"
 # Runtime logins must never perform a rebuild: they lack the delete privilege, and
 # this check fails before a row is touched when one is used by mistake.
 PROTECTED_ROLES = frozenset({
@@ -80,10 +86,20 @@ def _guard(session: Session, confirm: str) -> str:
 def _reset_version(session: Session, version_id, document_id) -> int:
     """Delete and requeue the derived index of one current version.
 
+    Runs inside the caller's transaction. It first takes the model-metadata fence
+    exclusively: every worker write path holds it shared for the duration of its
+    transaction, so an in-flight claim or embedding write completes before any
+    derived row is deleted and a later worker write waits for this reset to commit.
+    The lock is requested before the deletes, which keeps a single lock order and
+    cannot deadlock with the shared holders.
+
     Only derived rows are removed. The document, the version, originals, grants, the
     model registry, the model operation ledger, conversations and replay protection
     are untouched.
     """
+    session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:fence))"), {
+        "fence": MODEL_FENCE,
+    })
     deleted = session.execute(text(
         "DELETE FROM cap_ai.document_chunks WHERE version_id=:ver"
     ), {"ver": version_id}).rowcount
@@ -125,39 +141,50 @@ def reset_development_index(
     database name. ``dry_run`` reports the scope and changes nothing. A version whose
     previous embedding attempt is unresolved stays blocked unless the caller accepts
     that uncertainty explicitly: it is never silently retried and its ledger is kept.
+
+    ``session`` only supplies the bind: the reset reads the scope and commits every
+    version in its own session/connection, so a transaction the caller still owns is
+    neither committed nor rolled back here.
     """
-    name = _guard(session, confirm)
-    rows = session.execute(text(SCOPE)).all()
-    summary = {
-        "database": name,
-        "dry_run": dry_run,
-        "documents": len({row.document_id for row in rows}),
-        "versions": len(rows),
-        "reset_versions": [],
-        "blocked_uncertain": [],
-        "accepted_uncertain": [],
-        "chunks_deleted": 0,
-        "jobs_created": 0,
-    }
-    targets = []
-    for row in rows:
-        if row.uncertain and not accept_uncertain:
-            summary["blocked_uncertain"].append(str(row.version_id))
-            continue
-        if row.uncertain:
-            summary["accepted_uncertain"].append(str(row.version_id))
-        summary["reset_versions"].append(str(row.version_id))
-        targets.append(row)
-    if dry_run:
-        return summary
-    # Finish the scope read transaction so each version commits on its own.
-    session.commit()
-    for row in targets:
-        with session.begin():
-            summary["chunks_deleted"] += _reset_version(
-                session, row.version_id, row.document_id,
-            )
-            summary["jobs_created"] += 1
+    bind = session.get_bind()
+    engine = bind.engine if isinstance(bind, Connection) else bind
+    with Session(engine) as own:
+        with own.begin():
+            name = _guard(own, confirm)
+            rows = [
+                (row.document_id, row.version_id, row.uncertain)
+                for row in own.execute(text(SCOPE))
+            ]
+        summary = {
+            "database": name,
+            "dry_run": dry_run,
+            "documents": len({row[0] for row in rows}),
+            "versions": len(rows),
+            "reset_versions": [],
+            "blocked_uncertain": [],
+            "accepted_uncertain": [],
+            "chunks_deleted": 0,
+            "jobs_created": 0,
+        }
+        targets = []
+        for document_id, version_id, uncertain in rows:
+            if uncertain and not accept_uncertain:
+                summary["blocked_uncertain"].append(str(version_id))
+                continue
+            if uncertain:
+                summary["accepted_uncertain"].append(str(version_id))
+            summary["reset_versions"].append(str(version_id))
+            targets.append((document_id, version_id))
+        if dry_run:
+            return summary
+        # Each version gets its own transaction on this private session, so one
+        # failure leaves the previous versions committed and the caller untouched.
+        for document_id, version_id in targets:
+            with own.begin():
+                summary["chunks_deleted"] += _reset_version(
+                    own, version_id, document_id,
+                )
+                summary["jobs_created"] += 1
     return summary
 
 

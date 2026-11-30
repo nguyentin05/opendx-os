@@ -309,14 +309,19 @@ deleted. It changes nothing. Repeat the same command without `--dry-run` to
 perform the reset, which requires `--confirm` to equal the current database
 name.
 
-For each eligible version, one transaction deletes only the derived chunks,
+For each eligible version, one transaction first takes the exclusive
+model-metadata advisory lock (`pg_advisory_xact_lock(hashtext('dxos.ai.models'))`)
+that every worker write path holds shared, so an in-flight claim or embedding
+write finishes before anything is deleted and a later worker write waits for the
+reset to commit. That transaction deletes only the derived chunks,
 clears `chunk_count`, `indexed_embedding_revision` and `index_profile`, sets the
 version to `PENDING`, clears the document's active version (an original download
 still resolves through the desired version) and replaces the ingestion job with
 a new job with a fresh UUID, no lease, no dispatch and no error. The fresh UUID
 means keys recorded in the model operation ledger cannot collide with the new
-attempt. Running the command again is safe: each version keeps exactly one job
-and nothing leaks between sources.
+attempt. Each version commits on its own connection, so the command never
+commits a transaction its caller still owns. Running the command again is safe:
+each version keeps exactly one job and nothing leaks between sources.
 
 A version whose previous embedding attempt is unresolved is left blocked, with
 its ledger untouched, and is listed in the report. Only add

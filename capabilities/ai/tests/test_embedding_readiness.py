@@ -77,6 +77,11 @@ def test_readiness_requires_complete_current_revision(client, admin_db, actors):
         db.execute(text("UPDATE cap_ai.model_providers SET enabled=false WHERE id=:id"),
                    {"id": provider})
         assert not ready()
+        # This provider is the shared EMBEDDING slot's binding, so leaving it disabled
+        # would make every later test in this database unready.
+        db.execute(text("UPDATE cap_ai.model_providers SET enabled=true WHERE id=:id"),
+                   {"id": provider})
+        assert ready()
 
 
 def test_worker_grants_are_narrow(admin_db):

@@ -5,12 +5,17 @@
 
 The upgrade test runs against its own disposable database created from the Core
 scripts, migrated to ``0012``, seeded with V1 data and then upgraded to head. The
-reset tests run against the shared disposable test database and only touch the
-sources they create.
+destructive reset tests that need no API client run against their own disposable
+database migrated to head, so their exact counts and their out-of-scope survival
+assertions are about data only that test created. The remaining reset tests need the
+running app and therefore use the shared disposable test database; the shared
+database is recreated from the Compose stack whenever it is needed.
 """
 
 import os
+import time
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
@@ -20,6 +25,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine, make_url
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from test_embedding_readiness import bind_embedding
 from test_embedding_resume import call, indexing, response  # noqa: F401 - fixture
@@ -33,10 +39,12 @@ from dxos_ai.knowledge.indexing import INDEX_PROFILE, normalize_lexical
 from dxos_ai.knowledge.parser import Chunk
 from dxos_ai.knowledge.rebuild import (
     ALLOW_DESTRUCTIVE_ENV,
+    MODEL_FENCE,
     ResetRefused,
     reset_development_index,
 )
 from dxos_ai.models import gateway
+from dxos_ai.security.identity import Actor
 from dxos_ai.security.processing import SourceRef
 
 AI_DIR = Path(__file__).resolve().parents[1]
@@ -69,14 +77,17 @@ def admin_connection():
 
 @contextmanager
 def disposable_database(prefix: str, *, test_name: bool = True):
-    """Create an empty database and drop it afterwards; skip when that is not possible."""
+    """Create an empty database and drop it afterwards.
+
+    Only a missing ``AI_MIGRATION_DATABASE_URL`` skips (the deployment is absent).
+    When the DSN is set, as it always is in the canonical runner, creating or
+    dropping the database is part of the test: an error fails the test instead of
+    turning it into a skip that stands in for a pass.
+    """
     with admin_connection() as admin:
         name = f"{prefix}_{uuid4().hex[:12]}" + ("_test" if test_name else "")
-        try:
-            with admin.connect() as db:
-                db.execute(text(f'CREATE DATABASE "{name}"'))
-        except Exception as error:  # noqa: BLE001 - any failure means "cannot provision here"
-            pytest.skip(f"cannot create a disposable database: {error}")
+        with admin.connect() as db:
+            db.execute(text(f'CREATE DATABASE "{name}"'))
         url = make_url(os.environ["AI_MIGRATION_DATABASE_URL"]).set(database=name)
         engine = create_engine(postgres_url(url.render_as_string(hide_password=False)))
         try:
@@ -118,6 +129,136 @@ def migration_database(url):
 
 def migrate_to(revision: str) -> None:
     command.upgrade(Config(str(AI_DIR / "alembic.ini")), revision)
+
+
+@contextmanager
+def head_database(prefix: str = "cap_ai_reset"):
+    """A disposable database provisioned and migrated to head for reset tests.
+
+    Creating the database is mandatory here: any provisioning or migration error
+    fails the test, because a skip would hide a broken upgrade or a broken reset.
+    """
+    with disposable_database(prefix) as (name, url, engine):
+        provision_core(engine)
+        with migration_database(url):
+            migrate_to("head")
+        yield name, url, engine
+
+
+def local_actors(engine: Engine) -> dict:
+    """Two actors whose users and roles exist in a disposable database."""
+    actors = {
+        "user": Actor(uuid4(), "role_auditor", time.time() + 1800),
+        "other": Actor(uuid4(), "role_auditor", time.time() + 1800),
+    }
+    seed_actors(engine, actors)
+    return actors
+
+
+def seed_source(engine: Engine, actors, *, generation: int = 1):
+    """Publish one app/source at ``generation``; return the app and its publication."""
+    source = seed_app(engine, actors["user"], actors["other"], mode="ROLE")
+    if generation != 1:
+        with engine.begin() as db:
+            db.execute(text("""
+                UPDATE core.apps SET publication_generation=:generation,
+                    spec=jsonb_set(spec,'{_publication,generation}',to_jsonb(:generation))
+                WHERE app_id=:app
+            """), {"generation": generation, "app": source.app})
+    return source, source.spec["_publication"]["sources"][0]
+
+
+def embedding_revision(db) -> str:
+    revision = db.scalar(text(
+        "SELECT revision FROM cap_ai.model_slots WHERE purpose='EMBEDDING'"
+    ))
+    if revision is None:
+        _, revision = bind_embedding(db)
+    return revision
+
+
+def new_document(engine: Engine, app: str, title: str, *, deleted: bool = False) -> str:
+    document = uuid4()
+    with engine.begin() as db:
+        db.execute(text("""
+            INSERT INTO cap_ai.documents(id,app_id,source_id,title,deleted_at)
+            VALUES (:doc,:app,'handbook',:title,:deleted_at)
+        """), {
+            "doc": document, "app": app, "title": title,
+            "deleted_at": datetime.now(UTC) if deleted else None,
+        })
+    return document
+
+
+def add_version(
+    engine: Engine, document, publication, *, generation: int, status: str = "READY",
+    chunks: int = 0, job_state: str = "READY",
+) -> dict:
+    """Insert one version of ``document`` with ``chunks`` derived chunks and a job."""
+    version, job, ready = uuid4(), uuid4(), status == "READY"
+    with engine.begin() as db:
+        revision = embedding_revision(db)
+        db.execute(text("""
+            INSERT INTO cap_ai.document_versions(
+                id,document_id,publication_generation,incarnation,authority_generation,
+                declaration_hash,artifact_ref,sha256,size_bytes,media_type,status,
+                chunk_count,indexed_embedding_revision,index_profile
+            ) VALUES (:ver,:doc,:generation,:incarnation,1,:declaration,:artifact,:sha256,
+                :size,'text/markdown',:status,:chunk_count,:revision,:profile)
+        """), {
+            "ver": version, "doc": document, "generation": generation,
+            "incarnation": publication["incarnation"],
+            "declaration": publication["declaration_hash"],
+            "artifact": publication["artifact_ref"], "sha256": publication["sha256"],
+            "size": publication["size_bytes"], "status": status,
+            "chunk_count": chunks if ready else None,
+            "revision": revision if ready else None,
+            "profile": INDEX_PROFILE if ready else None,
+        })
+        db.execute(text("""
+            INSERT INTO cap_ai.ingestion_jobs(id,version_id,state) VALUES (:job,:ver,:state)
+        """), {"job": job, "ver": version, "state": job_state})
+        for ordinal in range(chunks):
+            body = f"chunk {ordinal}"
+            db.execute(text("""
+                INSERT INTO cap_ai.document_chunks(
+                    version_id,ordinal,body,provenance,index_text,lexical_body,folded_body,
+                    embedding,dimension,model_revision
+                ) VALUES (:ver,:ordinal,:body,'{}',:body,:body,:body,'[1,0]',2,:rev)
+            """), {"ver": version, "ordinal": ordinal, "body": body, "rev": revision})
+    return {"version": version, "job": job, "revision": revision}
+
+
+def activate(engine: Engine, document, *, active=None, desired=None) -> None:
+    with engine.begin() as db:
+        db.execute(text("""
+            UPDATE cap_ai.documents SET active_version=:active,desired_version=:desired
+            WHERE id=:doc
+        """), {"active": active, "desired": desired, "doc": document})
+
+
+def reset_on(engine: Engine, name: str, **kwargs) -> dict:
+    with Session(engine) as session:
+        return reset_development_index(session, confirm=kwargs.pop("confirm", name),
+                                       **kwargs)
+
+
+def census(engine: Engine) -> tuple[int, int, int, int]:
+    """Exact counts of documents, versions, chunks and jobs in the database."""
+    with engine.connect() as db:
+        return (
+            db.scalar(text("SELECT count(*) FROM cap_ai.documents")),
+            db.scalar(text("SELECT count(*) FROM cap_ai.document_versions")),
+            db.scalar(text("SELECT count(*) FROM cap_ai.document_chunks")),
+            db.scalar(text("SELECT count(*) FROM cap_ai.ingestion_jobs")),
+        )
+
+
+def chunk_count(engine: Engine, version) -> int:
+    with engine.connect() as db:
+        return db.scalar(text("""
+            SELECT count(*) FROM cap_ai.document_chunks WHERE version_id=:ver
+        """), {"ver": version})
 
 
 def seed_actors(engine: Engine, actors) -> None:
@@ -318,59 +459,196 @@ def test_staging_writes_the_profile_and_embeds_the_index_text(
     assert [item for batch in sent for item in batch] == [row.index_text for row in rows]
 
 
-def test_rebuild_scopes_to_current_versions_and_keeps_originals(client, admin_db, actors, reset):
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
-    first = active_chunk(client, admin_db, library.app, library.owner, "maintenance first")
-    second = active_chunk(client, admin_db, library.app, library.owner, "maintenance second")
-    assert version_state(admin_db, first["version_id"]).index_profile == INDEX_PROFILE
+def test_rebuild_scopes_to_current_versions_and_keeps_originals():
+    """Discard only the derived index of current desired versions.
 
-    report = reset(dry_run=True)
-    assert report["dry_run"] is True and report["jobs_created"] == 0
-    assert set(report["reset_versions"]) >= {first["version_id"], second["version_id"]}
-    assert str(jobs_of(admin_db, first["version_id"])[0].id) == first["job_id"]
-    assert version_state(admin_db, first["version_id"]).chunk_count == 1
+    Runs on a disposable database migrated to head, so the counts are exact: every
+    document here exists because this test created it. A superseded version, a
+    soft-deleted document and a second source must keep their chunks and jobs and
+    must not appear in ``reset_versions``.
+    """
+    with head_database() as (name, _, engine):
+        actors = local_actors(engine)
 
-    report = reset()
-    assert report["jobs_created"] >= 2
-    assert first["version_id"] in report["reset_versions"]
-    assert report["chunks_deleted"] >= 2
+        # Two current sources; both are in scope and must not leak into each other.
+        first_app, first_publication = seed_source(engine, actors)
+        first_document = new_document(engine, first_app.app, "Maintenance first")
+        first = add_version(engine, first_document, first_publication, generation=1,
+                            chunks=2)
+        activate(engine, first_document, active=first["version"], desired=first["version"])
+        second_app, second_publication = seed_source(engine, actors)
+        second_document = new_document(engine, second_app.app, "Maintenance second")
+        second = add_version(engine, second_document, second_publication, generation=1,
+                             chunks=1)
+        activate(engine, second_document, active=second["version"],
+                 desired=second["version"])
 
-    for doc in (first, second):
-        assert version_state(admin_db, doc["version_id"]) == ("PENDING", None, None, None)
-        assert active_version(admin_db, doc["document_id"]) is None
-        jobs = jobs_of(admin_db, doc["version_id"])
-        assert len(jobs) == 1
-        job = jobs[0]
-        assert str(job.id) != doc["job_id"]
-        assert (job.state, job.attempts, job.publish_attempts) == ("PENDING", 0, 0)
-        assert job.next_dispatch_at is not None
-        assert (job.dispatched_at, job.lease_token, job.lease_until, job.delegation_hash,
-                job.error_code, job.target_embedding_revision) == (None,) * 6
-        assert job.embedding_attempt == 0
-        with admin_db.connect() as db:
-            assert db.scalar(text("""
-                SELECT count(*) FROM cap_ai.document_chunks WHERE version_id=:ver
-            """), {"ver": doc["version_id"]}) == 0
-    with admin_db.connect() as db:
-        # Document and version identities survive; only the derived index changed.
-        assert db.execute(text("""
-            SELECT count(*) FROM cap_ai.documents WHERE id=ANY(:docs)
-        """), {"docs": [first["document_id"], second["document_id"]]}).scalar() == 2
-        assert db.execute(text("""
-            SELECT count(*) FROM cap_ai.ingestion_jobs WHERE version_id=ANY(:vers)
-        """), {"vers": [first["version_id"], second["version_id"]]}).scalar() == 2
+        # A superseded version: the document's desired version is V2 (generation 2),
+        # V1 (generation 1) still holds derived chunks and a job.
+        old_app, old_publication = seed_source(engine, actors, generation=2)
+        old_document = new_document(engine, old_app.app, "Superseded handbook")
+        old = add_version(engine, old_document, old_publication, generation=1, chunks=3)
+        current = add_version(engine, old_document, old_publication, generation=2,
+                              status="PENDING", chunks=0, job_state="PENDING")
+        activate(engine, old_document, active=old["version"], desired=current["version"])
+
+        # A soft-deleted document is out of scope even with a usable derived index.
+        gone_app, gone_publication = seed_source(engine, actors)
+        gone_document = new_document(engine, gone_app.app, "Deleted handbook", deleted=True)
+        gone = add_version(engine, gone_document, gone_publication, generation=1, chunks=1)
+        activate(engine, gone_document, active=gone["version"], desired=gone["version"])
+
+        assert census(engine) == (4, 5, 7, 5)
+        in_scope = {str(first["version"]), str(second["version"]), str(current["version"])}
+        out_of_scope = {str(old["version"]), str(gone["version"])}
+
+        report = reset_on(engine, name, dry_run=True)
+        assert report["dry_run"] is True
+        assert report["database"] == name
+        assert (report["documents"], report["versions"]) == (3, 3)
+        assert set(report["reset_versions"]) == in_scope
+        assert (report["chunks_deleted"], report["jobs_created"]) == (0, 0)
+        assert census(engine) == (4, 5, 7, 5)  # a dry run changes nothing
+        assert str(jobs_of(engine, first["version"])[0].id) == str(first["job"])
+        assert version_state(engine, first["version"]) == (
+            "READY", 2, first["revision"], INDEX_PROFILE,
+        )
+
+        report = reset_on(engine, name)
+        assert report["dry_run"] is False
+        assert set(report["reset_versions"]) == in_scope
+        assert not out_of_scope & set(report["reset_versions"])
+        assert (report["documents"], report["versions"]) == (3, 3)
+        assert (report["chunks_deleted"], report["jobs_created"]) == (3, 3)
+        assert (report["blocked_uncertain"], report["accepted_uncertain"]) == ([], [])
+
+        for seeded in (first, second, current):
+            assert version_state(engine, seeded["version"]) == ("PENDING", None, None, None)
+            jobs = jobs_of(engine, seeded["version"])
+            assert len(jobs) == 1
+            job = jobs[0]
+            assert job.id != seeded["job"]
+            assert (job.state, job.attempts, job.publish_attempts) == ("PENDING", 0, 0)
+            assert job.next_dispatch_at is not None
+            assert (job.dispatched_at, job.lease_token, job.lease_until,
+                    job.delegation_hash, job.error_code,
+                    job.target_embedding_revision) == (None,) * 6
+            assert job.embedding_attempt == 0
+            assert chunk_count(engine, seeded["version"]) == 0
+        assert active_version(engine, first_document) is None
+        assert active_version(engine, second_document) is None
+
+        # Out of scope: the superseded version keeps its chunks, job and profile.
+        assert version_state(engine, old["version"]) == (
+            "READY", 3, old["revision"], INDEX_PROFILE,
+        )
+        assert chunk_count(engine, old["version"]) == 3
+        assert [job.id for job in jobs_of(engine, old["version"])] == [old["job"]]
+        # Out of scope: the soft-deleted document is not touched at all.
+        assert version_state(engine, gone["version"]) == (
+            "READY", 1, gone["revision"], INDEX_PROFILE,
+        )
+        assert chunk_count(engine, gone["version"]) == 1
+        assert [job.id for job in jobs_of(engine, gone["version"])] == [gone["job"]]
+        assert active_version(engine, gone_document) == gone["version"]
+
+        # Identities survive and no other row appeared or disappeared.
+        assert census(engine) == (4, 5, 4, 5)
+        with engine.connect() as db:
+            assert db.execute(text("""
+                SELECT sha256,artifact_ref FROM cap_ai.document_versions WHERE id=:ver
+            """), {"ver": first["version"]}).one() == (
+                first_publication["sha256"], first_publication["artifact_ref"],
+            )
+            assert db.scalars(text("""
+                SELECT id FROM cap_ai.documents ORDER BY id
+            """)).all() == sorted([first_document, second_document, old_document,
+                                   gone_document])
 
 
-def test_rebuild_is_repeatable_without_duplicate_jobs(client, admin_db, actors, reset):
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
-    doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance")
-    reset()
-    first_job = jobs_of(admin_db, doc["version_id"])[0].id
-    again = reset()
-    assert again["chunks_deleted"] == 0
-    jobs = jobs_of(admin_db, doc["version_id"])
-    assert len(jobs) == 1 and jobs[0].id != first_job
-    assert version_state(admin_db, doc["version_id"]).status == "PENDING"
+def test_rebuild_is_repeatable_without_duplicate_jobs():
+    with head_database() as (name, _, engine):
+        actors = local_actors(engine)
+        app, publication = seed_source(engine, actors)
+        document = new_document(engine, app.app, "Maintenance")
+        seeded = add_version(engine, document, publication, generation=1, chunks=2)
+        activate(engine, document, active=seeded["version"], desired=seeded["version"])
+
+        first_report = reset_on(engine, name)
+        assert (first_report["versions"], first_report["chunks_deleted"],
+                first_report["jobs_created"]) == (1, 2, 1)
+        first_job = jobs_of(engine, seeded["version"])
+        assert len(first_job) == 1 and first_job[0].id != seeded["job"]
+
+        again = reset_on(engine, name)
+        assert (again["versions"], again["chunks_deleted"], again["jobs_created"]) == (1, 0, 1)
+        jobs = jobs_of(engine, seeded["version"])
+        assert len(jobs) == 1 and jobs[0].id != first_job[0].id
+        assert version_state(engine, seeded["version"]) == ("PENDING", None, None, None)
+        # Exactly one job per version: no duplicate and no cross-source row.
+        assert census(engine) == (1, 1, 0, 1)
+
+
+def test_reset_never_commits_the_callers_transaction():
+    """The reset works on its own session/connection, never the caller's."""
+    with head_database() as (name, _, engine):
+        user = uuid4()
+        with Session(engine) as caller:
+            caller.execute(text("""
+                INSERT INTO core.users(id,email,display_name) VALUES (:id,:e,:e)
+            """), {"id": user, "e": f"{user}@test.invalid"})
+            assert caller.in_transaction()
+
+            report = reset_development_index(caller, confirm=name)
+            assert (report["versions"], report["jobs_created"]) == (0, 0)
+
+            # The caller's pending row is neither committed nor invisible to it.
+            assert caller.in_transaction()
+            assert caller.scalar(text("SELECT count(*) FROM core.users WHERE id=:id"),
+                                 {"id": user}) == 1
+            with engine.connect() as other:
+                assert other.scalar(text("SELECT count(*) FROM core.users WHERE id=:id"),
+                                    {"id": user}) == 0
+            caller.rollback()
+        with engine.connect() as db:
+            assert db.scalar(text("SELECT count(*) FROM core.users WHERE id=:id"),
+                             {"id": user}) == 0
+
+
+def test_rebuild_takes_the_exclusive_writer_fence():
+    """Each per-version transaction waits for the shared writer fence to clear."""
+    with head_database() as (name, url, engine):
+        actors = local_actors(engine)
+        app, publication = seed_source(engine, actors)
+        document = new_document(engine, app.app, "Fenced")
+        seeded = add_version(engine, document, publication, generation=1, chunks=2)
+        activate(engine, document, active=seeded["version"], desired=seeded["version"])
+
+        # Same database, but a lock timeout instead of an unbounded wait.
+        impatient = create_engine(
+            postgres_url(url.render_as_string(hide_password=False)),
+            connect_args={"options": "-c lock_timeout=250ms"},
+        )
+        try:
+            with engine.connect() as writer:
+                # What an in-flight worker holds: the shared half of the fence.
+                writer.execute(text("SELECT pg_advisory_lock_shared(hashtext(:fence))"),
+                               {"fence": MODEL_FENCE})
+                writer.commit()
+                with Session(impatient) as session:
+                    with pytest.raises(OperationalError):
+                        reset_development_index(session, confirm=name)
+            # The blocked attempt wrote nothing.
+            assert chunk_count(engine, seeded["version"]) == 2
+            assert version_state(engine, seeded["version"]) == (
+                "READY", 2, seeded["revision"], INDEX_PROFILE,
+            )
+            # Once the writer finishes, the same reset proceeds.
+            report = reset_on(engine, name)
+            assert (report["chunks_deleted"], report["jobs_created"]) == (2, 1)
+            assert chunk_count(engine, seeded["version"]) == 0
+        finally:
+            impatient.dispose()
 
 
 def test_stale_claim_cannot_stage_or_activate_after_reset(client, admin_db, actors, reset):
