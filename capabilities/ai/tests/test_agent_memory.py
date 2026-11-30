@@ -358,6 +358,38 @@ def test_snapshot_drops_ineligible_pairs_and_whole_revoked_summary(admin_db, his
         assert not load_memory(session, actor, conversation, active).pairs
 
 
+@pytest.mark.parametrize("newest", [False, True])
+def test_history_scan_caps_pages_even_when_all_pairs_are_revoked(
+    client, actors, admin_db, sources, newest,
+):
+    actor = actors["user"]
+    conversation = create(client, actor)
+    (_, _, revoked), _ = sources
+    with admin_db.begin() as db:
+        active = add_history(db, conversation, 100, reserve=False)
+        db.execute(text("""
+            UPDATE cap_ai.messages SET sources=CAST(:sources AS jsonb)
+            WHERE conversation_id=:id AND role='assistant'
+        """), {"id": conversation, "sources": pack_sources((revoked,))})
+        db.execute(text("UPDATE cap_ai.documents SET active_version=NULL WHERE id=:id"), {
+            "id": revoked.document_id,
+        })
+
+    pages = []
+    with engine().connect() as connection, Session(bind=connection) as session:
+        @event.listens_for(connection, "before_cursor_execute")
+        def count_pages(conn, cursor, statement, parameters, context, executemany):
+            if "SELECT m.seq,u.content AS question" in statement:
+                pages.append(statement)
+
+        snapshot = load_memory(session, actor, conversation, active, newest=newest, limit=4)
+
+    assert not snapshot.pairs and snapshot.summarized_through_seq == 0
+    assert len(pages) == 2
+    assert snapshot.older_pairs_omitted == newest
+    assert snapshot.newer_pairs_omitted != newest
+
+
 def test_revoked_summary_is_absent_from_provider_payload(
     client, actors, admin_db, sources, monkeypatch,
 ):
@@ -390,6 +422,50 @@ def test_revoked_summary_is_absent_from_provider_payload(
     assert len(payloads) == 2
     assert "Second question" in payloads[1] and "Initial durable summary" not in payloads[1]
     assert "First question" not in payloads[1]
+
+
+@pytest.mark.parametrize(("pairs", "operation"), [(1, "generate:0"), (4, "compact")])
+def test_disabling_hosted_knowledge_at_send_isolates_source_free_memory(
+    client, actors, admin_db, monkeypatch, set_context_limit, pairs, operation,
+):
+    set_context_limit(4096 if pairs > 1 else 8192)
+    actor = actors["user"]
+    conversation, key = create(client, actor), uuid4()
+    with admin_db.begin() as db:
+        add_history(db, conversation, pairs, reserve=False)
+
+    attempts, sent = [], []
+
+    def invoke(model, payload, before_send):
+        attempts.append(payload)
+        if len(attempts) == 1:
+            response = client.patch(
+                "/api/cap/ai/admin/processing-settings",
+                headers=client.actor_headers(actors["admin"]),
+                json={"allow_hosted_personal": False, "allow_hosted_application": False},
+            )
+            assert response.status_code == 200, response.text
+        before_send()
+        sent.append(payload)
+        return ProviderResult(final("GENERAL", "Ask the maintenance team."))
+
+    monkeypatch.setattr(gateway, "invoke", invoke)
+    query = "What should I do next?"
+    result = ask(client, actor, conversation, query, key)
+    assert result["status"] == "ANSWERED", result
+    assert "Question 1:" in json.dumps(attempts[0])
+    [recovery] = sent
+    assert list(recovery) == ["messages"]
+    assert [row["role"] for row in recovery["messages"]] == ["system", "user"]
+    assert recovery["messages"][-1]["content"] == query
+    assert ask(client, actor, conversation, query, key) == result
+    assert len(attempts) == 2
+    with admin_db.connect() as db:
+        for suffix, state in [(operation, "FAILED_UNSENT"), ("recovery", "SUCCEEDED")]:
+            operation_key = sha256(f"LLM:turn:{conversation}:{key}:{suffix}".encode()).hexdigest()
+            assert db.scalar(text("""
+                SELECT state FROM cap_ai.model_operations WHERE operation_key=:key
+            """), {"key": operation_key}) == state
 
 
 def provider_result(summary, calls=None, output_tokens=None):

@@ -116,6 +116,9 @@ def load_memory(
     omitted = False
     boundary = before_seq if newest else cursor
     direction, comparison = ("DESC", "<") if newest else ("ASC", ">")
+    page_size = 32
+    # Allow an extra page for unusable pairs without scanning an unbounded prefix.
+    pages_left = (limit + page_size - 1) // page_size + 1 if limit is not None else None
     query = text(f"""
         SELECT m.seq,u.content AS question,m.content AS answer,m.sources,m.response->>'mode' AS mode
         FROM cap_ai.messages m
@@ -126,12 +129,19 @@ def load_memory(
           AND u.role='user' AND u.status='RECEIVED'
           AND m.role='assistant' AND m.status='ANSWERED'
           AND m.response->>'mode' IN ('GENERAL','GROUNDED')
-        ORDER BY m.seq {direction} LIMIT 32
+        ORDER BY m.seq {direction} LIMIT :page_size
     """)
     while True:
-        rows = session.execute(query, args | {"cursor": cursor, "boundary": boundary}).all()
+        if pages_left == 0:
+            omitted = True
+            break
+        rows = session.execute(
+            query, args | {"cursor": cursor, "boundary": boundary, "page_size": page_size},
+        ).all()
         if not rows:
             break
+        if pages_left is not None:
+            pages_left -= 1
         boundary = rows[-1].seq
         for row in rows:
             sources = _readable_sources(session, actor, row.sources)
@@ -149,6 +159,8 @@ def load_memory(
             total_chars += chars
             pairs.append(MemoryPair(row.seq, row.question, row.answer, sources))
         else:
+            if len(rows) < page_size:
+                break
             continue
         break
     if newest:

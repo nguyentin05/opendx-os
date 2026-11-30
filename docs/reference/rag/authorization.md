@@ -41,8 +41,11 @@ summary and considers eligible turns after its coverage cursor. Normal
 generation and compaction carry the provenance of all included memory.
 Search queries derived from the model's input retain that provenance,
 and later generation retains provenance of evidence already seen in
-the turn. A policy recovery uses only the caller's original question
-and a trusted instruction. See [Assistant behavior](answers.md).
+the turn. The gateway also rechecks hosted knowledge capability for
+normal generation, compaction and derived retrieval, including when
+their inputs carry no source references. A policy recovery uses only
+the caller's original question and a trusted instruction. See
+[Assistant behavior](answers.md).
 
 ## Service and database authority
 

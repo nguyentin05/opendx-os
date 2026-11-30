@@ -67,8 +67,8 @@ readiness checks. See [ADR 0014](../../adr/0014-global-model-processing-policy.m
 in `summary_sources`, and `summarized_through_seq`. This cursor starts
 at zero and ends on a completed assistant message when compaction
 succeeds. It marks prefix coverage. Ineligible pairs within that prefix
-may have been omitted. The runtime considers complete eligible pairs
-after the cursor for subsequent turns.
+may have been omitted. The runtime scans a bounded number of pairs
+after the cursor and can omit older history from the working context.
 
 The runtime saves a validated, space-saving summary and its provenance
 and cursor in one transaction. The write checks current owner and

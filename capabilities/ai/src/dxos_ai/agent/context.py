@@ -17,13 +17,12 @@ from dxos_ai.models.registry import (
     AssistantConfigurationError,
     ModelBinding,
     ModelPurpose,
-    ProcessingConfigurationError,
     binding,
     model_lock,
     read_assistant_settings,
-    read_processing_settings,
 )
 from dxos_ai.security.identity import Actor, holds_role
+from dxos_ai.security.processing import knowledge_available
 
 _WINDOW_RESERVE = 256
 _BUNDLED_ENCODINGS = {"cl100k_base", "o200k_base"}
@@ -86,14 +85,7 @@ def load_capabilities(session: Session, actor: Actor) -> RuntimeCapabilities:
     if model is None:
         raise ModelError("MODEL_UNAVAILABLE")
     budget = budget_for(model, settings.working_context_limit)
-    if model.execution == "LOCAL":
-        return RuntimeCapabilities(budget, True)
-    try:
-        policy = read_processing_settings(session)
-    except ProcessingConfigurationError:
-        return RuntimeCapabilities(budget, False)
-    knowledge_available = policy.allow_hosted_personal or policy.allow_hosted_application
-    return RuntimeCapabilities(budget, knowledge_available)
+    return RuntimeCapabilities(budget, knowledge_available(session, model))
 
 
 def _model_catalog() -> dict:

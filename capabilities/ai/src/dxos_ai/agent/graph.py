@@ -154,7 +154,7 @@ def run_agent(
         require_time()
         result = gateway.generate(messages, ProcessingContext(
             actor, f"{key}:generate:{calls}", sources=sources,
-            expected_model_revision=revision, assistant=True,
+            expected_model_revision=revision, assistant=True, requires_knowledge=True,
         ), tools=tools)
 
         if result.tool_calls and calls < MAX_SEARCHES:
@@ -198,7 +198,9 @@ def run_agent(
             ):
                 raise ValueError
             text = args["query"]
-            if not isinstance(text, str) or not 0 < len(text.strip()) <= 500:
+            if not isinstance(text, str) or len(text) > 500 or not text.strip():
+                raise ValueError
+            if "application_id" in args and not isinstance(args["application_id"], str):
                 raise ValueError
             kind = {"all": "ALL", "personal": "PERSONAL", "application": "APP"}[
                 args.get("scope", "all")

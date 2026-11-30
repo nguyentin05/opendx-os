@@ -91,7 +91,7 @@ def compact(
     )))
     result = ModelGateway().generate(messages, ProcessingContext(
         actor, f"{key}:compact", sources=sources,
-        expected_model_revision=budget.model_revision, assistant=True,
+        expected_model_revision=budget.model_revision, assistant=True, requires_knowledge=True,
     ))
     if result.tool_calls or not isinstance(result.text, str):
         return None

@@ -160,7 +160,7 @@ def search_knowledge(
         try:
             embedding = model.embed([query], ProcessingContext(
                 actor, operation_key + ":embed", sources=context_sources,
-                assistant=strict_model_errors,
+                assistant=strict_model_errors, requires_knowledge=strict_model_errors,
             ))
         except ModelError as error:
             if strict_model_errors and str(error) in _ASSISTANT_STOP_ERRORS:
@@ -177,7 +177,7 @@ def search_knowledge(
             ranking = model.rerank(query, [e.text for e in evidence], ProcessingContext(
                 actor, operation_key + ":rerank",
                 sources=tuple(dict.fromkeys((*context_sources, *(i.source for i in evidence)))),
-                assistant=strict_model_errors,
+                assistant=strict_model_errors, requires_knowledge=strict_model_errors,
             ))
             matched = set(ranking)
             evidence = [evidence[i] for i in ranking] + [

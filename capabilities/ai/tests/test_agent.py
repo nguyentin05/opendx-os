@@ -206,18 +206,26 @@ def test_conversation_owner_only_and_revoked_memory(client, actors, admin_db, mo
     tool(" "),
     tool(call_id=""),
     pytest.param(tool(call_type="bogus"), id="unsupported-tool-type"),
+    pytest.param(tool(" " * 500 + "valve"), id="oversized-tool-query"),
+    pytest.param(tool(application_id=None), id="null-application-id"),
 ])
 def test_invalid_output_after_empty_search_cannot_recover(client, actors, monkeypatch, response):
-    calls = []
+    calls, searches = [], []
 
     def generate(self, messages, context, **kwargs):
         calls.append(context.operation_key.rsplit(":", 2)[-2:])
         return tool() if messages[-1]["role"] == "user" else response
 
+    def search(actor, query, scope, **kwargs):
+        searches.append(query)
+        return []
+
     monkeypatch.setattr(ModelGateway, "generate", generate)
+    monkeypatch.setattr(graph, "search_knowledge", search)
     actor = actors["user"]
     assert ask(client, actor, create(client, actor))["status"] == "NO_EVIDENCE"
     assert calls == [["generate", "0"], ["generate", "1"]]
+    assert searches == ["maintenance"]
 
 
 def assert_clean_call(call, query, revision, operation_key):

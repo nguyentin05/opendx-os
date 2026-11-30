@@ -6,7 +6,14 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from dxos_ai.models.registry import DataClass, ModelBinding
+from dxos_ai.models.registry import (
+    DataClass,
+    ModelBinding,
+    ModelPurpose,
+    ProcessingConfigurationError,
+    binding,
+    read_processing_settings,
+)
 from dxos_ai.security.identity import Actor, holds_role
 
 
@@ -26,6 +33,19 @@ class ProcessingContext:
     ingestion_lease: UUID | None = None
     expected_model_revision: UUID | None = None
     assistant: bool = False
+    requires_knowledge: bool = False
+
+
+def knowledge_available(session: Session, llm: ModelBinding | None) -> bool:
+    if llm is None:
+        return False
+    if llm.execution == "LOCAL":
+        return True
+    try:
+        settings = read_processing_settings(session)
+    except ProcessingConfigurationError:
+        return False
+    return settings.allow_hosted_personal or settings.allow_hosted_application
 
 
 def processing_allowed(
@@ -41,8 +61,6 @@ def processing_allowed(
     represented = {data_class for data_class, _ in classes}
     if represented == {"QUERY"}:
         return True
-    from dxos_ai.models.registry import ProcessingConfigurationError, read_processing_settings
-
     try:
         settings = read_processing_settings(session)
     except ProcessingConfigurationError:
@@ -61,6 +79,10 @@ def may_process(session: Session, model: ModelBinding, context: ProcessingContex
         return False
     if context.ingestion_job_id is None and not context.query:
         return False
+    if context.requires_knowledge:
+        llm = model if model.purpose == ModelPurpose.LLM else binding(session, ModelPurpose.LLM)
+        if not knowledge_available(session, llm):
+            return False
     classes: set[tuple[DataClass, str | None]] = {("QUERY", None)} if context.query else set()
     if context.sources or context.ingestion_job_id is not None:
         from dxos_ai.knowledge.access import processing_classes
