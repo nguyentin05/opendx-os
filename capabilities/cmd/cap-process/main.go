@@ -103,6 +103,7 @@ func main() {
 	}
 	fileService := files.NewService(db, registry.NewStore(db), storage, scanner, os.Getenv("S3_BUCKET"))
 	fileService.EnablePrivateUploads(os.Getenv("RAG_PRIVATE_UPLOAD_ENABLED") == "true")
+	fileService.EnableKnowledgeUploads(os.Getenv("RAG_APP_KNOWLEDGE_UPLOAD_ENABLED") == "true")
 	strictAuthn, err := auth.NewStrictAuthenticator(ctx, auth.VerifierConfig{IssuerURL: os.Getenv("OIDC_ISSUER_URL"), JWKSURL: os.Getenv("OIDC_JWKS_URL"), Audience: os.Getenv("OIDC_AUDIENCE")})
 	if err != nil {
 		log.Fatal("strict identity unavailable")

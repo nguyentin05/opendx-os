@@ -18,10 +18,12 @@ package files
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/opendx-os/opendx-os/capabilities/internal/auth"
 	"github.com/opendx-os/opendx-os/capabilities/internal/registry"
@@ -120,4 +122,41 @@ func privateAuthorityError(err error) error {
 		return ErrDenied
 	}
 	return ErrAuthorityUnavailable
+}
+
+func (s *Service) manageKnowledge(ctx context.Context, actor *auth.Identity, appID string) error {
+	if actor == nil || actor.Role == "" || !uuid.MatchString(actor.UserID) {
+		return ErrDenied
+	}
+	if err := CheckIdentity(ctx, s.db, actor); err != nil {
+		return privateAuthorityError(err)
+	}
+	app, err := s.apps.Load(ctx, appID)
+	if err != nil || !app.ManagesApplicationKnowledge(actor.Role) {
+		return ErrDenied
+	}
+	return nil
+}
+
+func (s *Service) knowledgeStatus(ctx context.Context, actor *auth.Identity, fileID string) (*FileObject, error) {
+	if actor == nil || !uuid.MatchString(actor.UserID) || !uuid.MatchString(fileID) {
+		return nil, ErrDenied
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	status := FileObject{ID: strings.ToLower(fileID)}
+	var app string
+	err := s.db.QueryRowContext(ctx, `SELECT app_id,scan_status FROM core.files
+		WHERE id=$1 AND bucket=$2 AND uploaded_by=$3 AND read_policy='APP_KNOWLEDGE'`,
+		fileID, s.bucket, actor.UserID).Scan(&app, &status.ScanStatus)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrDenied
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := s.manageKnowledge(ctx, actor, app); err != nil {
+		return nil, err
+	}
+	return &status, nil
 }

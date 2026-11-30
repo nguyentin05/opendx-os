@@ -75,8 +75,16 @@ func (s *Service) UploadPrivate(ctx context.Context, actor *auth.Identity, appID
 	return s.upload(ctx, actor, appID, fileName, content, "OWNER_ONLY")
 }
 
+func (s *Service) UploadKnowledge(ctx context.Context, actor *auth.Identity, appID, fileName string, content io.Reader) (*FileObject, error) {
+	return s.upload(ctx, actor, appID, fileName, content, "APP_KNOWLEDGE")
+}
+
 func (s *Service) upload(ctx context.Context, actor *auth.Identity, appID, fileName string, content io.Reader, policy string) (*FileObject, error) {
-	if _, e := s.application(ctx, actor, appID); e != nil {
+	if policy == "APP_KNOWLEDGE" {
+		if err := s.manageKnowledge(ctx, actor, appID); err != nil {
+			return nil, err
+		}
+	} else if _, e := s.application(ctx, actor, appID); e != nil {
 		return nil, ErrDenied
 	}
 	if strings.TrimSpace(fileName) == "" || len(fileName) > 1024 || !utf8.ValidString(fileName) || strings.IndexFunc(fileName, unicode.IsControl) >= 0 {
@@ -85,7 +93,7 @@ func (s *Service) upload(ctx context.Context, actor *auth.Identity, appID, fileN
 	var b []byte
 	var m string
 	var e error
-	if policy == "OWNER_ONLY" {
+	if policy == "OWNER_ONLY" || policy == "APP_KNOWLEDGE" {
 		b, m, e = readPrivateContent(fileName, content)
 	} else {
 		b, m, e = readContent(content)
@@ -101,7 +109,12 @@ func (s *Service) upload(ctx context.Context, actor *auth.Identity, appID, fileN
 	if e = s.storage.Put(ctx, key, bytes.NewReader(b)); e != nil {
 		return nil, e
 	}
-	_, e = s.db.ExecContext(ctx, `INSERT INTO core.files(id,app_id,bucket,object_key,file_name,scan_status,sha256_hash,uploaded_by,mime_type,size_bytes,read_policy) VALUES($1,$2,$3,$4,$5,'QUARANTINED',$6,$7,$8,$9,$10)`, id, appID, s.bucket, key, fileName, digest(b), actor.UserID, m, len(b), policy)
+	if policy == "APP_KNOWLEDGE" {
+		e = s.manageKnowledge(ctx, actor, appID)
+	}
+	if e == nil {
+		_, e = s.db.ExecContext(ctx, `INSERT INTO core.files(id,app_id,bucket,object_key,file_name,scan_status,sha256_hash,uploaded_by,mime_type,size_bytes,read_policy) VALUES($1,$2,$3,$4,$5,'QUARANTINED',$6,$7,$8,$9,$10)`, id, appID, s.bucket, key, fileName, digest(b), actor.UserID, m, len(b), policy)
+	}
 	if e != nil {
 		// The row is what makes the object reachable; remove the object when the
 		// row is not written. Cleanup is best-effort and never hides the cause.

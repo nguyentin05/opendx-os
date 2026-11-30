@@ -78,6 +78,7 @@ func TestUnsupportedUploadNamesTheAcceptedTypes(t *testing.T) {
 	}{
 		{"/api/cap/process/files/upload", AttachmentTypes},
 		{"/api/cap/process/files/private/upload", LibraryTypes},
+		{"/api/cap/process/files/knowledge/upload", []string{"application/pdf", "text/markdown"}},
 	} {
 		var body bytes.Buffer
 		form := multipart.NewWriter(&body)
@@ -89,7 +90,7 @@ func TestUnsupportedUploadNamesTheAcceptedTypes(t *testing.T) {
 		r.Header.Set("Content-Type", form.FormDataContentType())
 		r.Header.Set("Authorization", "Bearer valid")
 		w := httptest.NewRecorder()
-		(&Service{privateUploadsEnabled: true}).AuthenticatedHandler(verifier{}).ServeHTTP(w, r)
+		(&Service{privateUploadsEnabled: true, knowledgeUploadsEnabled: true}).AuthenticatedHandler(verifier{}).ServeHTTP(w, r)
 		var reply struct {
 			Error struct {
 				Code, Message string
@@ -99,6 +100,40 @@ func TestUnsupportedUploadNamesTheAcceptedTypes(t *testing.T) {
 		if e := json.Unmarshal(w.Body.Bytes(), &reply); e != nil || w.Code != 415 || reply.Error.Code != "UNSUPPORTED_FORMAT" || reply.Error.Message == "" || strings.Join(reply.Error.Accepted, ",") != strings.Join(c.accepted, ",") {
 			t.Fatalf("%s: %d %s", c.path, w.Code, w.Body)
 		}
+	}
+}
+
+func TestKnowledgeRoutesRequireAuthentication(t *testing.T) {
+	s := (&Service{}).AuthenticatedHandler(verifier{})
+	for _, c := range []struct {
+		method, path string
+	}{
+		{http.MethodPost, "/api/cap/process/files/knowledge/upload"},
+		{http.MethodGet, "/api/cap/process/files/knowledge/00000000-0000-4000-8000-000000000001/status"},
+	} {
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest(c.method, c.path, nil))
+		if w.Code != 401 {
+			t.Fatalf("%s %s: status %d", c.method, c.path, w.Code)
+		}
+	}
+}
+
+func TestKnowledgeUploadRejectsClientPolicyField(t *testing.T) {
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	_ = form.WriteField("app_id", "procurement")
+	_ = form.WriteField("read_policy", "OWNER_ONLY")
+	part, _ := form.CreateFormFile("file", "policy.md")
+	_, _ = part.Write([]byte("# Policy\n"))
+	_ = form.Close()
+	r := httptest.NewRequest(http.MethodPost, "/api/cap/process/files/knowledge/upload", &body)
+	r.Header.Set("Content-Type", form.FormDataContentType())
+	r.Header.Set("Authorization", "Bearer valid")
+	w := httptest.NewRecorder()
+	(&Service{knowledgeUploadsEnabled: true}).AuthenticatedHandler(verifier{}).ServeHTTP(w, r)
+	if w.Code != 400 {
+		t.Fatalf("client policy field accepted: %d %s", w.Code, w.Body)
 	}
 }
 

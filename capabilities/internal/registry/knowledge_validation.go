@@ -59,3 +59,11 @@ func (a *AppDefinition) AllowsPersonalLibrary(role string) bool {
 	}
 	return slices.Contains(k.PersonalLibrary.AllowedRoles, role)
 }
+
+// ManagesApplicationKnowledge checks the installed declaration. Callers verify current grants separately.
+func (a *AppDefinition) ManagesApplicationKnowledge(role string) bool {
+	k := a.Spec.Knowledge
+	return k != nil && k.Version == 1 && k.Application != nil &&
+		slices.Contains(a.Spec.Capabilities, "cap-ai") && slices.Contains(a.Spec.Capabilities, "cap-process") &&
+		slices.Contains(k.Application.ManageRoles, role)
+}
