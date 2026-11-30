@@ -20,13 +20,9 @@ REQUIRED_FILES = [
     "README.en.md",
     "CHANGELOG.md",
     "CONTRIBUTING.md",
-    "CONTRIBUTING.en.md",
     "CODE_OF_CONDUCT.md",
-    "CODE_OF_CONDUCT.en.md",
     "SECURITY.md",
-    "SECURITY.en.md",
     "ROADMAP.md",
-    "ROADMAP.en.md",
 ]
 HEADER_EXTENSIONS = {
     ".go",

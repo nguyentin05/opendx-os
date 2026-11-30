@@ -62,7 +62,7 @@ OLP Open Source Software 2026 competition.
   with citations, using only documents the person asking may read, and a
   personal document library.
 - Data: device data, exports, and business intelligence are planned; see the
-  [roadmap](ROADMAP.en.md).
+  [roadmap](ROADMAP.md) (in Vietnamese).
 
 **Operations**
 
@@ -161,11 +161,11 @@ The documentation is published at <https://nguyentin05.github.io/opendx-os/en/>.
 - Ask questions and discuss ideas on [Discord](https://discord.gg/Mt7zskvcpU).
 - Report bugs and propose features in
   [GitHub Issues](https://github.com/nguyentin05/opendx-os/issues).
-- Read the [contributing guide](CONTRIBUTING.en.md) before opening a pull
+- Read the [contributing guide](CONTRIBUTING.md) (in Vietnamese) before opening a pull
   request. Everyone taking part is expected to follow the
-  [code of conduct](CODE_OF_CONDUCT.en.md).
+  [code of conduct](CODE_OF_CONDUCT.md) (in Vietnamese).
 - Report security vulnerabilities privately, as described in the
-  [security policy](SECURITY.en.md).
+  [security policy](SECURITY.md) (in Vietnamese).
 
 ## License
 

@@ -1,7 +1,5 @@
 # Đóng góp cho OpenDX-OS
 
-**Tiếng Việt** | [English](CONTRIBUTING.en.md)
-
 Cảm ơn bạn đã quan tâm đến OpenDX-OS. Hướng dẫn này trình bày cách báo lỗi, đề
 xuất thay đổi và đưa một pull request đến khi được merge.
 
@@ -104,10 +102,10 @@ Tài liệu dự án được viết bằng tiếng Anh, và bản tiếng Anh l
 tiếng Việt của một trang (`page.vi.md`) không được thêm yêu cầu mới, và trang
 tiếng Anh được ưu tiên khi hai bản khác nhau.
 
-Các tệp cộng đồng ở thư mục gốc, `README`, `CONTRIBUTING`, `CODE_OF_CONDUCT`,
-`SECURITY` và `ROADMAP`, có hai phiên bản: `X.en.md` là bản gốc tiếng Anh và
-`X.md` là bản dịch tiếng Việt, được GitHub hiển thị mặc định. Thay đổi cả hai
-trong cùng một pull request.
+Các tệp cộng đồng ở thư mục gốc, `CONTRIBUTING`, `CODE_OF_CONDUCT`, `SECURITY`
+và `ROADMAP`, chỉ có bản tiếng Việt, và đó là bản chính thức. `README` có hai
+bản: `README.md` tiếng Việt và `README.en.md` tiếng Anh; khi thay đổi một bản,
+cập nhật bản còn lại trong cùng pull request.
 
 ## Giấy phép
 

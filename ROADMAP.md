@@ -1,7 +1,5 @@
 # Lộ trình
 
-**Tiếng Việt** | [English](ROADMAP.en.md)
-
 Lộ trình này liệt kê những gì mỗi bản phát hành OpenDX-OS mang lại và những gì
 được lên kế hoạch tiếp theo. Thay đổi của từng bản phát hành được ghi trong
 [CHANGELOG.md](CHANGELOG.md), còn các việc đang mở được theo dõi trong

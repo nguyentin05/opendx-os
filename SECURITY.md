@@ -1,7 +1,5 @@
 # Chính sách bảo mật
 
-**Tiếng Việt** | [English](SECURITY.en.md)
-
 ## Các phiên bản được hỗ trợ
 
 Bản sửa lỗi bảo mật được thực hiện trên `main` và phát hành trong phiên bản kế

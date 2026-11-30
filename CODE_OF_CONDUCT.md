@@ -1,10 +1,5 @@
 # Bộ quy tắc ứng xử Contributor Covenant
 
-**Tiếng Việt** | [English](CODE_OF_CONDUCT.en.md)
-
-Đây là bản dịch tiếng Việt. Khi hai bản có khác biệt, bản tiếng Anh được ưu
-tiên.
-
 ## Cam kết của chúng tôi
 
 Chúng tôi, với tư cách là thành viên, người đóng góp và người dẫn dắt, cam kết
