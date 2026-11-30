@@ -67,6 +67,10 @@ PREREQUISITE_FREE_TESTS = frozenset({
     "test_missing_table_structure_assets_are_rejected",
     "test_incomplete_conversion_is_rejected",
     "test_markdown_does_not_fetch_remote_images",
+    "test_short_paragraphs_merge_only_within_their_section",
+    "test_list_items_keep_their_source_order",
+    "test_long_markdown_paragraph_is_split_on_sentence_boundaries",
+    "test_long_markdown_table_repeats_header_and_preserves_rows",
 })
 
 
@@ -211,3 +215,83 @@ def test_markdown_does_not_fetch_remote_images(monkeypatch):
     chunks = parse_document(markdown).chunks
 
     assert "Inspect the safety valve." in " ".join(chunk.text for chunk in chunks)
+
+
+# Structure-aware chunking is exercised through Markdown sources: they run the real
+# Docling document model without the PDF models, so these tests never need assets.
+STRUCTURE_MARKDOWN = (
+    b"# Maintenance Handbook\n\n"
+    b"Intro paragraph one.\n\n"
+    b"Short paragraph two.\n\n"
+    b"## Safety\n\n"
+    b"Inspect the valve before each shift.\n\n"
+    b"The valve must be dry.\n\n"
+    b"## Records\n\n"
+    b"- Log the inspection date.\n"
+    b"- Store the valve certificate.\n"
+)
+
+
+def markdown_chunks(data: bytes):
+    return parse_document(VerifiedSource("notes.md", data, "text/markdown")).chunks
+
+
+def test_short_paragraphs_merge_only_within_their_section():
+    chunks = markdown_chunks(STRUCTURE_MARKDOWN)
+
+    assert [chunk.section_path for chunk in chunks] == [(), ("Safety",), ("Records",)]
+    safety = chunks[1]
+    assert safety.text.index("Inspect the valve") < safety.text.index("The valve must be dry.")
+    assert safety.kind == "TEXT"
+    # Paragraphs of one section never merge into a neighbouring section's chunk.
+    assert "Log the inspection date." not in safety.text
+    assert "Inspect the valve" not in chunks[2].text
+
+
+def test_list_items_keep_their_source_order():
+    records = [
+        chunk for chunk in markdown_chunks(STRUCTURE_MARKDOWN) if chunk.section_path == ("Records",)
+    ]
+
+    assert records
+    text = "\n".join(chunk.text for chunk in records)
+    assert text.index("Log the inspection date.") < text.index("Store the valve certificate.")
+
+
+def test_long_markdown_paragraph_is_split_on_sentence_boundaries():
+    sentences = [f"Check {i} keeps the valve seated on its seat." for i in range(200)]
+    source = f"## Checks\n\n{' '.join(sentences)}\n".encode()
+
+    chunks = [chunk for chunk in markdown_chunks(source) if chunk.section_path == ("Checks",)]
+
+    assert len(chunks) > 1
+    assert all(len(chunk.text) <= parser.MAX_CHUNK_CHARS for chunk in chunks)
+    joined = " ".join(" ".join(chunk.text.split()) for chunk in chunks)
+    cursor = 0
+    for index in range(0, 200, 37):
+        found = joined.find(f"Check {index} keeps the valve seated on its seat.", cursor)
+        assert found >= cursor, f"sentence {index} was lost or reordered"
+        cursor = found
+
+
+def test_long_markdown_table_repeats_header_and_preserves_rows():
+    rows = [f"| Asset {i:03d} | {i} bar |" for i in range(1, 121)]
+    source = (
+        "# Readings\n\n| Asset | Pressure |\n|---|---|\n" + "\n".join(rows) + "\n"
+    ).encode()
+
+    tables = [chunk for chunk in markdown_chunks(source) if chunk.kind == "TABLE"]
+
+    assert len(tables) > 1
+    for chunk in tables:
+        assert chunk.text.lstrip().startswith("|")
+        assert len(chunk.text) <= parser.MAX_CHUNK_CHARS
+        lines = [line for line in chunk.text.splitlines() if line.strip()]
+        assert [cell.strip() for cell in lines[0].strip("|").split("|")] == ["Asset", "Pressure"]
+        assert all(len(line.strip().strip("|").split("|")) == 2 for line in lines[2:])
+    pairs = {}
+    for chunk in tables:
+        for line in [line for line in chunk.text.splitlines() if line.strip()][2:]:
+            asset, pressure = (cell.strip() for cell in line.strip("|").split("|"))
+            pairs[asset] = pressure
+    assert pairs == {f"Asset {i:03d}": f"{i} bar" for i in range(1, 121)}

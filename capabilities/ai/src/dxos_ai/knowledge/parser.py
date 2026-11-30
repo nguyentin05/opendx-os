@@ -2,16 +2,30 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 
 import logging
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
+from typing import Literal
 
 from dxos_ai.config import settings
 from dxos_ai.knowledge.sources import MAX_BYTES, VerifiedSource
 
 MAX_CHUNKS = 512
-CHUNK_SIZE = 1800
+# Bounded structure-aware chunking. The token figures come from a conservative
+# offline estimate (``count_tokens``); no tokenizer is loaded or downloaded. The
+# character caps are the binding bound: they keep every chunk and its index
+# representation inside the embedding batch budget (see ``knowledge.indexing``).
+CHARS_PER_TOKEN = 3
+TARGET_CHUNK_TOKENS = 400
+MAX_TOKENS = 768
+CHUNK_HEADROOM_TOKENS = 168
+OVERLAP_TOKENS = 48
+MAX_CHUNK_TOKENS = MAX_TOKENS - CHUNK_HEADROOM_TOKENS
+TARGET_CHUNK_CHARS = TARGET_CHUNK_TOKENS * CHARS_PER_TOKEN
+MAX_CHUNK_CHARS = MAX_CHUNK_TOKENS * CHARS_PER_TOKEN
+OVERLAP_CHARS = OVERLAP_TOKENS * CHARS_PER_TOKEN
 # Pinned offline parsing assets. Docling resolves them under artifacts_path by repository folder.
 LAYOUT_ASSETS = ("docling-project--docling-layout-heron", (
     "model.safetensors", "config.json", "preprocessor_config.json",
@@ -27,12 +41,158 @@ class Chunk:
     section_path: tuple[str, ...]
     element_ids: tuple[str, ...]
     pages: tuple[int, ...]
+    kind: Literal["TEXT", "TABLE", "FIGURE"] = "TEXT"
 
 
 @dataclass(frozen=True)
 class ParsedDocument:
     chunks: list[Chunk]
     picture: bytes | None
+
+
+def count_tokens(text: str) -> int:
+    """Conservative offline token estimate: one token per ``CHARS_PER_TOKEN`` chars."""
+    return -(-len(text) // CHARS_PER_TOKEN)
+
+
+_SENTENCE_BREAK = re.compile(r"(?<=[.!?…;:])\s+|\n+")
+_WHITESPACE = re.compile(r"\s+")
+
+
+def _sentence_cut(window: str) -> int:
+    """Index of the last sentence boundary at or after the middle of *window*, else 0."""
+    cut = 0
+    for match in _SENTENCE_BREAK.finditer(window):
+        if match.start() > 0:
+            cut = match.start()
+    return cut if cut * 2 >= len(window) else 0
+
+
+def _word_cut(window: str) -> int:
+    """Index of the last word boundary in the second half of *window*, else 0."""
+    cut = max(
+        (match.start() for match in _WHITESPACE.finditer(window) if match.start() > 0),
+        default=0,
+    )
+    return cut if cut * 2 >= len(window) else 0
+
+
+def _overlap_tail(text: str, limit: int) -> str:
+    """Trailing words of *text* up to *limit* characters, aligned to a word start."""
+    tail = text[-limit:]
+    space = tail.find(" ")
+    return tail[space + 1:].strip() if space >= 0 else ""
+
+
+def split_text(
+    text: str, *, char_limit: int = MAX_CHUNK_CHARS, overlap: int = OVERLAP_CHARS,
+) -> list[str]:
+    """Split text at sentence, then word boundaries; no source content is dropped.
+
+    Overlap is carried only where a sentence has to be broken mid-way, so a
+    paragraph split at a sentence boundary never repeats itself.
+    """
+    pieces: list[str] = []
+    rest = text.strip()
+    while rest:
+        if len(rest) <= char_limit:
+            pieces.append(rest)
+            break
+        window = rest[:char_limit]
+        cut = _sentence_cut(window)
+        whole_sentence = bool(cut)
+        if not cut:
+            cut = _word_cut(window)
+        if not cut:
+            cut = char_limit
+        pieces.append(rest[:cut].strip())
+        carry = "" if whole_sentence else _overlap_tail(rest[:cut], overlap)
+        rest = f"{carry} {rest[cut:]}".strip() if carry else rest[cut:].strip()
+    return [piece for piece in pieces if piece]
+
+
+_TABLE_RULE_CHARS = frozenset("|-: ")
+
+
+def _is_table_rule(line: str) -> bool:
+    stripped = line.strip()
+    return (
+        bool(stripped) and set(stripped) <= _TABLE_RULE_CHARS
+        and "-" in stripped and "|" in stripped
+    )
+
+
+def split_table(markdown: str, *, char_limit: int = MAX_CHUNK_CHARS) -> list[str]:
+    """Split a Markdown table at row boundaries, repeating the header on every piece.
+
+    Cells of one row stay together: a row is the indivisible unit, so a single
+    pathological row can exceed *char_limit* rather than lose its association.
+    """
+    lines = [line for line in markdown.splitlines() if line.strip()]
+    if len(lines) < 3 or not _is_table_rule(lines[1]):
+        return split_text(markdown, char_limit=char_limit)
+    prefix = f"{lines[0]}\n{lines[1]}"
+    pieces: list[str] = []
+    current = prefix
+    for row in lines[2:]:
+        candidate = f"{current}\n{row}"
+        if current != prefix and len(candidate) > char_limit:
+            pieces.append(current)
+            current = f"{prefix}\n{row}"
+        else:
+            current = candidate
+    pieces.append(current)
+    return pieces
+
+
+def _check_cap(chunks: list[Chunk]) -> None:
+    if len(chunks) > MAX_CHUNKS:
+        raise ValueError("PARSER_CHUNK_LIMIT")
+
+
+def merge_paragraphs(
+    paragraphs: list[tuple[str, str, tuple[int, ...]]], section_path: tuple[str, ...],
+) -> list[Chunk]:
+    """Merge short adjacent paragraphs of one section and split what is too long.
+
+    ``paragraphs`` carries ``(body, element_id, pages)`` in source order. Only
+    paragraphs of the same section reach this function, so unrelated sections are
+    never merged. Merged chunks keep every contributing element id and page.
+    """
+    chunks: list[Chunk] = []
+    group: list[tuple[str, str, tuple[int, ...]]] = []
+    length = 0
+
+    def flush() -> None:
+        nonlocal length
+        if not group:
+            return
+        chunks.append(Chunk(
+            "\n\n".join(body for body, _, _ in group),
+            section_path,
+            tuple(dict.fromkeys(element_id for _, element_id, _ in group)),
+            tuple(sorted({page for _, _, pages in group for page in pages})),
+        ))
+        group.clear()
+        length = 0
+        _check_cap(chunks)
+
+    for body, element_id, pages in paragraphs:
+        if len(body) > MAX_CHUNK_CHARS:
+            flush()
+            chunks.extend(
+                Chunk(piece, section_path, (element_id,), pages)
+                for piece in split_text(body)
+            )
+            _check_cap(chunks)
+            continue
+        # Two characters of "\n\n" separate merged paragraphs.
+        if group and length + 2 + len(body) > TARGET_CHUNK_CHARS:
+            flush()
+        length = length + 2 + len(body) if group else len(body)
+        group.append((body, element_id, pages))
+    flush()
+    return chunks
 
 
 @lru_cache(maxsize=2)
@@ -87,7 +247,16 @@ def parse_document(source: VerifiedSource, *, pictures: bool = False) -> ParsedD
     document = result.document
     sections: list[str] = []
     chunks: list[Chunk] = []
+    paragraphs: list[tuple[str, str, tuple[int, ...]]] = []
+    paragraph_section: tuple[str, ...] = ()
     picture = None
+
+    def flush() -> None:
+        nonlocal paragraphs
+        chunks.extend(merge_paragraphs(paragraphs, paragraph_section))
+        paragraphs = []
+        _check_cap(chunks)
+
     for item, _ in document.iterate_items():
         if isinstance(item, SectionHeaderItem):
             sections = sections[:max(0, item.level - 1)] + [item.text[:200]]
@@ -99,18 +268,28 @@ def parse_document(source: VerifiedSource, *, pictures: bool = False) -> ParsedD
                 bitmap.convert("RGB").save(output, format="PNG")
                 picture = output.getvalue()
         if isinstance(item, TextItem):
-            body = item.text.strip()
+            body, kind = item.text.strip(), "TEXT"
         elif isinstance(item, TableItem):
-            body = item.export_to_markdown(doc=document).strip()
+            body, kind = item.export_to_markdown(doc=document).strip(), "TABLE"
         else:
             continue
-        for offset in range(0, len(body), CHUNK_SIZE):
-            chunks.append(Chunk(
-                body[offset:offset + CHUNK_SIZE],
-                tuple(sections), (item.self_ref,), tuple(sorted({p.page_no for p in item.prov})),
-            ))
-            if len(chunks) > MAX_CHUNKS:
-                raise ValueError("PARSER_CHUNK_LIMIT")
+        if not body:
+            continue
+        pages = tuple(sorted({prov.page_no for prov in item.prov}))
+        if kind == "TABLE":
+            # Table chunks are emitted in place so list order is never reordered.
+            flush()
+            chunks.extend(
+                Chunk(piece, tuple(sections), (item.self_ref,), pages, "TABLE")
+                for piece in split_table(body)
+            )
+            _check_cap(chunks)
+            continue
+        if tuple(sections) != paragraph_section:
+            flush()
+            paragraph_section = tuple(sections)
+        paragraphs.append((body, item.self_ref, pages))
+    flush()
     if not chunks:
         raise ValueError("PARSER_NO_TEXT")
     return ParsedDocument(chunks, picture)

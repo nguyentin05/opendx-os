@@ -15,10 +15,13 @@ import pytest
 from pdf_fixtures import scanned_table_pdf
 from PIL import Image, ImageDraw, ImageFont
 from sqlalchemy import text
+from test_embedding_dispatch import job_row
 from test_embedding_readiness import bind_embedding
+from test_embedding_resume import call, counts, indexing  # noqa: F401 - fixture
 from test_knowledge_access import PACKAGE, publish, seed_app
 
 from dxos_ai.dispatch import publish_pending_jobs
+from dxos_ai.models import gateway
 from dxos_ai.models.gateway import EmbeddingResult, ModelGateway
 
 WORKER = """
@@ -304,3 +307,44 @@ def test_embedding_wait_and_revision_switch_end_to_end(
     assert publish_pending_jobs() == 1
     assert wait_for_job(admin_db, job, log).version_id == row.version_id
     assert ready() and {hit["chunk_id"] for hit in search()} == chunk_ids
+
+
+def test_embeddings_fail_before_send_when_the_batch_exceeds_the_model(
+    admin_db, indexing, monkeypatch,  # noqa: F811 - fixture from test_embedding_resume
+):
+    """A pinned revision that cannot accept a batch is terminal and never sent."""
+    doc, revision, _ = indexing
+    with admin_db.begin() as db:
+        tiny = db.scalar(text("""
+            INSERT INTO cap_ai.models(provider_id,purpose,name,dimension,input_chars,output_tokens)
+            SELECT provider_id,'EMBEDDING','tiny-budget',2,10,1 FROM cap_ai.models
+            WHERE revision=(SELECT revision FROM cap_ai.model_slots WHERE purpose='EMBEDDING')
+            RETURNING revision
+        """))
+        assert tiny is not None
+        db.execute(text(
+            "UPDATE cap_ai.model_slots SET revision=:rev WHERE purpose='EMBEDDING'"
+        ), {"rev": tiny})
+    sent = []
+
+    def invoke(model, payload, before_send):
+        sent.append(payload)
+        raise AssertionError("an oversized embedding batch must never be sent")
+
+    monkeypatch.setattr(gateway, "invoke", invoke)
+
+    call(doc)
+
+    row = job_row(admin_db, doc)
+    assert sent == []
+    assert (row.state, row.error_code) == ("FAILED", "EMBEDDING_INPUT_TOO_LARGE")
+    assert counts(admin_db, doc) == (9, 0)
+    with admin_db.connect() as db:
+        # No operation was started, so the ledger has nothing to reconcile.
+        assert db.scalar(text(
+            "SELECT count(*) FROM cap_ai.model_operations WHERE revision=:rev"
+        ), {"rev": tiny}) == 0
+    with admin_db.begin() as db:
+        db.execute(text(
+            "UPDATE cap_ai.model_slots SET revision=:rev WHERE purpose='EMBEDDING'"
+        ), {"rev": revision})

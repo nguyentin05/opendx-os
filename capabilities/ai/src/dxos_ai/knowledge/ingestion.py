@@ -14,10 +14,10 @@ from sqlalchemy.orm import Session
 
 from dxos_ai.database import engine
 from dxos_ai.knowledge.access import ingestion_eligibility
-from dxos_ai.knowledge.parser import Chunk
+from dxos_ai.knowledge.parser import MAX_CHUNK_CHARS, Chunk
 from dxos_ai.knowledge.readiness import defer_ingestion, operation_state
 from dxos_ai.knowledge.sources import package_original, private_original
-from dxos_ai.models.gateway import EmbeddingResult, ModelError, ModelGateway
+from dxos_ai.models.gateway import EmbeddingResult, ModelError, ModelGateway, payload_size
 from dxos_ai.models.registry import ModelPurpose, binding, model_lock
 from dxos_ai.security.processing import ProcessingContext
 
@@ -142,7 +142,10 @@ def ingestion_pipeline():
                         claim.context(f"ingest:{claim.job_id}:vision"),
                     ).text
                     if caption:
-                        chunks = [*chunks, Chunk(caption[:1800], (), ("vlm-picture",), ())]
+                        chunks = [
+                            *chunks,
+                            Chunk(caption[:MAX_CHUNK_CHARS], (), ("vlm-picture",), ()),
+                        ]
                 except ModelError:
                     pass
             return {"chunks": chunks}
@@ -341,10 +344,18 @@ def embed_staged(claim: Claim) -> None:
         with Session(engine()) as session, session.begin():
             locked_claim(session, claim)
             state = operation_state(session, key)
+            # The batch is measured against the pinned target revision's own bound.
+            model = binding(session, ModelPurpose.EMBEDDING)
+            limit = model.input_chars if model is not None else 0
+        payload = {"input": [chunk.body for chunk in batch]}
+        if state is None and payload_size(payload) > limit:
+            # A batch this revision cannot accept is terminal and never sent.
+            release_claim(claim, "EMBEDDING_INPUT_TOO_LARGE", failure=True, retry=False)
+            return
         if state is None:
             try:
                 result = ModelGateway().embed(
-                    [chunk.body for chunk in batch], claim.context(key, embedding=True),
+                    payload["input"], claim.context(key, embedding=True),
                 )
                 persist_embedding_batch(claim, [chunk.ordinal for chunk in batch], result)
                 continue
