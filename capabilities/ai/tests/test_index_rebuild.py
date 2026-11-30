@@ -347,7 +347,7 @@ def test_upgrade_from_0012_hides_legacy_index_without_deleting_it(actors):
             assert db.scalar(text("SELECT cap_ai.embedding_ready(:v)"),
                              {"v": planted["version"]})
         with migration_database(url):
-            migrate_to("head")
+            migrate_to("0014")
 
         with engine.connect() as db:
             assert db.scalar(text("SELECT version_num FROM cap_ai.alembic_version")) == "0014"
