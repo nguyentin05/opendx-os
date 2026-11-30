@@ -147,26 +147,26 @@ func (s *Service) Download(ctx context.Context, actor *auth.Identity, fileID str
 }
 
 func (s *Service) download(ctx context.Context, actor *auth.Identity, fileID string) (io.ReadCloser, string, error) {
-	key, hash, status, name, e := s.readable(ctx, actor, fileID)
+	access, e := s.readable(ctx, actor, fileID)
 	if e != nil {
 		return nil, "", e
 	}
-	if status != "CLEAN" {
+	if access.status != "CLEAN" {
 		return nil, "", ErrUnclean
 	}
-	b, e := s.verified(ctx, key, hash)
+	b, e := s.verified(ctx, access.key, access.hash)
 	if e != nil {
 		return nil, "", e
 	}
 	// A fresh statement after bounded object retrieval observes revocation.
-	key2, hash2, status2, _, err := s.readable(ctx, actor, fileID)
+	final, err := s.readable(ctx, actor, fileID)
 	if err != nil {
 		return nil, "", err
 	}
-	if key2 != key || hash2 != hash || status2 != "CLEAN" {
+	if final != access {
 		return nil, "", ErrDenied
 	}
-	return io.NopCloser(bytes.NewReader(b)), name, nil
+	return io.NopCloser(bytes.NewReader(b)), access.name, nil
 }
 
 func (s *Service) ScanPending(ctx context.Context, limit int) error {

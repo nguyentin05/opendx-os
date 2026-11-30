@@ -71,6 +71,7 @@ type Service struct {
 	bucket                  string
 	privateUploadsEnabled   bool
 	knowledgeUploadsEnabled bool
+	knowledgeReader         *DelegationClient
 }
 
 func NewService(db *sql.DB, apps *registry.Store, storage Storage, scanner Scanner, bucket string) *Service {
@@ -82,3 +83,5 @@ func (s *Service) EnablePrivateUploads(enabled bool) { s.privateUploadsEnabled =
 
 // EnableKnowledgeUploads is enabled at cutover once all file consumers support the policy.
 func (s *Service) EnableKnowledgeUploads(enabled bool) { s.knowledgeUploadsEnabled = enabled }
+
+func (s *Service) ConfigureKnowledgeReader(client *DelegationClient) { s.knowledgeReader = client }

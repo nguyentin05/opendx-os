@@ -42,8 +42,7 @@ def upgrade() -> None:
             DROP COLUMN incarnation,
             DROP COLUMN authority_generation,
             DROP COLUMN declaration_hash,
-            DROP COLUMN artifact_ref,
-            ADD UNIQUE (document_id);
+            DROP COLUMN artifact_ref;
 
         CREATE FUNCTION cap_ai.application_policy(app text)
         RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER
@@ -191,6 +190,15 @@ def upgrade() -> None:
                   AND cap_ai.app_knowledge_role(member,d.app_id,ur.role_name,false)
             )
         $$;
+
+        CREATE FUNCTION cap_ai.source_uploader(document uuid, version uuid)
+        RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER
+        SET search_path = pg_catalog, pg_temp AS $$
+            SELECT f.uploaded_by FROM cap_ai.documents d JOIN core.files f ON f.id=d.file_id
+            WHERE d.id=document AND cap_ai.source_current(d.id,version)
+        $$;
+        REVOKE ALL ON FUNCTION cap_ai.source_uploader(uuid,uuid) FROM PUBLIC;
+        GRANT EXECUTE ON FUNCTION cap_ai.source_uploader(uuid,uuid) TO dxos_ai_api;
 
         DROP FUNCTION cap_ai.publication(text,bigint,text);
         DROP FUNCTION cap_ai.package_source(text,text);

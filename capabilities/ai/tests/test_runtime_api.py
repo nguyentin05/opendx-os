@@ -89,3 +89,43 @@ def test_app_acl_grant_revoke_revision(client, runtime):
     assert client.delete(doc, headers=matching(3)).status_code == 409
     assert client.delete(doc, headers=matching(4)).status_code == 204
     assert client.post(f"{PREFIX}/documents", headers=manager, json=payload).status_code == 409
+
+
+def test_knowledge_read_validation_checks_service_and_current_acl(
+    client, actors, runtime, monkeypatch,
+):
+    from time import time
+    from uuid import uuid4
+
+    from dxos_ai.config import settings
+
+    args, manager, reader, payload = runtime
+    service = Actor(uuid4(), "role_auditor", time() + 1800)
+    monkeypatch.setenv("RAG_FILE_SERVICE_SUBJECT", str(service.user_id))
+    settings.cache_clear()
+    service_headers = client.actor_headers(service)
+    del service_headers["X-Hasura-Role"]
+
+    created = client.post(f"{PREFIX}/documents", headers=manager, json=payload)
+    assert created.status_code == 201
+    doc = created.json()
+    route = "/internal/v1/knowledge-file-access/validate"
+    body = {"file_id": str(args["file"]), "actor_id": str(args["reader"]), "role": args["read"]}
+    admin_headers = client.actor_headers(actors["admin"])
+    assert client.post(route, headers=admin_headers, json=body).status_code == 403
+    assert client.post(route, headers=service_headers, json=body).status_code == 404
+    path = f"{PREFIX}/documents/{doc['document_id']}/grants"
+    assert client.post(path, headers=manager | {"If-Match": '"1"'}, json={
+        "user_id": str(args["reader"]),
+    }).status_code == 204
+    access = client.post(route, headers=service_headers, json=body)
+    assert access.status_code == 200, access.text
+    assert access.json() == {
+        "file_id": str(args["file"]), "document_id": doc["document_id"],
+        "version_id": doc["version_id"], "app_id": args["app"],
+        "read_policy": "APP_KNOWLEDGE", "sha256": args["hash"],
+    }
+    assert client.delete(
+        path + "/" + str(args["reader"]), headers=manager | {"If-Match": '"2"'},
+    ).status_code == 204
+    assert client.post(route, headers=service_headers, json=body).status_code == 404

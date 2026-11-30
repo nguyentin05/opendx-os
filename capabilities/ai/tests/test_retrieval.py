@@ -148,7 +148,7 @@ def chunked_document(client, admin_db, app, actor, chunks):
 
 @pytest.fixture
 def private_evidence(client, admin_db, actors):
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance safety guide")
     return library, doc
 
@@ -230,7 +230,7 @@ def rerank_slot(admin_db):
 @pytest.fixture
 def fused_evidence(client, admin_db, actors):
     """Seeds one readable chunk per body and returns the fused retrieval order."""
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
 
     def build(bodies):
         docs = [
@@ -251,7 +251,7 @@ def search_evidence(library, *, strict=False, before_model_call=None):
 
 def test_authorized_candidates_before_ranking(client, admin_db, private_evidence, actors):
     library, doc = private_evidence
-    other = seed_app(admin_db, actors["other"], actors["user"], with_package=False)
+    other = seed_app(admin_db, actors["other"], actors["user"], with_application=False)
     for _ in range(34):
         active_chunk(client, admin_db, other.app, other.owner, "maintenance maintenance")
     hits = query(client, library.owner, limit=1)
@@ -490,7 +490,7 @@ def test_rerank_errors_keep_fallback_and_strict_propagation(
 
 
 def personal_library(admin_db, actors):
-    return seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    return seed_app(admin_db, actors["user"], actors["other"], with_application=False)
 
 
 def test_lexical_matches_accented_unaccented_and_decomposed_vietnamese(
@@ -570,7 +570,7 @@ def test_punctuation_only_query_is_safe(client, admin_db, actors):
 
 def test_exact_code_matches_only_authorized_sources(client, admin_db, actors):
     mine = personal_library(admin_db, actors)
-    foreign = seed_app(admin_db, actors["other"], actors["user"], with_package=False)
+    foreign = seed_app(admin_db, actors["other"], actors["user"], with_application=False)
     owned = indexed_chunk(
         client, admin_db, mine.app, mine.owner, body="PO-2024-001 approved",
     )
@@ -876,8 +876,8 @@ def test_old_version_citation_is_unavailable_after_a_version_change(
     with admin_db.begin() as db:
         newer = db.scalar(text("""
             INSERT INTO cap_ai.document_versions(
-                document_id,publication_generation,sha256,size_bytes,media_type
-            ) VALUES (:doc,1,:sha,1,'text/markdown') RETURNING id
+                document_id,sha256,size_bytes,media_type
+            ) VALUES (:doc,:sha,1,'text/markdown') RETURNING id
         """), {"doc": doc["document_id"], "sha": "f" * 64})
         db.execute(text(
             "UPDATE cap_ai.documents SET active_version=:version WHERE id=:doc"
@@ -897,7 +897,7 @@ def test_expansion_stays_within_section_and_active_version(
         (0, "maintenance safety valve", ("Safety",), "#/texts/1"),
         (1, "Other section text.", ("Operations",), "#/texts/2"),
     ])
-    foreign_library = seed_app(admin_db, actors["other"], actors["user"], with_package=False)
+    foreign_library = seed_app(admin_db, actors["other"], actors["user"], with_application=False)
     foreign = chunked_document(
         client, admin_db, foreign_library.app, foreign_library.owner, [
             (1, "Foreign adjacent text.", ("Safety",), "#/texts/1"),

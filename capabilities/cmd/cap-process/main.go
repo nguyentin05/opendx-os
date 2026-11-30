@@ -118,6 +118,7 @@ func main() {
 		if err != nil {
 			log.Fatal("invalid internal source validator configuration")
 		}
+		fileService.ConfigureKnowledgeReader(validator)
 		serviceVerifier, err := auth.NewSubjectVerifier(ctx, auth.VerifierConfig{IssuerURL: os.Getenv("OIDC_ISSUER_URL"), JWKSURL: os.Getenv("OIDC_JWKS_URL"), Audience: os.Getenv("OIDC_AUDIENCE")})
 		if err != nil {
 			log.Fatal("service verification unavailable")

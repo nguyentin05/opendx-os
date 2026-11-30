@@ -29,7 +29,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from test_embedding_readiness import bind_embedding
 from test_embedding_resume import call, indexing, response  # noqa: F401 - fixture
-from test_knowledge_access import seed_app
+from test_knowledge_access import PACKAGE, seed_app, seed_file, seed_legacy_app
 from test_retrieval import active_chunk
 
 from dxos_ai.agent.memory import load_memory, pack_sources
@@ -140,6 +140,9 @@ def head_database(prefix: str = "cap_ai_reset"):
     """
     with disposable_database(prefix) as (name, url, engine):
         provision_core(engine)
+        migration = REPO_ROOT / "platform/postgres/migrations/core/0009_app_knowledge_policy.sql"
+        with engine.begin() as db:
+            db.exec_driver_sql(migration.read_text(encoding="utf-8").replace("%", "%%"))
         with migration_database(url):
             migrate_to("head")
         yield name, url, engine
@@ -155,17 +158,12 @@ def local_actors(engine: Engine) -> dict:
     return actors
 
 
-def seed_source(engine: Engine, actors, *, generation: int = 1):
-    """Publish one app/source at ``generation``; return the app and its publication."""
+def seed_source(engine: Engine, actors):
     source = seed_app(engine, actors["user"], actors["other"], mode="ROLE")
-    if generation != 1:
-        with engine.begin() as db:
-            db.execute(text("""
-                UPDATE core.apps SET publication_generation=:generation,
-                    spec=jsonb_set(spec,'{_publication,generation}',to_jsonb(:generation))
-                WHERE app_id=:app
-            """), {"generation": generation, "app": source.app})
-    return source, source.spec["_publication"]["sources"][0]
+    file = seed_file(engine, source.app, source.manager, PACKAGE, policy="APP_KNOWLEDGE")
+    return source, {
+        "file_id": file, "sha256": sha256(PACKAGE).hexdigest(), "size_bytes": len(PACKAGE),
+    }
 
 
 def embedding_revision(db) -> str:
@@ -177,21 +175,24 @@ def embedding_revision(db) -> str:
     return revision
 
 
-def new_document(engine: Engine, app: str, title: str, *, deleted: bool = False) -> str:
+def new_document(engine: Engine, app, source, title: str, *, deleted: bool = False):
     document = uuid4()
     with engine.begin() as db:
         db.execute(text("""
-            INSERT INTO cap_ai.documents(id,app_id,source_id,title,deleted_at)
-            VALUES (:doc,:app,'handbook',:title,:deleted_at)
+            INSERT INTO cap_ai.documents(
+                id,app_id,file_id,title,deleted_at,access_mode,allowed_roles
+            )
+            VALUES (:doc,:app,:file,:title,:deleted_at,'ROLE',ARRAY[:role])
         """), {
-            "doc": document, "app": app, "title": title,
+            "doc": document, "app": app.app, "title": title,
+            "file": source["file_id"], "role": app.owner.role,
             "deleted_at": datetime.now(UTC) if deleted else None,
         })
     return document
 
 
 def add_version(
-    engine: Engine, document, publication, *, generation: int, status: str = "READY",
+    engine: Engine, document, source, *, status: str = "READY",
     chunks: int = 0, job_state: str = "READY",
 ) -> dict:
     """Insert one version of ``document`` with ``chunks`` derived chunks and a job."""
@@ -200,17 +201,13 @@ def add_version(
         revision = embedding_revision(db)
         db.execute(text("""
             INSERT INTO cap_ai.document_versions(
-                id,document_id,publication_generation,incarnation,authority_generation,
-                declaration_hash,artifact_ref,sha256,size_bytes,media_type,status,
+                id,document_id,sha256,size_bytes,media_type,status,
                 chunk_count,indexed_embedding_revision,index_profile
-            ) VALUES (:ver,:doc,:generation,:incarnation,1,:declaration,:artifact,:sha256,
-                :size,'text/markdown',:status,:chunk_count,:revision,:profile)
+            ) VALUES (:ver,:doc,:sha256,:size,'text/markdown',:status,
+                :chunk_count,:revision,:profile)
         """), {
-            "ver": version, "doc": document, "generation": generation,
-            "incarnation": publication["incarnation"],
-            "declaration": publication["declaration_hash"],
-            "artifact": publication["artifact_ref"], "sha256": publication["sha256"],
-            "size": publication["size_bytes"], "status": status,
+            "ver": version, "doc": document, "sha256": source["sha256"],
+            "size": source["size_bytes"], "status": status,
             "chunk_count": chunks if ready else None,
             "revision": revision if ready else None,
             "profile": INDEX_PROFILE if ready else None,
@@ -275,7 +272,7 @@ def seed_actors(engine: Engine, actors) -> None:
 def seed_v1_index(engine: Engine, actors) -> dict:
     """Insert the state a V1 deployment has after a successful 0012 index."""
     owner, other = actors["user"], actors["other"]
-    source = seed_app(engine, owner, other, mode="ROLE")
+    source = seed_legacy_app(engine, owner, other)
     publication = source.spec["_publication"]["sources"][0]
     document, version, job = uuid4(), uuid4(), uuid4()
     with engine.begin() as db:
@@ -472,30 +469,32 @@ def test_rebuild_scopes_to_current_versions_and_keeps_originals():
 
         # Two current sources; both are in scope and must not leak into each other.
         first_app, first_publication = seed_source(engine, actors)
-        first_document = new_document(engine, first_app.app, "Maintenance first")
-        first = add_version(engine, first_document, first_publication, generation=1,
+        first_document = new_document(engine, first_app, first_publication, "Maintenance first")
+        first = add_version(engine, first_document, first_publication,
                             chunks=2)
         activate(engine, first_document, active=first["version"], desired=first["version"])
         second_app, second_publication = seed_source(engine, actors)
-        second_document = new_document(engine, second_app.app, "Maintenance second")
-        second = add_version(engine, second_document, second_publication, generation=1,
+        second_document = new_document(engine, second_app, second_publication, "Maintenance second")
+        second = add_version(engine, second_document, second_publication,
                              chunks=1)
         activate(engine, second_document, active=second["version"],
                  desired=second["version"])
 
-        # A superseded version: the document's desired version is V2 (generation 2),
-        # V1 (generation 1) still holds derived chunks and a job.
-        old_app, old_publication = seed_source(engine, actors, generation=2)
-        old_document = new_document(engine, old_app.app, "Superseded handbook")
-        old = add_version(engine, old_document, old_publication, generation=1, chunks=3)
-        current = add_version(engine, old_document, old_publication, generation=2,
+        # A superseded version: the document's desired version is V2,
+        # V1 still holds derived chunks and a job.
+        old_app, old_publication = seed_source(engine, actors)
+        old_document = new_document(engine, old_app, old_publication, "Superseded handbook")
+        old = add_version(engine, old_document, old_publication, chunks=3)
+        current = add_version(engine, old_document, old_publication,
                               status="PENDING", chunks=0, job_state="PENDING")
         activate(engine, old_document, active=old["version"], desired=current["version"])
 
         # A soft-deleted document is out of scope even with a usable derived index.
         gone_app, gone_publication = seed_source(engine, actors)
-        gone_document = new_document(engine, gone_app.app, "Deleted handbook", deleted=True)
-        gone = add_version(engine, gone_document, gone_publication, generation=1, chunks=1)
+        gone_document = new_document(
+            engine, gone_app, gone_publication, "Deleted handbook", deleted=True,
+        )
+        gone = add_version(engine, gone_document, gone_publication, chunks=1)
         activate(engine, gone_document, active=gone["version"], desired=gone["version"])
 
         assert census(engine) == (4, 5, 7, 5)
@@ -544,7 +543,7 @@ def test_rebuild_scopes_to_current_versions_and_keeps_originals():
         )
         assert chunk_count(engine, old["version"]) == 3
         assert [job.id for job in jobs_of(engine, old["version"])] == [old["job"]]
-        # The out-of-scope READY generation stays searchable: only an active pointer to
+        # The out-of-scope READY version stays searchable: only an active pointer to
         # the version actually being reset is cleared.
         assert active_version(engine, old_document) == old["version"]
         # Out of scope: the soft-deleted document is not touched at all.
@@ -559,9 +558,10 @@ def test_rebuild_scopes_to_current_versions_and_keeps_originals():
         assert census(engine) == (4, 5, 4, 5)
         with engine.connect() as db:
             assert db.execute(text("""
-                SELECT sha256,artifact_ref FROM cap_ai.document_versions WHERE id=:ver
+                SELECT v.sha256,d.file_id FROM cap_ai.document_versions v
+                JOIN cap_ai.documents d ON d.id=v.document_id WHERE v.id=:ver
             """), {"ver": first["version"]}).one() == (
-                first_publication["sha256"], first_publication["artifact_ref"],
+                first_publication["sha256"], first_publication["file_id"],
             )
             assert db.scalars(text("""
                 SELECT id FROM cap_ai.documents ORDER BY id
@@ -573,8 +573,8 @@ def test_rebuild_is_repeatable_without_duplicate_jobs():
     with head_database() as (name, _, engine):
         actors = local_actors(engine)
         app, publication = seed_source(engine, actors)
-        document = new_document(engine, app.app, "Maintenance")
-        seeded = add_version(engine, document, publication, generation=1, chunks=2)
+        document = new_document(engine, app, publication, "Maintenance")
+        seeded = add_version(engine, document, publication, chunks=2)
         activate(engine, document, active=seeded["version"], desired=seeded["version"])
 
         first_report = reset_on(engine, name)
@@ -623,8 +623,8 @@ def test_rebuild_takes_the_exclusive_writer_fence():
     with head_database() as (name, url, engine):
         actors = local_actors(engine)
         app, publication = seed_source(engine, actors)
-        document = new_document(engine, app.app, "Fenced")
-        seeded = add_version(engine, document, publication, generation=1, chunks=2)
+        document = new_document(engine, app, publication, "Fenced")
+        seeded = add_version(engine, document, publication, chunks=2)
         activate(engine, document, active=seeded["version"], desired=seeded["version"])
 
         # Same database, but a lock timeout instead of an unbounded wait.
@@ -655,7 +655,7 @@ def test_rebuild_takes_the_exclusive_writer_fence():
 
 
 def test_stale_claim_cannot_stage_or_activate_after_reset(client, admin_db, actors, reset):
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance")
     with admin_db.begin() as db:
         revision = db.scalar(text(
@@ -687,7 +687,7 @@ def test_stale_claim_cannot_stage_or_activate_after_reset(client, admin_db, acto
 
 
 def test_uncertain_attempts_stay_blocked_until_accepted(client, admin_db, actors, reset):
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance")
     with admin_db.begin() as db:
         revision = db.scalar(text(
@@ -742,7 +742,7 @@ def test_uncertain_attempts_stay_blocked_until_accepted(client, admin_db, actors
 
 
 def test_original_stays_reachable_while_the_v1_citation_is_gone(client, admin_db, actors, reset):
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance")
     headers = client.actor_headers(library.owner)
     original = f"/api/cap/ai/documents/{doc['document_id']}/original"
@@ -763,7 +763,7 @@ def test_original_stays_reachable_while_the_v1_citation_is_gone(client, admin_db
 def test_same_version_memory_returns_only_after_ready_and_permission(
     client, admin_db, actors, reset,
 ):
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance")
     actor = library.owner
     sources = (SourceRef(doc["document_id"], doc["version_id"]),)

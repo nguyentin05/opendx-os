@@ -6,7 +6,7 @@ import os
 import pytest
 from sqlalchemy import create_engine, text
 from test_embedding_readiness import bind_embedding
-from test_knowledge_access import publish, register_file, seed_app, seed_file
+from test_knowledge_access import register_application, register_file, seed_app, seed_file
 from test_retrieval import active_chunk
 
 from dxos_ai.database import postgres_url
@@ -44,7 +44,7 @@ def flags(admin_db, personal=False, application=False):
 
 
 def register_personal(client, admin_db, actors):
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     return register_file(
         client, library.owner, seed_file(admin_db, library.app, library.owner),
     )
@@ -109,7 +109,7 @@ def test_local_embedding_does_not_wait_on_flags(client, admin_db, actors, sends)
 
 def test_application_embedding_needs_application_flag(client, admin_db, actors, sends, monkeypatch):
     app = seed_app(admin_db, actors["user"], actors["other"], mode="ROLE")
-    assert publish(client, app.app, monkeypatch).status_code == 204
+    register_application(client, admin_db, app)
     with admin_db.begin() as db:
         bind_embedding(db, "HOSTED")
         job = {"job_id": db.scalar(text("""
@@ -126,7 +126,7 @@ def test_application_embedding_needs_application_flag(client, admin_db, actors, 
 
 
 def test_model_switch_requeues_stale_ready_jobs(client, admin_db, actors, sends):
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance")
     with admin_db.begin() as db:
         db.execute(text("UPDATE cap_ai.ingestion_jobs SET state='READY' WHERE id=:id"),
@@ -144,7 +144,7 @@ def test_model_switch_requeues_stale_ready_jobs(client, admin_db, actors, sends)
 
 def test_waiting_job_does_not_starve_eligible_job(client, admin_db, actors, sends, monkeypatch):
     app = seed_app(admin_db, actors["user"], actors["other"], mode="ROLE")
-    assert publish(client, app.app, monkeypatch).status_code == 204
+    register_application(client, admin_db, app)
     withdrawn = register_personal(client, admin_db, actors)
     eligible = register_personal(client, admin_db, actors)
     with admin_db.begin() as db:
@@ -166,7 +166,7 @@ def test_waiting_job_does_not_starve_eligible_job(client, admin_db, actors, send
 
 
 def test_disable_reenable_same_revision_reuses_index(client, admin_db, actors, sends):
-    app = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    app = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     with admin_db.begin() as db:
         provider, revision = bind_embedding(db)
     doc = active_chunk(client, admin_db, app.app, app.owner, "maintenance", revision=revision)

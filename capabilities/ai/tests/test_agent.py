@@ -109,7 +109,7 @@ def test_general_chat(client, actors, admin_db, monkeypatch):
 @pytest.mark.parametrize("allow_personal", [True, False])
 def test_agent_uses_knowledge_tool(client, actors, admin_db, monkeypatch, allow_personal):
     flags(admin_db, personal=allow_personal, application=not allow_personal)
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance safety valve")
 
     embed_contexts = []
@@ -142,7 +142,7 @@ def test_agent_uses_knowledge_tool(client, actors, admin_db, monkeypatch, allow_
 
 
 def test_general_after_nonempty_search_abstains(client, actors, admin_db, monkeypatch):
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     active_chunk(client, admin_db, library.app, library.owner, "maintenance procedure")
     keys = []
 
@@ -163,7 +163,7 @@ def test_general_after_nonempty_search_abstains(client, actors, admin_db, monkey
 
 @pytest.mark.parametrize("change", ["role", "embedding"])
 def test_conversation_owner_only_and_revoked_memory(client, actors, admin_db, monkeypatch, change):
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance safety valve")
     answers = iter([tool(), final("GROUNDED", "Private policy answer", [doc["chunk_id"]])])
 
@@ -285,7 +285,7 @@ def test_hosted_without_knowledge_skips_memory_and_search(
 def test_processing_denial_recovers_with_only_original_query(
     client, actors, admin_db, monkeypatch, llm, after_search,
 ):
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance secret passage")
     past = iter([tool(), final("GROUNDED", "Old private answer", [doc["chunk_id"]])])
     monkeypatch.setattr(ModelGateway, "generate", lambda *a, **kw: next(past))
@@ -329,7 +329,7 @@ def test_processing_denial_recovers_with_only_original_query(
 def test_hosted_source_denial_recovers_through_model_gateway(
     client, actors, admin_db, monkeypatch, llm,
 ):
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance private data")
     responses = iter([
         tool(), final("GROUNDED", "Document answer", [doc["chunk_id"]]),
@@ -430,7 +430,7 @@ def test_recovery_rejects_invalid_outputs_and_does_not_retry(
 def test_model_errors_stop_normal_path(
     client, actors, admin_db, monkeypatch, request, stage, reason,
 ):
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     active_chunk(client, admin_db, library.app, library.owner, "maintenance procedure")
     if stage == "rerank":
         # Retrieval only sends a rerank request to a bound reranker.
@@ -496,7 +496,7 @@ def test_wrapped_reranker_policy_denial(client, actors, admin_db, monkeypatch, a
             "SELECT revision FROM cap_ai.model_slots WHERE purpose='RERANKER'"
         ))
     _, reranker = register(client, auth, ModelPurpose.RERANKER)
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     active_chunk(client, admin_db, library.app, library.owner, "maintenance valve procedure")
     pre_send_checks, rerank_requests, generations = [], [], []
     original_validate = gateway.validate_payload
@@ -682,7 +682,7 @@ def test_setting_lowered_after_search_decision_stops_before_next_send(
 def test_search_checks_lease_again_before_reranking(client, actors, admin_db, monkeypatch):
     monkeypatch.setenv("AI_MODEL_TIMEOUT_SECONDS", "18")
     settings.cache_clear()
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     active_chunk(client, admin_db, library.app, library.owner, "maintenance procedure")
     conversation = create(client, library.owner)
     attempts = []
@@ -747,7 +747,7 @@ def test_expired_turn_stops_before_search_and_replays_unavailable(
 def test_short_search_can_run_at_maximum_supported_timeout(client, actors, admin_db, monkeypatch):
     monkeypatch.setenv("AI_MODEL_TIMEOUT_SECONDS", "120")
     settings.cache_clear()
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance procedure")
     calls = iter([tool(), final("GROUNDED", "Inspect the equipment.", [doc["chunk_id"]])])
     monkeypatch.setattr(ModelGateway, "generate", lambda *a, **kw: next(calls))
@@ -760,7 +760,7 @@ def test_evidence_shrinks_by_complete_hits_but_keeps_earlier_provenance(
     client, actors, admin_db, monkeypatch, set_context_limit, cite_earlier,
 ):
     set_context_limit(4608)
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     earlier_text = "alpha " + "a" * 1340
     current_text = "beta " + "b" * 2000
     earlier = active_chunk(client, admin_db, library.app, library.owner, earlier_text)
@@ -818,7 +818,7 @@ def test_search_with_only_oversized_hits_does_not_recover(
     client, actors, admin_db, monkeypatch, set_context_limit, mode,
 ):
     set_context_limit(4096)
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     active_chunk(client, admin_db, library.app, library.owner, "maintenance " * 400)
     payloads = []
 
@@ -845,7 +845,7 @@ def test_search_with_only_oversized_hits_does_not_recover(
 
 
 def test_agent_requests_markdown_and_preserves_grounding(client, actors, admin_db, monkeypatch):
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance safety valve")
     answer = "# Inspection\n\n| Step | Result |\n| --- | --- |\n| 1 | Pass |\n\n```text\nOK\n```"
     prompts = []
@@ -869,7 +869,7 @@ def test_agent_requests_markdown_and_preserves_grounding(client, actors, admin_d
 def test_agent_passes_expanded_neighbor_to_the_existing_packer(
     client, actors, admin_db, monkeypatch,
 ):
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = chunked_document(client, admin_db, library.app, library.owner, [
         (0, "maintenance safety valve", ("Safety",), "#/texts/1"),
         (1, "Exception: stop the pump when pressure exceeds 8 bar.", ("Safety",), "#/texts/2"),
@@ -905,7 +905,7 @@ def test_oversized_expanded_evidence_is_skipped_without_truncation(
     client, actors, admin_db, monkeypatch, set_context_limit,
 ):
     set_context_limit(4608)
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     huge = "Exception: " + "x" * 30000
     doc = chunked_document(client, admin_db, library.app, library.owner, [
         (0, "maintenance safety valve", ("Safety",), "#/texts/1"),

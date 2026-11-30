@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/opendx-os/opendx-os/capabilities/internal/auth"
@@ -209,5 +210,54 @@ func TestAppKnowledgePolicyMigration(t *testing.T) {
 	if err := db.QueryRow(`SELECT read_policy FROM core.files WHERE object_key='private.md'`).Scan(&privatePolicy); err != nil ||
 		privatePolicy != "OWNER_ONLY" {
 		t.Fatalf("personal Markdown policy %q: %v", privatePolicy, err)
+	}
+}
+
+func TestKnowledgeDownloadRechecksRead(t *testing.T) {
+	s, p, manager, reader := knowledgeFixture(t)
+	migrateKnowledge(t, p)
+	file := uploadKnowledgePDF(t, s, manager)
+	if err := s.ScanPending(context.Background(), 10); err != nil {
+		t.Fatal(err)
+	}
+	var hash string
+	if err := p.Admin.QueryRow("SELECT sha256_hash FROM core.files WHERE id=$1", file.ID).Scan(&hash); err != nil {
+		t.Fatal(err)
+	}
+	var revoked atomic.Bool
+	var checks atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		checks.Add(1)
+		if r.URL.Path != "/internal/v1/knowledge-file-access/validate" || r.Header.Get("Authorization") != "Bearer service" {
+			t.Errorf("unexpected validation request %s", r.URL.Path)
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		var args map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&args); err != nil || revoked.Load() ||
+			args["actor_id"] != reader.UserID || args["role"] != reader.Role || args["file_id"] != file.ID {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"file_id": file.ID, "sha256": hash, "app_id": "procurement", "read_policy": "APP_KNOWLEDGE",
+			"document_id": "77777777-7777-4777-8777-777777777777", "version_id": "88888888-8888-4888-8888-888888888888",
+		})
+	}))
+	t.Cleanup(server.Close)
+	client, err := NewDelegationClient(server.URL, func(context.Context) (string, error) { return "service", nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.ConfigureKnowledgeReader(client)
+	route := "/api/cap/process/files/" + file.ID
+	w := knowledgeRequest(s, reader, httptest.NewRequest(http.MethodGet, route, nil))
+	if w.Code != http.StatusOK || !bytes.Contains(w.Body.Bytes(), []byte("%PDF")) || checks.Load() != 2 {
+		t.Fatalf("authorized original: HTTP %d, %d checks", w.Code, checks.Load())
+	}
+	s.storage = revokeStorage{Storage: s.storage, before: func() { revoked.Store(true) }}
+	w = knowledgeRequest(s, reader, httptest.NewRequest(http.MethodGet, route, nil))
+	if w.Code != http.StatusNotFound || bytes.Contains(w.Body.Bytes(), []byte("%PDF")) || checks.Load() != 4 {
+		t.Fatalf("revoked original leaked: HTTP %d, %d checks", w.Code, checks.Load())
 	}
 }

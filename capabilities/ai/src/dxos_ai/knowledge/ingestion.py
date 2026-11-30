@@ -22,7 +22,7 @@ from dxos_ai.knowledge.indexing import (
 )
 from dxos_ai.knowledge.parser import MAX_CHUNKS, Chunk, Figure, split_text
 from dxos_ai.knowledge.readiness import defer_ingestion, operation_state
-from dxos_ai.knowledge.sources import package_original, private_original
+from dxos_ai.knowledge.sources import private_original
 from dxos_ai.models.gateway import EmbeddingResult, ModelError, ModelGateway, payload_size
 from dxos_ai.models.registry import ModelPurpose, binding, model_lock
 from dxos_ai.security.processing import ProcessingContext
@@ -143,7 +143,7 @@ def claim_job(job_id: UUID) -> Claim | None:
 def read_original(claim: Claim):
     with Session(engine()) as session:
         row = session.execute(text("""
-            SELECT d.title,d.file_id,v.sha256,v.size_bytes,v.media_type,v.artifact_ref
+            SELECT d.title,d.file_id,v.sha256,v.size_bytes,v.media_type
             FROM cap_ai.ingestion_jobs j
             JOIN cap_ai.document_versions v ON v.id=j.version_id
             JOIN cap_ai.documents d ON d.id=v.document_id AND d.desired_version=v.id
@@ -152,7 +152,7 @@ def read_original(claim: Claim):
         """), {"job": claim.job_id, "token": claim.token}).one_or_none()
     if row is None:
         raise ClaimLost
-    return private_original(row, claim.delegation) if row.file_id else package_original(row)
+    return private_original(row, claim.delegation)
 
 
 def ingestion_pipeline():

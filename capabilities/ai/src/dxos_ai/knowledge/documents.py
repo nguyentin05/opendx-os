@@ -107,7 +107,9 @@ def register_document(actor: ActorDep, request: RegistrationRequest, session: Se
             WHERE d.owner_id IS NOT DISTINCT FROM :owner AND d.file_id=:id AND d.deleted_at IS NULL
             FOR UPDATE OF d
         """), args).mappings().one_or_none()
-        if row is None or (row["access_mode"], row["allowed_roles"]) != (args["mode"], args["roles"]):
+        if row is None or (row["access_mode"], row["allowed_roles"]) != (
+            args["mode"], args["roles"],
+        ):
             raise HTTPException(409, "File was already registered")
         return Registration.model_validate(row)
     version = session.scalar(text("""

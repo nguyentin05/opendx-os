@@ -292,7 +292,7 @@ def history(client, admin_db, actors):
 
 @pytest.fixture
 def sources(client, admin_db, actors):
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     refs = []
     with admin_db.connect() as db:
         revision = db.scalar(text(

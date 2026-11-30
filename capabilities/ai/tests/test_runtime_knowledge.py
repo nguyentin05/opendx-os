@@ -147,7 +147,7 @@ def test_runtime_schema_upgrade_preserves_personal():
         with migration_database(url):
             migrate_to("0014")
         actors = local_actors(db)
-        app = seed_app(db, actors["user"], actors["other"], with_package=False)
+        app = seed_app(db, actors["user"], actors["other"], with_application=False)
         file = seed_file(db, app.app, app.owner)
         personal = {"owner": app.owner.user_id, "app": app.app, "file": file, "doc": uuid4()}
         legacy = {"app": app.app, "doc": uuid4(), "ver": uuid4()}
@@ -209,7 +209,7 @@ def test_runtime_schema_upgrade_preserves_personal():
                 "sha256": sha256(PRIVATE).hexdigest(),
                 "size_bytes": len(PRIVATE),
             },
-            generation=0,
+
             chunks=1,
         )
         with db.begin() as connection:
