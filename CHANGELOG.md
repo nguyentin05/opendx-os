@@ -43,6 +43,10 @@ is published; see [Releasing](docs/contribute/releasing.md).
   forwarded. Cross-origin calls are allowed for `DXOS_APP_URL` only, and
   Hasura no longer sends CORS headers. The Keycloak start-up job turns on the
   wrong-password lockout of the `master` realm.
+- Gateway: the rate limits read the client address from `X-Forwarded-For`
+  only when the request comes from a trusted proxy, `APISIX_TRUSTED_PROXY`
+  in `dxos-public` (the `eks` overlay sets its VPC range). Compose trusts no
+  proxy, so requests through the Workspace UI share one allowance.
 - Deployment: Compose and Kubernetes pin every third-party image by digest,
   with the same pins on both sides, and the drift check fails when one is
   missing or they differ. Hasura moves to v2.45.12-ce and ClamAV to 1.4.7

@@ -36,6 +36,7 @@ ALLOWED = {
     ('authz', 'DB_PASSWORD'): 'k8s only: the connection URL is built from the Secret with $(DB_PASSWORD)',
     ('cap-hr', 'DB_PASSWORD'): 'k8s only: the connection URL is built from the Secret with $(DB_PASSWORD)',
     ('cap-process', 'DB_PASSWORD'): 'k8s only: the connection URL is built from the Secret with $(DB_PASSWORD)',
+    ('apisix', 'APISIX_TRUSTED_PROXY'): 'k8s only: the load balancer appends the client address; on Compose no proxy is trusted and the connecting address counts',
     ('keycloak', 'KC_PROXY_HEADERS'): 'k8s only: Keycloak runs behind the Ingress, which sets X-Forwarded-*',
     ('keycloak', 'KC_DB'): 'k8s only: production mode on PostgreSQL (#170); Compose keeps start-dev with a file store',
     ('keycloak', 'KC_DB_URL'): 'k8s only: production mode on PostgreSQL (#170); Compose keeps start-dev with a file store',
