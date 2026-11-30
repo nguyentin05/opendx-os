@@ -53,10 +53,10 @@ it('navigates a real registry table and capability-only library using the indepe
 });
 
 it('opens shared sources and manager controls in an app that also owns the personal library',async()=>{
- vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL)=>new Response(JSON.stringify(String(input)==='/v1/graphql'?{data:{domain_records:[{title:'Declared shared record'}]}}:String(input).includes('/app-knowledge')?{sources:[{source_id:'policy',document_id:'d',status:'READY',readable:false,manageable:true,active_version_available:false}]}:{documents:[]}),{status:200})));
- const session:Session={token:'combined-token',user:{id:'A',email:'a@test.invalid',display_name:'Alice',roles:[]},apps:[{app_id:'combined',display_name:'Combined app',version:'1',capabilities:['cap-ai'],roles:[{name:'role_combined'}],tables:[recordsTable('role_combined')],knowledge:{version:1,personalLibrary:{enabled:true,allowedRoles:['role_combined']},sources:[{id:'policy',path:'knowledge/policy.md',mediaType:'text/markdown',indexingProfile:'standard-text-v1',access:{mode:'RESTRICTED',allowedRoles:['role_combined'],grantsManagedBy:'manager'}}],grantPolicies:{manager:{allowedRoles:['role_combined']}}}}]};
+ vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL)=>new Response(JSON.stringify(String(input)==='/v1/graphql'?{data:{domain_records:[{title:'Declared shared record'}]}}:String(input).includes('/app-knowledge')?{sources:[{title:null,document_id:'d',revision:1,access:{mode:'RESTRICTED',allowedRoles:['role_combined']},status:'READY',readable:false,manageable:true,active_version_available:false}]}:{documents:[]}),{status:200})));
+ const session:Session={token:'combined-token',user:{id:'A',email:'a@test.invalid',display_name:'Alice',roles:[]},apps:[{app_id:'combined',display_name:'Combined app',version:'1',capabilities:['cap-ai'],roles:[{name:'role_combined'}],tables:[recordsTable('role_combined')],knowledge:{version:1,personalLibrary:{enabled:true,allowedRoles:['role_combined']},application:{allowedRoles:['role_combined'],manageRoles:['role_combined']}}}]};
  render(<App initialSession={session}/>);openApplication('Combined app');
- await screen.findByRole('heading',{name:'Tri thức của ứng dụng'});await screen.findByText('Declared shared record');await screen.findByRole('button',{name:'Quản lý quyền đọc policy'});
+ await screen.findByRole('heading',{name:'Tri thức của ứng dụng'});await screen.findByText('Declared shared record');await screen.findByRole('button',{name:'Quản lý quyền đọc Tài liệu d'});
  fireEvent.click(screen.getByRole('button',{name:'Thư viện cá nhân'}));expect(screen.getByLabelText('Tải tài liệu lên')).toBeTruthy();expect(screen.queryByRole('heading',{name:'Tri thức của ứng dụng'})).toBeNull();
  openApplication('Combined app');await screen.findByRole('heading',{name:'Tri thức của ứng dụng'});expect(screen.queryByLabelText('Tải tài liệu lên')).toBeNull();
 });
@@ -243,10 +243,7 @@ it('opens a knowledge-only app with its verified acting role and records its app
   token: 'token', user,
   apps: [{
    app_id: 'handbook', display_name: 'Handbook', version: '1', capabilities: ['cap-ai'], roles: [{name: role}], tables: [],
-   knowledge: {version: 1, sources: [{
-    id: 'policy', path: 'knowledge/policy.md', mediaType: 'text/markdown', indexingProfile: 'standard-text-v1',
-    access: {mode: 'ROLE', allowedRoles: [role]},
-   }]},
+   knowledge: {version: 1, application: {allowedRoles: [role], manageRoles: ['role_manager']}},
   }],
  };
  const requests: { url: string; role: string | null }[] = [];
@@ -256,7 +253,7 @@ it('opens a knowledge-only app with its verified acting role and records its app
   if (url === '/api/auth/me') return Response.json(user);
   if (url === '/api/auth/apps') return Response.json({apps: granted ? session.apps : []});
   requests.push({url, role: new Headers(init?.headers).get('X-Hasura-Role')});
-  return Response.json({sources: [{source_id: 'policy', status: 'READY', readable: true,
+  return Response.json({sources: [{title: 'policy', document_id:'d', revision:1, status: 'READY', readable: true,
    manageable: false, active_version_available: true}]});
  }));
 

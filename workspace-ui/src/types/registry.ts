@@ -42,14 +42,7 @@ export interface StateMachineSpec {
 export interface KnowledgeSpec {
   version: 1;
   personalLibrary?: { enabled: boolean; allowedRoles: string[] };
-  grantPolicies?: Record<string, { allowedRoles: string[] }>;
-  sources?: Array<{
-    id: string;
-    path: string;
-    mediaType: 'text/markdown' | 'application/pdf';
-    indexingProfile: 'standard-text-v1';
-    access: { mode: 'ROLE' | 'RESTRICTED'; allowedRoles: string[]; grantsManagedBy?: string };
-  }>;
+  application?: { allowedRoles: string[]; manageRoles: string[] };
 }
 
 export interface ManifestSpec {

@@ -181,8 +181,8 @@ function AppIndexingPanel({ token }: { token: string }) {
     {page?.failures.length === 0 && <p>Không có tài liệu ứng dụng cần thử lại.</p>}
     {page?.failures.length ? <ul>{page.failures.map(row =>
       <li key={row.document_id}>
-        {row.app_id} / {row.source_id} {row.error_code && <small>{row.error_code}</small>}
-        <button disabled={busy} onClick={() => void change(null, row)}>Thử lại {row.app_id} / {row.source_id}</button>
+        {row.app_id} / {row.document_id} {row.error_code && <small>{row.error_code}</small>}
+        <button disabled={busy} onClick={() => void change(null, row)}>Thử lại {row.app_id} / {row.document_id}</button>
       </li>
     )}</ul> : null}
     {page?.next_cursor && <button disabled={busy} onClick={() => void change(page.next_cursor)}>Trang tiếp theo</button>}

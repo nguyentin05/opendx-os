@@ -38,7 +38,7 @@ function resolveAppRootRole(session: Session, appID: string, requestedRole?: str
   if (!context || requestedRole !== undefined) return context;
 
   const { app, role } = context;
-  if (app.tables.length || hasAppKnowledge(app) || allowsPersonalLibrary(app, role)) return context;
+  if (app.tables.length || hasAppKnowledge(app, role) || allowsPersonalLibrary(app, role)) return context;
 
   const libraryGrant = app.roles.find(grant =>
     allowsPersonalLibrary(app, grant.name) && holdsAppGrant(session, appID, grant.name),

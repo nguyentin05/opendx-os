@@ -173,7 +173,7 @@ function SignedInWorkspace({ token, initialSession, onSignOut }: {
   const librarySelected = libraryRoute === route;
   const library = session && libraryFor(session);
   const app = context?.app;
-  const showAppKnowledge = Boolean(app && hasAppKnowledge(app));
+  const showAppKnowledge = Boolean(context && hasAppKnowledge(context.app, context.role));
   const tables = context ? topLevelTables(context.app, context.role) : [];
   const requestedTable = route.kind === 'app' ? route.tableName : undefined;
   const table = requestedTable === undefined ? tables[0] : tables.find(entry => entry.name === requestedTable);
