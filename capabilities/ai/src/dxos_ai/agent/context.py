@@ -2,7 +2,6 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 
 import json
-import os
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from functools import cache
@@ -88,14 +87,14 @@ def load_capabilities(session: Session, actor: Actor) -> RuntimeCapabilities:
     return RuntimeCapabilities(budget, knowledge_available(session, model))
 
 
+@cache
 def _model_catalog() -> dict:
-    # LiteLLM loads its cost map during import, even when only using its tokenizer.
-    os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
-    os.environ["LITELLM_MODE"] = "PRODUCTION"
-    import litellm
+    # Read once per process; the gateway owns the LiteLLM setup (offline cost map, no telemetry).
+    from dxos_ai.models.gateway import litellm_sdk
+
+    litellm_sdk()
     from litellm.utils import get_bundled_model_cost_map
 
-    litellm.telemetry = False
     return get_bundled_model_cost_map()
 
 

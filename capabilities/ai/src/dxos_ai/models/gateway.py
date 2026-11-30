@@ -10,6 +10,7 @@ import socket
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
+from functools import cache
 from hashlib import sha256
 from ipaddress import ip_address
 from urllib.parse import urlsplit
@@ -117,17 +118,27 @@ def destination_guard(model: ModelBinding, selected_ip: str, before_send: Callab
     return check_request
 
 
-def invoke(
-    model: ModelBinding, payload: dict, before_send: Callable[[], None],
-) -> ProviderResult:
+
+@cache
+def litellm_sdk():
+    """Imports LiteLLM once per process with offline, quiet defaults."""
+    # LiteLLM loads its cost map during import, even when only using its tokenizer.
     os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
     os.environ["LITELLM_MODE"] = "PRODUCTION"
     import litellm
-    from litellm.llms.custom_httpx.http_handler import HTTPHandler
 
     litellm.telemetry = False
     litellm.suppress_debug_info = True
     logging.getLogger("LiteLLM").setLevel(logging.CRITICAL + 1)
+    return litellm
+
+
+def invoke(
+    model: ModelBinding, payload: dict, before_send: Callable[[], None],
+) -> ProviderResult:
+    litellm = litellm_sdk()
+    from litellm.llms.custom_httpx.http_handler import HTTPHandler
+
     selected_ip = resolve_destination(model)
     secret = (
         fernet().decrypt(model.api_key_ciphertext).decode()
