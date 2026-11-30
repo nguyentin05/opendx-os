@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import text
 from test_knowledge_access import seed_app
 from test_model_gateway import bind, flags, register
-from test_retrieval import active_chunk
+from test_retrieval import active_chunk, chunked_document
 
 from dxos_ai.agent import conversations, graph
 from dxos_ai.agent.context import budget_for, fits
@@ -427,9 +427,28 @@ def test_recovery_rejects_invalid_outputs_and_does_not_retry(
 
 @pytest.mark.parametrize("stage", ["generate", "embed", "rerank"])
 @pytest.mark.parametrize("reason", ["MODEL_PROCESSING_DENIED", "MODEL_CALL_UNCERTAIN"])
-def test_model_errors_stop_normal_path(client, actors, admin_db, monkeypatch, stage, reason):
+def test_model_errors_stop_normal_path(
+    client, actors, admin_db, monkeypatch, request, stage, reason,
+):
     library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
     active_chunk(client, admin_db, library.app, library.owner, "maintenance procedure")
+    if stage == "rerank":
+        # Retrieval only sends a rerank request to a bound reranker.
+        auth = client.actor_headers(actors["admin"])
+        with admin_db.connect() as db:
+            previous = db.scalar(text(
+                "SELECT revision FROM cap_ai.model_slots WHERE purpose='RERANKER'"
+            ))
+        bind(client, auth, ModelPurpose.RERANKER,
+             register(client, auth, ModelPurpose.RERANKER)[1])
+
+        def restore():
+            with admin_db.begin() as db:
+                db.execute(text(
+                    "UPDATE cap_ai.model_slots SET revision=:rev WHERE purpose='RERANKER'"
+                ), {"rev": previous})
+
+        request.addfinalizer(restore)
     calls = []
 
     def generate(self, messages, context, *, tools=None):
@@ -845,3 +864,71 @@ def test_agent_requests_markdown_and_preserves_grounding(client, actors, admin_d
     for prompt in prompts:
         assert "Markdown" in prompt and "raw HTML" in prompt
         assert "only JSON" in prompt and "citation_ids" in prompt
+
+
+def test_agent_passes_expanded_neighbor_to_the_existing_packer(
+    client, actors, admin_db, monkeypatch,
+):
+    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    doc = chunked_document(client, admin_db, library.app, library.owner, [
+        (0, "maintenance safety valve", ("Safety",), "#/texts/1"),
+        (1, "Exception: stop the pump when pressure exceeds 8 bar.", ("Safety",), "#/texts/2"),
+    ])
+    anchor_id = str(doc["chunk_ids"][0])
+    neighbor = "Exception: stop the pump when pressure exceeds 8 bar."
+    observations = []
+
+    def embed(self, texts, context):
+        raise ModelError("MODEL_UNAVAILABLE")
+
+    def generate(self, messages, context, **kwargs):
+        if messages[-1]["role"] != "tool":
+            return tool(query="maintenance")
+        hits = json.loads(messages[-1]["content"])
+        observations.append(hits)
+        return final("GROUNDED", "Inspect the valve; stop on excess pressure.", [anchor_id])
+
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    monkeypatch.setattr(ModelGateway, "embed", embed)
+    monkeypatch.setattr(ModelGateway, "rerank", unavailable)
+    result = ask(client, library.owner, create(client, library.owner), query="maintenance")
+    assert result["status"] == "ANSWERED", result
+    assert [row["id"] for row in result["citations"]] == [anchor_id]
+    [hits] = observations
+    assert {hit["citation_id"] for hit in hits} == {
+        anchor_id, str(doc["chunk_ids"][1]),
+    }
+    assert neighbor in {hit["text"] for hit in hits}
+
+
+def test_oversized_expanded_evidence_is_skipped_without_truncation(
+    client, actors, admin_db, monkeypatch, set_context_limit,
+):
+    set_context_limit(4608)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    huge = "Exception: " + "x" * 30000
+    doc = chunked_document(client, admin_db, library.app, library.owner, [
+        (0, "maintenance safety valve", ("Safety",), "#/texts/1"),
+        (1, huge, ("Safety",), "#/texts/2"),
+    ])
+    anchor_id = str(doc["chunk_ids"][0])
+    observations = []
+
+    def embed(self, texts, context):
+        raise ModelError("MODEL_UNAVAILABLE")
+
+    def generate(self, messages, context, **kwargs):
+        if messages[-1]["role"] != "tool":
+            return tool(query="maintenance")
+        observations.append(messages[-1]["content"])
+        return final("GROUNDED", "Inspect the valve.", [anchor_id])
+
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    monkeypatch.setattr(ModelGateway, "embed", embed)
+    monkeypatch.setattr(ModelGateway, "rerank", unavailable)
+    result = ask(client, library.owner, create(client, library.owner), query="maintenance")
+    assert result["status"] == "ANSWERED", result
+    [observation] = observations
+    assert anchor_id in observation
+    # The oversized neighbor is dropped whole: no partial "Exception:" prefix is sent.
+    assert "Exception:" not in observation

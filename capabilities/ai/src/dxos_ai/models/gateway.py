@@ -65,17 +65,29 @@ class EmbeddingResult:
 
 
 @dataclass(frozen=True)
+class RankedCandidate:
+    index: int
+    score: float | None
+
+
+@dataclass(frozen=True)
 class ProviderResult:
-    value: ChatResult | EmbeddingResult | list[int]
+    value: ChatResult | EmbeddingResult | list[RankedCandidate]
     input_tokens: int | None = None
     output_tokens: int | None = None
 
 
 # Set by the caller of invoke() for worker-side calls, which get the longer limit.
 background_call: ContextVar[bool] = ContextVar("background_call", default=False)
+# A caller may cap one call below the configured limit; vision uses the remaining
+# caption slice so a single slow figure cannot consume the whole worker budget.
+call_timeout: ContextVar[float | None] = ContextVar("call_timeout", default=None)
 
 
 def model_timeout() -> float:
+    override = call_timeout.get()
+    if override is not None:
+        return override
     cfg = settings()
     if background_call.get():
         return cfg.ai_model_background_timeout_seconds
@@ -133,6 +145,88 @@ def litellm_sdk():
     return litellm
 
 
+def validate_embedding_response(
+    rows, *, count: int, dimension: int,
+) -> list[list[float]]:
+    """Return provider embedding rows reordered to input order after strict validation.
+
+    A response is accepted only when it carries exactly one row per input, with the
+    distinct integer indices ``0..count-1``, and each row is a finite numeric vector of
+    the configured dimension that is not the zero vector. Anything else is an invalid
+    provider response.
+    """
+    if (
+        isinstance(count, bool) or not isinstance(count, int) or count < 0
+        or isinstance(dimension, bool) or not isinstance(dimension, int) or dimension < 1
+    ):
+        raise ModelError("MODEL_INVALID_RESPONSE")
+    if len(rows) != count:
+        raise ModelError("MODEL_INVALID_RESPONSE")
+    by_index: dict[int, list[float]] = {}
+    for row in rows:
+        try:
+            index = row["index"]
+            embedding = row["embedding"]
+        except (KeyError, TypeError):
+            raise ModelError("MODEL_INVALID_RESPONSE") from None
+        if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < count:
+            raise ModelError("MODEL_INVALID_RESPONSE")
+        if index in by_index or not isinstance(embedding, (list, tuple)):
+            raise ModelError("MODEL_INVALID_RESPONSE")
+        if len(embedding) != dimension:
+            raise ModelError("MODEL_INVALID_RESPONSE")
+        vector = []
+        for value in embedding:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ModelError("MODEL_INVALID_RESPONSE")
+            if not math.isfinite(value):
+                raise ModelError("MODEL_INVALID_RESPONSE")
+            vector.append(float(value))
+        if all(value == 0.0 for value in vector):
+            raise ModelError("MODEL_INVALID_RESPONSE")
+        by_index[index] = vector
+    return [by_index[index] for index in range(count)]
+
+
+def validate_rerank_response(results, *, count: int) -> list[RankedCandidate]:
+    """Return the provider's ranked candidates after strict identity/score validation.
+
+    Each row must carry a unique integer index into the *sent* documents and, when a
+    score is present, a finite number. A provider may return only a prefix of the
+    documents; a missing score is preserved as ``None`` so selection stays rank-only.
+    """
+    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+        raise ModelError("MODEL_INVALID_RESPONSE")
+    if results is None:
+        raise ModelError("MODEL_INVALID_RESPONSE")
+    candidates: list[RankedCandidate] = []
+    seen: set[int] = set()
+    for item in results:
+        try:
+            index = item["index"]
+        except (KeyError, TypeError):
+            raise ModelError("MODEL_INVALID_RESPONSE") from None
+        try:
+            raw_score = item["relevance_score"]
+        except (KeyError, TypeError):
+            raw_score = None
+        if isinstance(index, bool) or not isinstance(index, int):
+            raise ModelError("MODEL_INVALID_RESPONSE")
+        if not 0 <= index < count or index in seen:
+            raise ModelError("MODEL_INVALID_RESPONSE")
+        if raw_score is not None:
+            if (
+                isinstance(raw_score, bool)
+                or not isinstance(raw_score, (int, float))
+                or not math.isfinite(raw_score)
+            ):
+                raise ModelError("MODEL_INVALID_RESPONSE")
+            raw_score = float(raw_score)
+        candidates.append(RankedCandidate(index, raw_score))
+        seen.add(index)
+    return candidates
+
+
 def invoke(
     model: ModelBinding, payload: dict, before_send: Callable[[], None],
 ) -> ProviderResult:
@@ -163,12 +257,9 @@ def invoke(
             response = litellm.rerank(
                 **options, **payload, client=HTTPHandler(client=http), return_documents=False,
             )
-        indexes = [item["index"] for item in response.results]
-        if len(set(indexes)) != len(indexes) or any(
-            not isinstance(i, int) or not 0 <= i < len(payload["documents"]) for i in indexes
-        ):
-            raise ModelError("MODEL_INVALID_RESPONSE")
-        return ProviderResult(indexes)
+        return ProviderResult(validate_rerank_response(
+            response.results, count=len(payload["documents"]),
+        ))
 
     with httpx2.Client(
         event_hooks={"request": [check_request]}, trust_env=False, follow_redirects=False,
@@ -188,12 +279,11 @@ def invoke(
     input_tokens = getattr(usage, "prompt_tokens", None)
     output_tokens = getattr(usage, "completion_tokens", None)
     if model.purpose == ModelPurpose.EMBEDDING:
-        vectors = [row["embedding"] for row in sorted(response.data, key=lambda row: row["index"])]
-        if model.dimension is None or len(vectors) != len(payload["input"]) or any(
-            len(vec) != model.dimension or not all(math.isfinite(x) for x in vec)
-            for vec in vectors
-        ):
+        if model.dimension is None:
             raise ModelError("MODEL_INVALID_RESPONSE")
+        vectors = validate_embedding_response(
+            response.data, count=len(payload["input"]), dimension=model.dimension,
+        )
         value = EmbeddingResult(model.revision, model.dimension, vectors)
     else:
         message = response.choices[0].message
@@ -216,17 +306,39 @@ class ModelGateway:
     def embed(self, texts: list[str], context: ProcessingContext) -> EmbeddingResult:
         return self.call(ModelPurpose.EMBEDDING, {"input": texts}, context)
 
-    def vision(self, image: bytes, prompt: str, context: ProcessingContext) -> ChatResult:
-        return self.call(ModelPurpose.VLM, vision_payload(image, prompt), context)
+    def vision(
+        self, image: bytes, prompt: str, context: ProcessingContext, *,
+        timeout: float | None = None,
+    ) -> ChatResult:
+        payload = vision_payload(image, prompt)
+        token = call_timeout.set(timeout)
+        try:
+            return self.call(ModelPurpose.VLM, payload, context)
+        finally:
+            call_timeout.reset(token)
 
-    def rerank(self, query: str, documents: list[str], context: ProcessingContext) -> list[int]:
+    def rerank(
+        self, query: str, documents: list[str], context: ProcessingContext,
+    ) -> list[RankedCandidate]:
         return self.call(
             ModelPurpose.RERANKER, {"query": query, "documents": documents}, context,
         )
 
+    def rerank_capacity(self, context: ProcessingContext) -> tuple[UUID, int] | None:
+        """Return the bound reranker revision and payload bound without sending."""
+        with Session(engine()) as session, session.begin():
+            model_lock(session, shared=True)
+            model = binding(session, ModelPurpose.RERANKER)
+            if model is None or (
+                context.expected_model_revision is not None
+                and model.revision != context.expected_model_revision
+            ):
+                return None
+            return model.revision, model.input_chars
+
     def call(
         self, purpose: ModelPurpose, payload: dict, context: ProcessingContext,
-    ) -> ChatResult | EmbeddingResult | list[int]:
+    ) -> ChatResult | EmbeddingResult | list[RankedCandidate]:
         assistant_budget = purpose == ModelPurpose.LLM and context.assistant
         key = sha256(f"{purpose}:{context.operation_key}".encode()).hexdigest()
         with Session(engine()) as session, session.begin():
@@ -301,9 +413,14 @@ def finish(key: str, state: str, input_tokens: int | None = None, output_tokens:
         })
 
 
+def payload_size(payload: dict) -> int:
+    """Measure a payload exactly as it is serialized for the provider."""
+    return len(json.dumps(payload, ensure_ascii=False))
+
+
 def validate_payload(model: ModelBinding, payload: dict) -> None:
     limit = model.input_chars + (1_400_000 if model.purpose == ModelPurpose.VLM else 0)
-    if len(json.dumps(payload, ensure_ascii=False)) > limit:
+    if payload_size(payload) > limit:
         raise ModelError("MODEL_INPUT_TOO_LARGE")
 
 

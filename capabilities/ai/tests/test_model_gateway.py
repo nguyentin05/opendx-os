@@ -2,6 +2,8 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 
 import json
+from contextlib import contextmanager
+from dataclasses import replace
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
@@ -17,6 +19,7 @@ from test_retrieval import active_chunk
 
 from dxos_ai.config import settings
 from dxos_ai.database import engine
+from dxos_ai.knowledge.retrieval import select_rerank_indices
 from dxos_ai.models import gateway
 from dxos_ai.models.gateway import (
     ChatResult,
@@ -245,7 +248,7 @@ def test_local_purpose_allowed_without_flags(client, actors, monkeypatch, purpos
         if model.purpose == ModelPurpose.EMBEDDING:
             return ProviderResult(gateway.EmbeddingResult(model.revision, 2, [[0.0, 1.0]]), 1, 1)
         if model.purpose == ModelPurpose.RERANKER:
-            return ProviderResult([0])
+            return ProviderResult([gateway.RankedCandidate(0, None)])
         return ProviderResult(ChatResult("hello", [], 1, 1), 1, 1)
 
     monkeypatch.setattr(gateway, "invoke", confirmed_local)
@@ -544,7 +547,9 @@ def test_four_slots_through_sdk(client, actors, caplog):
             assert model.generate([{"role": "user", "content": "hello"}], context()).text
             assert model.embed(["document"], context()).vectors == [[0.3, 0.5]]
             assert model.vision(b"opaque test image", "caption", context()).text
-            assert model.rerank("query", ["document"], context()) == [0]
+            assert model.rerank("query", ["document"], context()) == [
+                gateway.RankedCandidate(0, 1.0)
+            ]
             probe = client.post(f"{PREFIX}/models/LLM/{revisions[ModelPurpose.LLM]}/probe",
                                 headers=auth)
             assert probe.json() == {"state": "UNCERTAIN"}
@@ -807,15 +812,17 @@ def test_application_answer_keeps_model_character_limit(
         ))
         db.execute(text("""
             UPDATE cap_ai.document_versions SET status='READY',chunk_count=1,
-                indexed_embedding_revision=:rev WHERE id=:version
+                indexed_embedding_revision=:rev,
+                index_profile=cap_ai.current_index_profile() WHERE id=:version
         """), {"rev": revision, "version": version})
         db.execute(text("UPDATE cap_ai.documents SET active_version=:version WHERE id=:doc"),
                    {"version": version, "doc": document})
         db.execute(text("""
             INSERT INTO cap_ai.document_chunks(
-                version_id,ordinal,body,provenance,embedding,dimension,model_revision
+                version_id,ordinal,body,provenance,index_text,lexical_body,
+                embedding,dimension,model_revision
             ) VALUES (:version,0,:body,'{"pages":[],"section_path":[],"element_ids":[]}',
-                '[0,1]',2,:rev)
+                :body,:body,'[0,1]',2,:rev)
         """), {"version": version, "body": evidence, "rev": revision})
 
     def invoke(model, payload, before_send):
@@ -831,3 +838,187 @@ def test_application_answer_keeps_model_character_limit(
     })
     assert response.status_code == 200, response.text
     assert response.json()["status"] == "ANSWERED", response.text
+
+
+@contextmanager
+def embedding_endpoint(data):
+    """Serves one fake embedding provider response and records request payloads."""
+    requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            payload = json.dumps({
+                "object": "list", "model": "fake", "data": data,
+                "usage": {"prompt_tokens": 1, "total_tokens": 1},
+            }).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}/v1", requests
+        finally:
+            server.shutdown()
+            thread.join(timeout=3)
+
+
+def test_embedding_response_reorders_provider_rows(client, actors):
+    auth = client.actor_headers(actors["admin"])
+    data = [
+        {"index": 2, "embedding": [0.0, 3.0]},
+        {"index": 0, "embedding": [1.0, 0.0]},
+        {"index": 1, "embedding": [0.0, 2.0]},
+    ]
+    with embedding_endpoint(data) as (endpoint, requests):
+        register(client, auth, ModelPurpose.EMBEDDING, endpoint=endpoint, execution="LOCAL")
+        result = ModelGateway().embed(["first", "second", "third"], context(actors["user"]))
+        assert result.vectors == [[1.0, 0.0], [0.0, 2.0], [0.0, 3.0]]
+        assert result.dimension == 2
+        assert len(requests) == 1
+        assert requests[0]["input"] == ["first", "second", "third"]
+
+
+def test_query_embedding_response_requires_exact_indices(client, actors):
+    auth = client.actor_headers(actors["admin"])
+    with embedding_endpoint([{"index": 1, "embedding": [0.5, 0.5]}]) as (endpoint, requests):
+        register(client, auth, ModelPurpose.EMBEDDING, endpoint=endpoint, execution="LOCAL")
+        with pytest.raises(ModelError, match="MODEL_CALL_UNCERTAIN"):
+            ModelGateway().embed(["query"], context(actors["user"]))
+        assert requests[0]["input"] == ["query"]
+        assert len(requests) == 1
+
+
+def rerank_model(client, auth, input_chars):
+    response = client.post(f"{PREFIX}/providers", headers=auth, json={
+        "name": str(uuid4()), "endpoint": HOSTED, "execution": "HOSTED", "protocol": "infinity",
+    })
+    assert response.status_code == 201, response.text
+    response = client.post(f"{PREFIX}/models", headers=auth, json={
+        "provider_id": response.json()["id"],
+        "purpose": ModelPurpose.RERANKER,
+        "name": "fake",
+        "input_chars": input_chars,
+    })
+    assert response.status_code == 201, response.text
+    return response.json()["revision"]
+
+
+def test_rerank_capacity_reports_the_bound_revision_and_limit_without_sending(
+    client, admin_db, actors, monkeypatch,
+):
+    auth = client.actor_headers(actors["admin"])
+    revision = rerank_model(client, auth, 1234)
+    ctx = context(actors["user"])
+    models = ModelGateway()
+    invoked = []
+    monkeypatch.setattr(gateway, "invoke", lambda *args: invoked.append(True))
+    key = sha256(f"RERANKER:{ctx.operation_key}".encode()).hexdigest()
+
+    assert models.rerank_capacity(ctx) is None
+    bind(client, auth, ModelPurpose.RERANKER, revision)
+    assert models.rerank_capacity(ctx) == (UUID(revision), 1234)
+    assert models.rerank_capacity(
+        replace(ctx, expected_model_revision=uuid4())
+    ) is None
+    assert invoked == []
+    with admin_db.connect() as db:
+        assert db.scalar(text(
+            "SELECT state FROM cap_ai.model_operations WHERE operation_key=:key"
+        ), {"key": key}) is None
+    with admin_db.begin() as db:
+        db.execute(text("UPDATE cap_ai.model_providers SET enabled=false WHERE id=("
+                        "SELECT provider_id FROM cap_ai.models WHERE revision=:rev)"),
+                   {"rev": revision})
+    assert models.rerank_capacity(ctx) is None
+
+
+def test_rerank_selection_stays_within_the_authoritative_payload_bound(client, actors):
+    auth = client.actor_headers(actors["admin"])
+    revision = rerank_model(client, auth, 200)
+    with Session(engine()) as session:
+        model = binding(session, ModelPurpose.RERANKER, UUID(revision))
+    query = "maintenance"
+    documents = ["a" * 60, "b" * 60, "c" * 60]
+    selected = select_rerank_indices(query, documents, model.input_chars)
+    assert selected == [0, 1]
+    gateway.validate_payload(
+        model, {"query": query, "documents": [documents[index] for index in selected]},
+    )
+    with pytest.raises(ModelError, match="MODEL_INPUT_TOO_LARGE"):
+        gateway.validate_payload(model, {"query": query, "documents": documents})
+
+
+def test_payload_size_is_the_single_measure_of_the_input_bound(client, actors):
+    auth = client.actor_headers(actors["admin"])
+    revision = rerank_model(client, auth, 40)
+    with Session(engine()) as session:
+        model = binding(session, ModelPurpose.RERANKER, UUID(revision))
+    payload = {"query": "é", "documents": ["ü" * 5]}
+    size = gateway.payload_size(payload)
+    assert size == len(json.dumps(payload, ensure_ascii=False))
+    assert size < len(json.dumps(payload))
+    exact = payload | {"documents": ["ü" * (5 + model.input_chars - size)]}
+    assert gateway.payload_size(exact) == model.input_chars
+    gateway.validate_payload(model, exact)
+    with pytest.raises(ModelError, match="MODEL_INPUT_TOO_LARGE"):
+        gateway.validate_payload(model, {**exact, "documents": exact["documents"] + ["x"]})
+
+
+def test_malformed_embedding_response_stays_uncertain_without_resend(client, admin_db, actors):
+    auth = client.actor_headers(actors["admin"])
+    with embedding_endpoint([{"index": 0, "embedding": [0.0, 0.0]}]) as (endpoint, requests):
+        _, revision = register(
+            client, auth, ModelPurpose.EMBEDDING, endpoint=endpoint, execution="LOCAL",
+        )
+        ctx = context(actors["user"])
+        with pytest.raises(ModelError, match="MODEL_CALL_UNCERTAIN"):
+            ModelGateway().embed(["query"], ctx)
+        key = sha256(f"EMBEDDING:{ctx.operation_key}".encode()).hexdigest()
+        with admin_db.connect() as db:
+            assert db.execute(text(
+                "SELECT revision,state FROM cap_ai.model_operations WHERE operation_key=:key"
+            ), {"key": key}).one() == (UUID(revision), "UNCERTAIN")
+        with pytest.raises(ModelError, match="MODEL_CALL_UNCERTAIN"):
+            ModelGateway().embed(["query"], ctx)
+        assert len(requests) == 1
+
+
+@pytest.mark.parametrize("results", [
+    [{"index": 0}, {"index": 0}],
+    [{"index": -1}],
+    [{"index": 2}],
+    [{"index": True}],
+    [{"index": 0}, {}],
+])
+def test_rerank_response_requires_unique_in_range_integer_indices(results):
+    from dxos_ai.models.gateway import validate_rerank_response
+
+    with pytest.raises(ModelError, match="MODEL_INVALID_RESPONSE"):
+        validate_rerank_response(results, count=2)
+
+
+@pytest.mark.parametrize(
+    "score", [float("nan"), float("inf"), float("-inf"), True, "0.5"],
+)
+def test_rerank_response_rejects_nonfinite_or_non_numeric_scores(score):
+    from dxos_ai.models.gateway import validate_rerank_response
+
+    with pytest.raises(ModelError, match="MODEL_INVALID_RESPONSE"):
+        validate_rerank_response([{"index": 0, "relevance_score": score}], count=1)
+
+
+def test_rerank_response_preserves_rank_order_and_missing_scores():
+    from dxos_ai.models.gateway import RankedCandidate, validate_rerank_response
+
+    assert validate_rerank_response(
+        [{"index": 1, "relevance_score": 0.9}, {"index": 0}], count=2,
+    ) == [RankedCandidate(1, 0.9), RankedCandidate(0, None)]
