@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # The parser imports this module's bounds; keep the runtime dependency one-way.
     from dxos_ai.knowledge.parser import Chunk
 
-INDEX_PROFILE = "contextual-v2"
+INDEX_PROFILE = "contextual-v2-figures"
 # 8 * 2800 + 20 characters of {"input": [...]} framing = 22420 < 24000.
 MAX_INDEX_ITEM_CHARS = 2800
 # Context is search-only, so it is bounded instead of the evidence body.

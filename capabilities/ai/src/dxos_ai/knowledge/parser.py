@@ -23,6 +23,10 @@ TARGET_CHUNK_TOKENS = 400
 MAX_TOKENS = 768
 CHUNK_HEADROOM_TOKENS = 168
 OVERLAP_TOKENS = 48
+# Optional visual indexing is bounded: at most four figures, each a small PNG.
+MAX_FIGURES = 4
+MAX_FIGURE_BYTES = 1_000_000
+FIGURE_MAX_DIMENSION = 512
 MAX_CHUNK_TOKENS = MAX_TOKENS - CHUNK_HEADROOM_TOKENS
 TARGET_CHUNK_CHARS = TARGET_CHUNK_TOKENS * CHARS_PER_TOKEN
 MAX_CHUNK_CHARS = MAX_CHUNK_TOKENS * CHARS_PER_TOKEN
@@ -51,9 +55,17 @@ class Chunk:
 
 
 @dataclass(frozen=True)
+class Figure:
+    element_id: str
+    section_path: tuple[str, ...]
+    pages: tuple[int, ...]
+    image: bytes
+
+
+@dataclass(frozen=True)
 class ParsedDocument:
     chunks: list[Chunk]
-    picture: bytes | None
+    figures: list[Figure]
 
 
 def count_tokens(text: str) -> int:
@@ -280,7 +292,7 @@ def parse_document(source: VerifiedSource, *, pictures: bool = False) -> ParsedD
     chunks: list[Chunk] = []
     paragraphs: list[tuple[str, str, tuple[int, ...]]] = []
     paragraph_section: tuple[str, ...] = ()
-    picture = None
+    figures: list[Figure] = []
 
     def flush() -> None:
         nonlocal paragraphs
@@ -291,13 +303,21 @@ def parse_document(source: VerifiedSource, *, pictures: bool = False) -> ParsedD
     for item, _ in document.iterate_items():
         if isinstance(item, SectionHeaderItem):
             sections = sections[:max(0, item.level - 1)] + [item.text[:200]]
-        if pictures and picture is None and isinstance(item, PictureItem):
+        if (
+            pictures and len(figures) < MAX_FIGURES
+            and isinstance(item, PictureItem)
+        ):
             bitmap = item.get_image(document)
             if bitmap is not None:
-                bitmap.thumbnail((512, 512))
+                bitmap.thumbnail((FIGURE_MAX_DIMENSION, FIGURE_MAX_DIMENSION))
                 output = BytesIO()
                 bitmap.convert("RGB").save(output, format="PNG")
-                picture = output.getvalue()
+                image = output.getvalue()
+                if len(image) <= MAX_FIGURE_BYTES:
+                    pages = tuple(sorted({prov.page_no for prov in item.prov}))
+                    figures.append(Figure(
+                        item.self_ref, tuple(sections), pages, image,
+                    ))
         if isinstance(item, TextItem):
             body, kind = item.text.strip(), "TEXT"
         elif isinstance(item, TableItem):
@@ -321,6 +341,6 @@ def parse_document(source: VerifiedSource, *, pictures: bool = False) -> ParsedD
             paragraph_section = tuple(sections)
         paragraphs.append((body, item.self_ref, pages))
     flush()
-    if not chunks:
+    if not chunks and not figures:
         raise ValueError("PARSER_NO_TEXT")
-    return ParsedDocument(chunks, picture)
+    return ParsedDocument(chunks, figures)

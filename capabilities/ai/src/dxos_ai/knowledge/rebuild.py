@@ -105,7 +105,8 @@ def _reset_version(session: Session, version_id, document_id) -> int:
     ), {"ver": version_id}).rowcount
     session.execute(text("""
         UPDATE cap_ai.document_versions
-        SET chunk_count=NULL,indexed_embedding_revision=NULL,index_profile=NULL,status='PENDING'
+        SET chunk_count=NULL,indexed_embedding_revision=NULL,index_profile=NULL,
+            figure_status=NULL,status='PENDING'
         WHERE id=:ver
     """), {"ver": version_id})
     # An original download resolves COALESCE(active_version,desired_version), so the

@@ -350,7 +350,7 @@ def test_upgrade_from_0012_hides_legacy_index_without_deleting_it(actors):
             migrate_to("head")
 
         with engine.connect() as db:
-            assert db.scalar(text("SELECT version_num FROM cap_ai.alembic_version")) == "0013"
+            assert db.scalar(text("SELECT version_num FROM cap_ai.alembic_version")) == "0014"
             row = db.execute(text("""
                 SELECT d.id,d.source_id,d.active_version,d.desired_version,v.status,
                     v.chunk_count,v.index_profile,cap_ai.embedding_ready(v.id) AS ready

@@ -67,6 +67,7 @@ PREREQUISITE_FREE_TESTS = frozenset({
     "test_missing_table_structure_assets_are_rejected",
     "test_incomplete_conversion_is_rejected",
     "test_markdown_does_not_fetch_remote_images",
+    "test_parser_collects_bounded_independent_figures",
     "test_short_paragraphs_merge_only_within_their_section",
     "test_list_items_keep_their_source_order",
     "test_long_markdown_paragraph_is_split_on_sentence_boundaries",
@@ -166,6 +167,62 @@ def test_table_chunks_carry_page_provenance():
         assert chunks
         assert any(chunk.text.lstrip().startswith("|") for chunk in chunks)
         assert {chunk.pages for chunk in chunks} == {(1,)}
+
+
+def test_parser_collects_bounded_independent_figures(monkeypatch):
+    from docling.datamodel.base_models import ConversionStatus
+    from docling_core.types import doc as docling_doc
+    from PIL import Image
+
+    class Header:
+        def __init__(self, text, level):
+            self.text, self.level = text, level
+
+    class Paragraph:
+        def __init__(self, text, ref, page):
+            self.text, self.self_ref = text, ref
+            self.prov = [SimpleNamespace(page_no=page)]
+
+    class Picture:
+        def __init__(self, ref, page, color):
+            self.self_ref, self.color = ref, color
+            self.prov = [SimpleNamespace(page_no=page)]
+
+        def get_image(self, document):
+            return Image.new("RGB", (1200, 900), self.color)
+
+    class Table:
+        pass
+
+    monkeypatch.setattr(docling_doc, "SectionHeaderItem", Header)
+    monkeypatch.setattr(docling_doc, "TextItem", Paragraph)
+    monkeypatch.setattr(docling_doc, "PictureItem", Picture)
+    monkeypatch.setattr(docling_doc, "TableItem", Table)
+    items = [
+        (Header("Safety", 1), 0),
+        (Paragraph("Inspect the valve.", "#/texts/1", 1), 0),
+        *[(Picture(f"#/pictures/{index}", index + 1, (index * 10, 20, 30)), 0)
+          for index in range(6)],
+    ]
+    document = SimpleNamespace(iterate_items=lambda: iter(items))
+    monkeypatch.setattr(parser, "converter", lambda pictures: SimpleNamespace(
+        convert=lambda *args, **kwargs: SimpleNamespace(
+            status=ConversionStatus.SUCCESS, document=document,
+        ),
+    ))
+
+    parsed = parse_document(
+        VerifiedSource("notes.md", b"opaque", "text/markdown"), pictures=True,
+    )
+
+    assert len(parsed.figures) == parser.MAX_FIGURES == 4
+    assert [figure.element_id for figure in parsed.figures] == [
+        f"#/pictures/{index}" for index in range(4)
+    ]
+    assert [figure.pages for figure in parsed.figures] == [(1,), (2,), (3,), (4,)]
+    assert {figure.section_path for figure in parsed.figures} == {("Safety",)}
+    assert all(len(figure.image) <= parser.MAX_FIGURE_BYTES for figure in parsed.figures)
+    assert [chunk.text for chunk in parsed.chunks] == ["Inspect the valve."]
 
 
 def test_missing_layout_assets_are_rejected(monkeypatch, tmp_path):

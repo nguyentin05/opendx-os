@@ -85,19 +85,21 @@ validate current reader roles when saving a checkpoint.
 
 ## Contextual index profile
 
-Revision `0013` adds an internal index profile. A version's derived rows
-record what representation produced them: `document_versions.index_profile`
-is nullable, and each `document_chunks` row stores `index_text` (the text an
-embedding model sees), `chunk_type` (`TEXT`, `TABLE` or `FIGURE`), the exact
-lexical fields (`lexical_title`, `lexical_headings`, `lexical_body`) and
-folded copies of them (`folded_title`, `folded_headings`, `folded_body`).
+Revision `0013` adds an internal index profile; revision `0014` publishes the
+figure-aware representation. A version's derived rows record what
+representation produced them: `document_versions.index_profile` is nullable,
+`document_versions.figure_status` holds a bounded optional-caption warning,
+and each `document_chunks` row stores `index_text` (the text an embedding
+model sees), `chunk_type` (`TEXT`, `TABLE` or `FIGURE`), the exact lexical
+fields (`lexical_title`, `lexical_headings`, `lexical_body`) and folded copies
+of them (`folded_title`, `folded_headings`, `folded_body`).
 Two generated weighted indexes cover the lexical and folded fields
 (`search_weighted`, `folded_search`, weights A/B/C for title, headings and
 body); the original `search_vector` column is unchanged.
 
 `cap_ai.current_index_profile()` returns the internal profile name
-(`contextual-v2`). It is a database helper, not a registry table and not a
-second index: the external manifest profile stays `standard-text-v1`, so
+(`contextual-v2-figures`). It is a database helper, not a registry table and
+not a second index: the external manifest profile stays `standard-text-v1`, so
 package declarations and their parser profile do not change. Staging writes
 `index_text` and the lexical fields, and publishes `chunk_count` with the
 current profile in one transaction. The worker embeds `index_text`, falling

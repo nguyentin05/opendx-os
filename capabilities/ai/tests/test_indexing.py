@@ -63,7 +63,7 @@ def test_index_text_is_deterministic_and_profile_is_internal():
     assert indexing.build_index_text("Handbook", chunk) == indexing.build_index_text(
         "Handbook", chunk,
     )
-    assert indexing.INDEX_PROFILE == "contextual-v2"
+    assert indexing.INDEX_PROFILE == "contextual-v2-figures"
 
 
 def test_index_text_labels_the_chunk_kind():
