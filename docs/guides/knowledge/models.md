@@ -5,7 +5,7 @@ diataxis: how-to
 audience: [operator, platform-developer]
 status: active
 owner: platform
-last_reviewed: 2026-11-29
+last_reviewed: 2026-11-30
 ---
 
 # AI installation and model administration
@@ -266,6 +266,24 @@ AI Management; denied indexing waits with `MODEL_PROCESSING_DENIED` and
 resumes when the class is enabled. Disabling a class never deletes indexed
 documents, vectors or history.
 
+## Assistant working context
+
+In **Quản trị AI**, set **Giới hạn ngữ cảnh làm việc (token)** to an
+integer from 4,096 through 131,072. The installation-wide default is
+16,384 input tokens. Choose a limit that leaves room for the configured
+`output_tokens` and provider overhead, especially if your model has
+a smaller context window.
+
+The Assistant counts the serialized instructions, messages and tools
+using bundled model metadata and a local tokenizer for verified models
+when available. It reserves room for output and framing where it knows
+the model window. Otherwise it estimates from serialized UTF-8 bytes
+and framing overhead. The estimate can differ from the provider's
+tokenizer. The model revision's exact JSON `input_chars` limit and its
+`output_tokens` limit still apply. If the provider rejects a request
+after a possible send, the gateway records the operation as uncertain
+and never sends it again. See [Assistant behavior](../../reference/rag/answers.md).
+
 ## Slow providers
 
 Each model call has a time limit. A hosted model can be much slower than
@@ -276,8 +294,8 @@ limit is recorded as uncertain and is never sent again. The symptoms are:
 - the synthetic probe ends `UNCERTAIN`;
 - indexing stops with `MODEL_CALL_UNCERTAIN` and waits for an authorized
   retry with `accept_uncertain`;
-- the Assistant answers `NO_EVIDENCE` for an indexed document because its
-  query embedding timed out.
+- the Assistant returns `UNAVAILABLE` with `MODEL_CALL_UNCERTAIN` if a
+  query embedding may have been sent and its outcome is unknown.
 
 Set the limits in the AI environment file and recreate `cap-ai` and
 `cap-ai-worker`. Both services read both settings at start-up and refuse

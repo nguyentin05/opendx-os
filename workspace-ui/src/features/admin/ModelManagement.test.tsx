@@ -35,7 +35,7 @@ function settings(personal = false, application = false) {
 function registry(overrides: object = {}) {
   return {
     providers: [hosted], models: [hostedLLM], slots: slots({ LLM: 'rev-llm-hosted' }),
-    operations: [], ...settings(), ...overrides,
+    operations: [], assistant_settings: { working_context_limit: 16384 }, ...settings(), ...overrides,
   };
 }
 
@@ -95,6 +95,91 @@ function mutableFixture(initial: object) {
   vi.stubGlobal('fetch', fetch);
   return state;
 }
+
+const contextLabel = 'Giới hạn ngữ cảnh làm việc (token)';
+const saveContextLabel = 'Lưu giới hạn ngữ cảnh';
+
+async function contextInput() {
+  return await screen.findByRole('spinbutton', { name: contextLabel }) as HTMLInputElement;
+}
+
+it('shows the server value and saves the working context limit as an integer', async () => {
+  let confirmed = 24576;
+  const writes: unknown[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === '/api/cap/ai/admin/registry')
+      return Response.json(registry({ assistant_settings: { working_context_limit: confirmed } }));
+    if (path === '/api/cap/ai/admin/assistant-settings' && init?.method === 'PATCH') {
+      writes.push(JSON.parse(String(init.body)));
+      confirmed = 32768;
+      return Response.json({ working_context_limit: confirmed });
+    }
+    return new Response(null, { status: 500 });
+  }));
+  render(<ModelManagement token="tok" />);
+  const input = await contextInput();
+  expect(input.valueAsNumber).toBe(24576);
+  expect(within(screen.getByRole('group', { name: 'Cấu hình trợ lý' })).getAllByRole('spinbutton')).toHaveLength(1);
+  fireEvent.change(input, { target: { value: '32768' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: saveContextLabel })); });
+  expect(writes).toEqual([{ working_context_limit: 32768 }]);
+  expect(input.valueAsNumber).toBe(32768);
+  expect(screen.getByText('Đã lưu thay đổi.')).toBeTruthy();
+});
+
+it('rejects out-of-range and fractional working context limits', async () => {
+  serve(registry());
+  render(<ModelManagement token="tok" />);
+  const input = await contextInput();
+  const fetch = vi.mocked(globalThis.fetch);
+  for (const value of ['4095', '131073', '16384.5']) {
+    fireEvent.change(input, { target: { value } });
+    expect(input.checkValidity()).toBe(false);
+    await act(async () => { fireEvent.submit(input.form!); });
+  }
+  expect(fetch.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(0);
+});
+
+it('restores the confirmed working context limit when saving fails', async () => {
+  serve(registry());
+  render(<ModelManagement token="tok" />);
+  const input = await contextInput();
+  fireEvent.change(input, { target: { value: '32768' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: saveContextLabel })); });
+  expect(screen.getByRole('alert').textContent).toBe('Dịch vụ quản trị AI tạm thời không khả dụng.');
+  expect(input.valueAsNumber).toBe(16384);
+});
+
+it('locks the context limit during a save and a stale registry until it is reloaded', async () => {
+  let release: (response: Response) => void = () => {};
+  const pending = new Promise<Response>(resolve => { release = resolve; });
+  let reads = 0;
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === '/api/cap/ai/admin/registry') {
+      reads += 1;
+      if (reads === 2) return new Response(null, { status: 503 });
+      return Response.json(registry({ assistant_settings: { working_context_limit: reads === 1 ? 16384 : 65536 } }));
+    }
+    if (path === '/api/cap/ai/admin/assistant-settings' && init?.method === 'PATCH') return pending;
+    return new Response(null, { status: 500 });
+  }));
+  render(<ModelManagement token="tok" />);
+  const input = await contextInput();
+  const submit = screen.getByRole('button', { name: saveContextLabel });
+  fireEvent.change(input, { target: { value: '32768' } });
+  fireEvent.click(submit);
+  expect(input.matches(':disabled')).toBe(true);
+  expect(submit.matches(':disabled')).toBe(true);
+  await act(async () => { release(Response.json({ working_context_limit: 32768 })); });
+  expect(screen.getByRole('alert').textContent).toMatch(/Đã lưu nhưng chưa đọc lại/);
+  expect(input.valueAsNumber).toBe(32768);
+  expect(input.matches(':disabled')).toBe(true);
+  expect(submit.matches(':disabled')).toBe(true);
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Đọc lại cấu hình' })); });
+  expect(input.valueAsNumber).toBe(65536);
+  expect(input.matches(':disabled')).toBe(false);
+  expect(submit.matches(':disabled')).toBe(false);
+});
 
 it('toggling personal PATCHes one field and rereads the registry', async () => {
   const state = mutableFixture(registry());

@@ -5,7 +5,7 @@ diataxis: reference
 audience: [app-author, security-reviewer]
 status: active
 owner: platform
-last_reviewed: 2026-11-29
+last_reviewed: 2026-11-30
 ---
 
 # Knowledge and Assistant API
@@ -89,9 +89,22 @@ The four slots use one LiteLLM-based gateway. Platform Admin calls under
 two hosted knowledge switches. Registry reads return credential presence and
 safe audit and operation state. Synthetic probes use fixed inputs.
 
+`GET /admin/registry` also returns
+`assistant_settings: {"working_context_limit": 16384}` on a fresh
+installation. A current Platform Admin can send
+`PATCH /admin/assistant-settings` with
+`{"working_context_limit": 32768}`. This route requires exactly one
+field, an integer from 4,096 through 131,072, and returns the confirmed
+object. It records old and new values as `SET_ASSISTANT_SETTINGS`
+and leaves both hosted switches unchanged. Invalid requests return 422
+and a missing settings singleton returns 503 for the registry and
+settings endpoints. See [AI Management](../../guides/knowledge/models.md#assistant-working-context).
+
 The gateway evaluates current role, source and processing settings before
 dispatch, then claims a durable operation and records that it may have
 sent a request. The final transport check repeats authority and
-destination checks. An uncertain operation is never sent again. Hosted
+destination checks. It also verifies the pinned model revision and
+current input budget for Assistant generation and compaction.
+An uncertain operation is never sent again. Hosted
 knowledge is default-deny per enabled class. [Processing
 policy](authorization.md#model-processing-policy).

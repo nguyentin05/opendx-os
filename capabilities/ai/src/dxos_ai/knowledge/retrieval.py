@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID, uuid4
@@ -18,6 +19,8 @@ from dxos_ai.models.gateway import EmbeddingResult, ModelError, ModelGateway
 from dxos_ai.models.registry import Input
 from dxos_ai.security.identity import Actor, ActorDep, SessionDep, holds_role
 from dxos_ai.security.processing import ProcessingContext, SourceRef
+
+_ASSISTANT_STOP_ERRORS = {"MODEL_PROCESSING_DENIED", "MODEL_CALL_UNCERTAIN"}
 
 
 class Scope(Input):
@@ -145,35 +148,44 @@ def retrieval_pipeline() -> Pipeline:
 def search_knowledge(
     actor: Actor, query: str, scope: Scope, *, operation_key: str, limit: int = 10,
     hybrid: bool = True, sources: tuple[SourceRef, ...] = (),
+    strict_model_errors: bool = False, before_model_call: Callable[[], None] | None = None,
 ) -> list[Evidence]:
     scope_params = resolve_sources(actor, scope)
     context_sources = tuple(dict.fromkeys(sources))
     model = ModelGateway()
     embedding = None
     if hybrid:
+        if before_model_call is not None:
+            before_model_call()
         try:
             embedding = model.embed([query], ProcessingContext(
                 actor, operation_key + ":embed", sources=context_sources,
+                assistant=strict_model_errors, requires_knowledge=strict_model_errors,
             ))
-        except ModelError:
-            pass
+        except ModelError as error:
+            if strict_model_errors and str(error) in _ASSISTANT_STOP_ERRORS:
+                raise
     output = retrieval_pipeline().run({
         "lexical": {"query": query, "scope": scope_params},
         "semantic": {"embedding": embedding, "scope": scope_params},
     })
     evidence = [Evidence(**row.meta) for row in output["fusion"]["documents"]]
     if hybrid and evidence:
+        if before_model_call is not None:
+            before_model_call()
         try:
             ranking = model.rerank(query, [e.text for e in evidence], ProcessingContext(
                 actor, operation_key + ":rerank",
                 sources=tuple(dict.fromkeys((*context_sources, *(i.source for i in evidence)))),
+                assistant=strict_model_errors, requires_knowledge=strict_model_errors,
             ))
             matched = set(ranking)
             evidence = [evidence[i] for i in ranking] + [
                 item for i, item in enumerate(evidence) if i not in matched
             ]
-        except ModelError:
-            pass
+        except ModelError as error:
+            if strict_model_errors and str(error) in _ASSISTANT_STOP_ERRORS:
+                raise
     with Session(engine()) as session:
         if not holds_role(session, actor):
             return []

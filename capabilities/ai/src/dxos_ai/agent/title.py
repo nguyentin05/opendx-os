@@ -40,7 +40,9 @@ def normalize_title(raw: str | None) -> str | None:
     return title if title not in DEFAULT_TITLES else None
 
 
-def generate_conversation_title(actor: Actor, conversation_id: UUID, first_query: str) -> None:
+def generate_conversation_title(
+    actor: Actor, conversation_id: UUID, first_query: str, model_revision: UUID,
+) -> None:
     args = {
         "id": conversation_id, "owner": actor.user_id,
         "default": DEFAULT_TITLE, "localized": LOCALIZED_DEFAULT_TITLE,
@@ -57,7 +59,10 @@ def generate_conversation_title(actor: Actor, conversation_id: UUID, first_query
 
         result = ModelGateway().generate(
             [{"role": "system", "content": SYSTEM}, {"role": "user", "content": first_query}],
-            ProcessingContext(actor, f"conversation:{conversation_id}:title", sources=()),
+            ProcessingContext(
+                actor, f"conversation:{conversation_id}:title",
+                expected_model_revision=model_revision, assistant=True,
+            ),
         )
         title = None if result.tool_calls else normalize_title(result.text)
         if title is None:

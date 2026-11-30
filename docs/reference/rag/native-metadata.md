@@ -5,7 +5,7 @@ diataxis: reference
 audience: [platform-developer, security-reviewer]
 status: active
 owner: platform
-last_reviewed: 2026-11-28
+last_reviewed: 2026-11-30
 ---
 
 # Knowledge metadata and jobs
@@ -59,3 +59,26 @@ class the same way it treats a missing model: the job waits with
 when the class is enabled. Disabling hosted knowledge never deletes
 documents, vectors or history and does not bypass the current READ and
 readiness checks. See [ADR 0014](../../adr/0014-global-model-processing-policy.md).
+
+## Assistant conversation memory
+
+`cap_ai.messages` keeps the original transcript. A rolling checkpoint in
+`cap_ai.conversations` stores `summary`, the union of input provenance
+in `summary_sources`, and `summarized_through_seq`. This cursor starts
+at zero and ends on a completed assistant message when compaction
+succeeds. It marks prefix coverage. Ineligible pairs within that prefix
+may have been omitted. The runtime scans a bounded number of pairs
+after the cursor and can omit older history from the working context.
+
+The runtime saves a validated, space-saving summary and its provenance
+and cursor in one transaction. The write checks current owner and
+actor authority, source readiness and READ, the active turn's lease, and
+the expected previous cursor. The model call runs outside that write
+transaction. A failed checkpoint keeps the prior memory, and deleting
+a conversation clears all three memory fields.
+
+Revision `0011` clears legacy excerpt summaries and initializes the
+cursor and the `cap_ai.assistant_settings` singleton. The migration
+preserves original messages, their IDs and provenance, and the model
+operation ledger. Revision `0012` adds an API-only helper to lock and
+validate current reader roles when saving a checkpoint.
