@@ -2,6 +2,7 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Literal
@@ -16,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from dxos_ai.database import engine
 from dxos_ai.knowledge.access import can_read
+from dxos_ai.knowledge.indexing import normalize_lexical
 from dxos_ai.models.gateway import EmbeddingResult, ModelError, ModelGateway, payload_size
 from dxos_ai.models.registry import Input
 from dxos_ai.security.identity import Actor, ActorDep, SessionDep, holds_role
@@ -80,13 +82,56 @@ WITH eligible AS MATERIALIZED (
 COLUMNS = """
     c.id AS citation_id,d.id AS document_id,c.version_id,d.title,c.body AS text,c.provenance
 """
+# ts_rank_cd takes weights in {D,C,B,A} order; a title match outranks a heading match,
+# which outranks a body match.
+LEXICAL_WEIGHTS = "CAST('{0.05,0.1,0.4,1.0}' AS float4[])"
+# The score is only an ordering key, so it stays out of the returned columns and never
+# reaches ``Document.meta`` or ``Evidence``.
+LEXICAL_RANK = """m.score + CASE WHEN CAST(:exact_code AS text) IS NOT NULL AND (
+        strpos(lower(c.lexical_title), lower(:exact_code)) > 0
+        OR strpos(lower(c.lexical_headings), lower(:exact_code)) > 0
+        OR strpos(lower(c.lexical_body), lower(:exact_code)) > 0
+    ) THEN 100.0 ELSE 0.0 END"""
 FTS = AUTHORIZED + f"""
+    ,original AS MATERIALIZED (
+        SELECT c.id AS citation_id,
+            ts_rank_cd({LEXICAL_WEIGHTS}, c.search_weighted, terms) AS score
+        FROM eligible d
+        JOIN cap_ai.document_chunks c ON c.version_id=d.active_version,
+            websearch_to_tsquery('simple', :query) AS terms
+        WHERE c.search_weighted @@ terms
+    ),folded AS MATERIALIZED (
+        SELECT c.id AS citation_id,
+            ts_rank_cd({LEXICAL_WEIGHTS}, c.folded_search, terms) AS score
+        FROM eligible d
+        JOIN cap_ai.document_chunks c ON c.version_id=d.active_version,
+            websearch_to_tsquery('simple', :folded_query) AS terms
+        WHERE c.folded_search @@ terms
+    ),relaxed AS MATERIALIZED (
+        SELECT c.id AS citation_id,(count(*) * 0.01)::float4 AS score
+        FROM eligible d
+        JOIN cap_ai.document_chunks c ON c.version_id=d.active_version,
+            unnest(tsvector_to_array(to_tsvector('simple', :query))) AS lexeme
+        WHERE c.search_weighted @@ plainto_tsquery('simple', lexeme)
+        GROUP BY c.id
+    ),merged AS (
+        SELECT citation_id,max(score) AS score
+        FROM (
+            SELECT citation_id,score FROM original
+            UNION ALL SELECT citation_id,score FROM folded
+            UNION ALL SELECT citation_id,score FROM relaxed
+        ) channels
+        GROUP BY citation_id
+    )
     SELECT {COLUMNS}
-    FROM eligible d JOIN cap_ai.document_chunks c ON c.version_id=d.active_version,
-        websearch_to_tsquery('simple', :query) AS terms
-    WHERE c.search_vector @@ terms
-    ORDER BY ts_rank_cd(c.search_vector, terms) DESC,c.id LIMIT 32
+    FROM merged m
+    JOIN cap_ai.document_chunks c ON c.id=m.citation_id
+    JOIN eligible d ON d.active_version=c.version_id
+    ORDER BY {LEXICAL_RANK} DESC,c.id LIMIT 32
 """
+# A single exact identifier (letters and digits with separators) earns a deterministic
+# boost so a procurement code outranks neighbours that share only its word tokens.
+_EXACT_CODE = re.compile(r"^(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9][A-Za-z0-9._/-]*$")
 VECTOR = AUTHORIZED + f"""
     ,compatible AS MATERIALIZED (
         SELECT {COLUMNS}, c.embedding FROM eligible d
@@ -107,12 +152,25 @@ def resolve_sources(actor: Actor, scope: Scope) -> dict:
     }
 
 
+def lexical_terms(query: str) -> dict:
+    """Bound values for the complementary lexical channels; never built into SQL text."""
+    folded = normalize_lexical(query)
+    stripped = query.strip()
+    return {
+        "query": query,
+        "folded_query": folded,
+        "exact_code": stripped if _EXACT_CODE.match(stripped) else None,
+    }
+
+
 @component
 class Lexical:
     @component.output_types(documents=list[Document])
     def run(self, query: str, scope: dict) -> dict:
         with Session(engine()) as session:
-            rows = session.execute(text(FTS), scope | {"query": query}).mappings().all()
+            rows = session.execute(
+                text(FTS), scope | lexical_terms(query),
+            ).mappings().all()
         return {"documents": haystack_docs(rows)}
 
 

@@ -2,6 +2,7 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 
 import json
+import unicodedata
 from uuid import UUID, uuid4
 
 import pytest
@@ -11,6 +12,7 @@ from test_embedding_readiness import bind_embedding
 from test_knowledge_access import register_file, seed_app, seed_file
 
 from dxos_ai.knowledge import retrieval
+from dxos_ai.knowledge.indexing import normalize_lexical
 from dxos_ai.knowledge.retrieval import Scope, search_knowledge, select_rerank_indices
 from dxos_ai.models import gateway
 from dxos_ai.models.gateway import EmbeddingResult, ModelError, ModelGateway
@@ -50,6 +52,49 @@ def active_chunk(client, admin_db, app, actor, body, page=1, revision=None):
             RETURNING id
         """), {
             "version": doc["version_id"], "body": body, "page": page, "rev": revision,
+        })
+    return doc | {"chunk_id": str(chunk)}
+
+
+def indexed_chunk(
+    client, admin_db, app, actor, *, body, title="Safety", headings="Safety",
+    page=1, revision=None,
+):
+    """Seed one searchable chunk with explicit original/folded lexical fields."""
+    file = seed_file(admin_db, app, actor, body.encode())
+    doc = register_file(client, actor, file)
+    with admin_db.begin() as db:
+        if revision is None:
+            revision = db.scalar(text(
+                "SELECT revision FROM cap_ai.model_slots WHERE purpose='EMBEDDING'"
+            ))
+        if revision is None:
+            _, revision = bind_embedding(db)
+        db.execute(text("""
+            UPDATE cap_ai.document_versions SET status='READY',chunk_count=1,
+                indexed_embedding_revision=:rev,index_profile=cap_ai.current_index_profile()
+            WHERE id=:version
+        """), {"rev": revision, "version": doc["version_id"]})
+        db.execute(text("""
+            UPDATE cap_ai.documents SET active_version=:version WHERE id=:doc
+        """), {"doc": doc["document_id"], "version": doc["version_id"]})
+        chunk = db.scalar(text("""
+            INSERT INTO cap_ai.document_chunks(
+                version_id,ordinal,body,provenance,index_text,chunk_type,
+                lexical_title,lexical_headings,lexical_body,
+                folded_title,folded_headings,folded_body,
+                embedding,dimension,model_revision
+            )
+            VALUES (:version,0,:body,jsonb_build_object(
+                'pages',jsonb_build_array(CAST(:page AS int)), 'section_path','["Safety"]'::jsonb,
+                'element_ids','["#/texts/1"]'::jsonb
+            ),:body,'TEXT',:title,:headings,:body,:ftitle,:fheadings,:fbody,'[0,1]',2,:rev)
+            RETURNING id
+        """), {
+            "version": doc["version_id"], "body": body, "page": page, "rev": revision,
+            "title": title, "headings": headings,
+            "ftitle": normalize_lexical(title), "fheadings": normalize_lexical(headings),
+            "fbody": normalize_lexical(body),
         })
     return doc | {"chunk_id": str(chunk)}
 
@@ -395,3 +440,144 @@ def test_rerank_errors_keep_fallback_and_strict_propagation(
             search_evidence(library, strict=True)
         return
     assert [item.text for item in search_evidence(library)] == list(bodies)
+
+
+def personal_library(admin_db, actors):
+    return seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+
+
+def test_lexical_matches_accented_unaccented_and_decomposed_vietnamese(
+    client, admin_db, actors,
+):
+    library = personal_library(admin_db, actors)
+    doc = indexed_chunk(
+        client, admin_db, library.app, library.owner, body="Hướng dẫn an toàn lao động",
+    )
+    for needle in ("an toàn", "an toan", unicodedata.normalize("NFD", "an toàn")):
+        hits = query(client, library.owner, text=needle)
+        assert [hit["chunk_id"] for hit in hits] == [doc["chunk_id"]], needle
+
+
+def test_lexical_folds_d_stroke_for_folded_matching(client, admin_db, actors):
+    library = personal_library(admin_db, actors)
+    doc = indexed_chunk(
+        client, admin_db, library.app, library.owner, body="Điện áp của máy nén khí là 220V",
+    )
+    for needle in ("điện", "dien", "Điện áp", "dien ap"):
+        hits = query(client, library.owner, text=needle)
+        assert doc["chunk_id"] in [hit["chunk_id"] for hit in hits], needle
+
+
+def test_exact_procurement_code_is_boosted_over_shared_tokens(client, admin_db, actors):
+    library = personal_library(admin_db, actors)
+    exact = indexed_chunk(
+        client, admin_db, library.app, library.owner,
+        body="Yêu cầu mua sắm PO-2024-001 đã được duyệt",
+    )
+    sibling = indexed_chunk(
+        client, admin_db, library.app, library.owner,
+        body="Yêu cầu mua sắm PO-2024-002 đã được duyệt",
+    )
+    ids = [hit["chunk_id"] for hit in query(client, library.owner, text="PO-2024-001")]
+    assert ids[0] == exact["chunk_id"]
+    assert sibling["chunk_id"] in ids
+
+
+def test_title_and_heading_only_matches_are_returned(client, admin_db, actors):
+    library = personal_library(admin_db, actors)
+    by_title = indexed_chunk(
+        client, admin_db, library.app, library.owner,
+        title="Procurement handbook", headings="Rules", body="Unrelated sentence.",
+    )
+    by_heading = indexed_chunk(
+        client, admin_db, library.app, library.owner,
+        title="Handbook", headings="Procurement > Rules", body="Another unrelated sentence.",
+    )
+    ids = [hit["chunk_id"] for hit in query(client, library.owner, text="procurement")]
+    assert by_title["chunk_id"] in ids
+    assert by_heading["chunk_id"] in ids
+
+
+def test_query_with_extra_words_keeps_relevant_lexical_hits(client, admin_db, actors):
+    library = personal_library(admin_db, actors)
+    relevant = indexed_chunk(
+        client, admin_db, library.app, library.owner, body="maintenance safety procedure",
+    )
+    unrelated = indexed_chunk(
+        client, admin_db, library.app, library.owner,
+        title="Logistics", headings="Warehouse", body="warehouse inventory rotation",
+    )
+    ids = [
+        hit["chunk_id"]
+        for hit in query(client, library.owner, text="maintenance safety nonexistentword")
+    ]
+    assert relevant["chunk_id"] in ids
+    assert unrelated["chunk_id"] not in ids
+
+
+def test_punctuation_only_query_is_safe(client, admin_db, actors):
+    library = personal_library(admin_db, actors)
+    indexed_chunk(client, admin_db, library.app, library.owner, body="maintenance safety")
+    assert query(client, library.owner, text="!!! ??? --") == []
+
+
+def test_exact_code_matches_only_authorized_sources(client, admin_db, actors):
+    mine = personal_library(admin_db, actors)
+    foreign = seed_app(admin_db, actors["other"], actors["user"], with_package=False)
+    owned = indexed_chunk(
+        client, admin_db, mine.app, mine.owner, body="PO-2024-001 approved",
+    )
+    indexed_chunk(client, admin_db, foreign.app, foreign.owner, body="PO-2024-001 approved")
+    hits = query(client, mine.owner, text="PO-2024-001")
+    assert [hit["chunk_id"] for hit in hits] == [owned["chunk_id"]]
+    assert query(client, actors["admin"], text="PO-2024-001") == []
+
+
+def test_channels_combine_by_candidate_without_duplicate_hits(client, admin_db, actors):
+    library = personal_library(admin_db, actors)
+    doc = indexed_chunk(
+        client, admin_db, library.app, library.owner, body="an toàn lao động",
+    )
+    # The accented query matches the original channel and, folded, the folded channel.
+    assert [hit["chunk_id"] for hit in query(client, library.owner, text="an toàn")] == [
+        doc["chunk_id"]
+    ]
+
+
+def test_lexical_tie_breaking_is_deterministic(client, admin_db, actors):
+    library = personal_library(admin_db, actors)
+    docs = [
+        indexed_chunk(
+            client, admin_db, library.app, library.owner, body="identical maintenance text",
+        )
+        for _ in range(4)
+    ]
+    first = [hit["chunk_id"] for hit in query(client, library.owner)]
+    second = [hit["chunk_id"] for hit in query(client, library.owner)]
+    assert first == second
+    assert first == sorted(first)
+    assert set(first) == {doc["chunk_id"] for doc in docs}
+
+
+def test_weighted_ranking_prefers_title_match_over_body_match(client, admin_db, actors):
+    library = personal_library(admin_db, actors)
+    by_title = indexed_chunk(
+        client, admin_db, library.app, library.owner,
+        title="Maintenance", headings="", body="general notes",
+    )
+    indexed_chunk(
+        client, admin_db, library.app, library.owner,
+        title="Handbook", headings="", body="maintenance procedure",
+    )
+    ids = [hit["chunk_id"] for hit in query(client, library.owner, text="maintenance")]
+    assert ids[0] == by_title["chunk_id"]
+
+
+def test_legacy_profile_rows_stay_unsearchable(client, admin_db, actors):
+    library = personal_library(admin_db, actors)
+    doc = indexed_chunk(client, admin_db, library.app, library.owner, body="maintenance safety")
+    with admin_db.begin() as db:
+        db.execute(text(
+            "UPDATE cap_ai.document_versions SET index_profile='legacy' WHERE id=:version"
+        ), {"version": doc["version_id"]})
+    assert query(client, library.owner) == []
