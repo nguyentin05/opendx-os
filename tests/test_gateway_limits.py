@@ -34,6 +34,12 @@ class GatewayLimits(unittest.TestCase):
         functions = self.route['plugins']['serverless-pre-function']['functions']
         self.assertTrue(any('%b()' in f and 'sets > 100' in f for f in functions))
 
+    def test_nul_characters_are_refused_before_hasura(self):
+        # Hasura would store the text cut at the NUL character.
+        functions = self.route['plugins']['serverless-pre-function']['functions']
+        self.assertTrue(any('nul(req.variables' in f and '\\u0000' in f and 'return 422' in f
+                            for f in functions))
+
     def test_plugin_defaults_are_not_restricted(self):
         enabled = self.config.get('plugins')
         if enabled is not None:

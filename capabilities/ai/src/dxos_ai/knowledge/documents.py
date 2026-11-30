@@ -5,7 +5,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, StrictBool
 from sqlalchemy import text
 
@@ -15,6 +15,11 @@ from dxos_ai.security.identity import ActorDep, SessionDep, holds_role, require_
 
 router = APIRouter(prefix="/api/cap/ai")
 NOT_FOUND = "Document unavailable"
+ACCEPTED_FORMATS = ("application/pdf", "text/markdown")
+
+
+def refusal(status: int, code: str, message: str, **details: object) -> JSONResponse:
+    return JSONResponse({"error": {"code": code, "message": message, **details}}, status)
 
 
 class RegistrationRequest(Input):
@@ -39,10 +44,15 @@ def register_document(actor: ActorDep, request: RegistrationRequest, session: Se
     }).mappings().one_or_none()
     if not source:
         raise HTTPException(404, NOT_FOUND)
+    if source["scan_status"] == "INFECTED":
+        return refusal(422, "FILE_INFECTED", "The virus scan rejected this file")
     if source["scan_status"] != "CLEAN":
-        raise HTTPException(422, "File is awaiting successful scanning")
-    if source["mime_type"] not in ("application/pdf", "text/markdown"):
-        raise HTTPException(415, "File format unavailable")
+        return refusal(422, "FILE_NOT_SCANNED", "File is awaiting successful scanning")
+    if source["mime_type"] not in ACCEPTED_FORMATS:
+        return refusal(
+            415, "UNSUPPORTED_FORMAT", "The library accepts PDF and Markdown files",
+            accepted=list(ACCEPTED_FORMATS),
+        )
     args = dict(source) | {"owner": actor.user_id}
     doc_id = session.scalar(text("""
         INSERT INTO cap_ai.documents(app_id,owner_id,file_id,title)

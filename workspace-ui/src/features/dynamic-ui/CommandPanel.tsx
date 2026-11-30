@@ -69,6 +69,14 @@ const failures = {
   422: 'Tệp đính kèm chưa được quét xong hoặc bị chặn. Hãy chờ quét xong hoặc tải tệp khác.',
 };
 
+function refusedField(table: InstalledTable, fields: CommandField[], error: ProcessCommandError) {
+  if (!error.field) return;
+  const label = fields.find(field => field.column.name === error.field)?.label ?? columnLabel(table, { name: error.field });
+  if (error.code === 'FIELD_REQUIRED') return label + ' là bắt buộc.';
+  if (error.code === 'INVALID_CHARACTER') return label + ' chứa ký tự NUL không hợp lệ. Hãy xoá ký tự đó rồi thử lại.';
+  if (error.code === 'INVALID_PAYLOAD') return label + ' không hợp lệ. Hãy kiểm tra lại giá trị rồi thử lại.';
+}
+
 function commandFields(table: InstalledTable, command: Command): CommandField[] | undefined {
   const fields: CommandField[] = [];
   for (const { column, required } of command.payload ?? []) {
@@ -126,6 +134,7 @@ function readPayload(fields: CommandField[], data: FormData) {
       }
       entries.push([field.column.name, number]);
     } else {
+      if (value.includes('\0')) throw new Error(field.label + ' chứa ký tự NUL không hợp lệ. Hãy xoá ký tự đó rồi thử lại.');
       if (field.type === 'uuid' && !isRecordID(value)) throw new Error(field.label + ' must be a valid UUID.');
       if (field.type === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(value)
         || new Date(value).toJSON()?.slice(0, 10) !== value)) {
@@ -287,7 +296,7 @@ function RecordActions({
       } else if (status === 400 || status === 422) {
         store.delete(scope);
         if (retry) setDecision(undefined);
-        setMessage(failures[status]);
+        setMessage(refusedField(table, decision.fields, error as ProcessCommandError) ?? failures[status]);
       } else {
         setDecision({ ...decision, retry: sent });
         setMessage(unknown);

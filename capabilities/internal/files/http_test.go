@@ -16,8 +16,11 @@
 package files
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"github.com/opendx-os/opendx-os/capabilities/internal/auth"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -65,5 +68,51 @@ func TestAttachmentDisposition(t *testing.T) {
 	}
 	if got := attachmentDisposition("bad\r\nname.pdf"); strings.ContainsAny(got, "\r\n") {
 		t.Errorf("header injection in %q", got)
+	}
+}
+
+func TestUnsupportedUploadNamesTheAcceptedTypes(t *testing.T) {
+	for _, c := range []struct {
+		path     string
+		accepted []string
+	}{
+		{"/api/cap/process/files/upload", AttachmentTypes},
+		{"/api/cap/process/files/private/upload", LibraryTypes},
+	} {
+		var body bytes.Buffer
+		form := multipart.NewWriter(&body)
+		_ = form.WriteField("app_id", "procurement")
+		part, _ := form.CreateFormFile("file", "report.docx")
+		_, _ = part.Write([]byte("PK\x03\x04\x14\x00\x06\x00word/document.xml"))
+		_ = form.Close()
+		r := httptest.NewRequest(http.MethodPost, c.path, &body)
+		r.Header.Set("Content-Type", form.FormDataContentType())
+		r.Header.Set("Authorization", "Bearer valid")
+		w := httptest.NewRecorder()
+		(&Service{privateUploadsEnabled: true}).AuthenticatedHandler(verifier{}).ServeHTTP(w, r)
+		var reply struct {
+			Error struct {
+				Code, Message string
+				Accepted      []string
+			}
+		}
+		if e := json.Unmarshal(w.Body.Bytes(), &reply); e != nil || w.Code != 415 || reply.Error.Code != "UNSUPPORTED_FORMAT" || reply.Error.Message == "" || strings.Join(reply.Error.Accepted, ",") != strings.Join(c.accepted, ",") {
+			t.Fatalf("%s: %d %s", c.path, w.Code, w.Body)
+		}
+	}
+}
+
+func TestInvalidFileNameNamesTheField(t *testing.T) {
+	w := httptest.NewRecorder()
+	refuseContent(w, ErrFileName, false)
+	var reply struct{ Error map[string]string }
+	if e := json.Unmarshal(w.Body.Bytes(), &reply); e != nil || w.Code != 400 || reply.Error["code"] != "INVALID_FILE_NAME" || reply.Error["field"] != "file" {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	// Other content refusals keep the status-only envelope.
+	w = httptest.NewRecorder()
+	refuseContent(w, ErrContent, false)
+	if w.Code != 400 || !strings.Contains(w.Body.String(), `"code":"Bad Request"`) {
+		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }

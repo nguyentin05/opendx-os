@@ -5,7 +5,7 @@ diataxis: reference
 audience: [app-author, security-reviewer]
 status: active
 owner: platform
-last_reviewed: 2026-11-28
+last_reviewed: 2026-11-29
 ---
 
 # Knowledge and Assistant API
@@ -36,6 +36,14 @@ server. `GET /health` checks deployed database readiness without content.
 | GET, DELETE /conversations/{id} | Paginated history or owner removal |
 | POST /conversations/{id}/messages | Non-streaming turn with UUID `Idempotency-Key` |
 | GET /conversations/{id}/citations/{chunk} | Owner and live source validation against a persisted message citation |
+
+Refusals the caller can correct use the body
+`{"error":{"code","message","field"}}`. An invalid request body answers 422
+with `INVALID_REQUEST` and the first refused `field` as a dotted path; text with
+a NUL character answers `INVALID_CHARACTER`. `POST /documents` answers 422
+`FILE_INFECTED` for a file the scan rejected, 422 `FILE_NOT_SCANNED` while it
+is being scanned, and 415 `UNSUPPORTED_FORMAT` with `accepted`
+(`application/pdf`, `text/markdown`) for another media type.
 
 Unauthenticated, forbidden, concealed, conflict and unavailable operations
 use HTTP 401, 403, 404, 409 and 503 as applicable. Assistant responses also

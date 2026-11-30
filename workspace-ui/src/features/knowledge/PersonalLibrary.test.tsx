@@ -85,3 +85,26 @@ it('clears off-page search evidence when its citation loses readiness', async ()
  expect(screen.queryByText('Outside loaded pages')).toBeNull();
  expect(screen.getByText('First page')).toBeTruthy();
 });
+
+it.each([
+ ['upload', 415, {code: 'UNSUPPORTED_FORMAT', message: 'Refused', accepted: ['application/pdf', 'text/markdown']}, /Thư viện chỉ nhận tệp PDF và Markdown/],
+ ['register', 422, {code: 'FILE_INFECTED', message: 'Refused'}, /quét virus phát hiện mã độc/],
+ ['register', 422, {code: 'FILE_NOT_SCANNED', message: 'Refused'}, /chưa quét xong/],
+])('shows why the library refused the %s (%i %o)', async (step, status, error, message) => {
+ vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = String(input);
+  if (url.includes('private/upload')) return step === 'upload' ? json({error}, status) : json({file_id: 'f'});
+  if (url === '/v1/graphql') return json({data: {core_files_by_pk: {scan_status: 'CLEAN'}}});
+  if (url.endsWith('/documents') && init?.method === 'POST') return json({error}, status);
+  return json({documents: []});
+ }));
+ render(<PersonalLibrary {...props}/>);
+ fireEvent.change(screen.getByLabelText('Tải tài liệu lên'), {target: {files: [new File(['%PDF-'], 'report.pdf', {type: 'application/pdf'})]}});
+ expect((await screen.findByText(message)).getAttribute('role')).toBe('status');
+});
+
+it('names the virus scan when the library file is infected', async () => {
+ vi.stubGlobal('fetch', vi.fn(async () => json({data: {core_files_by_pk: {scan_status: 'INFECTED'}}})));
+ const client = new KnowledgeClient({token: 'token', role: 'role_library_user', appID: 'library', signal: new AbortController().signal});
+ await expect(client.waitClean('dirty')).rejects.toThrow(/quét virus phát hiện mã độc/);
+});

@@ -126,6 +126,29 @@ it('requires a nonempty declared rejection reason and sends it only on confirmat
   expect(server.posts[0].key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
 });
 
+it('refuses a NUL character in the reason before sending', async () => {
+  open();
+  const server = serve();
+  render(<App initialSession={session} />);
+  await openReject('before\0after');
+  fireEvent.click(button('Xác nhận Từ chối'));
+  expect((await screen.findByRole('alert')).textContent).toMatch(/rejection reason chứa ký tự NUL/i);
+  expect(server.posts).toEqual([]);
+});
+
+it.each([
+  [400, 'FIELD_REQUIRED', /rejection reason là bắt buộc/i],
+  [422, 'INVALID_CHARACTER', /rejection reason chứa ký tự NUL/i],
+  [400, 'INVALID_PAYLOAD', /rejection reason không hợp lệ/i],
+])('shows the field the service refused (%i %s)', async (status, code, message) => {
+  open();
+  serve(() => Response.json({ error: { code, message: 'Refused', field: 'payload.rejection_reason' } }, { status }));
+  render(<App initialSession={session} />);
+  await openReject('Incorrect total');
+  fireEvent.click(button('Xác nhận Từ chối'));
+  expect((await screen.findByRole('alert')).textContent).toMatch(message);
+});
+
 it('validates numeric and UUID payloads and omits untouched optional fields', async () => {
   open();
   const server = serve();
