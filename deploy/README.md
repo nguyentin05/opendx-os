@@ -87,9 +87,9 @@ out of date. In `postgres-seed`, a key's `__` stands for `/`
 ### Pod security
 
 Every workload runs with the `RuntimeDefault` seccomp profile, without
-privilege escalation and with all Linux capabilities dropped. Where the image
-allows it, it also runs as a fixed non-root user on a read-only root filesystem,
-with `emptyDir` volumes only for the paths it must write:
+privilege escalation, with all Linux capabilities dropped and on a read-only
+root filesystem, with `emptyDir` volumes only for the paths it must write.
+Where the image allows it, it also runs as a fixed non-root user:
 
 | Service | User | Read-only root | Writable |
 | --- | --- | --- | --- |
@@ -100,13 +100,13 @@ with `emptyDir` volumes only for the paths it must write:
 | kestra | 1000 | yes | `/tmp`, the data volume |
 | seaweedfs | 1000 | yes | `/tmp`, the data volume |
 | dxos-controller | 10001 (image) | yes | none |
-| keycloak | 1000 | no: `start-dev` rebuilds the server into `/opt/keycloak/lib` | the data volume |
-| apisix | 636 | no: writes its generated `nginx.conf`, logs and temp files under `/usr/local/apisix` | |
-| clamav | starts as root | no: prepares its directories, then runs as `clamav`; keeps only CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID | the signature volume |
+| keycloak | 1000 | yes | `/opt/keycloak/lib/quarkus` (rebuilt at start; an init container copies the image's build there), `/tmp`, the data volume |
+| apisix | 636 | yes | `/usr/local/apisix/conf` and `logs` (an init container copies the image's files there), nginx's `*_temp` directories, `/tmp` |
+| clamav | starts as root | yes | `/etc/clamav` (an init container copies it there for the `CLAMD_CONF_*` settings), `/var/log/clamav`, `/run`, `/tmp`, the signature volume |
 
-The three exceptions are recorded with their reasons in `.trivyignore.yaml` and
-tracked in #170; `tests/test_deploy.py` fails if a workload loses any of these
-settings.
+ClamAV starts as root to prepare its directories, then runs as `clamav`; it
+keeps only CHOWN, DAC_OVERRIDE, FOWNER, SETGID and SETUID.
+`tests/test_deploy.py` fails if a workload loses any of these settings.
 
 ### Keeping Compose and Kubernetes in step
 
@@ -121,7 +121,11 @@ configuration, and checks that:
   image built from the same source), the same container port and the same
   environment variable names (`scripts/k8s/check-compose-parity.py`). Values are
   not compared. An intended difference goes in `ALLOWED` in that script, with its
-  reason; an entry that is no longer needed fails too.
+  reason; an entry that is no longer needed fails too;
+- every third-party image, in both files and in init containers and components,
+  is pinned as `name:tag@sha256:<digest>`, with the same pin everywhere. The
+  PostgreSQL image Kubernetes runs is the base Compose builds `opendx-postgres`
+  from (`platform/postgres/image/Dockerfile`).
 
 Run both locally with `make k8s-config` and
 `python3 scripts/k8s/check-compose-parity.py`.

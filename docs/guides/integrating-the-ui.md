@@ -5,7 +5,7 @@ diataxis: how-to
 audience: [app-author]
 status: active
 owner: platform
-last_reviewed: 2026-11-26
+last_reviewed: 2026-11-29
 ---
 
 # Integrating the UI
@@ -347,12 +347,25 @@ the script is a working reference for request shapes.
 ## 10. Assistant
 
 The **Assistant** button opens conversations, transcripts, and citations using
-the shared `/api/cap/ai/conversations` service. On a narrow screen the drawer
-opens as a modal. Press Escape or choose **Close assistant** to return to the
-trigger. The conversation and draft remain available in the current session
-when you reopen it. The Assistant uses the question you enter and its available
-knowledge. Record and work views remain available if the Assistant service
-is interrupted.
+the shared `/api/cap/ai/conversations` service. On desktop, resize or expand
+the drawer alongside your work, or switch to fullscreen. Escape exits
+fullscreen and restores the previous drawer width. On a narrow screen the
+Assistant opens as a viewport-sized modal. Escape or **Close assistant** closes
+the drawer and returns focus to the trigger. The conversation and draft remain
+available when you reopen it in the current session.
+
+Use the history toggle to switch conversations. Enter sends the current
+question after text composition finishes, and Shift+Enter adds a line break.
+Assistant responses support Markdown, including tables and fenced code.
+You can copy the whole response or an individual code block. The renderer
+omits embedded HTML and images. Citation cards use the authenticated preview
+endpoint, which checks current permissions on each request.
+
+The first answer can be followed by a generated title based on the first
+question. The UI refreshes only the title while you read the answer, and the
+default remains if the model cannot generate a title. See the
+[conversation API](../reference/api/capability-routes.md#owner-conversations).
+Record and work views remain available if the Assistant service is interrupted.
 
 ## Not available yet
 

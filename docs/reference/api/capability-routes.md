@@ -5,7 +5,7 @@ diataxis: reference
 audience: [app-author, platform-developer]
 status: active
 owner: platform
-last_reviewed: 2026-11-23
+last_reviewed: 2026-11-29
 ---
 
 # Capability routes
@@ -51,10 +51,17 @@ source-app roles. Its base path is `/api/cap/ai/conversations`.
 | --- | --- |
 | `POST` (base path) | Send `{"title":"…"}` to create an owned conversation. Returns 201 with the conversation ID and `created_at` timestamp. |
 | `GET` (base path) | List owned conversations. Optional `limit` and `cursor`. Returns `conversations` with their creation timestamps and nullable `next_cursor`. |
-| `GET /{id}` | Read ordered owner history. Optional `limit` and `after_seq`. Returns `conversation_id`, `messages` and nullable `next_after_seq`. |
+| `GET /{id}` | Read ordered owner history with optional `after_seq`. Returns the current `title`, `messages` and nullable `next_after_seq`. |
 | `DELETE /{id}` | End access to the conversation. Returns 204. |
 | `POST /{id}/messages` | Send `{"query":"…"}` and one `Idempotency-Key` per intent. Returns a non-streaming turn. Reuse that key and question on transport retry. |
 | `GET /{id}/citations/{chunk}` | Fetch the returned citation URL with its exact `document_id`, `version_id` and assistant `message_seq`. Current READ is checked on every fetch. |
+
+When the first accepted turn finishes, the service can generate a short title
+for a conversation that still has its default title. It sends only the first
+question to the configured LLM under the existing processing policy and starts
+after sending the turn response. If title generation fails or is denied, the
+default remains. Replays and later turns do not trigger title generation.
+The owner can read the saved title from the conversation list or history.
 
 Turn responses contain `status` (`ANSWERED`, `SEARCH_ONLY`, or `NO_EVIDENCE`),
 nullable `answer`, and `citations`. They may include `search_status`, `warnings`,
