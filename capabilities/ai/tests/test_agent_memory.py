@@ -358,6 +358,40 @@ def test_snapshot_drops_ineligible_pairs_and_whole_revoked_summary(admin_db, his
         assert not load_memory(session, actor, conversation, active).pairs
 
 
+def test_revoked_summary_is_absent_from_provider_payload(
+    client, actors, admin_db, sources, monkeypatch,
+):
+    actor = actors["user"]
+    conversation = create(client, actor)
+    (_, _, revoked), _ = sources
+    with admin_db.begin() as db:
+        add_history(db, conversation, 1, reserve=False)
+        set_summary(db, conversation, sources=pack_sources((revoked,)))
+
+    payloads = []
+
+    def invoke(model, payload, before_send):
+        before_send()
+        payloads.append(json.dumps(payload))
+        return ProviderResult(final("GENERAL", "Ask the maintenance team."))
+
+    monkeypatch.setattr(gateway, "invoke", invoke)
+    first = ask(client, actor, conversation, "First question")
+    assert (first["status"], first["mode"], first["citations"]) == ("ANSWERED", "GENERAL", [])
+    assert "Initial durable summary" in payloads[0] and "Question 1:" not in payloads[0]
+
+    with admin_db.begin() as db:
+        db.execute(text("UPDATE cap_ai.documents SET active_version=NULL WHERE id=:id"), {
+            "id": revoked.document_id,
+        })
+
+    second = ask(client, actor, conversation, "Second question")
+    assert (second["status"], second["mode"], second["citations"]) == ("ANSWERED", "GENERAL", [])
+    assert len(payloads) == 2
+    assert "Second question" in payloads[1] and "Initial durable summary" not in payloads[1]
+    assert "First question" not in payloads[1]
+
+
 def provider_result(summary, calls=None, output_tokens=None):
     result = ChatResult(summary, calls or [], None, output_tokens)
     return ProviderResult(result, None, output_tokens)
