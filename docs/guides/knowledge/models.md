@@ -266,6 +266,39 @@ AI Management; denied indexing waits with `MODEL_PROCESSING_DENIED` and
 resumes when the class is enabled. Disabling a class never deletes indexed
 documents, vectors or history.
 
+## Set up models from the environment
+
+On a stack that is rebuilt often, `scripts/seed-models.py` repeats the AI
+Management setup above from environment variables instead of the UI. It is a
+helper, not a configuration source: it calls the same AI Management API as
+the UI, so endpoint validation, credential encryption, probes and the audit
+log are unchanged, and later changes in the UI stay as they are.
+
+For each slot `LLM`, `EMBEDDING`, `VLM` and `RERANKER`, set
+`AI_<SLOT>_MODEL`, `AI_<SLOT>_ENDPOINT`, `AI_<SLOT>_EXECUTION` (`HOSTED` or
+`LOCAL`), `AI_<SLOT>_PROTOCOL` and, when needed, `AI_<SLOT>_API_KEY`.
+`EMBEDDING` also needs `AI_EMBEDDING_DIMENSION`. `AI_<SLOT>_INPUT_CHARS` and
+`AI_<SLOT>_OUTPUT_TOKENS` are optional. `AI_ALLOW_HOSTED_PERSONAL` and
+`AI_ALLOW_HOSTED_APPLICATION` set the hosted knowledge switches when given.
+The variables live in their own file, `.env.models`, not in `.env`: copy
+`.env.models.example` and fill it in. Git ignores `.env.models` because it
+holds API keys, and the services never read it. A variable exported in the
+shell overrides the file, and `--env-file` selects another file.
+
+```bash
+cp .env.models.example .env.models   # then fill in the slots you use
+scripts/seed-demo.py seed            # the admin account must exist
+scripts/seed-models.py --dry-run     # what would change
+scripts/seed-models.py
+```
+
+The script signs in as `AI_SEED_ADMIN` (default `quan.tri`, a Platform Admin
+with `role_operator`). Slots with the same endpoint, execution and protocol
+share one provider; an existing provider or model revision with the same
+values is reused. A slot is bound only after its probe succeeds; after a
+failed probe the slot keeps its current binding (or stays empty) and the script
+exits non-zero. The new model revision stays registered, unbound. Running it again
+with the same variables changes nothing. API keys are never printed.
 ## Assistant working context
 
 In **Quản trị AI**, set **Giới hạn ngữ cảnh làm việc (token)** to an
