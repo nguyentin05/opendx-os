@@ -35,7 +35,9 @@ require_vietnamese_ocr() {
         echo "[test-ai] Install it (sudo apt-get install -y fontconfig fonts-noto-core)." >&2
         exit 1
     fi
-    if ! fc-list :lang=vi file | grep -q .; then
+    local fonts
+    fonts="$(fc-list :lang=vi file)"
+    if [ -z "$fonts" ]; then
         echo "[test-ai] no Vietnamese-capable font is installed; the scanned fixtures cannot render." >&2
         echo "[test-ai] Install one (sudo apt-get install -y fonts-noto-core)." >&2
         exit 1
