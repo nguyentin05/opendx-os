@@ -56,6 +56,9 @@ Document and app source summaries expose `error_code`, `embedded_chunks`,
 `embedded_chunks` counts vectors compatible with the enabled slot.
 `total_chunks` is null before staging. A stale READY version reports
 PENDING and `active_version_available` reflects live retrieval readiness.
+`error_code` may also report `FIGURE_PARTIAL` or `MODEL_CALL_UNCERTAIN` when
+optional figure captioning was incomplete; the text and table index remains
+READY and searchable in that case.
 
 Retry requires the quoted current document revision in `If-Match`.
 A private owner, a caller with current app READ and MANAGE, or Platform
@@ -88,6 +91,14 @@ The four slots use one LiteLLM-based gateway. Platform Admin calls under
 `/admin` manage providers, immutable model revisions, slot bindings and the
 two hosted knowledge switches. Registry reads return credential presence and
 safe audit and operation state. Synthetic probes use fixed inputs.
+
+A reranker reorders candidates but does not drop them by default. Each
+returned row must carry a unique in-range index and, if present, a finite
+numeric score; a missing, partial or non-finite score set keeps rank-only
+order. An owner may enable a per-revision relevance floor through
+`AI_RERANK_CALIBRATION`; there is no built-in cross-model threshold. Candidate
+input uses the stored `index_text`, while returned evidence stays the source
+`body`.
 
 `GET /admin/registry` also returns
 `assistant_settings: {"working_context_limit": 16384}` on a fresh

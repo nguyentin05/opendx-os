@@ -209,7 +209,10 @@ sending personal or application data.
 There is no automatic hosted fallback. An uncertain operation is never replayed.
 Use only the documented authorized retry, with `accept_uncertain` where the
 ingestion surface requires it; retries are bounded, not an indefinite loop. A
-missing VLM omits the optional picture caption, and a missing reranker falls
+missing VLM omits the optional figure captions; a figure call that is denied,
+uncertain or cut off by the caption/deadline bound still leaves the text and
+table index searchable, with a bounded `FIGURE_PARTIAL` or
+`MODEL_CALL_UNCERTAIN` job warning. A missing reranker falls
 back to the existing fusion ranking. See [RAG
 authorization](../../reference/rag/authorization.md#model-processing-policy) and
 [Verification](../../contribute/verification.md).
@@ -285,9 +288,12 @@ documents, vectors or history.
 
 ## Rebuild the derived index (development only)
 
-Revision `0013` publishes the internal search representation, so indexes
-derived before it stay unavailable instead of being misread
+Revision `0013` publishes the internal search representation and revision
+`0014` publishes the figure-aware one, so indexes derived by an older profile
+stay unavailable instead of being misread
 ([metadata contract](../../reference/rag/native-metadata.md#contextual-index-profile)).
+The reset also clears `figure_status` and installs a fresh job UUID, so figure
+caption operations recorded for the old representation are never reused.
 A normal upgrade never deletes derived data. Rebuilding is a separate,
 explicitly confirmed maintenance action; run it only on a disposable
 development or test installation, never as an ordinary deployment step and
@@ -445,14 +451,18 @@ for replay. See [Model Gateway](../../reference/rag/api.md#model-gateway).
 
 ## Verification and parser limits
 
-Run `make test-ai` with Docker, uv and English Tesseract installed. It
-provisions a disposable PostgreSQL instance and exercises API,
-authorization, broker recovery, real PDF and Markdown ingestion, OCR,
-retrieval and deterministic model paths. Verify the deployed provider
-separately with a synthetic probe.
+Run `make test-ai` with Docker, uv, Tesseract Vietnamese
+(`tesseract-ocr-vie`) and a Vietnamese-capable font (`fonts-noto-core` or
+equivalent) installed. It provisions a disposable PostgreSQL instance and
+exercises API, authorization, broker recovery, real PDF and Markdown
+ingestion, Vietnamese OCR, table structure, retrieval and deterministic model
+paths. Verify the deployed provider separately with a synthetic probe.
 
-Docling uses pinned offline layout assets and Tesseract in the worker.
+Docling uses pinned offline layout and TableFormer assets and Tesseract in the
+worker; no model asset or parser service is fetched at runtime.
 The worker processes one task at a time and limits each input to 20 MiB,
-each PDF to 100 pages, and each document to 512 chunks. ClamAV admission
+each PDF to 100 pages, and each document to 512 chunks. Optional visual
+indexing is bounded to four figures per document, each a 1 MB, 512 px PNG;
+the VLM route is the only egress for an image. ClamAV admission
 and format, size and checksum checks apply before parsing. A parser
 compromise can expose worker privileges. See [ADR 0011](../../adr/0011-python-intelligence-runtime.md).
