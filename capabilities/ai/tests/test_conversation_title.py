@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
 from test_agent import CONVERSATIONS, ask, create, final
+from test_agent import llm as llm
 
 from dxos_ai.database import engine
 from dxos_ai.models.gateway import ChatResult, ModelError, ModelGateway
@@ -86,7 +87,7 @@ def thread(client, actors):
     return actor, response.json()["id"], headers
 
 
-def test_title_runs_after_response_and_only_once(client, thread, monkeypatch):
+def test_title_runs_after_response_and_only_once(client, thread, monkeypatch, llm):
     actor, conversation, headers = thread
     events = []
     key = uuid4()
@@ -99,6 +100,7 @@ def test_title_runs_after_response_and_only_once(client, thread, monkeypatch):
             assert context.actor.user_id == actor.user_id
             assert context.actor.expires_at == int(actor.expires_at)
             assert not context.sources and tools is None
+            assert context.assistant and context.expected_model_revision == llm
             assert [message["role"] for message in messages] == ["system", "user"]
             assert messages[-1]["content"] == query
             return ChatResult("Lịch bảo trì van", [], None, None)
@@ -181,6 +183,25 @@ def test_title_not_scheduled_on_authorization_changed(client, thread, monkeypatc
     assert len(calls) == 1
 
 
+def test_uncertain_first_turn_does_not_schedule_title(client, thread, monkeypatch):
+    actor, conversation, headers = thread
+    calls = []
+
+    def generate(self, messages, context, **kwargs):
+        calls.append(context.operation_key)
+        if context.operation_key.endswith(":title"):
+            return ChatResult("Generated title", [], None, None)
+        raise ModelError("MODEL_CALL_UNCERTAIN")
+
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    key = uuid4()
+    result = ask(client, actor, conversation, key=key)
+    assert (result["status"], result["reason"]) == ("UNAVAILABLE", "MODEL_CALL_UNCERTAIN")
+    assert ask(client, actor, conversation, key=key) == result
+    assert calls == [f"turn:{conversation}:{key}:generate:0"]
+    assert client.get(f"{CONVERSATIONS}/{conversation}", headers=headers).json()["title"] == DEFAULT
+
+
 def test_competing_first_turn_schedules_one_title(client, thread, monkeypatch):
     actor, conversation, headers = thread
     entered, release = Event(), Event()
@@ -248,7 +269,7 @@ def test_expired_first_turn_replay_does_not_generate_title(client, thread, admin
     assert ask(client, actor, conversation, query, key)["reason"] == "MODEL_CALL_UNCERTAIN"
 
 
-def test_actor_expiration_while_waiting_for_title_write(client, thread, admin_db, monkeypatch):
+def test_actor_expiration_while_waiting_for_title_write(client, thread, admin_db, monkeypatch, llm):
     from dxos_ai.agent import title
 
     actor, conversation, headers = thread
@@ -266,7 +287,9 @@ def test_actor_expiration_while_waiting_for_title_write(client, thread, admin_db
             lock.execute(text("SELECT 1 FROM cap_ai.conversations WHERE id=:id FOR UPDATE"), {
                 "id": conversation,
             })
-            task = pool.submit(title.generate_conversation_title, actor, conversation, "Question")
+            task = pool.submit(
+                title.generate_conversation_title, actor, conversation, "Question", llm,
+            )
             limit = time.monotonic() + 5
             while time.monotonic() < limit:
                 with admin_db.connect() as db:

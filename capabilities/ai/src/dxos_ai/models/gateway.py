@@ -10,6 +10,7 @@ import socket
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
+from functools import cache
 from hashlib import sha256
 from ipaddress import ip_address
 from urllib.parse import urlsplit
@@ -25,6 +26,7 @@ from sqlalchemy.orm import Session
 from dxos_ai.config import settings
 from dxos_ai.database import engine
 from dxos_ai.models.registry import (
+    AssistantConfigurationError,
     ModelBinding,
     ModelPurpose,
     SessionDep,
@@ -35,6 +37,7 @@ from dxos_ai.models.registry import (
     fernet,
     model_lock,
     normalized_address,
+    read_assistant_settings,
     router,
     write_access,
 )
@@ -115,17 +118,27 @@ def destination_guard(model: ModelBinding, selected_ip: str, before_send: Callab
     return check_request
 
 
-def invoke(
-    model: ModelBinding, payload: dict, before_send: Callable[[], None],
-) -> ProviderResult:
+
+@cache
+def litellm_sdk():
+    """Imports LiteLLM once per process with offline, quiet defaults."""
+    # LiteLLM loads its cost map during import, even when only using its tokenizer.
     os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
     os.environ["LITELLM_MODE"] = "PRODUCTION"
     import litellm
-    from litellm.llms.custom_httpx.http_handler import HTTPHandler
 
     litellm.telemetry = False
     litellm.suppress_debug_info = True
     logging.getLogger("LiteLLM").setLevel(logging.CRITICAL + 1)
+    return litellm
+
+
+def invoke(
+    model: ModelBinding, payload: dict, before_send: Callable[[], None],
+) -> ProviderResult:
+    litellm = litellm_sdk()
+    from litellm.llms.custom_httpx.http_handler import HTTPHandler
+
     selected_ip = resolve_destination(model)
     secret = (
         fernet().decrypt(model.api_key_ciphertext).decode()
@@ -214,6 +227,7 @@ class ModelGateway:
     def call(
         self, purpose: ModelPurpose, payload: dict, context: ProcessingContext,
     ) -> ChatResult | EmbeddingResult | list[int]:
+        assistant_budget = purpose == ModelPurpose.LLM and context.assistant
         key = sha256(f"{purpose}:{context.operation_key}".encode()).hexdigest()
         with Session(engine()) as session, session.begin():
             model_lock(session, shared=True)
@@ -231,18 +245,31 @@ class ModelGateway:
                 raise ModelError("MODEL_CALL_UNCERTAIN")
 
         sent = False
+        fence_error = None
         try:
             validate_payload(model, payload)
+            if assistant_budget:
+                with Session(engine()) as session:
+                    validate_assistant_payload(session, model, payload)
             with Session(engine()) as session, session.begin():
-                model_lock(session, shared=True)
+                if not assistant_budget:
+                    model_lock(session, shared=True)
 
                 def before_send() -> None:
-                    nonlocal sent
+                    nonlocal sent, fence_error
                     if sent:
                         raise ModelError("MODEL_CALL_UNCERTAIN")
-                    if (binding(session, purpose) != model
-                            or not may_process(session, model, context)):
-                        raise ModelError("MODEL_PROCESSING_DENIED")
+                    if assistant_budget:
+                        model_lock(session, shared=True)
+                    try:
+                        if (binding(session, purpose) != model
+                                or not may_process(session, model, context)):
+                            raise ModelError("MODEL_PROCESSING_DENIED")
+                        if assistant_budget:
+                            validate_assistant_payload(session, model, payload)
+                    except ModelError as exc:
+                        fence_error = exc
+                        raise
                     sent = True
 
                 limit = background_call.set(context.ingestion_job_id is not None)
@@ -256,6 +283,9 @@ class ModelGateway:
             finish(key, "UNCERTAIN" if sent else "FAILED_UNSENT")
             if sent:
                 raise ModelError("MODEL_CALL_UNCERTAIN") from None
+            # The SDK can wrap a request hook rejection as a connection error.
+            if context.assistant and fence_error is not None:
+                raise fence_error from None
             if isinstance(exc, ModelError):
                 raise exc from None
             raise ModelError("MODEL_UNAVAILABLE") from None
@@ -274,6 +304,18 @@ def finish(key: str, state: str, input_tokens: int | None = None, output_tokens:
 def validate_payload(model: ModelBinding, payload: dict) -> None:
     limit = model.input_chars + (1_400_000 if model.purpose == ModelPurpose.VLM else 0)
     if len(json.dumps(payload, ensure_ascii=False)) > limit:
+        raise ModelError("MODEL_INPUT_TOO_LARGE")
+
+
+def validate_assistant_payload(session: Session, model: ModelBinding, payload: dict) -> None:
+    from dxos_ai.agent.context import budget_for, fits
+
+    try:
+        settings = read_assistant_settings(session)
+    except AssistantConfigurationError:
+        raise ModelError("ASSISTANT_UNAVAILABLE") from None
+    budget = budget_for(model, settings.working_context_limit)
+    if not fits(payload["messages"], payload.get("tools"), budget):
         raise ModelError("MODEL_INPUT_TOO_LARGE")
 
 

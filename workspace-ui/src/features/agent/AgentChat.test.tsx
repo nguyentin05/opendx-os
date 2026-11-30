@@ -602,6 +602,46 @@ it("keeps a reopened completed turn singular after an uncertain retry", async ()
   expect(screen.getAllByText("Stored answer")).toHaveLength(1);
 });
 
+it.each([
+  {
+    status: "ANSWERED", mode: "GENERAL", reason: undefined, answer: "Tôi có thể giải thích quy trình chung.",
+    expected: /Tôi có thể giải thích quy trình chung/,
+  },
+  {
+    status: "UNAVAILABLE", mode: "INSUFFICIENT", reason: "MODEL_INPUT_TOO_LARGE", answer: null,
+    expected: /Hãy đặt câu hỏi ngắn hơn/,
+  },
+  {
+    status: "UNAVAILABLE", mode: "INSUFFICIENT", reason: "MODEL_PROCESSING_DENIED", answer: null,
+    expected: /Hãy hỏi thông tin chung hoặc liên hệ quản trị viên/,
+  },
+  {
+    status: "NO_EVIDENCE", mode: "INSUFFICIENT", reason: undefined, answer: null,
+    expected: /Hãy hỏi cụ thể hơn hoặc thêm tài liệu/,
+  },
+  {
+    status: "UNAVAILABLE", mode: "INSUFFICIENT", reason: "Internal model provider failure", answer: null,
+    expected: /Chưa có câu trả lời được tạo/,
+  },
+])("renders $status $mode $reason safely in the conversation", async ({ expected, ...response }) => {
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST")
+      return Response.json({ ...response, citations: [], message_seq: 2 });
+    if (String(input).endsWith("/c1"))
+      return Response.json({ title: "Existing", messages: [], next_after_seq: null });
+    return Response.json({ conversations: [{ id: "c1", title: "Existing" }], next_cursor: null });
+  }));
+  render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
+  fireEvent.change(screen.getByLabelText("Câu hỏi"), { target: { value: "Giải thích giúp tôi" } });
+  await waitFor(() => expect((screen.getByRole("button", { name: "Gửi" }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole("button", { name: "Gửi" }));
+  expect(await screen.findByText(expected)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Trích dẫn/ })).toBeNull();
+  if (response.reason) expect(screen.queryByText(response.reason)).toBeNull();
+});
+
 it("shows search outage and partial coverage without implying all sources were searched", async () => {
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
     if (String(input).endsWith("/c1")) {
