@@ -11,7 +11,7 @@ last_reviewed: 2026-11-23
 
 # Các bảng miền nghiệp vụ và trạng thái ban đầu
 
-Một ứng dụng khai báo một hoặc nhiều bảng miền nghiệp vụ theo dạng `domain.<name>` ([ADR 0008](../../adr/0008-an-application-declares-several-tables.md)); Operator tạo từng bảng từ manifest. Tên của mỗi bảng chỉ thuộc về một ứng dụng.
+Một ứng dụng khai báo một hoặc nhiều bảng miền nghiệp vụ theo dạng `domain.<name>` ([ADR 0008](../../adr/0008-an-application-declares-several-tables.vi.md)); Operator tạo từng bảng từ manifest. Tên của mỗi bảng chỉ thuộc về một ứng dụng.
 
 | Loại bảng | Khai báo | Các cột hệ thống |
 | --- | --- | --- |

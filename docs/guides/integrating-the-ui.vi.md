@@ -8,12 +8,11 @@ owner: platform
 last_reviewed: 2026-11-23
 ---
 
----
 # Tích hợp giao diện người dùng
 
 Tài liệu này mô tả các API mà `workspace-ui` gọi theo đúng thứ tự cần thiết trong một phiên làm việc. Tất cả các yêu cầu đều được gửi thông qua gateway (`http://localhost:9080` khi sử dụng Compose) kèm theo access token Keycloak của người dùng. Backend chịu trách nhiệm thực thi mọi quyền truy cập; giao diện người dùng chỉ quyết định nội dung nào được hiển thị.
 
-Các quy ước kỹ thuật được trình bày trong: [Quy tắc runtime](../reference/runtime-rules.vi.md), [Hợp đồng dữ liệu](../reference/data-contracts/index.vi.md), [ADR 0007](../adr/0007-keycloak-authenticates-platform-authorizes.md) và [ADR 0008](../adr/0008-an-application-declares-several-tables.md).
+Các quy ước kỹ thuật được trình bày trong: [Quy tắc runtime](../reference/runtime-rules.vi.md), [Hợp đồng dữ liệu](../reference/data-contracts/index.vi.md), [ADR 0007](../adr/0007-keycloak-authenticates-platform-authorizes.vi.md) và [ADR 0008](../adr/0008-an-application-declares-several-tables.vi.md).
 
 Nội dung hiển thị trên Workspace UI sử dụng tiếng Việt; các định danh, tên trường API và URL được giữ nguyên như đã công bố. Trên cổng thông tin, mục **Không gian của tôi** (My Workspace) hiển thị các ứng dụng mà người dùng được cấp quyền truy cập, bản xem trước công việc và các trang đã mở gần đây trong phiên hiện tại. Sử dụng chức năng **Làm mới quyền** (Refresh permissions) để cập nhật các quyền ứng dụng mới được cấp hoặc đã bị thu hồi.
 
@@ -78,7 +77,7 @@ Lấy dữ liệu lịch sử thông qua API:
 
 `GET /api/cap/process/records/{app_id}/{table}/{entity_id}/history`
 
-Yêu cầu phải kèm theo vai trò đang sử dụng ([Lịch sử bản ghi](../reference/api/capability-routes.md#record-history)).
+Yêu cầu phải kèm theo vai trò đang sử dụng ([Lịch sử bản ghi](../reference/api/capability-routes.vi.md#lịch-sử-bản-ghi)).
 
 Lịch sử được tải lại khi phiên bản bản ghi thay đổi. Nếu vai trò không có quyền đọc bản ghi, API trả về `404` và không hiển thị lịch sử.
 
@@ -299,10 +298,10 @@ Trợ lý sử dụng câu hỏi được nhập cùng nguồn dữ liệu tri t
 
 ## Những chức năng hiện chưa khả dụng
 
-- **Thay đổi work items** (giao việc, di chuyển giữa các cột): `cap_work.work_items` hiện chưa có API route tương ứng. Tham khảo mục [Công việc](#7-work-items) để biết các chức năng đọc dữ liệu.
+- **Thay đổi work items** (giao việc, di chuyển giữa các cột): `cap_work.work_items` hiện chưa có API route tương ứng. Tham khảo mục [Công việc](#7-công-việc-work-items) để biết các chức năng đọc dữ liệu.
 
 - **Tài khoản chưa từng đăng nhập** không xuất hiện trong danh sách cấp vai trò (đồng bộ tài khoản, #23).
 
-- **Portal chưa có màn hình quản trị vai trò hoặc phòng ban**. Hãy sử dụng các API trong mục [Quản trị](#8-administration), hoặc chạy `scripts/seed-demo.py admin` và `org` trên môi trường demo.
+- **Portal chưa có màn hình quản trị vai trò hoặc phòng ban**. Hãy sử dụng các API trong mục [Quản trị](integrating-the-ui.vi.md#8-quản-trị), hoặc chạy `scripts/seed-demo.py admin` và `org` trên môi trường demo.
 
 - **Chưa hỗ trợ** dashboard tùy chỉnh, chế độ xem bảng công việc (board), chế độ xem lịch và bộ chọn mô hình cho Assistant.

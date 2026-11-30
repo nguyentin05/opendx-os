@@ -8,17 +8,6 @@ owner: platform
 last_reviewed: 2026-11-16
 ---
 
-
----
-title: Tài liệu tham chiếu
-description: Các đặc tả hợp đồng chuẩn cho manifest, mô hình dữ liệu, bảo mật, API, CLI và RAG.
-diataxis: reference
-audience: [app-author, platform-developer, security-reviewer]
-status: active
-owner: platform
-last_reviewed: 2026-11-16
----
-
 # Tài liệu tham chiếu
 
 Các trang tài liệu tham chiếu mô tả hành vi bắt buộc. Khi nội dung tài liệu và phần triển khai không thống nhất, hãy xem nội dung tài liệu là yêu cầu chuẩn và báo cáo điểm chưa khớp, thay vì sao chép cách triển khai vào đặc tả hợp đồng.

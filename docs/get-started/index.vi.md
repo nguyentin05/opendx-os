@@ -19,4 +19,4 @@ tiên. Máy cần có sẵn Docker và Docker Compose.
 3. [Hoàn thành yêu cầu đầu tiên](first-request.vi.md)
 
 Để xem đầy đủ contract đứng sau những gì bạn thấy, hãy đọc tiếp phần
-[Tham chiếu](../reference/index.md).
+[Tham chiếu](../reference/index.vi.md).

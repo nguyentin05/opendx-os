@@ -12,7 +12,7 @@ last_reviewed: 2026-11-23
 
 Bộ kiểm tra xác thực của operator (`operator/internal/manifest`) là phần triển khai tham chiếu cho quy trình tuần tự hóa này. `contracts/manifest-v1.schema.json` chỉ kiểm tra cấu trúc; các quy tắc bên dưới có đề cập đến những trường khác sẽ được thực thi bởi bộ kiểm tra xác thực. `apps/*/manifest.yaml` là các mẫu đã được xác thực và `contracts/fixtures/app-ready.json` là bản ghi `core.apps` tương ứng. Mỗi bản cài đặt chỉ phục vụ một tổ chức, do đó manifest không khai báo workspace.
 
-Kiểm tra một gói bằng lệnh `dxos-operator validate <manifest>` và xem các thao tác DDL cùng Hasura được tạo ra bằng lệnh `dxos-operator plan <manifest>` ([CLI](../cli/dxos-operator.md)).
+Kiểm tra một gói bằng lệnh `dxos-operator validate <manifest>` và xem các thao tác DDL cùng Hasura được tạo ra bằng lệnh `dxos-operator plan <manifest>` ([CLI](../cli/dxos-operator.vi.md)).
 
 ## Cấp cao nhất
 
@@ -22,9 +22,9 @@ Kiểm tra một gói bằng lệnh `dxos-operator validate <manifest>` và xem 
 | `metadata` | `name` (chính là `app_id`, theo biểu thức `^[a-z][a-z0-9_]*$`), `displayName` và `version` của gói ứng dụng. Cả ba trường đều bắt buộc |
 | `spec.capabilities` | Danh sách không rỗng, không trùng lặp các chức năng Tier 2: `cap-process`, `cap-hr`, `cap-work`, `cap-data`, `cap-ai`. Bắt buộc có `cap-process` vì chức năng này thực thi các lệnh của ứng dụng. `cap-hr` bổ sung các phòng ban (`org_unit_id`, phạm vi `department`); `cap-work` là yêu cầu bắt buộc đối với các tác động tạo work item; `cap-ai` là yêu cầu bắt buộc đối với dữ liệu tri thức. Mỗi chức năng phải được bật (`ENABLED_CAPABILITIES`) khi ứng dụng được cài đặt |
 | `spec.roles` | Ít nhất một vai trò thuộc quyền quản lý của ứng dụng: `name` (bắt đầu bằng `role_`, theo sau là chữ cái thường, chữ số hoặc `_`) và `description` tùy chọn. Workspace UI sẽ hiển thị nội dung mô tả này thay cho tên vai trò. Mọi vai trò được sử dụng ở bất kỳ vị trí nào trong manifest đều phải được khai báo tại đây. Mỗi vai trò chỉ thuộc về đúng một ứng dụng; `role_operator`, `role_auditor` và `role_workflow` là các vai trò dành riêng |
-| `spec.sharedAccess` | Tùy chọn. Quyền đọc đối với các bảng dùng chung (xem [bên dưới](#shared-access)). Không có quyền ghi |
-| `spec.tables` | Các bảng dữ liệu nghiệp vụ (xem [bên dưới](#tables)). Bắt buộc có ít nhất một bảng, ngoại trừ ứng dụng chỉ phục vụ dữ liệu tri thức, có khai báo `spec.knowledge` và không có workflow |
-| `spec.workflows` | Tùy chọn. Các luồng mà operator triển khai lên workflow engine (xem [bên dưới](#workflows)) |
+| `spec.sharedAccess` | Tùy chọn. Quyền đọc đối với các bảng dùng chung (xem [bên dưới](#quyền-truy-cập-dùng-chung)). Không có quyền ghi |
+| `spec.tables` | Các bảng dữ liệu nghiệp vụ (xem [bên dưới](#các-bảng)). Bắt buộc có ít nhất một bảng, ngoại trừ ứng dụng chỉ phục vụ dữ liệu tri thức, có khai báo `spec.knowledge` và không có workflow |
+| `spec.workflows` | Tùy chọn. Các luồng mà operator triển khai lên workflow engine (xem [bên dưới](#workflow)) |
 | `spec.knowledge` | Tùy chọn; yêu cầu có `cap-ai`. Bao gồm các nguồn dữ liệu tri thức được đóng gói cùng ứng dụng (`version: 1`, `sources`, `grantPolicies`) và cấu hình bật/tắt thư viện cá nhân (`personalLibrary: {enabled, allowedRoles}`). Xem [đóng gói dữ liệu tri thức](../../guides/knowledge/package-knowledge.vi.md) và [thư viện cá nhân](../../guides/knowledge/personal-library.vi.md) |
 
 ## Quyền truy cập dùng chung
@@ -51,9 +51,9 @@ Mỗi mục trong `spec.tables` bao gồm:
 | `name` | Có định dạng `domain.<name>`, duy nhất trong ứng dụng. Mỗi bảng chỉ thuộc về một ứng dụng |
 | `columns` | Phải có ít nhất một cột nghiệp vụ, bao gồm: `name`, `type` (`uuid`, `text`, `date`, `numeric(14,2)` hoặc `numeric(4,2)`), `nullable` và `check` tùy chọn thuộc danh sách cho phép: `length(trim(<column>)) > 0` đối với kiểu `text`; `<column> > 0` hoặc `<column> > 0 AND <column> <= 24` đối với kiểu `numeric`. Các cột kiểu số không bao giờ chấp nhận NaN. Operator quản lý các cột hệ thống: `id`, `created_by`, `version`, `created_at`, `updated_at`; ngoài ra còn có `org_unit_id` đối với các ứng dụng sử dụng cap-hr trên bảng cấp cao nhất, `status` trên bảng quy trình và cột tham chiếu đến bảng cha trên bảng con. `status` và `org_unit_id` là các tên dành riêng trên tất cả các bảng |
 | `foreignKeys` | Tùy chọn. `column` (một cột nghiệp vụ kiểu `uuid`, chỉ được tham chiếu một lần) → `references`: `core.users`, `core.files`, `cap_hr.org_units`, `cap_work.work_items`, `cap_data.devices` (kèm theo capability quản lý bảng đó) hoặc một bảng khác thuộc cùng ứng dụng. Không được tham chiếu đến bảng của ứng dụng khác. Khóa ngoại tham chiếu đến `core.files` phải được khai báo trong `attachments` |
-| `access` | Danh sách cho phép vai trò và cột đối với các thao tác `select` và `insert` (cả hai đều bắt buộc), cùng với `update` tùy chọn; chỉ bảng con mới được phép có `delete`. Xem [quy tắc truy cập](#access-rules) |
-| `belongsTo` | Tùy chọn; biến bảng thành bảng con (xem [bảng con](#child-tables)) |
-| `stateMachine` | Tùy chọn; biến bảng thành bảng quy trình (xem [máy trạng thái](#state-machine)) |
+| `access` | Danh sách cho phép vai trò và cột đối với các thao tác `select` và `insert` (cả hai đều bắt buộc), cùng với `update` tùy chọn; chỉ bảng con mới được phép có `delete`. Xem [quy tắc truy cập](#quy-tắc-truy-cập) |
+| `belongsTo` | Tùy chọn; biến bảng thành bảng con (xem [bảng con](#bảng-con)) |
+| `stateMachine` | Tùy chọn; biến bảng thành bảng quy trình (xem [máy trạng thái](#máy-trạng-thái)) |
 | `attachments` | Tùy chọn, chỉ áp dụng cho bảng quy trình. Mỗi `column` là một khóa ngoại tham chiếu đến `core.files`; `requireCleanOnCommands` liệt kê các lệnh của bảng yêu cầu tệp phải có kết quả quét ở trạng thái `CLEAN` |
 | `ui` | Các gợi ý hiển thị giao diện; không tạo ra bất kỳ quyền nào (xem [UI](#ui)) |
 
@@ -92,7 +92,7 @@ Mỗi lệnh khai báo:
 - `from` và `to`: trạng thái nguồn và trạng thái đích; trạng thái kết thúc không có lệnh chuyển tiếp;
 - `allowedRoles`: các vai trò được phép thực hiện lệnh;
 - `recordFilter` tùy chọn. Ví dụ, `created_by _neq X-Hasura-User-Id` ngăn người dùng tự phê duyệt bản ghi của chính mình;
-- `payload` tùy chọn: các cột nghiệp vụ mà bên gọi có thể thiết lập khi thực hiện lệnh (`column`, `required`). Các cột này không được là cột hệ thống, cột tệp đính kèm hoặc khóa ngoại ([ADR 0006](../../adr/0006-where-application-business-logic-lives.md)).
+- `payload` tùy chọn: các cột nghiệp vụ mà bên gọi có thể thiết lập khi thực hiện lệnh (`column`, `required`). Các cột này không được là cột hệ thống, cột tệp đính kèm hoặc khóa ngoại ([ADR 0006](../../adr/0006-where-application-business-logic-lives.vi.md)).
 
 ### UI
 
@@ -110,12 +110,12 @@ Mỗi lệnh khai báo:
 Mỗi mục trong `spec.workflows` bao gồm:
 
 - `id`: một định danh, duy nhất trong ứng dụng.
-- `file`: `workflows/<name>.yaml`, là một Kestra flow nằm trong gói ứng dụng và được operator triển khai ([triển khai workflow](../api/events.vi.md#workflow-deployment)).
+- `file`: `workflows/<name>.yaml`, là một Kestra flow nằm trong gói ứng dụng và được operator triển khai ([triển khai workflow](../api/events.vi.md#triển-khai-workflow)).
 - `subscribedEvents`: chính xác là `[command.committed]`.
 - `effects`: phải có ít nhất một tác động, mỗi tác động bao gồm:
   - `stepName`: tên bước, duy nhất trong tất cả các flow của ứng dụng;
   - `kind`: loại tác động;
-  - `whenCommands`: các lệnh thuộc ứng dụng.
+  - `whenCommands`: các lệnh thuộc0 ứng dụng.
 
 Cả hai loại tác động đều yêu cầu có `cap-work`:
 

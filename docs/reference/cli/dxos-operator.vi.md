@@ -23,7 +23,7 @@ dxos-operator <command> [options]
 | `export-crd <app-dir>` | In tài nguyên `DXApplication` cho một gói ứng dụng |
 | `version` | In phiên bản của operator |
 
-Dịch vụ `operator` trong Compose chạy lệnh `reconcile` trên thư mục `apps/` mỗi 30 giây; xem [cài đặt](../../operations/installatio.vi.md).
+Dịch vụ `operator` trong Compose chạy lệnh `reconcile` trên thư mục `apps/` mỗi 30 giây; xem [cài đặt](../../operations/installation.vi.md).
 
 ## Biến môi trường
 
@@ -38,7 +38,7 @@ Dịch vụ `operator` trong Compose chạy lệnh `reconcile` trên thư mục 
 
 Lệnh `version` in ra một chuỗi cố định; lệnh này không cung cấp thông tin về phiên bản phát hành.
 
-Controller `DXApplication` trên Kubernetes là một binary riêng biệt có tên `dxos-controller`; xem [cài đặt](../../operations/installation.md#kubernetes-operator-development-cluster).
+Controller `DXApplication` trên Kubernetes là một binary riêng biệt có tên `dxos-controller`; xem [cài đặt](../../operations/installation.vi.md#kubernetes-operator-cụm-phát-triển).
 
 ## Các tham số của `dxos-controller`
 
@@ -55,4 +55,4 @@ Controller thực hiện reconcile các tài nguyên `DXApplication` ở phạm 
 
 Khi một lần reconcile thất bại, hệ thống sẽ thử lại sau vài giây trong một vài lần, sau đó tăng dần khoảng thời gian chờ và chỉ thử lại một lần mỗi phút trong khi lỗi vẫn được ghi nhận trong các điều kiện trạng thái.
 
-Xem [cài đặt](../../operations/installation.md#kubernetes-operator-development-cluster).
+Xem [cài đặt](../../operations/installation.vi.md#kubernetes-operator-cụm-phát-triển).

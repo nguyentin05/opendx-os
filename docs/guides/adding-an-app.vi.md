@@ -10,7 +10,7 @@ last_reviewed: 2026-11-23
 
 # Thêm ứng dụng theo hướng khai báo
 
-Một ứng dụng là một gói bao gồm các khai báo cấu hình, không chứa mã nguồn backend và không yêu cầu thay đổi đối với Tier 1 hoặc Tier 2.[manifest schema](../reference/manifest/schema.vi.md) là tài liệu quy định cấu trúc và các yêu cầu đối với gói ứng dụng. Trong đó, `apps/procurement` là ví dụ đầy đủ nhất, bao gồm bảng quy trình, bảng thông thường, bảng con, tệp đính kèm, workflow và dữ liệu tri thức. Trong khi đó
+Một ứng dụng là một gói bao gồm các khai báo cấu hình, không chứa mã nguồn backend và không yêu cầu thay đổi đối với Tier 1 hoặc Tier 2.[Lược đồ manifest](../reference/manifest/schema.vi.md) là tài liệu quy định cấu trúc và các yêu cầu đối với gói ứng dụng. Trong đó, `apps/procurement` là ví dụ đầy đủ nhất, bao gồm bảng quy trình, bảng thông thường, bảng con, tệp đính kèm, workflow và dữ liệu tri thức. Trong khi đó
 `apps/process-fixture` là ví dụ tối giản nhất có tích hợp workflow.
 
 ## 1. Thiết lập cấu trúc gói ứng dụng
@@ -58,16 +58,16 @@ Các lệnh `validate` và `plan` không làm thay đổi dữ liệu hoặc c�
   `OPERATOR_RECONCILE_INTERVAL` (mặc định là `30s`). Theo dõi quá trình này bằng lệnh:
   `docker compose logs -f operator`. EKhi chỉnh sửa gói ứng dụng, hệ thống sẽ tự động nâng cấp ứng dụng. Khi xóa gói ứng dụng, hệ thống sẽ gỡ cài đặt ứng dụng tương ứng.
 - **Không sử dụng Docker Compose:** Thực hiện lệnh `dxos-operator apply apps/<app>/manifest.yaml` cùng với
-  [Cấu hình môi trường dành cho Operator](../reference/cli/dxos-operator.md#environment).
+  [Cấu hình môi trường dành cho Operator](../reference/cli/dxos-operator.vi.md#biến-môi-trường).
 - **Sử dụng Kubernetes:** Thực hiện `dxos-operator export-crd apps/<app> | kubectl apply -f -`
-  ([Hướng dẫn cài đặt](../operations/installation.md#kubernetes-operator-development-cluster)).
+  ([Hướng dẫn cài đặt](../operations/installation.vi.md#kubernetes-operator-cụm-phát-triển)).
 
-Ứng dụng được xác định là cài đặt thành công khi bản ghi tương ứng trong bảng `core.apps` có trạng thái `Ready`.Nếu quá trình cài đặt bị từ chối, thông tin lỗi sẽ được ghi nhận trong trường `last_error`,  Nếu quá trình nâng cấp không thể thực hiện, phiên bản trước đó vẫn tiếp tục hoạt động để phục vụ các yêu cầu ([lifecycle](../reference/manifest/lifecycle.md)).
+Ứng dụng được xác định là cài đặt thành công khi bản ghi tương ứng trong bảng `core.apps` có trạng thái `Ready`.Nếu quá trình cài đặt bị từ chối, thông tin lỗi sẽ được ghi nhận trong trường `last_error`,  Nếu quá trình nâng cấp không thể thực hiện, phiên bản trước đó vẫn tiếp tục hoạt động để phục vụ các yêu cầu ([lifecycle](../reference/manifest/lifecycle.vi.md)).
 
 ## 5. Cấp quyền vai trò và kiểm tra hoạt động
 
 1. Người quản trị nền tảng (Platform Operator) cấp các vai trò của ứng dụng cho người dùng
-   ([Quản trị hệ thống](integrating-the-ui.md#8-administration)), Đồng thời, quản trị viên nhân sự (HR Administrator) phân công người dùng vào các phòng ban nếu ứng dụng sử dụng cap-hr.
+   ([Quản trị hệ thống](integrating-the-ui.vi.md#8-quản-trị)), Đồng thời, quản trị viên nhân sự (HR Administrator) phân công người dùng vào các phòng ban nếu ứng dụng sử dụng cap-hr.
 2. Giao diện Workspace UI tự động hiển thị ứng dụng từ registry mà không cần xây dựng lại (rebuild)
 3. Kiểm tra các nội dung sau: phạm vi truy cập của từng vai trò, trạng thái khởi tạo ban đầu, các lệnh và trường hợp hệ thống từ chối thực hiện, Phiên bản dữ liệu không còn mới nhất (`409`), quá trình kiểm tra tệp đính kèm, tính an toàn khi thử lại các thao tác trong workflow, bảo đảm không phát sinh tác động nghiệp vụ trùng lặp, Việc vô hiệu hóa một capability mà ứng dụng đang yêu cầu phải khiến ứng dụng ngừng hoạt động. Quá trình đồng bộ và điều chỉnh trạng thái ứng dụng không được làm thay đổi các quyền đã cấp cho những ứng dụng khác.
 
