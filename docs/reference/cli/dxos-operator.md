@@ -35,7 +35,6 @@ The Compose `operator` service runs `reconcile` over `apps/` every 30 seconds; s
 | `DATABASE_URL` | Operator-privileged PostgreSQL connection (Compose uses `POSTGRES_USER`; never a runtime service account) |
 | `HASURA_URL`, `HASURA_ADMIN_SECRET` | Hasura metadata API |
 | `KESTRA_URL`, `KESTRA_USER`, `KESTRA_PASSWORD` | Optional. Deploys application workflows to Kestra; without `KESTRA_URL` flows are not deployed |
-| `RAG_PACKAGE_ARTIFACT_ROOT`, `CLAMAV_ADDRESS` | Optional. Stages and scans packaged knowledge sources for cap-ai |
 
 `version` prints a fixed string; it does not report the release version.
 

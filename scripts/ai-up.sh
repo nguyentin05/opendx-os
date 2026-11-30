@@ -74,18 +74,14 @@ chmod 600 "$ENV_FILE"
 
 ensure_env AI_DATABASE_PASSWORD "$(random_secret)"
 ensure_env AI_WORKER_DATABASE_PASSWORD "$(random_secret)"
-ensure_env AI_DISPATCHER_DATABASE_PASSWORD "$(random_secret)"
 ensure_env AI_BROKER_DATABASE_PASSWORD "$(random_secret)"
 ensure_env AI_MODEL_MASTER_KEY "$(python3 -c 'import secrets; print(secrets.token_urlsafe(32) + "=")')"
 ensure_env RAG_WORKER_CLIENT_SECRET "$(random_secret)"
 ensure_env RAG_FILE_CLIENT_SECRET "$(random_secret)"
-ensure_env RAG_DISPATCHER_CLIENT_SECRET "$(random_secret)"
 ensure_env RAG_WORKER_SERVICE_SUBJECT "33333333-3333-4333-8333-000000000001"
 ensure_env RAG_FILE_SERVICE_SUBJECT "33333333-3333-4333-8333-000000000002"
-ensure_env RAG_DISPATCHER_SERVICE_SUBJECT "33333333-3333-4333-8333-000000000003"
 ensure_env RAG_WORKER_CLIENT_ID "dxos-rag-worker"
 ensure_env RAG_FILE_CLIENT_ID "dxos-file-service"
-ensure_env RAG_DISPATCHER_CLIENT_ID "dxos-rag-dispatcher"
 ensure_env ENABLED_CAPABILITIES "cap-process,cap-hr,cap-work,cap-data,cap-ai"
 ensure_env RAG_PRIVATE_UPLOAD_ENABLED true
 
@@ -161,7 +157,6 @@ configure_service_clients() {
     KC_ADMIN_PASSWORD="$(env_value KEYCLOAK_ADMIN_PASSWORD admin)" \
     RAG_WORKER_CLIENT_SECRET="$(env_value RAG_WORKER_CLIENT_SECRET '')" \
     RAG_FILE_CLIENT_SECRET="$(env_value RAG_FILE_CLIENT_SECRET '')" \
-    RAG_DISPATCHER_CLIENT_SECRET="$(env_value RAG_DISPATCHER_CLIENT_SECRET '')" \
     python3 - <<'PY'
 import json, os, sys, time, urllib.error, urllib.parse, urllib.request
 
@@ -187,7 +182,7 @@ while True:
                       "username": os.environ["KC_ADMIN"], "password": os.environ["KC_ADMIN_PASSWORD"]},
                      form=True)["access_token"]
         clients = {}
-        for client_id in ("dxos-rag-worker", "dxos-file-service", "dxos-rag-dispatcher"):
+        for client_id in ("dxos-rag-worker", "dxos-file-service"):
             found = call("/admin/realms/dxos/clients?clientId=" + client_id, token=admin)
             if len(found) != 1:
                 raise LookupError(client_id)
@@ -199,8 +194,7 @@ while True:
         time.sleep(5)
 
 for client_id, env in (("dxos-rag-worker", "RAG_WORKER_CLIENT_SECRET"),
-                       ("dxos-file-service", "RAG_FILE_CLIENT_SECRET"),
-                       ("dxos-rag-dispatcher", "RAG_DISPATCHER_CLIENT_SECRET")):
+                       ("dxos-file-service", "RAG_FILE_CLIENT_SECRET")):
     secret = os.environ[env]
     if len(secret) < 32:
         sys.exit("[ai-up] FAIL: " + env + " in " + os.environ.get("AI_ENV_FILE", "the env file") + " is missing or too short")

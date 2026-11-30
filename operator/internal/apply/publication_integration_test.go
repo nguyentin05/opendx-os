@@ -28,7 +28,7 @@ func knowledgeApp(t *testing.T) manifest.DXApplication {
 	return a
 }
 
-func TestRuntimeKnowledgePolicyGenerationIntegration(t *testing.T) {
+func TestRuntimeKnowledgeReconcileWithoutDispatcher(t *testing.T) {
 	db := testutil.NewDatabase(t)
 	ctx := context.Background()
 	runner := NewRunner(db, Config{}, nil)
@@ -99,6 +99,11 @@ func TestRuntimeKnowledgePolicyGenerationIntegration(t *testing.T) {
 	if got := generation(); got != 5 {
 		t.Fatalf("reintroduction generation = %d, want 5", got)
 	}
+	var legacyEvents int
+	if err := db.QueryRow(`SELECT count(*) FROM core.outbox_events
+		WHERE event_type='knowledge.publication' AND app_id=$1`, app.Metadata.Name).Scan(&legacyEvents); err != nil || legacyEvents != 0 {
+		t.Fatalf("runtime policy published %d package events: %v", legacyEvents, err)
+	}
 }
 
 func TestRuntimeKnowledgeFailedApplyKeepsLivePolicy(t *testing.T) {
@@ -121,7 +126,9 @@ func TestRuntimeKnowledgeFailedApplyKeepsLivePolicy(t *testing.T) {
 
 	app.Spec.Knowledge.Application.AllowedRoles = []string{"role_procurement_manager"}
 	app.Spec.Roles = append(app.Spec.Roles, manifest.RoleDef{Name: "role_owned_elsewhere"})
-	if _, err = db.Exec(`INSERT INTO core.roles(name,app_id) VALUES('role_owned_elsewhere','other')`); err != nil {
+	if _, err = db.Exec(`
+		INSERT INTO core.apps(app_id,display_name,version,status,spec) VALUES('other','Other','1','Ready','{}');
+		INSERT INTO core.roles(name,app_id) VALUES('role_owned_elsewhere','other')`); err != nil {
 		t.Fatal(err)
 	}
 	live, err := runner.ReadManagedState(ctx)

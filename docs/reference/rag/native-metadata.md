@@ -11,11 +11,10 @@ last_reviewed: 2026-11-30
 # Knowledge metadata and jobs
 
 Alembic owns the `cap_ai` schema. Core owns users, roles, applications,
-file originals and its own migration ledger. An AI document records a
-private file identity and owner or an app and a declared source identity.
-Versions identify verified bytes and current publication provenance.
-Grants bind a named user to the app source's incarnation and authority
-generation. A document has one desired version and at most one active
+file originals and its own migration ledger. Each AI document references an
+immutable Core file. Application documents store an ACL and access epoch.
+Personal documents store an owner. Versions identify verified bytes. Grants
+bind a named user to the access epoch and current app policy generation. A document has one desired version and at most one active
 version.
 
 Registration writes the document, version and job in one transaction. The
@@ -47,8 +46,8 @@ Alembic revision `0008` preserves the originals, document/version IDs,
 grants, messages, chunks and model ledger. It keeps complete compatible
 legacy indexes published, and queues current desired legacy READY
 versions with missing or incompatible vectors. Existing failed jobs
-require an authorized retry. Protected originals remain in Core File
-Service storage or immutable package artifacts.
+require an authorized retry. Revision `0015` cuts over to Core files for all
+originals after [scoped cleanup](../../guides/knowledge/application-knowledge.md#upgrade-from-package-knowledge).
 
 Alembic revision `0009` replaces the per-app/per-purpose policy table with
 the constrained `cap_ai.processing_settings` singleton and preserves every
@@ -99,8 +98,7 @@ body); the original `search_vector` column is unchanged.
 
 `cap_ai.current_index_profile()` returns the internal profile name
 (`contextual-v2-figures`). It is a database helper, not a registry table and
-not a second index: the external manifest profile stays `standard-text-v1`, so
-package declarations and their parser profile do not change. Staging writes
+the existing index retains its public registration profile `standard-text-v1`. Staging writes
 `index_text` and the lexical fields, and publishes `chunk_count` with the
 current profile in one transaction. The worker embeds `index_text`, falling
 back to `body` for rows staged before this revision.

@@ -82,10 +82,10 @@ For a single command, the `postgres` service has the same client:
    must be stopped for a consistent copy of its file store:
 
    ```bash
-   docker compose stop cap-process cap-hr cap-ai cap-ai-worker knowledge-dispatcher kestra keycloak
+   docker compose stop cap-process cap-hr cap-ai cap-ai-worker kestra keycloak
    ```
 
-   (`cap-ai`, `cap-ai-worker` and `knowledge-dispatcher` run only with
+   (`cap-ai` and `cap-ai-worker` run only with
    `compose.rag.yaml`.)
 
 2. Copy the bucket into `OBJECTS_DIR` and the Keycloak store into
@@ -110,7 +110,7 @@ For a single command, the `postgres` service has the same client:
 3. Resume services:
 
    ```bash
-   docker compose start keycloak kestra cap-hr cap-process cap-ai cap-ai-worker knowledge-dispatcher
+   docker compose start keycloak kestra cap-hr cap-process cap-ai cap-ai-worker
    ```
 
 Record the application revision and enabled capabilities outside the backup

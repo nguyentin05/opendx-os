@@ -47,11 +47,11 @@ path. An absent or invalid policy denies access; a disabled app or capability
 denies immediately. Personal Library declaration rules are unchanged.
 
 Application documents reference immutable `core.files` rows with the new
-`APP_KNOWLEDGE` read policy. The only `core.files` structural change is widening
-the existing `read_policy` CHECK; all columns, defaults, foreign keys, indexes
-and the file immutability trigger remain. `APP_KNOWLEDGE` is not an
-authorization grant and must be excluded from generic download, Hasura,
-attachment and relationship paths. Upload requires current MANAGE in the Ready
+`APP_KNOWLEDGE` read policy. The `read_policy` CHECK admits the new policy. The independent MIME CHECK
+permits Markdown for APP_KNOWLEDGE alongside OWNER_ONLY. Columns, defaults,
+foreign keys, indexes, and the immutability trigger retain their definitions. `APP_KNOWLEDGE` is not an
+authorization grant and requires live document READ on the protected download route. Hasura and
+attachment paths exclude it. Upload requires current MANAGE in the Ready
 app; registration also requires the uploader's current MANAGE and a CLEAN file.
 Document ownership belongs to the application, so content survives the
 uploader's departure.

@@ -15,8 +15,8 @@ last_reviewed: 2026-11-30
 Core owns ACTIVE user status, role membership, enabled capabilities and
 Ready applications. Application source reads require a qualifying
 app-owned role within the manifest ceiling. RESTRICTED mode also requires
-a named-user grant for the current source incarnation and authorization
-generation. MANAGE is checked independently and does not confer READ.
+a named-user grant for the current document access epoch and the app's
+policy generation. MANAGE is checked independently and does not confer READ.
 Personal knowledge requires the current owner and live library eligibility.
 Platform Admin does not bypass either path.
 
@@ -24,8 +24,8 @@ Search applies source authority and embedding readiness before lexical or
 vector ranking and rechecks both before returning content. The same
 readiness gate applies to live citation previews and Assistant memory reuse.
 Originals check live source version and authority independently of embedding.
-When Core publishes a different generation or withdraws an application,
-an old indexed version stops qualifying immediately.
+Withdrawing an app immediately removes its sources from retrieval. Changing
+the policy updates current role eligibility and invalidates old named grants.
 
 ## Assistant source selection and historical transcripts
 
@@ -49,12 +49,11 @@ the caller's original question and a trusted instruction. See
 
 ## Service and database authority
 
-API, worker, dispatcher and broker logins are distinct. Core access uses
-narrow SQL grants or defined source-authority functions. The Go File
-Service serves private bytes using its verified worker identity, fenced
-delegation and live owner-only file checks. The dispatcher uses its own
-service identity and existing Core publication outbox. Internal paths
-are outside the public APISIX route.
+API, worker and broker logins are distinct. Core access uses narrow SQL
+grants and source-authority functions. The File Service serves ingestion bytes
+after checking the worker identity, exact lease and original metadata. Its
+application original route checks live READ against cap-ai before and after
+fetching the object. Internal paths are outside the public APISIX route.
 
 ## Model-processing policy
 

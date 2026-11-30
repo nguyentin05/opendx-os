@@ -133,6 +133,17 @@ class GeneratedConfigMaps(unittest.TestCase):
         kestra = (ROOT / 'deploy/k8s/base/platform/kestra/configmap.yaml').read_text()
         self.assertIn('password: "${KESTRA_PASSWORD}"', kestra)
 
+    def test_ai_overlay_uses_file_service_without_package_dispatch(self):
+        overlay = yaml.safe_load((ROOT / 'compose.rag.yaml').read_text())
+        services = overlay['services']
+        self.assertNotIn('knowledge-dispatcher', services)
+        self.assertNotIn('package-artifacts', overlay.get('volumes', {}))
+        self.assertIn('RAG_INTERNAL_AI_URL', services['cap-process']['environment'])
+        self.assertTrue(services['cap-process']['environment']['RAG_APP_KNOWLEDGE_UPLOAD_ENABLED']
+                        .endswith(':-false}'))
+        realm = yaml.safe_load((ROOT / 'platform/keycloak/realm-export.json').read_text())
+        self.assertNotIn('dxos-rag-dispatcher', {client['clientId'] for client in realm['clients']})
+
     def test_postgres_seed_restores_the_compose_layout(self):
         doc = yaml.safe_load((ROOT / 'deploy/k8s/base/platform/postgres/configmap.yaml').read_text())
         restored = {key.replace('__', '/'): text for key, text in doc['data'].items()}
