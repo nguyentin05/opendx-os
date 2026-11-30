@@ -355,9 +355,14 @@ def finish(key: str, state: str, input_tokens: int | None = None, output_tokens:
         })
 
 
+def payload_size(payload: dict) -> int:
+    """Measure a payload exactly as it is serialized for the provider."""
+    return len(json.dumps(payload, ensure_ascii=False))
+
+
 def validate_payload(model: ModelBinding, payload: dict) -> None:
     limit = model.input_chars + (1_400_000 if model.purpose == ModelPurpose.VLM else 0)
-    if len(json.dumps(payload, ensure_ascii=False)) > limit:
+    if payload_size(payload) > limit:
         raise ModelError("MODEL_INPUT_TOO_LARGE")
 
 

@@ -953,6 +953,22 @@ def test_rerank_selection_stays_within_the_authoritative_payload_bound(client, a
         gateway.validate_payload(model, {"query": query, "documents": documents})
 
 
+def test_payload_size_is_the_single_measure_of_the_input_bound(client, actors):
+    auth = client.actor_headers(actors["admin"])
+    revision = rerank_model(client, auth, 40)
+    with Session(engine()) as session:
+        model = binding(session, ModelPurpose.RERANKER, UUID(revision))
+    payload = {"query": "é", "documents": ["ü" * 5]}
+    size = gateway.payload_size(payload)
+    assert size == len(json.dumps(payload, ensure_ascii=False))
+    assert size < len(json.dumps(payload))
+    exact = payload | {"documents": ["ü" * (5 + model.input_chars - size)]}
+    assert gateway.payload_size(exact) == model.input_chars
+    gateway.validate_payload(model, exact)
+    with pytest.raises(ModelError, match="MODEL_INPUT_TOO_LARGE"):
+        gateway.validate_payload(model, {**exact, "documents": exact["documents"] + ["x"]})
+
+
 def test_malformed_embedding_response_stays_uncertain_without_resend(client, admin_db, actors):
     auth = client.actor_headers(actors["admin"])
     with embedding_endpoint([{"index": 0, "embedding": [0.0, 0.0]}]) as (endpoint, requests):

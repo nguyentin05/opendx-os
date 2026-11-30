@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
 
-import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -17,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from dxos_ai.database import engine
 from dxos_ai.knowledge.access import can_read
-from dxos_ai.models.gateway import EmbeddingResult, ModelError, ModelGateway
+from dxos_ai.models.gateway import EmbeddingResult, ModelError, ModelGateway, payload_size
 from dxos_ai.models.registry import Input
 from dxos_ai.security.identity import Actor, ActorDep, SessionDep, holds_role
 from dxos_ai.security.processing import ProcessingContext, SourceRef
@@ -159,9 +158,7 @@ def select_rerank_indices(query: str, documents: list[str], input_chars: int) ->
     fitting: list[str] = []
     for index, document in enumerate(documents):
         candidate = [*fitting, document]
-        if len(json.dumps(
-            {"query": query, "documents": candidate}, ensure_ascii=False,
-        )) > input_chars:
+        if payload_size({"query": query, "documents": candidate}) > input_chars:
             continue
         selected.append(index)
         fitting = candidate
@@ -203,10 +200,12 @@ def search_knowledge(
             select_rerank_indices(query, [item.text for item in evidence], capacity[1])
             if capacity is not None else []
         )
-        if not selected:
+        if capacity is None:
+            logger.debug("Reranked retrieval skipped: no reranker bound")
+        elif not selected:
             logger.info(
-                "Reranked retrieval skipped: no fitting candidates (candidates=%d bound=%s)",
-                len(evidence), None if capacity is None else capacity[1],
+                "Reranked retrieval skipped: no candidate fits (bound=%d candidates=%d)",
+                capacity[1], len(evidence),
             )
         else:
             rerank_context = replace(
