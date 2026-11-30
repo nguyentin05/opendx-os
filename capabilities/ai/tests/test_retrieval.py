@@ -8,10 +8,12 @@ from uuid import UUID, uuid4
 import pytest
 from haystack import Document
 from sqlalchemy import text
+from sqlalchemy.orm import Session
 from test_embedding_readiness import bind_embedding
 from test_knowledge_access import register_file, seed_app, seed_file
 
 from dxos_ai.config import settings
+from dxos_ai.database import engine
 from dxos_ai.knowledge import retrieval
 from dxos_ai.knowledge.indexing import normalize_lexical
 from dxos_ai.knowledge.retrieval import Scope, search_knowledge, select_rerank_indices
@@ -98,6 +100,50 @@ def indexed_chunk(
             "fbody": normalize_lexical(body),
         })
     return doc | {"chunk_id": str(chunk)}
+
+
+def chunked_document(client, admin_db, app, actor, chunks):
+    """Seed one document version with several ordinal chunks: (ordinal, body, section, element)."""
+    file = seed_file(admin_db, app, actor, "\n\n".join(body for _, body, _, _ in chunks).encode())
+    doc = register_file(client, actor, file)
+    ids = {}
+    with admin_db.begin() as db:
+        revision = db.scalar(text(
+            "SELECT revision FROM cap_ai.model_slots WHERE purpose='EMBEDDING'"
+        ))
+        if revision is None:
+            _, revision = bind_embedding(db)
+        db.execute(text("""
+            UPDATE cap_ai.document_versions SET status='READY',chunk_count=:count,
+                indexed_embedding_revision=:rev,index_profile=cap_ai.current_index_profile()
+            WHERE id=:version
+        """), {"count": len(chunks), "rev": revision, "version": doc["version_id"]})
+        db.execute(text("""
+            UPDATE cap_ai.documents SET active_version=:version WHERE id=:doc
+        """), {"doc": doc["document_id"], "version": doc["version_id"]})
+        for ordinal, body, section, element in chunks:
+            headings = " > ".join(section)
+            chunk = db.scalar(text("""
+                INSERT INTO cap_ai.document_chunks(
+                    version_id,ordinal,body,provenance,index_text,chunk_type,
+                    lexical_title,lexical_headings,lexical_body,
+                    folded_title,folded_headings,folded_body,
+                    embedding,dimension,model_revision
+                )
+                VALUES (:version,:ordinal,:body,jsonb_build_object(
+                    'pages',jsonb_build_array(1),'section_path',CAST(:section AS jsonb),
+                    'element_ids',CAST(:elements AS jsonb)
+                ),:body,'TEXT','Safety',:headings,:body,'Safety',:folded_headings,:body,
+                '[0,1]',2,:rev)
+                RETURNING id
+            """), {
+                "version": doc["version_id"], "ordinal": ordinal, "body": body,
+                "section": json.dumps(list(section)), "elements": json.dumps([element]),
+                "headings": headings, "folded_headings": normalize_lexical(headings),
+                "rev": revision,
+            })
+            ids[ordinal] = chunk
+    return doc | {"chunk_ids": ids}
 
 
 @pytest.fixture
@@ -737,3 +783,150 @@ def test_duplicate_evidence_collapses_only_within_the_same_span(
         base.meta["citation_id"], other_section.meta["citation_id"],
         foreign.meta["citation_id"],
     ]
+
+
+def chunk_evidence(doc, ordinal, body, section=("Safety",), element="#/texts/1"):
+    return _fused_meta(doc, doc["chunk_ids"][ordinal], body, section, element)
+
+
+def fused_search(library, documents, monkeypatch, *, limit=10):
+    monkeypatch.setattr(
+        retrieval, "retrieval_pipeline", lambda: FusedPipeline(documents),
+    )
+    return search_knowledge(
+        library.owner, "maintenance", Scope(kind="PERSONAL"),
+        operation_key=f"search:{uuid4()}", limit=limit, hybrid=False,
+    )
+
+
+def test_neighbor_expansion_retrieves_the_adjacent_exception_paragraph(
+    client, admin_db, actors, monkeypatch,
+):
+    library = personal_library(admin_db, actors)
+    doc = chunked_document(client, admin_db, library.app, library.owner, [
+        (0, "maintenance safety valve", ("Safety",), "#/texts/1"),
+        (1, "Exception: stop the pump when pressure exceeds 8 bar.", ("Safety",), "#/texts/2"),
+        (2, "Closing notes.", ("Safety",), "#/texts/3"),
+    ])
+    evidence = fused_search(
+        library, [chunk_evidence(doc, 0, "maintenance safety valve")], monkeypatch,
+    )
+    assert [item.text for item in evidence] == [
+        "maintenance safety valve",
+        "Exception: stop the pump when pressure exceeds 8 bar.",
+    ]
+    assert all(resolves(library.owner, item) for item in evidence)
+
+
+def resolves(actor, item):
+    from dxos_ai.knowledge.retrieval import resolve_citation
+
+    with Session(engine()) as session:
+        return resolve_citation(
+            session, actor, item.citation_id,
+            document_id=item.document_id, version_id=item.version_id,
+        ) is not None
+
+
+def test_old_version_citation_is_unavailable_after_a_version_change(
+    client, admin_db, actors,
+):
+    from dxos_ai.knowledge.retrieval import resolve_citation
+
+    library = personal_library(admin_db, actors)
+    doc = chunked_document(client, admin_db, library.app, library.owner, [
+        (0, "maintenance safety valve", ("Safety",), "#/texts/1"),
+    ])
+    with admin_db.begin() as db:
+        newer = db.scalar(text("""
+            INSERT INTO cap_ai.document_versions(
+                document_id,publication_generation,sha256,size_bytes,media_type
+            ) VALUES (:doc,1,:sha,1,'text/markdown') RETURNING id
+        """), {"doc": doc["document_id"], "sha": "f" * 64})
+        db.execute(text(
+            "UPDATE cap_ai.documents SET active_version=:version WHERE id=:doc"
+        ), {"version": newer, "doc": doc["document_id"]})
+    with Session(engine()) as session:
+        assert resolve_citation(
+            session, library.owner, doc["chunk_ids"][0],
+            document_id=UUID(doc["document_id"]), version_id=UUID(doc["version_id"]),
+        ) is None
+
+
+def test_expansion_stays_within_section_and_active_version(
+    client, admin_db, actors, monkeypatch,
+):
+    library = personal_library(admin_db, actors)
+    doc = chunked_document(client, admin_db, library.app, library.owner, [
+        (0, "maintenance safety valve", ("Safety",), "#/texts/1"),
+        (1, "Other section text.", ("Operations",), "#/texts/2"),
+    ])
+    foreign_library = seed_app(admin_db, actors["other"], actors["user"], with_package=False)
+    foreign = chunked_document(
+        client, admin_db, foreign_library.app, foreign_library.owner, [
+            (1, "Foreign adjacent text.", ("Safety",), "#/texts/1"),
+        ],
+    )
+    evidence = fused_search(
+        library, [chunk_evidence(doc, 0, "maintenance safety valve")], monkeypatch,
+    )
+    texts = [item.text for item in evidence]
+    assert texts == ["maintenance safety valve"]
+    assert foreign["chunk_ids"][1] not in {item.citation_id for item in evidence}
+
+
+class WithdrawingPipeline(FusedPipeline):
+    def __init__(self, documents, admin_db, document_id):
+        super().__init__(documents)
+        self.admin_db = admin_db
+        self.document_id = document_id
+
+    def run(self, inputs):
+        with self.admin_db.begin() as db:
+            db.execute(text(
+                "UPDATE cap_ai.documents SET active_version=NULL WHERE id=:doc"
+            ), {"doc": self.document_id})
+        return {"fusion": {"documents": self.documents}}
+
+
+def test_source_withdrawn_between_ranking_and_expansion_is_excluded(
+    client, admin_db, actors, monkeypatch,
+):
+    library = personal_library(admin_db, actors)
+    doc = chunked_document(client, admin_db, library.app, library.owner, [
+        (0, "maintenance safety valve", ("Safety",), "#/texts/1"),
+        (1, "Exception paragraph.", ("Safety",), "#/texts/2"),
+    ])
+    anchor = chunk_evidence(doc, 0, "maintenance safety valve")
+    monkeypatch.setattr(
+        retrieval, "retrieval_pipeline",
+        lambda: WithdrawingPipeline([anchor], admin_db, doc["document_id"]),
+    )
+    evidence = search_knowledge(
+        library.owner, "maintenance", Scope(kind="PERSONAL"),
+        operation_key=f"search:{uuid4()}", limit=10, hybrid=False,
+    )
+    assert evidence == []
+
+
+def test_duplicate_neighbor_appears_once_and_limit_is_respected(
+    client, admin_db, actors, monkeypatch,
+):
+    library = personal_library(admin_db, actors)
+    doc = chunked_document(client, admin_db, library.app, library.owner, [
+        (0, "neighbor zero", ("Safety",), "#/texts/1"),
+        (1, "maintenance anchor one", ("Safety",), "#/texts/2"),
+        (2, "maintenance anchor two", ("Safety",), "#/texts/3"),
+        (3, "neighbor three", ("Safety",), "#/texts/4"),
+    ])
+    anchors = [
+        chunk_evidence(doc, 1, "maintenance anchor one"),
+        chunk_evidence(doc, 2, "maintenance anchor two"),
+    ]
+    evidence = fused_search(library, anchors, monkeypatch, limit=10)
+    ids = [item.citation_id for item in evidence]
+    assert len(ids) == len(set(ids)) == 4
+    assert set(ids) == set(doc["chunk_ids"].values())
+
+    limited = fused_search(library, anchors[:1], monkeypatch, limit=2)
+    assert [item.text for item in limited] == ["maintenance anchor one", "neighbor zero"]

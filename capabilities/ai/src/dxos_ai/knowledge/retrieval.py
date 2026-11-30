@@ -154,6 +154,29 @@ VECTOR = AUTHORIZED + f"""
     SELECT citation_id,document_id,version_id,title,text,provenance,index_text FROM compatible
     ORDER BY embedding OPERATOR(public.<=>) CAST(:vector AS public.vector),citation_id LIMIT 32
 """
+NEIGHBORS = f"""
+WITH anchors AS (
+    SELECT a.id AS anchor_id,a.version_id,a.ordinal,
+        a.provenance->'section_path' AS section
+    FROM cap_ai.document_chunks a
+    WHERE a.id = ANY(CAST(:anchor_ids AS uuid[]))
+),eligible AS MATERIALIZED (
+    SELECT d.id,d.title,d.active_version FROM cap_ai.documents d
+    WHERE d.active_version IS NOT NULL
+      AND (:scope <> 'PERSONAL' OR d.owner_id=:actor)
+      AND (:scope <> 'APP' OR (d.owner_id IS NULL AND d.app_id=:app))
+      AND cap_ai.can_search_source(:actor,:role,d.id,d.active_version)
+      AND cap_ai.embedding_ready(d.active_version)
+)
+SELECT {COLUMNS},a.anchor_id
+FROM anchors a
+JOIN eligible d ON d.active_version=a.version_id
+JOIN cap_ai.document_chunks c ON c.version_id=a.version_id
+  AND c.ordinal IN (a.ordinal-1,a.ordinal+1)
+  AND c.provenance->'section_path'=a.section
+WHERE c.id<>a.anchor_id
+ORDER BY a.anchor_id,abs(c.ordinal-a.ordinal),c.ordinal
+"""
 
 
 def resolve_sources(actor: Actor, scope: Scope) -> dict:
@@ -282,6 +305,50 @@ def deduplicate(evidence: list[Evidence]) -> list[Evidence]:
     return unique
 
 
+def expand_neighbors(
+    session: Session, actor: Actor, scope: Scope, anchors: list[Evidence], *, limit: int,
+) -> list[Evidence]:
+    """Interleave bounded adjacent evidence with the strongest anchors, capped at ``limit``.
+
+    A neighbor is one chunk on either side of an anchor, in the same active version and
+    section, re-authorized now. Anchors keep their rank order ahead of their neighbors,
+    so expansion fills the remaining context slots instead of replacing every strong hit.
+    """
+    if limit <= 0 or not anchors:
+        return []
+    rows = session.execute(
+        text(NEIGHBORS), resolve_sources(actor, scope) | {
+            "anchor_ids": [item.citation_id for item in anchors],
+        },
+    ).mappings().all()
+    neighbors: dict[UUID, list[Evidence]] = {}
+    seen = {item.citation_id for item in anchors}
+    for row in rows:
+        meta = dict(row)
+        anchor_id = meta.pop("anchor_id")
+        item = Evidence(**meta)
+        if item.citation_id in seen:
+            continue
+        seen.add(item.citation_id)
+        neighbors.setdefault(anchor_id, []).append(item)
+    expanded: list[Evidence] = []
+    included: set[UUID] = set()
+    for anchor in anchors:
+        if len(expanded) >= limit:
+            break
+        if anchor.citation_id not in included:
+            expanded.append(anchor)
+            included.add(anchor.citation_id)
+        for neighbor in neighbors.get(anchor.citation_id, ()):
+            if len(expanded) >= limit:
+                break
+            if neighbor.citation_id in included:
+                continue
+            expanded.append(neighbor)
+            included.add(neighbor.citation_id)
+    return expanded
+
+
 def search_knowledge(
     actor: Actor, query: str, scope: Scope, *, operation_key: str, limit: int = 10,
     hybrid: bool = True, sources: tuple[SourceRef, ...] = (),
@@ -360,8 +427,13 @@ def search_knowledge(
     with Session(engine()) as session:
         if not holds_role(session, actor):
             return []
-        return deduplicate([
+        anchors = deduplicate([
             item for item in evidence
+            if can_read(session, actor, item.document_id, item.version_id)
+        ])[:limit]
+        expanded = expand_neighbors(session, actor, scope, anchors, limit=limit)
+        return deduplicate([
+            item for item in expanded
             if can_read(session, actor, item.document_id, item.version_id)
         ])[:limit]
 
