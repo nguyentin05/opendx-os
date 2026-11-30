@@ -18,6 +18,31 @@ export RAG_FILE_SERVICE_SUBJECT=33333333-3333-4333-8333-000000000002
 export RAG_DISPATCHER_SERVICE_SUBJECT=33333333-3333-4333-8333-000000000003
 export ENABLED_CAPABILITIES=cap-process,cap-hr,cap-work,cap-data,cap-ai
 
+# The parser quality tests assert real Vietnamese OCR values. Without the `vie`
+# language data or a Vietnamese-capable font they skip, so refuse to report a
+# green suite on an unverified environment.
+require_vietnamese_ocr() {
+    local langs
+    langs="$(tesseract --list-langs 2>/dev/null || true)"
+    if ! grep -qx vie <<<"$langs"; then
+        echo "[test-ai] tesseract has no 'vie' language data; OCR quality would be unverified." >&2
+        echo "[test-ai] Install it (sudo apt-get install -y tesseract-ocr tesseract-ocr-vie)" >&2
+        echo "[test-ai] or point TESSDATA_PREFIX at a tessdata directory containing vie.traineddata." >&2
+        exit 1
+    fi
+    if ! command -v fc-list >/dev/null 2>&1; then
+        echo "[test-ai] fontconfig (fc-list) is needed to verify a Vietnamese-capable font." >&2
+        echo "[test-ai] Install it (sudo apt-get install -y fontconfig fonts-noto-core)." >&2
+        exit 1
+    fi
+    if ! fc-list :lang=vi file | grep -q .; then
+        echo "[test-ai] no Vietnamese-capable font is installed; the scanned fixtures cannot render." >&2
+        echo "[test-ai] Install one (sudo apt-get install -y fonts-noto-core)." >&2
+        exit 1
+    fi
+}
+require_vietnamese_ocr
+
 cleanup() {
     cd "$repo"
     compose down --volumes >/dev/null
