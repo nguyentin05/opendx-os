@@ -366,7 +366,7 @@ def test_vision_deadline_keeps_text_index_with_a_bounded_warning(
     )
     sends = []
 
-    def vision(self, image, prompt, context):
+    def vision(self, image, prompt, context, *, timeout=None):
         sends.append(True)
         return ChatResult("caption", [], None, None)
 
@@ -382,6 +382,30 @@ def test_vision_deadline_keeps_text_index_with_a_bounded_warning(
     assert sends == [] and figure_chunks(admin_db, doc) == []
 
 
+def test_vision_call_is_bounded_by_the_remaining_caption_slice(
+    admin_db, indexing, monkeypatch,
+):
+    doc, _, _ = indexing
+    bind_vision(admin_db)
+    figure_parse(
+        monkeypatch, [parser.Figure("#/pictures/1", (), (1,), b"unused")],
+    )
+    timeouts = []
+
+    def vision(self, image, prompt, context, *, timeout=None):
+        timeouts.append(timeout)
+        return ChatResult("caption", [], None, None)
+
+    monkeypatch.setattr(gateway.ModelGateway, "vision", vision)
+    monkeypatch.setattr(gateway, "invoke", lambda model, payload, before_send: (
+        before_send(), response(model, payload)
+    )[-1])
+    call(doc)
+
+    assert len(timeouts) == 1
+    assert timeouts[0] is not None and 0 < timeouts[0] <= ingestion.VISION_SECONDS
+
+
 def test_vision_policy_denial_keeps_text_index_with_a_bounded_warning(
     admin_db, indexing, monkeypatch,
 ):
@@ -391,7 +415,7 @@ def test_vision_policy_denial_keeps_text_index_with_a_bounded_warning(
         monkeypatch, [parser.Figure("#/pictures/1", (), (1,), b"unused")],
     )
 
-    def denied(self, image, prompt, context):
+    def denied(self, image, prompt, context, *, timeout=None):
         raise gateway.ModelError("MODEL_PROCESSING_DENIED")
 
     monkeypatch.setattr(gateway.ModelGateway, "vision", denied)
@@ -448,7 +472,7 @@ def test_caption_chunks_respect_the_total_chunk_cap(admin_db, indexing, monkeypa
     monkeypatch.setattr(ingestion, "MAX_CHUNKS", 1)
     calls = []
 
-    def vision(self, image, prompt, context):
+    def vision(self, image, prompt, context, *, timeout=None):
         calls.append(True)
         return ChatResult("caption", [], None, None)
 

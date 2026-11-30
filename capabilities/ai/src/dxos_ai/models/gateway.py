@@ -79,9 +79,15 @@ class ProviderResult:
 
 # Set by the caller of invoke() for worker-side calls, which get the longer limit.
 background_call: ContextVar[bool] = ContextVar("background_call", default=False)
+# A caller may cap one call below the configured limit; vision uses the remaining
+# caption slice so a single slow figure cannot consume the whole worker budget.
+call_timeout: ContextVar[float | None] = ContextVar("call_timeout", default=None)
 
 
 def model_timeout() -> float:
+    override = call_timeout.get()
+    if override is not None:
+        return override
     cfg = settings()
     if background_call.get():
         return cfg.ai_model_background_timeout_seconds
@@ -300,8 +306,16 @@ class ModelGateway:
     def embed(self, texts: list[str], context: ProcessingContext) -> EmbeddingResult:
         return self.call(ModelPurpose.EMBEDDING, {"input": texts}, context)
 
-    def vision(self, image: bytes, prompt: str, context: ProcessingContext) -> ChatResult:
-        return self.call(ModelPurpose.VLM, vision_payload(image, prompt), context)
+    def vision(
+        self, image: bytes, prompt: str, context: ProcessingContext, *,
+        timeout: float | None = None,
+    ) -> ChatResult:
+        payload = vision_payload(image, prompt)
+        token = call_timeout.set(timeout)
+        try:
+            return self.call(ModelPurpose.VLM, payload, context)
+        finally:
+            call_timeout.reset(token)
 
     def rerank(
         self, query: str, documents: list[str], context: ProcessingContext,

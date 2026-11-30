@@ -799,6 +799,42 @@ def fused_search(library, documents, monkeypatch, *, limit=10):
     )
 
 
+def test_expansion_keeps_all_ranked_anchors_before_neighbors(
+    client, admin_db, actors, monkeypatch,
+):
+    library = personal_library(admin_db, actors)
+    doc = chunked_document(client, admin_db, library.app, library.owner, [
+        (ordinal, f"maintenance anchor {ordinal}", ("Safety",), f"#/texts/{ordinal}")
+        for ordinal in range(7)
+    ])
+    anchors = [chunk_evidence(doc, ordinal, f"maintenance anchor {ordinal}")
+               for ordinal in range(1, 6)]
+    evidence = fused_search(library, anchors, monkeypatch, limit=5)
+    assert [item.citation_id for item in evidence] == [
+        anchor.meta["citation_id"] for anchor in anchors
+    ]
+
+
+def test_figure_caption_hit_reports_a_derived_caption_warning(client, admin_db, actors):
+    from dxos_ai.knowledge.retrieval import resolve_citation
+
+    library = personal_library(admin_db, actors)
+    doc = chunked_document(client, admin_db, library.app, library.owner, [
+        (0, "an image clearly shows the pressure gauge", (), ("#/pictures/1",)),
+    ])
+    with admin_db.begin() as db:
+        db.execute(text(
+            "UPDATE cap_ai.document_chunks SET chunk_type='FIGURE' WHERE id=:id"
+        ), {"id": doc["chunk_ids"][0]})
+    with Session(engine()) as session:
+        item = resolve_citation(
+            session, library.owner, doc["chunk_ids"][0],
+            document_id=UUID(doc["document_id"]), version_id=UUID(doc["version_id"]),
+        )
+    assert item is not None and item.chunk_type == "FIGURE"
+    assert item.hit()["warnings"] == ["DERIVED_CAPTION"]
+
+
 def test_neighbor_expansion_retrieves_the_adjacent_exception_paragraph(
     client, admin_db, actors, monkeypatch,
 ):

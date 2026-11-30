@@ -176,7 +176,8 @@ def ingestion_pipeline():
             deadline = time.monotonic() + VISION_SECONDS if figures else 0
             result = list(chunks)
             for figure in figures:
-                if len(result) >= MAX_CHUNKS or time.monotonic() >= deadline:
+                remaining = deadline - time.monotonic()
+                if len(result) >= MAX_CHUNKS or remaining <= 0:
                     status = _figure_warning(status, None)
                     break
                 key = figure_operation_key(claim.job_id, figure.element_id)
@@ -191,6 +192,7 @@ def ingestion_pipeline():
                 try:
                     caption = ModelGateway().vision(
                         figure.image, VISION_PROMPT, claim.context(key),
+                        timeout=remaining,
                     ).text
                 except ModelError as error:
                     status = _figure_warning(status, str(error))

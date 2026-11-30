@@ -111,9 +111,11 @@ def _reset_version(session: Session, version_id, document_id) -> int:
     """), {"ver": version_id})
     # An original download resolves COALESCE(active_version,desired_version), so the
     # verified bytes stay reachable while the version is not active for search.
+    # Only clear the pointer to the version being reset; a different active version
+    # (for example an older READY generation) must stay searchable.
     session.execute(text("""
-        UPDATE cap_ai.documents SET active_version=NULL WHERE id=:doc
-    """), {"doc": document_id})
+        UPDATE cap_ai.documents SET active_version=NULL WHERE id=:doc AND active_version=:ver
+    """), {"doc": document_id, "ver": version_id})
     session.execute(text(
         "DELETE FROM cap_ai.ingestion_jobs WHERE version_id=:ver"
     ), {"ver": version_id})
@@ -177,6 +179,12 @@ def reset_development_index(
             summary["reset_versions"].append(str(version_id))
             targets.append((document_id, version_id))
         if dry_run:
+            with own.begin():
+                summary["jobs_created"] = len(targets)
+                summary["chunks_deleted"] = own.scalar(text("""
+                    SELECT count(*) FROM cap_ai.document_chunks
+                    WHERE version_id = ANY(CAST(:versions AS uuid[]))
+                """), {"versions": [version for _, version in targets]}) or 0
             return summary
         # Each version gets its own transaction on this private session, so one
         # failure leaves the previous versions committed and the caller untouched.

@@ -55,6 +55,7 @@ class Evidence:
     text: str
     provenance: dict
     index_text: str | None = None
+    chunk_type: str = "TEXT"
 
     @property
     def source(self) -> SourceRef:
@@ -73,7 +74,7 @@ class Evidence:
             "positions": [
                 {"page_no": page, "provenance": "PAGE"} for page in self.provenance["pages"]
             ] or [{"provenance": "STRUCTURE"}],
-            "warnings": [],
+            "warnings": ["DERIVED_CAPTION"] if self.chunk_type == "FIGURE" else [],
             "url": f"{path}?version_id={self.version_id}",
         }
 
@@ -90,7 +91,7 @@ WITH eligible AS MATERIALIZED (
 """
 COLUMNS = """
     c.id AS citation_id,d.id AS document_id,c.version_id,d.title,c.body AS text,c.provenance,
-    COALESCE(c.index_text,c.body) AS index_text
+    COALESCE(c.index_text,c.body) AS index_text,c.chunk_type
 """
 # ts_rank_cd takes weights in {D,C,B,A} order; a title match outranks a heading match,
 # which outranks a body match.
@@ -151,7 +152,8 @@ VECTOR = AUTHORIZED + f"""
         JOIN cap_ai.model_providers p ON p.id=m.provider_id AND p.enabled
         WHERE c.model_revision=:revision AND c.dimension=:dimension
     )
-    SELECT citation_id,document_id,version_id,title,text,provenance,index_text FROM compatible
+    SELECT citation_id,document_id,version_id,title,text,provenance,index_text,chunk_type
+    FROM compatible
     ORDER BY embedding OPERATOR(public.<=>) CAST(:vector AS public.vector),citation_id LIMIT 32
 """
 NEIGHBORS = f"""
@@ -311,8 +313,8 @@ def expand_neighbors(
     """Interleave bounded adjacent evidence with the strongest anchors, capped at ``limit``.
 
     A neighbor is one chunk on either side of an anchor, in the same active version and
-    section, re-authorized now. Anchors keep their rank order ahead of their neighbors,
-    so expansion fills the remaining context slots instead of replacing every strong hit.
+    section, re-authorized now. All ranked anchors are kept first, in rank order, and
+    neighbors only fill the slots the anchors leave unused.
     """
     if limit <= 0 or not anchors:
         return []
@@ -333,15 +335,17 @@ def expand_neighbors(
         neighbors.setdefault(anchor_id, []).append(item)
     expanded: list[Evidence] = []
     included: set[UUID] = set()
+    # Every ranked anchor wins a slot before any neighbor: expansion must never
+    # crowd out stronger ranked evidence, whatever the rank order.
     for anchor in anchors:
         if len(expanded) >= limit:
             break
-        if anchor.citation_id not in included:
-            expanded.append(anchor)
-            included.add(anchor.citation_id)
+        expanded.append(anchor)
+        included.add(anchor.citation_id)
+    for anchor in anchors:
         for neighbor in neighbors.get(anchor.citation_id, ()):
             if len(expanded) >= limit:
-                break
+                return expanded
             if neighbor.citation_id in included:
                 continue
             expanded.append(neighbor)

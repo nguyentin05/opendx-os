@@ -507,7 +507,7 @@ def test_rebuild_scopes_to_current_versions_and_keeps_originals():
         assert report["database"] == name
         assert (report["documents"], report["versions"]) == (3, 3)
         assert set(report["reset_versions"]) == in_scope
-        assert (report["chunks_deleted"], report["jobs_created"]) == (0, 0)
+        assert (report["chunks_deleted"], report["jobs_created"]) == (3, 3)
         assert census(engine) == (4, 5, 7, 5)  # a dry run changes nothing
         assert str(jobs_of(engine, first["version"])[0].id) == str(first["job"])
         assert version_state(engine, first["version"]) == (
@@ -544,6 +544,9 @@ def test_rebuild_scopes_to_current_versions_and_keeps_originals():
         )
         assert chunk_count(engine, old["version"]) == 3
         assert [job.id for job in jobs_of(engine, old["version"])] == [old["job"]]
+        # The out-of-scope READY generation stays searchable: only an active pointer to
+        # the version actually being reset is cleared.
+        assert active_version(engine, old_document) == old["version"]
         # Out of scope: the soft-deleted document is not touched at all.
         assert version_state(engine, gone["version"]) == (
             "READY", 1, gone["revision"], INDEX_PROFILE,
