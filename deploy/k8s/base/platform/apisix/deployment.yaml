@@ -55,6 +55,9 @@ spec:
         # The one browser origin the gateway allows (CORS): the Workspace UI.
         - name: DXOS_APP_URL
           valueFrom: {configMapKeyRef: {name: dxos-public, key: DXOS_APP_URL}}
+        # The load balancer range whose X-Forwarded-For names the client.
+        - name: APISIX_TRUSTED_PROXY
+          valueFrom: {configMapKeyRef: {name: dxos-public, key: APISIX_TRUSTED_PROXY}}
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
