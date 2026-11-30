@@ -73,8 +73,10 @@ class GatewayRoutes(unittest.TestCase):
             limit = route['plugins']['limit-count']
             self.assertEqual((limit.get('key_type'), limit.get('key')), ('var', 'remote_addr'), route['id'])
         http = self.config['nginx_config']['http']
-        self.assertEqual((http['real_ip_header'], http['real_ip_recursive']), ('X-Forwarded-For', 'on'))
-        self.assertNotIn('0.0.0.0/0', http['real_ip_from'])
+        # X-Forwarded-For counts only from the configured proxy, and only the
+        # address that proxy appended; by default no proxy is trusted.
+        self.assertEqual((http['real_ip_header'], http['real_ip_recursive']), ('X-Forwarded-For', 'off'))
+        self.assertEqual(http['real_ip_from'], ['${{APISIX_TRUSTED_PROXY:=127.0.0.1/32}}'])
 
     def test_only_the_platform_realm_is_forwarded(self):
         self.assertEqual(self.routes['keycloak-oidc']['uris'], ['/realms/dxos', '/realms/dxos/*'])

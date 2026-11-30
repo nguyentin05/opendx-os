@@ -201,6 +201,10 @@ configMapGenerator:
   - DXOS_APP_URL=https://app.example.org
 ```
 
+Also set `APISIX_TRUSTED_PROXY` there to the address range your load balancer
+connects from, so the gateway's rate limits count per client
+([Gateway client address](../docs/operations/kubernetes.md#gateway-client-address)).
+
 ### Secrets
 
 Write a secrets file outside the repository:

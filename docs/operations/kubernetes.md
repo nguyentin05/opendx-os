@@ -27,6 +27,25 @@ arrives. The first request after a quiet period then takes a few seconds, and
 the first virus scan a minute or two. Without the component, every service
 always runs.
 
+## Gateway client address
+
+The gateway's rate limits ([Gateway limits and
+timeouts](installation.md#gateway-limits-and-timeouts)) count per client
+address. APISIX reads `X-Forwarded-For` only from a connection whose address is
+in `APISIX_TRUSTED_PROXY` in `dxos-public`, and then counts its last address,
+the one the load balancer appended. The base default, `127.0.0.1/32`, trusts no
+proxy on the network, so every request through a load balancer counts against
+the load balancer's own address. Set the range your load balancer or Ingress
+controller connects from:
+
+- The `eks` overlay sets `192.168.0.0/16`, eksctl's default VPC range, from
+  which the ALB connects. Use your VPC's range if it differs.
+- The `gke`, `aks` and `onprem` overlays keep the default: set the subnet of
+  your load balancer or the pods of your Ingress controller.
+
+Trust only addresses that clients cannot connect from directly, and a proxy
+that appends the connecting address to `X-Forwarded-For`.
+
 ## Update
 
 1. Pin the new images by digest in your overlay (`images:` with `digest:`). The

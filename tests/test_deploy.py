@@ -4,6 +4,7 @@
 import contextlib
 import importlib.util
 import io
+import ipaddress
 import os
 from pathlib import Path
 import re
@@ -386,6 +387,8 @@ class EveryOverlay(unittest.TestCase):
                 self.assertEqual((public['KEYCLOAK_HOSTNAME'], public['DXOS_OIDC_ORIGIN'],
                                   public['OIDC_ISSUER_URL'], public['DXOS_APP_URL']),
                                  (auth, auth, auth + '/realms/dxos', 'https://' + public['APP_HOST']))
+                # The gateway trusts X-Forwarded-For from one range, never from everyone.
+                self.assertGreater(ipaddress.ip_network(public['APISIX_TRUSTED_PROXY']).prefixlen, 0)
                 # An overlay may define the default StorageClass or use the cluster's.
                 defaults = [d for d in docs if d['kind'] == 'StorageClass' and d['metadata'].get(
                     'annotations', {}).get('storageclass.kubernetes.io/is-default-class') == 'true']

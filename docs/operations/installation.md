@@ -211,12 +211,15 @@ over a fixed 60-second window, and answer `429` above it:
 | `/realms/dxos/*` (discovery, tokens, keys) | 120 |
 
 The demo, the Workspace UI and the test scripts stay well below these. The
-client address is the connecting address, or, when that is a private or
-loopback address (the UI proxy, a load balancer), the last address in
-`X-Forwarded-For` that is not. Every browser on one workstation, and the
-scripts run there, therefore share one allowance; clients on a private network
-can name their own address, so these limits guard against runaway clients
-rather than enforce a quota.
+client address is the connecting address. Only when that address is in
+`APISIX_TRUSTED_PROXY` (one CIDR range) does the gateway read `X-Forwarded-For`,
+and then it takes the last address, the one that proxy appended. Compose trusts
+no proxy and ignores the header: requests through the Workspace UI count
+against the UI container's address, so all its users share one allowance, and
+direct calls to the gateway port count against the address the host's clients
+reach the Docker network from. These limits guard against runaway clients
+rather than enforce a per-user quota. On Kubernetes, set the load balancer's
+range ([Gateway client address](kubernetes.md#gateway-client-address)).
 
 A GraphQL request may hold at most 256 KiB and 100 selection sets (each
 `{ ... }` outside strings and arguments counts once), and a JSON-array (batch)
