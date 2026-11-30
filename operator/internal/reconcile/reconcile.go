@@ -96,7 +96,9 @@ func (r *Runner) Run(ctx context.Context, appsDir string) error {
 //   - an installed application without a package is uninstalled (status
 //     Removed; data and roles are kept), unless some package is invalid, since
 //     an unreadable package may be the installed application being edited;
-//   - Hasura metadata that drifted from the installed definitions is repaired;
+//   - Hasura metadata and database grants that drifted from the installed
+//     definitions are repaired, both what is missing and what they do not
+//     declare;
 //   - the workflows of the installed applications are deployed to the workflow
 //     engine, redeployed when the engine's copy is missing or was changed, and
 //     removed with their application.
@@ -178,14 +180,14 @@ func (r *Runner) Pass(ctx context.Context, appsDir string) (Result, error) {
 	if err != nil {
 		return res, errors.Join(append(errs, fmt.Errorf("plan installed applications: %w", err))...)
 	}
-	drift, err := r.applier.MetadataDrift(ctx, plan)
+	drift, err := r.applier.Drift(ctx, plan)
 	if err == nil && len(drift) > 0 {
 		if err = r.applier.Run(ctx, plan, nil); err == nil {
 			res.Repaired = drift
 		}
 	}
 	if err != nil {
-		errs = append(errs, fmt.Errorf("repair Hasura metadata: %w", err))
+		errs = append(errs, fmt.Errorf("repair drift: %w", err))
 	}
 
 	// A package's workflow files apply once its definition is the installed

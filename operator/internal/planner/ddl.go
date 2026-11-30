@@ -206,16 +206,35 @@ func writeTableRules(sb *strings.Builder, app *manifest.DXApplication, tbl *mani
 		fmt.Fprintf(sb, "CREATE TRIGGER %s\n%s ON %s\nFOR EACH ROW EXECUTE FUNCTION %s;\n\n", quoteIdent(t.name), t.timing, table, t.fn)
 	}
 
-	// Roles are provisioned by platform initialization. Do not grant to ordinary
-	// callers; Hasura enforces the manifest field and row permissions.
+	for _, g := range TableGrants(tbl) {
+		fmt.Fprintf(sb, "GRANT %s ON %s TO %s;\n", strings.Join(g.Privileges, ", "), table, strings.Join(g.Roles, ", "))
+	}
+}
+
+// Grant is one GRANT statement the plan issues on an application table.
+type Grant struct {
+	Privileges []string
+	Roles      []string
+}
+
+// TableGrants lists every privilege the plan grants on an application table.
+// Drift repair treats any other privilege on the table, held by a role other
+// than the table owner (PUBLIC included), as drift and revokes it.
+//
+// Roles are provisioned by platform initialization. Do not grant to ordinary
+// callers; Hasura enforces the manifest field and row permissions.
+func TableGrants(tbl *manifest.TableDef) []Grant {
 	if tbl.IsChild() {
 		// Child rows are written through Hasura only; cap-process reads them.
-		fmt.Fprintf(sb, "GRANT SELECT, INSERT, UPDATE, DELETE ON %s TO dxos_hasura;\n", table)
-		fmt.Fprintf(sb, "GRANT SELECT ON %s TO dxos_process, dxos_reader;\n", table)
-		return
+		return []Grant{
+			{Privileges: []string{"SELECT", "INSERT", "UPDATE", "DELETE"}, Roles: []string{"dxos_hasura"}},
+			{Privileges: []string{"SELECT"}, Roles: []string{"dxos_process", "dxos_reader"}},
+		}
 	}
-	fmt.Fprintf(sb, "GRANT SELECT, INSERT, UPDATE ON %s TO dxos_hasura, dxos_process;\n", table)
-	fmt.Fprintf(sb, "GRANT SELECT ON %s TO dxos_reader;\n", table)
+	return []Grant{
+		{Privileges: []string{"SELECT", "INSERT", "UPDATE"}, Roles: []string{"dxos_hasura", "dxos_process"}},
+		{Privileges: []string{"SELECT"}, Roles: []string{"dxos_reader"}},
+	}
 }
 
 // tableForeignKeys returns the table's foreign keys, the link of a child table
