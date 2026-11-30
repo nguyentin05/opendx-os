@@ -2,173 +2,168 @@
 
 <img src="assets/logo.png" alt="OpenDX-OS" width="400">
 
-### Một nền tảng số hoá cho mọi ứng dụng nội bộ
-
-*Mỗi ứng dụng chỉ là một gói khai báo: dữ liệu, vai trò và quy trình duyệt.<br>
-OpenDX-OS biến gói đó thành ứng dụng hoàn chỉnh và cài được ngay khi hệ thống đang chạy.*
+**Nền tảng mã nguồn mở cho các ứng dụng nội bộ của tổ chức**
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-2fb998?style=flat-square)](LICENSE)
-[![CI](https://img.shields.io/github/actions/workflow/status/nguyentin05/opendx-os/ci.yml?branch=main&style=flat-square&label=CI&logo=githubactions&logoColor=white)](https://github.com/nguyentin05/opendx-os/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/nguyentin05/opendx-os?style=flat-square&color=2fb998&logo=git&logoColor=white)](https://github.com/nguyentin05/opendx-os/releases)
-[![Go](https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go&logoColor=white)](operator/go.mod)
-[![Docs](https://img.shields.io/badge/tài_liệu-trực_tuyến-2fb998?style=flat-square&logo=materialformkdocs&logoColor=white)](https://nguyentin05.github.io/opendx-os/get-started/)
-[![Discord](https://img.shields.io/badge/Discord-tham_gia-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/Mt7zskvcpU)
+[![CI](https://img.shields.io/github/actions/workflow/status/nguyentin05/opendx-os/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/nguyentin05/opendx-os/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/nguyentin05/opendx-os?style=flat-square&color=2fb998)](https://github.com/nguyentin05/opendx-os/releases)
+[![Docs](https://img.shields.io/badge/t%C3%A0i_li%E1%BB%87u-tr%E1%BB%B1c_tuy%E1%BA%BFn-2fb998?style=flat-square)](https://nguyentin05.github.io/opendx-os/get-started/)
 
 **Tiếng Việt** | [English](README.en.md)
 
-[Trang chủ](https://nguyentin05.github.io/opendx-os/) ·
-[Tài liệu](https://nguyentin05.github.io/opendx-os/get-started/) ·
-[Chạy nhanh](#chạy-nhanh) ·
-[Lộ trình](ROADMAP.md) ·
-[Đóng góp](CONTRIBUTING.md)
-
 </div>
 
-> **Tóm tắt:** **OpenDX-OS** là nền tảng mã nguồn mở, tự vận hành, giúp tổ chức đưa các quy trình nội bộ như mua sắm, bảo trì thiết bị hay chấm công lên cùng một hệ thống. Đăng nhập, phân quyền, lưu trữ, luồng duyệt và giao diện do nền tảng lo; mỗi ứng dụng chỉ khai báo phần nghiệp vụ trong một `manifest.yaml`. Cùng một bộ cấu hình chạy bằng **Docker Compose** trên một máy hoặc trên **Kubernetes** (EKS, GKE, AKS, máy chủ riêng). Phát triển cho kỳ thi **OLP Phần mềm nguồn mở 2026**.
+OpenDX-OS đưa các quy trình nội bộ của một tổ chức, như mua sắm, bảo trì thiết
+bị và chấm công, về chung một nền tảng tự vận hành. Mỗi quy trình được mô tả
+thành một gói ứng dụng khai báo: dữ liệu cần lưu, các vai trò tham gia, các
+trạng thái mà hồ sơ đi qua, và mỗi vai trò được xem, được làm gì. Nền tảng
+dựng gói đó thành một ứng dụng hoàn chỉnh, gồm bảng dữ liệu, phân quyền, luồng
+phê duyệt và giao diện, rồi cài đặt ngay khi hệ thống vẫn đang chạy.
 
-<div align="center">
-<img src="docs/assets/landing/og-card.png" alt="OpenDX-OS: ứng dụng nghiệp vụ chỉ là khai báo" width="860">
-</div>
+Đăng nhập, phân quyền, nhật ký kiểm toán, lưu trữ tệp có quét virus và Trợ lý
+AI là một phần của nền tảng, nên mọi ứng dụng đều có sẵn mà không cần viết thêm
+mã backend. Cùng một cấu hình chạy được bằng Docker Compose trên một máy hoặc
+trên Kubernetes.
 
----
+OpenDX-OS do đội Devora (Trường Đại học Mở Thành phố Hồ Chí Minh) phát triển
+cho cuộc thi OLP Phần mềm nguồn mở 2026.
 
-## OpenDX-OS là gì?
+## Tính năng
 
-Mỗi quy trình nội bộ thường kéo theo một phần mềm riêng, nên tài khoản, phân quyền và dữ liệu nằm rải rác, khó biết ai được làm gì và đã làm gì. OpenDX-OS gom những phần mọi ứng dụng đều cần vào một nền tảng dùng chung. Tổ chức mô tả mỗi quy trình bằng một gói khai báo: các bảng dữ liệu, vai trò, cột mỗi vai trò được xem, các trạng thái và lệnh chuyển trạng thái. Operator đọc gói đó, tạo bảng, quyền, luồng duyệt và vai trò, rồi cổng làm việc tự dựng danh sách, biểu mẫu và trang chi tiết đúng theo vai trò của từng người.
+**Ứng dụng là bản khai báo**
 
----
+- Cài ứng dụng khi nền tảng đang chạy: chép gói vào `apps/` (Compose) hoặc
+  apply một tài nguyên `DXApplication` (Kubernetes). Ứng dụng sẵn sàng sau một
+  chu kỳ reconcile, khoảng 30 giây, không cần build hay triển khai lại.
+- Mỗi lệnh khai báo trạng thái nguồn, trạng thái đích, các vai trò được phép và
+  bộ lọc hồ sơ. Ví dụ, trưởng phòng không thể tự duyệt đề nghị của chính mình.
+- Operator so sánh cấu hình đang chạy với từng gói và khôi phục những quyền
+  hoặc metadata bị sửa tay.
 
-## Tính năng chính
+**Bảo mật và quản trị**
 
-### Ứng dụng là khai báo
-- **Cài khi hệ thống đang chạy:** chép một gói vào `apps/` (Compose) hoặc `kubectl apply` một `DXApplication` (Kubernetes); ứng dụng sẵn sàng sau dưới 30 giây, không build, không triển khai lại.
-- **Máy trạng thái có kiểm soát:** mỗi lệnh khai báo trạng thái nguồn, trạng thái đích, vai trò được phép và bộ lọc bản ghi, ví dụ trưởng phòng không tự duyệt yêu cầu của mình.
-- **Tự sửa lệch cấu hình:** controller so cấu hình thật với gói khai báo và khôi phục quyền hoặc metadata bị sửa tay.
+- Keycloak xác thực người dùng một lần cho mọi ứng dụng; nền tảng phân quyền
+  từng yêu cầu theo vai trò và phòng ban, và vai trò bị thu hồi hết hiệu lực
+  trong vài giây.
+- Mỗi lệnh được kiểm tra theo phiên bản của hồ sơ, nên thay đổi dựa trên dữ
+  liệu cũ bị từ chối thay vì ghi đè lên công việc mới hơn. Mỗi bước ghi lại ai
+  thực hiện, lúc nào và với vai trò gì.
+- Tệp tải lên được cách ly và quét bằng ClamAV trước khi bất kỳ ai tải về được.
 
-### Nền tảng dùng chung (Tầng 1)
-- **Một lần đăng nhập, một nơi cấp quyền:** Keycloak xác thực; `dxos-authz` kiểm quyền từng yêu cầu theo vai trò và phòng ban, thu quyền có hiệu lực gần như ngay lập tức.
-- **Dữ liệu có lịch sử đầy đủ:** PostgreSQL với kiểm tra phiên bản cho mỗi lệnh, nên lệnh dựa trên phiên bản cũ bị từ chối thay vì ghi đè; mỗi bước ghi rõ ai làm, lúc nào, với vai trò gì.
-- **API qua một cổng:** APISIX đứng trước Hasura (GraphQL, có cập nhật trực tiếp) và các dịch vụ; Kestra chạy luồng duyệt; SeaweedFS lưu tệp và ClamAV quét virus trước khi cho tải.
+**Năng lực dùng chung**
 
-### Năng lực dùng chung H-P-D-I (Tầng 2)
-- **Nhân sự (H):** phòng ban, nhân viên, quyết định ai thấy dữ liệu nào.
-- **Quy trình (P):** lệnh, tệp đính kèm, lịch sử và Việc của tôi cho từng người.
-- **Dữ liệu (D):** số liệu từ thiết bị (đang hoàn thiện, xem [lộ trình](ROADMAP.md)).
-- **Trí tuệ (I):** Trợ lý trả lời từ tài liệu của tổ chức, kèm trích dẫn, và thư viện cá nhân.
+- Nhân sự: phòng ban và nhân viên, làm cơ sở để quyết định ai thấy hồ sơ nào.
+- Quy trình: lệnh có kiểm tra phiên bản, tệp đính kèm, lịch sử hồ sơ và danh
+  sách Việc của tôi cho từng người.
+- Trí tuệ: Trợ lý AI trả lời từ tài liệu của tổ chức kèm trích dẫn, chỉ dùng
+  những tài liệu người hỏi được phép đọc, cùng thư viện tài liệu cá nhân.
+- Dữ liệu: dữ liệu thiết bị, xuất dữ liệu và phân tích kinh doanh đang được lên
+  kế hoạch; xem [lộ trình](ROADMAP.md).
 
-### Vận hành
-- **Compose và Kubernetes luôn khớp nhau:** một bộ cấu hình, được kiểm tra tự động để hai cách triển khai không lệch.
-- **Tự tắt khi rảnh:** trên Kubernetes, KEDA cho dịch vụ quy trình về 0 khi không có việc và bật lại ngay khi có yêu cầu.
-- **Quan sát được:** traces, metrics và logs theo chuẩn OpenTelemetry.
-- **Bảo mật từ đầu:** secret sinh riêng lúc cài đặt; mỗi thay đổi được quét bằng gitleaks, Trivy và CodeQL; image có attestation.
+**Vận hành**
 
----
+- Chạy trên một máy chủ bằng Docker Compose, hoặc trên Kubernetes (Amazon EKS,
+  Google GKE, Azure AKS hay cụm tự quản lý) với cùng một cấu hình.
+- Trên Kubernetes, các dịch vụ năng lực và ClamAV có thể giảm về 0 khi không có
+  việc và khởi động lại khi có yêu cầu.
+- Nhật ký, chỉ số và vết xử lý dùng OpenTelemetry.
+- Khoá bí mật được sinh riêng cho mỗi lần cài đặt. Mọi thay đổi đều được quét
+  bằng gitleaks, Trivy và CodeQL, và các tệp phát hành có chứng thực nguồn gốc
+  build.
 
-## Ảnh chụp
+## Ảnh chụp màn hình
 
 | Danh sách theo vai trò | Hồ sơ và lịch sử |
 | :---: | :---: |
-| <img src="docs/assets/landing/list.webp" alt="Danh sách yêu cầu mua sắm" width="420"> | <img src="docs/assets/landing/detail.webp" alt="Hồ sơ yêu cầu và lịch sử" width="420"> |
-| **Việc của tôi** | **Người dùng và quyền** |
-| <img src="docs/assets/landing/work.webp" alt="Việc của tôi" width="420"> | <img src="docs/assets/landing/people.webp" alt="Người dùng và quyền" width="420"> |
+| <img src="docs/assets/landing/list.webp" alt="Danh sách đề nghị mua sắm" width="420"> | <img src="docs/assets/landing/detail.webp" alt="Hồ sơ đề nghị và lịch sử" width="420"> |
+| **Việc của tôi** | **Người dùng và vai trò** |
+| <img src="docs/assets/landing/work.webp" alt="Việc của tôi" width="420"> | <img src="docs/assets/landing/people.webp" alt="Người dùng và vai trò" width="420"> |
 
----
+## Kiến trúc
 
-## Kiến trúc ba tầng
-
-| Tầng | Vai trò | Thành phần |
+| Tầng | Mục đích | Thành phần |
 | :--- | :--- | :--- |
-| **3 · Ứng dụng** | Gói khai báo, cài và gỡ khi hệ thống đang chạy | Mua sắm vật tư, Bảo trì thiết bị, Bảng công nhân viên |
-| **2 · Năng lực dùng chung** | Viết một lần, ứng dụng nào cũng dùng | `cap-hr`, `cap-process`, `cap-ai`, Việc của tôi, Workspace UI |
-| **1 · Nền tảng lõi** | Không có giao diện, chỉ cung cấp API; mọi yêu cầu đều được kiểm quyền | PostgreSQL, Hasura, Keycloak, `dxos-authz`, APISIX, Kestra, SeaweedFS, ClamAV |
+| 3. Ứng dụng | Mỗi quy trình nghiệp vụ là một gói, thêm hoặc gỡ khi nền tảng đang chạy | Mua sắm, bảo trì thiết bị, chấm công |
+| 2. Năng lực | Các dịch vụ xây một lần, dùng chung cho mọi ứng dụng | Nhân sự (`cap-hr`), Quy trình (`cap-process`), Trí tuệ (`cap-ai`), Workspace UI |
+| 1. Nền tảng | Định danh, phân quyền, lưu trữ, luồng công việc và API gateway | PostgreSQL, Keycloak, Hasura, APISIX, Kestra, SeaweedFS, ClamAV |
 
-Chi tiết ở [kiến trúc](docs/architecture/index.md) và các [ADR](docs/adr/index.md).
+Xem [tổng quan kiến trúc](https://nguyentin05.github.io/opendx-os/architecture/)
+và [các quyết định kiến trúc](https://nguyentin05.github.io/opendx-os/adr/).
 
----
+## Bắt đầu
 
-## Nền tảng triển khai
+Yêu cầu: Docker kèm Docker Compose v2, Git và Python 3.12 trở lên.
 
-| Nền tảng | Cách triển khai | Ghi chú |
-| :--- | :--- | :--- |
-| **Một máy** | Docker Compose | Dùng thử và phát triển; mặc định chỉ mở cổng trên 127.0.0.1 |
-| **Amazon EKS** | Kustomize overlay `deploy/k8s/overlays/eks` | Có cụm demo chạy thật |
-| **Google GKE** | `deploy/k8s/overlays/gke` | Cấu hình mẫu |
-| **Azure AKS** | `deploy/k8s/overlays/aks` | Cấu hình mẫu |
-| **Máy chủ riêng** | `deploy/k8s/overlays/onprem` | Cụm Kubernetes tự quản |
-
-Xem [cài đặt](docs/operations/installation.md) và [Kubernetes](docs/operations/kubernetes.md).
-
----
-
-## Chạy nhanh
-
-### Yêu cầu
-- Docker với Docker Compose v2
-- Git; Python 3 cho các script tiện ích
-
-### Khởi động
 ```bash
 git clone https://github.com/nguyentin05/opendx-os.git
 cd opendx-os
-scripts/init-env.sh          # tạo .env với secret ngẫu nhiên (không bắt buộc khi chạy trên máy)
+scripts/init-env.sh             # tạo .env với khoá bí mật ngẫu nhiên
 docker compose up -d --build
-scripts/test-compose.sh      # đợi từng dịch vụ sẵn sàng và kiểm tra nó phản hồi
+scripts/test-compose.sh         # chờ hệ thống sẵn sàng và kiểm tra từng dịch vụ
+
+scripts/seed-demo.py seed       # tài khoản, phòng ban và vai trò mẫu
+scripts/seed-demo.py flow       # chạy một đề nghị mua sắm qua luồng phê duyệt
 ```
 
-### Dữ liệu demo
+Mở <http://localhost:5173> và đăng nhập bằng `an.nguyen` (người đề nghị),
+`cuong.le` (trưởng phòng) hoặc `giang.vo` (tài chính). Mật khẩu mẫu được
+`seed-demo.py` in ra.
+
+[Hướng dẫn bắt đầu](https://nguyentin05.github.io/opendx-os/get-started/) đi qua
+lượt phê duyệt đầu tiên. Đọc
+[hướng dẫn cài đặt](https://nguyentin05.github.io/opendx-os/operations/installation/)
+trước khi mở hệ thống cho người khác truy cập, và
+[hướng dẫn Kubernetes](https://nguyentin05.github.io/opendx-os/operations/kubernetes/)
+để triển khai lên cụm.
+
+## Phát triển
+
+Build từ mã nguồn cần Go (phiên bản trong `operator/go.mod`), Node.js kèm npm
+cho `workspace-ui/`, và Python 3.12 kèm PyYAML.
+
 ```bash
-scripts/seed-demo.py seed    # tài khoản, phòng ban và vai trò demo
-scripts/seed-demo.py scopes  # mỗi người demo nhìn thấy những gì
-scripts/seed-demo.py flow    # đưa một đề nghị mua sắm qua toàn bộ chuỗi duyệt
-```
-
-Mở <http://localhost:5173> và đăng nhập bằng một tài khoản demo, ví dụ `an.nguyen` (người đề nghị), `cuong.le` (trưởng phòng) hoặc `giang.vo` (tài chính); mật khẩu là `DEMO_PASSWORD` (mặc định `Demo@2026`). Xem [luồng đầu tiên](docs/get-started/first-request.md).
-
-Khi không có `.env`, Compose dùng giá trị mặc định cho môi trường phát triển. Hãy chạy `scripts/init-env.sh` trước khi đặt `BIND_ADDRESS` để mở stack ra ngoài. Role và mật khẩu cơ sở dữ liệu được đặt khi volume dữ liệu khởi tạo lần đầu, nên sau khi đổi chúng cần chạy `docker compose down -v`. Dịch vụ `operator` cài mọi gói trong `apps/`; chép một gói vào hoặc xoá nó đi thì lượt chạy kế tiếp (mỗi 30 giây) sẽ cài hoặc gỡ gói đó.
-
----
-
-## Phát triển và kiểm tra
-
-Cần Python 3 (bộ test Python cần thêm PyYAML), Go theo [operator/go.mod](operator/go.mod) và [capabilities/go.mod](capabilities/go.mod), Node/npm cho [Workspace UI](workspace-ui/package.json).
-
-```bash
-make check                                  # kiểm tra repository
-python3 -m unittest discover -s tests -v    # bộ test Python
-make test                                   # thêm test Go, test và build giao diện
+make check                                  # kiểm tra kho mã và ranh giới kiến trúc
+python3 -m unittest discover -s tests -v    # kiểm thử Python
+make test                                   # kiểm thử Go, kiểm thử và build giao diện
 ```
 
 | Thư mục | Nội dung |
 | :--- | :--- |
-| `platform/`, `operator/` | Hạ tầng dùng chung và control plane viết bằng Go |
-| `capabilities/`, `workspace-ui/` | Dịch vụ H-P-D-I và App Shell React/TypeScript |
+| `platform/` | Cấu hình tầng 1: cơ sở dữ liệu, định danh, gateway và luồng công việc |
+| `operator/` | `dxos-operator` và controller Kubernetes |
+| `capabilities/` | Các dịch vụ tầng 2 |
+| `workspace-ui/` | Workspace UI viết bằng React và TypeScript |
 | `apps/` | Các gói ứng dụng mẫu |
-| `deploy/` | Manifest Kubernetes và overlay cho từng nền tảng |
+| `deploy/` | Manifest và overlay Kubernetes |
 
-Xem [kiểm chứng](docs/contribute/verification.md) để biết lệnh cho từng module và giới hạn của độ bao phủ.
-
----
+Để viết ứng dụng của riêng bạn, bắt đầu từ
+[thêm một ứng dụng](https://nguyentin05.github.io/opendx-os/guides/adding-an-app/).
 
 ## Tài liệu
 
-- **[Bắt đầu](https://nguyentin05.github.io/opendx-os/get-started/):** cài đặt và chạy luồng đầu tiên.
-- **[Kiến trúc](docs/architecture/index.md):** ba tầng, mô hình bảo mật và [ADR](docs/adr/index.md).
-- **[Hợp đồng dữ liệu và manifest](docs/reference/data-contracts/index.md):** khai báo được gì và nền tảng đảm bảo gì.
-- **[Thêm một ứng dụng](docs/guides/adding-an-app.md):** từ manifest tới giao diện.
-- **[Vận hành](docs/operations/index.md):** cài đặt, Kubernetes, sao lưu và giám sát.
-- **[Bảo mật và nghiệm thu](docs/reference/security/index.md)** và **[báo cáo lỗ hổng](SECURITY.md)**.
+Tài liệu được xuất bản tại <https://nguyentin05.github.io/opendx-os/>. Bản tiếng
+Anh là bản gốc; trang nào chưa được dịch sẽ hiển thị tiếng Anh.
 
----
+- [Bắt đầu](https://nguyentin05.github.io/opendx-os/get-started/)
+- [Kiến trúc](https://nguyentin05.github.io/opendx-os/architecture/)
+- [Thêm một ứng dụng](https://nguyentin05.github.io/opendx-os/guides/adding-an-app/)
+- [Hợp đồng dữ liệu](https://nguyentin05.github.io/opendx-os/reference/data-contracts/)
+- [Vận hành](https://nguyentin05.github.io/opendx-os/operations/)
+- [Tiêu chí bảo mật và nghiệm thu](https://nguyentin05.github.io/opendx-os/reference/security/)
 
-## Cộng đồng và đóng góp
+## Cộng đồng
 
-- **Hỏi đáp và thảo luận:** [Discord](https://discord.gg/Mt7zskvcpU).
-- **Báo lỗi và đề xuất:** [GitHub Issues](https://github.com/nguyentin05/opendx-os/issues).
-- **Đóng góp:** đọc [hướng dẫn đóng góp](CONTRIBUTING.md) và [bộ quy tắc ứng xử](CODE_OF_CONDUCT.md).
-- **Lỗ hổng bảo mật:** báo riêng theo [chính sách bảo mật](SECURITY.md), không mở issue công khai.
-
----
+- Đặt câu hỏi và thảo luận trên [Discord](https://discord.gg/Mt7zskvcpU).
+- Báo lỗi và đề xuất tính năng tại
+  [GitHub Issues](https://github.com/nguyentin05/opendx-os/issues).
+- Đọc [hướng dẫn đóng góp](CONTRIBUTING.md) trước khi mở pull request. Mọi
+  người tham gia đều cần tuân theo [bộ quy tắc ứng xử](CODE_OF_CONDUCT.md).
+- Báo cáo lỗ hổng bảo mật một cách riêng tư theo
+  [chính sách bảo mật](SECURITY.md).
 
 ## Giấy phép
 
-Code gốc của dự án được cấp phép theo [Apache-2.0](LICENSE). Xem [NOTICE](NOTICE), [COPYRIGHT.txt](COPYRIGHT.txt) và [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) để biết thông tin ghi công và giấy phép của bên thứ ba.
+OpenDX-OS được cấp phép theo [Apache License 2.0](LICENSE). Xem
+[NOTICE](NOTICE), [COPYRIGHT.txt](COPYRIGHT.txt) và
+[THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) về ghi công và giấy phép
+của bên thứ ba.

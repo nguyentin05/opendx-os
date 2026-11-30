@@ -2,28 +2,53 @@
 
 **Tiếng Việt** | [English](SECURITY.en.md)
 
-## Phiên bản được hỗ trợ
+## Các phiên bản được hỗ trợ
+
+Bản sửa lỗi bảo mật được thực hiện trên `main` và phát hành trong phiên bản kế
+tiếp. Chỉ bản phát hành mới nhất nhận bản sửa; hãy nâng cấp lên bản đó trước khi
+báo cáo một vấn đề tìm thấy ở phiên bản cũ hơn.
 
 | Phiên bản | Được hỗ trợ |
 | :--- | :--- |
-| `main` (chưa phát hành) | Có |
+| Bản phát hành mới nhất | Có |
+| Các bản phát hành cũ hơn | Không |
+| `main` | Có |
 
-## Các bất biến của kiến trúc bảo mật
-
-Các yêu cầu bảo mật dự kiến và kịch bản nghiệm thu được định nghĩa trong
-[tiêu chí bảo mật và nghiệm thu](docs/reference/security/index.md),
-còn cơ chế nằm trong [hợp đồng dữ liệu](docs/reference/data-contracts/index.md).
-Phần triển khai vẫn đang phát triển; các yêu cầu đó không có nghĩa là mọi thuộc
-tính bảo mật đã được kiểm chứng trên hệ thống đang chạy.
+Các bản phát hành của OpenDX-OS trước 1.0.0 là bản phát triển. Đọc
+[hướng dẫn cài đặt](https://nguyentin05.github.io/opendx-os/operations/installation/)
+trước khi mở một bản cài đặt cho người khác truy cập.
 
 ## Báo cáo lỗ hổng
 
-Vui lòng **không** báo cáo lỗ hổng bảo mật qua GitHub issue công khai.
-Hãy dùng tính năng GitHub Private Vulnerability Reporting (Security Advisories)
-của repository và gửi kèm:
+Không báo cáo lỗ hổng bảo mật qua issue, pull request công khai trên GitHub hay
+qua Discord.
 
-- Thành phần bị ảnh hưởng và phiên bản
-- Các bước tái hiện hoặc proof-of-concept
-- Mức ảnh hưởng có thể có tới việc cách ly workspace, phân quyền, cách ly tệp hoặc tính toàn vẹn của nhật ký kiểm toán
+Hãy báo cáo qua
+[tính năng báo cáo lỗ hổng riêng tư của GitHub](https://github.com/nguyentin05/opendx-os/security/advisories/new).
+Cung cấp càng nhiều thông tin sau càng tốt:
 
-Nhóm duy trì sẽ xác nhận đã nhận báo cáo trong vòng 48 giờ và phối hợp lịch sửa lỗi cùng thời điểm công bố.
+- Thành phần bị ảnh hưởng và phiên bản hoặc commit
+- Các bước tái hiện, hoặc mã minh hoạ (proof of concept)
+- Mức độ ảnh hưởng, ví dụ đến phân quyền, cách ly dữ liệu giữa phòng ban hay
+  người dùng, cách ly tệp chờ quét, hoặc tính toàn vẹn của nhật ký kiểm toán
+- Đề xuất cách sửa hoặc giảm thiểu, nếu có
+
+## Quy trình xử lý
+
+- Chúng tôi xác nhận đã nhận báo cáo trong vòng 48 giờ.
+- Chúng tôi xác định vấn đề có phải lỗ hổng hay không và thông báo cho bạn
+  trong suốt quá trình sửa.
+- Chúng tôi thống nhất ngày công bố với bạn, phát hành security advisory khi
+  bản sửa được phát hành, và ghi nhận đóng góp của bạn trừ khi bạn muốn ẩn
+  danh.
+
+Vui lòng cho chúng tôi thời gian hợp lý để phát hành bản sửa trước khi công bố
+vấn đề.
+
+## Mô hình bảo mật
+
+Các yêu cầu bảo mật và kịch bản nghiệm thu được định nghĩa trong
+[tiêu chí bảo mật và nghiệm thu](https://nguyentin05.github.io/opendx-os/reference/security/).
+Mỗi bản phát hành nêu rõ những kịch bản đã được kiểm chứng; một yêu cầu được mô
+tả trong tài liệu không có nghĩa là nó đã được kiểm chứng trên mọi bản triển
+khai.
