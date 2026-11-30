@@ -17,10 +17,12 @@ REQUIRED_FILES = [
     "COPYRIGHT.txt",
     "THIRD_PARTY_LICENSES.txt",
     "README.md",
+    "README.en.md",
     "CHANGELOG.md",
     "CONTRIBUTING.md",
     "CODE_OF_CONDUCT.md",
     "SECURITY.md",
+    "ROADMAP.md",
 ]
 HEADER_EXTENSIONS = {
     ".go",

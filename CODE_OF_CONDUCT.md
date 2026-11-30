@@ -1,62 +1,131 @@
-# Contributor Covenant Code of Conduct
+# Bộ quy tắc ứng xử Contributor Covenant
 
-## Our Pledge
+## Cam kết của chúng tôi
 
-We as members, contributors, and maintainers pledge to make participation in our
-community a harassment-free experience for everyone, regardless of age, body
-size, visible or invisible disability, ethnicity, sex characteristics, gender
-identity and expression, level of experience, education, socio-economic status,
-nationality, personal appearance, race, caste, color, religion, or sexual
-identity and orientation.
+Chúng tôi, với tư cách là thành viên, người đóng góp và người dẫn dắt, cam kết
+để việc tham gia cộng đồng là một trải nghiệm không bị quấy rối đối với mọi
+người, bất kể tuổi tác, vóc dáng, khuyết tật hữu hình hay vô hình, dân tộc,
+đặc điểm giới tính, bản dạng và biểu hiện giới, mức độ kinh nghiệm, học vấn,
+hoàn cảnh kinh tế - xã hội, quốc tịch, ngoại hình, chủng tộc, đẳng cấp, màu da,
+tôn giáo, hay bản dạng và xu hướng tính dục.
 
-We pledge to act and interact in ways that contribute to an open, welcoming,
-diverse, inclusive, and healthy community.
+Chúng tôi cam kết hành động và tương tác theo cách góp phần xây dựng một cộng
+đồng cởi mở, thân thiện, đa dạng, hoà nhập và lành mạnh.
 
-## Our Standards
+## Tiêu chuẩn của chúng tôi
 
-Examples of behavior that contributes to a positive environment for our
-community include:
+Những hành vi góp phần tạo nên môi trường tích cực cho cộng đồng bao gồm:
 
-* Demonstrating empathy and kindness toward other people
-* Being respectful of differing opinions, viewpoints, and experiences
-* Giving and gracefully accepting constructive feedback
-* Accepting responsibility and apologizing to those affected by our mistakes,
-  and learning from the experience
-* Focusing on what is best not just for us as individuals, but for the overall
-  community
+* Thể hiện sự đồng cảm và tử tế với người khác
+* Tôn trọng những ý kiến, quan điểm và trải nghiệm khác biệt
+* Đưa ra và tiếp nhận góp ý mang tính xây dựng một cách thiện chí
+* Nhận trách nhiệm, xin lỗi những người bị ảnh hưởng bởi sai sót của mình, và
+  rút kinh nghiệm từ đó
+* Hướng đến điều tốt nhất không chỉ cho cá nhân mình mà cho cả cộng đồng
 
-Examples of unacceptable behavior include:
+Những hành vi không được chấp nhận bao gồm:
 
-* The use of sexualized language or imagery, and sexual attention or advances of
-  any kind
-* Trolling, insulting or derogatory comments, and personal or political attacks
-* Public or private harassment
-* Publishing others' private information, such as a physical or email address,
-  without their explicit permission
-* Other conduct which could reasonably be considered inappropriate in a
-  professional setting
+* Sử dụng ngôn ngữ hoặc hình ảnh mang tính tình dục, và mọi hình thức gạ gẫm
+  hay tiếp cận tình dục
+* Khiêu khích, xúc phạm hoặc bình luận miệt thị, và công kích cá nhân hay chính
+  trị
+* Quấy rối công khai hoặc riêng tư
+* Công bố thông tin riêng tư của người khác, như địa chỉ nhà hoặc địa chỉ
+  email, khi chưa được họ cho phép rõ ràng
+* Những hành vi khác có thể được xem là không phù hợp một cách hợp lý trong môi
+  trường chuyên nghiệp
 
-## Enforcement Responsibilities
+## Trách nhiệm thực thi
 
-Project maintainers are responsible for clarifying and enforcing our standards of
-acceptable behavior and will take appropriate and fair corrective action in
-response to any behavior that they deem inappropriate, threatening, offensive,
-or harmful.
+Những người dẫn dắt cộng đồng có trách nhiệm làm rõ và thực thi các tiêu chuẩn
+về hành vi được chấp nhận, và sẽ có biện pháp khắc phục phù hợp, công bằng đối
+với mọi hành vi mà họ cho là không phù hợp, đe doạ, xúc phạm hoặc gây hại.
 
-## Scope
+Những người dẫn dắt cộng đồng có quyền và trách nhiệm gỡ bỏ, chỉnh sửa hoặc từ
+chối các bình luận, commit, mã nguồn, chỉnh sửa wiki, issue và các đóng góp
+khác không phù hợp với Bộ quy tắc ứng xử này, và sẽ giải thích lý do của các
+quyết định kiểm duyệt khi thích hợp.
 
-This Code of Conduct applies within all project spaces, including repositories,
-issue trackers, pull requests, and official communication channels.
+## Phạm vi áp dụng
 
-## Enforcement
+Bộ quy tắc ứng xử này áp dụng trong mọi không gian của cộng đồng, và cả khi một
+cá nhân chính thức đại diện cho cộng đồng ở nơi công cộng. Ví dụ về việc đại
+diện cho cộng đồng gồm dùng địa chỉ email chính thức, đăng bài qua tài khoản
+mạng xã hội chính thức, hoặc là người đại diện được chỉ định tại một sự kiện
+trực tuyến hay trực tiếp.
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the project maintainers via the repository issue tracker or security
-contact channel. All complaints will be reviewed and investigated promptly and
-fairly.
+## Thực thi
 
-## Attribution
+Các trường hợp lạm dụng, quấy rối hoặc hành vi không được chấp nhận khác có thể
+được báo cáo cho những người dẫn dắt cộng đồng phụ trách thực thi bằng cách
+nhắn tin riêng cho một maintainer của dự án trên
+[máy chủ Discord của OpenDX-OS](https://discord.gg/Mt7zskvcpU). Không báo cáo
+sự việc trong issue hay kênh công khai. Mọi khiếu nại sẽ được xem xét và điều
+tra kịp thời, công bằng.
 
-This Code of Conduct is adapted from the [Contributor Covenant](https://www.contributor-covenant.org),
-version 2.1, available at
-<https://www.contributor-covenant.org/version/2/1/code_of_conduct.html>.
+Mọi người dẫn dắt cộng đồng có nghĩa vụ tôn trọng quyền riêng tư và sự an toàn
+của người báo cáo sự việc.
+
+## Hướng dẫn thực thi
+
+Những người dẫn dắt cộng đồng sẽ tuân theo Hướng dẫn về mức độ ảnh hưởng đến
+cộng đồng sau đây để quyết định hậu quả cho mọi hành vi mà họ cho là vi phạm Bộ
+quy tắc ứng xử này:
+
+### 1. Nhắc nhở
+
+**Mức độ ảnh hưởng**: Sử dụng ngôn ngữ không phù hợp hoặc hành vi khác bị xem
+là thiếu chuyên nghiệp hay không được hoan nghênh trong cộng đồng.
+
+**Hậu quả**: Một lời nhắc nhở riêng bằng văn bản từ những người dẫn dắt cộng
+đồng, nêu rõ bản chất của vi phạm và giải thích vì sao hành vi đó không phù
+hợp. Có thể yêu cầu một lời xin lỗi công khai.
+
+### 2. Cảnh cáo
+
+**Mức độ ảnh hưởng**: Vi phạm qua một sự việc đơn lẻ hoặc một chuỗi hành động.
+
+**Hậu quả**: Một lời cảnh cáo kèm hậu quả nếu hành vi tiếp diễn. Không tương
+tác với những người liên quan, kể cả tương tác không được mời với những người
+thực thi Bộ quy tắc ứng xử, trong một khoảng thời gian xác định. Điều này bao
+gồm việc tránh tương tác trong các không gian của cộng đồng cũng như các kênh
+bên ngoài như mạng xã hội. Vi phạm các điều khoản này có thể dẫn đến cấm tạm
+thời hoặc vĩnh viễn.
+
+### 3. Cấm tạm thời
+
+**Mức độ ảnh hưởng**: Vi phạm nghiêm trọng các tiêu chuẩn của cộng đồng, bao
+gồm hành vi không phù hợp kéo dài.
+
+**Hậu quả**: Cấm tạm thời mọi hình thức tương tác hoặc giao tiếp công khai với
+cộng đồng trong một khoảng thời gian xác định. Trong thời gian này, không được
+tương tác công khai hay riêng tư với những người liên quan, kể cả tương tác
+không được mời với những người thực thi Bộ quy tắc ứng xử. Vi phạm các điều
+khoản này có thể dẫn đến cấm vĩnh viễn.
+
+### 4. Cấm vĩnh viễn
+
+**Mức độ ảnh hưởng**: Thể hiện một chuỗi vi phạm các tiêu chuẩn của cộng đồng,
+bao gồm hành vi không phù hợp kéo dài, quấy rối một cá nhân, hoặc gây hấn hay
+miệt thị đối với các nhóm người.
+
+**Hậu quả**: Cấm vĩnh viễn mọi hình thức tương tác công khai trong cộng đồng.
+
+## Ghi nguồn
+
+Bộ quy tắc ứng xử này được điều chỉnh từ [Contributor Covenant][homepage],
+phiên bản 2.1, tại
+[https://www.contributor-covenant.org/version/2/1/code_of_conduct.html][v2.1].
+
+Hướng dẫn về mức độ ảnh hưởng đến cộng đồng được lấy cảm hứng từ
+[thang thực thi trong bộ quy tắc ứng xử của Mozilla][Mozilla CoC].
+
+Câu trả lời cho các câu hỏi thường gặp về bộ quy tắc này có tại
+[https://www.contributor-covenant.org/faq][FAQ]. Các bản dịch có tại
+[https://www.contributor-covenant.org/translations][translations].
+
+[homepage]: https://www.contributor-covenant.org
+[v2.1]: https://www.contributor-covenant.org/version/2/1/code_of_conduct.html
+[Mozilla CoC]: https://github.com/mozilla/diversity
+[FAQ]: https://www.contributor-covenant.org/faq
+[translations]: https://www.contributor-covenant.org/translations
