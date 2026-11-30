@@ -12,6 +12,13 @@ from dxos_ai.knowledge.sources import MAX_BYTES, VerifiedSource
 
 MAX_CHUNKS = 512
 CHUNK_SIZE = 1800
+# Pinned offline parsing assets. Docling resolves them under artifacts_path by repository folder.
+LAYOUT_ASSETS = ("docling-project--docling-layout-heron", (
+    "model.safetensors", "config.json", "preprocessor_config.json",
+))
+TABLE_ASSETS = ("docling-project--docling-models/model_artifacts/tableformer/accurate", (
+    "tm_config.json", "tableformer_accurate.safetensors",
+))
 
 
 @dataclass(frozen=True)
@@ -43,9 +50,9 @@ def converter(pictures: bool):
                 artifacts_path=Path(settings().ai_parser_artifacts),
                 enable_remote_services=False,
                 allow_external_plugins=False,
-                do_table_structure=False,
+                do_table_structure=True,
                 do_ocr=True,
-                ocr_options=TesseractCliOcrOptions(lang=["eng"]),
+                ocr_options=TesseractCliOcrOptions(lang=["eng", "vie"]),
                 document_timeout=140,
                 generate_picture_images=pictures,
             )),
@@ -56,17 +63,21 @@ def converter(pictures: bool):
     )
 
 
+def require_assets() -> None:
+    """Fail explicitly instead of letting Docling download or skip table models."""
+    artifacts = Path(settings().ai_parser_artifacts)
+    for folder, names in (LAYOUT_ASSETS, TABLE_ASSETS):
+        if not all((artifacts / folder / name).is_file() for name in names):
+            raise ValueError("PARSER_ASSETS_UNAVAILABLE")
+
+
 def parse_document(source: VerifiedSource, *, pictures: bool = False) -> ParsedDocument:
     from docling.datamodel.base_models import ConversionStatus
     from docling.datamodel.document import DocumentStream
     from docling_core.types.doc import PictureItem, SectionHeaderItem, TableItem, TextItem
 
     if source.media_type == "application/pdf":
-        artifacts = Path(settings().ai_parser_artifacts) / "docling-project--docling-layout-heron"
-        if not all((artifacts / name).is_file() for name in (
-            "model.safetensors", "config.json", "preprocessor_config.json",
-        )):
-            raise ValueError("PARSER_ASSETS_UNAVAILABLE")
+        require_assets()
     extension = "pdf" if source.media_type == "application/pdf" else "md"
     stream = DocumentStream(name=f"source.{extension}", stream=BytesIO(source.data))
     result = converter(pictures).convert(stream, max_num_pages=100, max_file_size=MAX_BYTES)

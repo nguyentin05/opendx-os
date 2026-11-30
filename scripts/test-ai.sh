@@ -42,5 +42,12 @@ uv run hf download docling-project/docling-layout-heron \
     config.json preprocessor_config.json model.safetensors README.md \
     --revision 8f39ad3c0b4c58e9c2d2c84a38465abf757272d8 \
     --local-dir "$models/docling-project--docling-layout-heron"
+uv run hf download docling-project/docling-models \
+    model_artifacts/tableformer/accurate/tm_config.json \
+    model_artifacts/tableformer/accurate/tableformer_accurate.safetensors \
+    model_artifacts/tableformer/fast/tm_config.json \
+    model_artifacts/tableformer/fast/tableformer_fast.safetensors \
+    --revision v2.3.0 \
+    --local-dir "$models/docling-project--docling-models"
 uv run alembic upgrade head
 uv run pytest -q
