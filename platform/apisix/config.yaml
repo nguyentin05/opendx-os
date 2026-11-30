@@ -57,6 +57,15 @@ plugin_attr:
       ip: 0.0.0.0
       port: 9091
 
+# The rate limits count per client address: the connecting address, or, when
+# that is a trusted proxy (APISIX_TRUSTED_PROXY, one CIDR range), the last
+# address in X-Forwarded-For, which that proxy appended.
+nginx_config:
+  http:
+    real_ip_header: X-Forwarded-For
+    real_ip_recursive: "off"
+    real_ip_from: ["${{APISIX_TRUSTED_PROXY:=127.0.0.1/32}}"]
+
 deployment:
   role: data_plane
   role_data_plane:

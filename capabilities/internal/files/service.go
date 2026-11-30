@@ -26,12 +26,13 @@ import (
 	"log"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/opendx-os/opendx-os/capabilities/internal/auth"
-	"github.com/opendx-os/opendx-os/capabilities/internal/knowledge"
 )
 
 func readContent(r io.Reader) ([]byte, string, error) {
@@ -43,8 +44,8 @@ func readContent(r io.Reader) ([]byte, string, error) {
 		return nil, "", ErrContent
 	}
 	m := http.DetectContentType(b)
-	if m != "application/pdf" && m != "image/png" && m != "image/jpeg" {
-		return nil, "", ErrContent
+	if !slices.Contains(AttachmentTypes, m) {
+		return nil, "", ErrFormat
 	}
 	return b, m, nil
 }
@@ -64,7 +65,7 @@ func (s *Service) Upload(ctx context.Context, actor *auth.Identity, appID, fileN
 }
 
 func (s *Service) UploadPrivate(ctx context.Context, actor *auth.Identity, appID, fileName string, content io.Reader) (*FileObject, error) {
-	if err := knowledge.CheckIdentity(ctx, s.db, actor); err != nil {
+	if err := CheckIdentity(ctx, s.db, actor); err != nil {
 		return nil, privateAuthorityError(err)
 	}
 	a, err := s.apps.Load(ctx, appID)
@@ -78,8 +79,8 @@ func (s *Service) upload(ctx context.Context, actor *auth.Identity, appID, fileN
 	if _, e := s.application(ctx, actor, appID); e != nil {
 		return nil, ErrDenied
 	}
-	if strings.TrimSpace(fileName) == "" || len(fileName) > 1024 {
-		return nil, ErrContent
+	if strings.TrimSpace(fileName) == "" || len(fileName) > 1024 || !utf8.ValidString(fileName) || strings.IndexFunc(fileName, unicode.IsControl) >= 0 {
+		return nil, ErrFileName
 	}
 	var b []byte
 	var m string
@@ -218,7 +219,11 @@ RETURNING f.id::text,f.object_key,f.sha256_hash,
 // the ordinary attachment upload path retains its existing media allowlist.
 func readPrivateContent(fileName string, r io.Reader) ([]byte, string, error) {
 	if !strings.EqualFold(filepath.Ext(fileName), ".md") {
-		return readContent(r)
+		b, m, e := readContent(r)
+		if e == nil && !slices.Contains(LibraryTypes, m) {
+			return nil, "", ErrFormat
+		}
+		return b, m, e
 	}
 	b, e := io.ReadAll(io.LimitReader(r, MaxSize+1))
 	if e != nil {

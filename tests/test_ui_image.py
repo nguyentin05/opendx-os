@@ -24,6 +24,10 @@ class WorkspaceUIImage(unittest.TestCase):
         self.assertNotIn('unsafe-inline', csp)
         self.assertIn('add_header X-Content-Type-Options nosniff always;', server)
         self.assertIn('add_header Referrer-Policy no-referrer always;', server)
+        # HSTS only when the load balancer in front received HTTPS.
+        self.assertIn('add_header Strict-Transport-Security $hsts always;', server)
+        self.assertRegex(self.conf, r'map \$http_x_forwarded_proto \$hsts \{\s*https\s+"max-age=31536000";\s*default\s+"";')
+        self.assertNotIn('preload', self.conf)
         # A location with its own add_header would drop the server-level ones.
         self.assertNotIn('add_header', self.conf.split('\n    location ', 1)[1])
 
@@ -31,6 +35,8 @@ class WorkspaceUIImage(unittest.TestCase):
         api = self.conf.split('\n    location ', 1)[1]
         self.assertIn('proxy_connect_timeout 3s;', api)
         self.assertIn('proxy_read_timeout 490s;', api)
+        # The gateway rate-limits per client address.
+        self.assertIn('proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;', api)
         # GraphQL subscriptions upgrade to a WebSocket through this location.
         for line in ('proxy_http_version 1.1;', 'proxy_set_header Upgrade $http_upgrade;',
                      'proxy_set_header Connection $connection_upgrade;'):

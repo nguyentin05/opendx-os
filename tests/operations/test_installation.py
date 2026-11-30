@@ -24,6 +24,7 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
+import urllib.parse
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -76,7 +77,7 @@ class TestInstallationAndPackaging(unittest.TestCase):
                 self.assertTrue((target_dir / "bin" / "dxos-operator").is_file())
                 self.assertTrue((target_dir / "bin" / "cap-process").is_file())
                 self.assertTrue((target_dir / "contracts" / "manifest-v1.schema.json").is_file())
-                for overlay in ("compose.rag.yaml", "compose.models.yaml"):
+                for overlay in ("compose.rag.yaml",):
                     self.assertTrue((target_dir / overlay).is_file())
 
                 # Missing prerequisite ('go' absent from PATH) must fail explicitly
@@ -118,7 +119,7 @@ class TestInstallationAndPackaging(unittest.TestCase):
             obj_file = backup_dir / "objects" / "doc.pdf"
             obj_file.write_bytes(b"original-bytes")
             subprocess.run(
-                ["bash", "-c", "find objects -type f -exec sha256sum {} + > objects.sha256"],
+                ["bash", "-c", "find objects -type f -exec sha256sum {} + > objects.sha256 && sha256sum database.sql > database.sql.sha256"],
                 cwd=backup_dir,
                 check=True,
             )
@@ -137,6 +138,91 @@ class TestInstallationAndPackaging(unittest.TestCase):
                 check=False,
             )
             self.assertNotEqual(res.returncode, 0)
+
+
+# The files scripts/ci/provision-test-db.sh applies: a freshly initialised installation.
+PLATFORM_SQL = (
+    "platform/postgres/init/01_core_schema.sql",
+    "platform/postgres/init/02_capability_registry.sql",
+    "platform/postgres/init/03_app_registry.sql",
+    "platform/postgres/init/05_operator_deployments.sql",
+    "platform/postgres/init/07_app_definitions.sql",
+    "platform/postgres/capabilities/cap_hr.sql",
+    "platform/postgres/capabilities/cap_work.sql",
+    "platform/postgres/migrations/core/0007_work_item_source_version.sql",
+    "platform/postgres/capabilities/cap_process.sql",
+    "platform/postgres/capabilities/cap_data.sql",
+    "platform/postgres/init/06_runtime_roles.sql",
+    "platform/postgres/migrations/core/0008_account_status.sql",
+)
+
+
+@unittest.skipUnless(os.environ.get("TEST_DATABASE_URL"), "requires TEST_DATABASE_URL (disposable PostgreSQL 17)")
+class TestBackupRestoreDatabase(unittest.TestCase):
+    """backup.sh then restore.sh onto a fresh installation keeps what the runtime roles need."""
+
+    def setUp(self) -> None:
+        self.server = os.environ["TEST_DATABASE_URL"]
+        suffix = str(os.getpid())
+        self.source = self.database("backup_source_" + suffix)
+        self.target = self.database("backup_target_" + suffix)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = pathlib.Path(tmp.name)
+        (self.tmp / "objects").mkdir()
+        self.install(self.source)
+        self.psql(self.source, "INSERT INTO core.users (id, email, display_name) "
+                  "VALUES ('00000000-0000-4000-8000-000000000001', 'restore@example.test', 'Restore Check')")
+        # Hasura creates its catalog tables as dxos_hasura, the owner of hdb_catalog.
+        self.psql(self.source, "SET ROLE dxos_hasura; CREATE TABLE hdb_catalog.hdb_metadata (id int)")
+
+    def psql(self, url: str, sql: str) -> str:
+        res = subprocess.run(["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", url, "-c", sql],
+                             capture_output=True, text=True, check=False)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        return res.stdout.strip()
+
+    def database(self, name: str) -> str:
+        self.psql(self.server, f"DROP DATABASE IF EXISTS {name} WITH (FORCE)")
+        self.psql(self.server, f"CREATE DATABASE {name}")
+        self.addCleanup(self.psql, self.server, f"DROP DATABASE IF EXISTS {name} WITH (FORCE)")
+        return urllib.parse.urlparse(self.server)._replace(path="/" + name).geturl()
+
+    def install(self, url: str) -> None:
+        for file in PLATFORM_SQL:
+            res = subprocess.run(["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-f", str(ROOT / file), url],
+                                 capture_output=True, text=True, check=False)
+            self.assertEqual(res.returncode, 0, file + ": " + res.stderr)
+
+    def run_script(self, script: str, url: str, backup: pathlib.Path) -> subprocess.CompletedProcess:
+        env = {k: v for k, v in os.environ.items() if k not in ("KESTRA_DATABASE_URL", "KEYCLOAK_DATA_DIR")}
+        env.update(DATABASE_URL=url, OBJECTS_DIR=str(self.tmp / "objects"))
+        return subprocess.run(["bash", str(ROOT / "scripts" / script), str(backup)],
+                              cwd=ROOT, env=env, capture_output=True, text=True, check=False)
+
+    def test_runtime_roles_read_after_restore(self) -> None:
+        backup = self.tmp / "backup"
+        res = self.run_script("backup.sh", self.source, backup)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(backup.stat().st_mode & 0o777, 0o700)
+        for name in ("database.sql", "database.sql.sha256", "objects.sha256"):
+            self.assertEqual((backup / name).stat().st_mode & 0o777, 0o600, name)
+
+        self.install(self.target)
+        res = self.run_script("restore.sh", self.target, backup)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.psql(self.target, "SET ROLE dxos_authz; SELECT display_name FROM core.users "
+                                   "WHERE email = 'restore@example.test'"), "Restore Check")
+        self.psql(self.target, "SET ROLE dxos_hasura; SELECT 1 FROM hdb_catalog.hdb_metadata")
+
+    def test_restore_names_role_that_cannot_read(self) -> None:
+        self.psql(self.source, "REVOKE SELECT ON core.users FROM dxos_authz")
+        backup = self.tmp / "backup"
+        self.assertEqual(self.run_script("backup.sh", self.source, backup).returncode, 0)
+        self.install(self.target)
+        res = self.run_script("restore.sh", self.target, backup)
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("refuses dxos_authz", res.stderr)
 
 
 if __name__ == "__main__":

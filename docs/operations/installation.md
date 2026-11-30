@@ -5,7 +5,7 @@ diataxis: how-to
 audience: [operator]
 status: active
 owner: platform
-last_reviewed: 2026-11-23
+last_reviewed: 2026-11-29
 ---
 
 # OpenDX-OS Installation Guide
@@ -21,8 +21,7 @@ The Compose files:
 | File | Adds |
 | --- | --- |
 | `compose.yaml` | PostgreSQL, Hasura, `dxos-authz`, Keycloak, SeaweedFS, ClamAV, Kestra, the operator, cap-process, cap-hr, APISIX and the Workspace UI |
-| `compose.rag.yaml` | cap-ai, its parser and worker, and `dxos-knowledge-dispatcher`; started by `make rag-up` ([knowledge models](../guides/knowledge/models.md#compose-installation)) |
-| `compose.models.yaml` | On top of `compose.rag.yaml`: pgvector (`pgvector/pgvector:pg17`) and deployment-controlled model configuration ([knowledge models](../guides/knowledge/models.md)) |
+| `compose.rag.yaml` | Python AI API and worker, one-shot Alembic, PostgreSQL with pgvector and PGMQ, and the Go publication dispatcher. Start with [the AI installation steps](../guides/knowledge/models.md#compose-installation). |
 | `compose.integration.yaml` | Fixtures for the integration test suite only |
 
 ## Prerequisites
@@ -31,7 +30,8 @@ The Compose files:
 - Go 1.24+ (with `GOTOOLCHAIN=auto` for Go 1.27.4 module builds)
 - Node.js 22+ and npm (for building `workspace-ui`)
 - Python 3.12+ with `PyYAML` (for contract verification and demo seeding)
-- `postgresql-client` (`psql`, `pg_dump`) for database operations
+- `postgresql-client` version 17 (`psql`, `pg_dump`) for database operations;
+  [backup and restore](backup-restore.md#client-version) stop on an older client
 
 ## Out-of-Tree Archive Installation
 
@@ -46,6 +46,11 @@ The Compose files:
    tar -xzf dist/dxos-open-core-0.3.0.tar.gz -C /tmp
    /tmp/dxos-open-core-0.3.0/scripts/install.sh /opt/opendx-os
    ```
+   To test the archive, run `/tmp/dxos-open-core-0.3.0/scripts/test-installation.sh`
+   from the extracted archive. It packs and installs the source tree again in a
+   temporary directory, so it needs Go and the archive's `tests/`, which
+   `install.sh` does not copy: in the installed directory it stops with
+   `NOT_RUN`.
 
 3. Configure environment variables and start services:
    ```bash
@@ -68,11 +73,26 @@ The Compose files:
    package in `apps/` to be Ready, except a package that declares a capability
    `ENABLED_CAPABILITIES` leaves off, which the operator refuses to install.
 
-   To run cap-ai, the personal library and the FTS-only Assistant, use
-   `make rag-up` instead of the plain `docker compose up -d` above. It creates
-   local secrets in `.env.rag`, starts `compose.rag.yaml`, and enables the
-   Assistant once `personal_library` is `Ready`
-   ([knowledge models](../guides/knowledge/models.md#compose-installation)).
+   `scripts/init-env.sh` also generates the SeaweedFS S3 key pair
+   (`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`). SeaweedFS builds its identity
+   from it at start (`platform/seaweedfs/start.sh` fills the template
+   `platform/seaweedfs/s3.json`) and cap-process signs with it. Without `.env`,
+   Compose falls back to the `change-me-local-*` development values in
+   `compose.yaml`, which suit only a local machine. To change the pair, update
+   `.env` and run `docker compose up -d seaweedfs cap-process`; the stored
+   objects are kept.
+
+   For AI, start with `make ai-up` on a fresh named Compose project. It creates
+   service credentials in `.env` (set `AI_ENV_FILE` to another path to keep them
+   in a separate file), initializes PostgreSQL and enables the
+   Personal Library after its application is Ready. Configure an LLM in
+   Workspace AI Management to enable generated answers.
+   [AI installation and setup](../guides/knowledge/models.md).
+
+   Models are not part of this stack: the organization brings its own.
+   For a local trial, `deploy/examples/model-serving/` is an example that runs
+   Ollama for LLM, EMBEDDING and VLM and Infinity Python/v2 for RERANKER. See
+   [Example: run models locally](../guides/knowledge/models.md#example-run-models-locally).
 
    Sign-in uses Keycloak (realm `dxos`, client `dxos-portal`, browser flow with
    PKCE). Create accounts in the Keycloak admin console
@@ -83,7 +103,7 @@ The Compose files:
    department can be given before their first sign-in, and an account disabled
    or deleted in Keycloak is refused within minutes (`ACCOUNT_SYNC_INTERVAL`,
    default `5m`). An existing database needs the core migration 0008 for that:
-   `scripts/migrate-rag.sh --database-url-env <VAR> --scope core --through 0008`,
+   `scripts/migrate-core.sh --database-url-env <VAR> --through 0008`,
    with `<VAR>` naming a variable that holds the administrator's connection URL.
    The one-shot service
    `keycloak-directory` sets up the Keycloak client `dxos-directory` for this; it
@@ -104,8 +124,11 @@ The Compose files:
 
    The Workspace UI sends a `Content-Security-Policy` that lets the browser call
    only its own origin and the Keycloak origin in `DXOS_OIDC_ORIGIN` (default
-   `http://localhost:8085`), and signs in with the realm in `OIDC_ISSUER_URL`,
-   which it reads from `/config.js` at start-up. To serve the platform on other
+   `http://localhost:<KEYCLOAK_PORT>`), and signs in with the realm in
+   `OIDC_ISSUER_URL` (default `http://localhost:<KEYCLOAK_PORT>/realms/dxos`),
+   which it reads from `/config.js` at start-up. For other ports on `localhost`
+   only the `*_PORT` values change
+   ([other ports](../get-started/prerequisites.md#other-ports)). To serve the platform on other
    addresses, set these in the environment of `docker compose` (or as container
    environment variables when you run the images elsewhere), for example:
 
@@ -118,7 +141,10 @@ The Compose files:
 
    `DXOS_APP_URL` is the Workspace UI address that the realm import accepts as a
    sign-in redirect; like the other realm settings it only applies to a new
-   `keycloak-data` volume. Browsers sign in only on HTTPS or `localhost`.
+   `keycloak-data` volume. Browsers sign in only on HTTPS or `localhost`. It is
+   also the one browser origin the gateway answers cross-origin requests for
+   (CORS; default `http://localhost:<WORKSPACE_UI_PORT>`), and Hasura sends no
+   CORS headers of its own. See [gateway limits](#gateway-limits-and-timeouts).
 
    For a demo organization, run `scripts/seed-demo.py seed`. It creates three
    departments and six Keycloak accounts (password `DEMO_PASSWORD`, default
@@ -171,51 +197,79 @@ The Compose files:
    operator/bin/dxos-operator apply apps/procurement/manifest.yaml
    ```
 
+## Gateway limits and timeouts
+
+APISIX (`platform/apisix`, the same files on Kubernetes) applies these to every
+installation. The rate limits count requests per client address and per route,
+over a fixed 60-second window, and answer `429` above it:
+
+| Route | Requests per minute per client address |
+| --- | --- |
+| `/v1/graphql` | 1,200 |
+| `/api/cap/process/*`, `/api/cap/hr/*`, `/api/cap/ai/*` | 600 each |
+| `/api/auth/*` | 300 |
+| `/realms/dxos/*` (discovery, tokens, keys) | 120 |
+
+The demo, the Workspace UI and the test scripts stay well below these. The
+client address is the connecting address. Only when that address is in
+`APISIX_TRUSTED_PROXY` (one CIDR range) does the gateway read `X-Forwarded-For`,
+and then it takes the last address, the one that proxy appended. Compose trusts
+no proxy and ignores the header: requests through the Workspace UI count
+against the UI container's address, so all its users share one allowance, and
+direct calls to the gateway port count against the address the host's clients
+reach the Docker network from. These limits guard against runaway clients
+rather than enforce a per-user quota. On Kubernetes, set the load balancer's
+range ([Gateway client address](kubernetes.md#gateway-client-address)).
+
+A GraphQL request may hold at most 256 KiB and 100 selection sets (each
+`{ ... }` outside strings and arguments counts once), and a JSON-array (batch)
+body is refused; both answer `400`. Text with a NUL character, in the
+variables or as a `\u0000` escape in the query, answers `422` with the code
+`INVALID_CHARACTER` and the `field` (for example
+`variables.object.item_description`): Hasura would otherwise store the text cut
+at that character. Mutations sent over the WebSocket are not checked. Hasura CE 2.45 has no depth or node limit
+of its own: it accepts `set_api_limits` but does not apply it. GraphQL
+subscriptions over the WebSocket are not counted. Row counts are bounded by the
+`limit` argument the client sends, not by a per-role maximum.
+
+The gateway gives up on a service it cannot connect to within 2 seconds, so a
+stopped service answers `502`, `503` or `504` promptly, and it never retries a
+request. Answers may take up to 20 seconds on `/v1/graphql`, 10 on
+`/api/auth/*`, 60 on `/api/cap/hr/*`, 120 on `/api/cap/process/*` (uploads and
+commands) and 480 on `/api/cap/ai/*` (the Assistant). Only the `dxos` realm is
+forwarded: other realms, `master` included, and the admin console answer `404`
+on the gateway. Answers on `/api/*` and
+`/v1/graphql` carry `X-Content-Type-Options: nosniff` and
+`Cache-Control: no-store`. The Keycloak start-up job turns on the lockout after
+five wrong passwords for the `master` realm as well, on new and existing
+installations.
+
 ## Rebuilding an existing model installation
 
-The optional model migrations `cap_ai/0004_models_vectors.sql` and
-`0005_model_registry.sql` were rebased for the coordinated baseline
-([ADR 0010](../adr/0010-model-operations-without-monetary-admission.md)). An
-installation that applied the earlier checksums must rebuild, not upgrade.
+The Alembic deployment command checks the legacy AI migration ledger and schema
+before creating any AI objects. It rejects a Go AI database with a clear error.
+Keep the original installation and recovery backup available during cutover.
 
-What changes for that installation:
+1. Identify the database, Compose project, private object bucket, and deployment
+   identities. Coordinate any rebuild with the installation owner.
+2. Create a fresh named target. Preserve the Core schema and migration ledger,
+   application authority, private file metadata and original object bytes with
+   the installation's reviewed restore procedure.
+3. Run the AI deployment against the fresh target. For a rebuild in place,
+   prepare a separate DBA-reviewed procedure for retiring only the legacy
+   `cap_ai` schema and its `cap-ai` ledger entries after taking a verified backup.
+   No startup or installation command removes them.
+4. Republish application packages and register private originals again under
+   their current owners. Reissue document grants and, if hosted prompts may be
+   sent, deliberately enable the required hosted knowledge switches for the
+   bound hosted models. Old AI UUIDs, citations and conversations stop
+   resolving. Originals protected by Core stay in their existing storage.
+5. Check health, ingestion, current role access, and model admission before
+   routing user traffic to the target.
 
-- both migration runners refuse an old applied model checksum before any domain
-  SQL, with or without the optional schema flags, and exit non-zero;
-- the model capability has no budget, reservation, allocation, usage ledger or
-  priced-profile objects, and a fixed set of durable operation rows instead;
-- model calls are admitted by durable operation state, not by an account;
-- the Agent consumer setting is `AI_AGENT_PROCESSING_APP_ID`; the retired
-  `AI_AGENT_BILLING_APP_ID` is not read;
-- catalog documents must declare `schema_version: 2` without price fields.
-
-What the owner must do, for the named target only:
-
-1. Inventory the actual installation (Compose project, kind cluster, CI or shared
-   development target) and record the applied `cap-ai` versions and checksums.
-2. Confirm scope with the responsible human and stop only the services that use
-   that database; verify writes have ceased. This document triggers no drop, no
-   volume removal, no ledger edit and no checksum bypass.
-3. If the retained data matters, take a backup and prove its recoverability in an
-   isolated target before any rebuild. Keep the old stack and its recovery path
-   available.
-4. Provision or rebuild a named database on the approved revision, bootstrap it
-   with the required capability and schema settings, and point the matching
-   binaries, configuration and catalog revision at it.
-5. Re-derive the model capability state: re-publish application packages,
-   re-register knowledge sources, re-import `schema_version: 2` candidates,
-   re-approve processing policies and re-issue document grants.
-6. Do not restore legacy application data wholesale over the rebased schema. A
-   full `cap_ai` dump reinstates the removed monetary relations and rows and
-   carries operation rows that no longer match the schema. Data in other
-   capability schemas follows that schema owner's own migration decision; it is
-   never a justification for restoring `cap_ai`.
-7. Verify before resuming traffic: schema objects and grants, the operation
-   interfaces, model qualification, catalog v2 acceptance, lexical fallback and
-   the smoke checks against the named target. Record the revision and results.
-
-The rebuild is a human execution gate. Plan an interruption window with each
-owner and record it with the confirmation; no automated reset is provided.
+The [AI deployment guide](../guides/knowledge/models.md) lists the bootstrap
+inputs. [ADR 0011](../adr/0011-python-intelligence-runtime.md) records cutover
+ownership and the parser deployment limitation.
 
 ## Kubernetes Operator (development cluster)
 

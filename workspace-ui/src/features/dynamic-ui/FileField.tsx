@@ -45,6 +45,18 @@ export function FileField(props: FileFieldProps) {
   return <ScopedFileField key={JSON.stringify([appID, userID, role, token])} {...props} />;
 }
 
+async function refusalCode(reply: Response): Promise<string | undefined> {
+  if (reply.status !== 400 && reply.status !== 415) return;
+  if (!reply.headers.get('Content-Type')?.startsWith('application/json')) return;
+  try {
+    const body: unknown = await reply.json();
+    const code = isRecord(body) && isRecord(body.error) ? body.error.code : undefined;
+    return typeof code === 'string' ? code : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function fileHeaders({ token, role }: AppRoleContext) {
   return { Authorization: bearer(token), 'X-Hasura-Role': role };
 }
@@ -110,9 +122,15 @@ function ScopedFileField({ appID, context, value, onChange, onUploadPendingChang
       const reply = await fetch(filesRoute + '/upload', { method: 'POST', headers: fileHeaders(context), signal, body });
       if (signal.aborted) return;
       if (!reply.ok) {
-        setError(reply.status === 400
-          ? 'Dịch vụ từ chối tệp này. Chọn tệp PDF, PNG hoặc JPEG tối đa 20 MiB.'
-          : 'Tải tệp tạm thời không khả dụng. Hãy thử lại sau ít phút.');
+        const code = await refusalCode(reply);
+        if (signal.aborted) return;
+        setError(code === 'UNSUPPORTED_FORMAT'
+          ? 'Định dạng tệp chưa được hỗ trợ. Chọn tệp PDF, PNG hoặc JPEG.'
+          : code === 'INVALID_FILE_NAME'
+            ? 'Tên tệp trống, quá dài hoặc chứa ký tự điều khiển. Hãy đổi tên tệp rồi thử lại.'
+            : reply.status === 400
+              ? 'Dịch vụ từ chối tệp này. Chọn tệp PDF, PNG hoặc JPEG tối đa 20 MiB.'
+              : 'Tải tệp tạm thời không khả dụng. Hãy thử lại sau ít phút.');
         return;
       }
       const result: unknown = await reply.json();

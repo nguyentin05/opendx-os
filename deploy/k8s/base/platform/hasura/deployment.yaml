@@ -23,7 +23,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: hasura
-        image: hasura/graphql-engine:v2.45.1-ce
+        image: hasura/graphql-engine:v2.45.12-ce@sha256:a5d72d1c754d29330d01c1b8b7ff96262fdae76f71b8a63a677d1387cc0045cb
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
@@ -44,6 +44,9 @@ spec:
           value: http://authz:8090/hasura
         - name: HASURA_GRAPHQL_AUTH_HOOK_MODE
           value: GET
+        # The gateway answers CORS for the Workspace UI origin; Hasura sends none.
+        - name: HASURA_GRAPHQL_DISABLE_CORS
+          value: "true"
         ports:
         - containerPort: 8080
           name: http

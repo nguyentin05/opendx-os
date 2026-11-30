@@ -22,7 +22,15 @@ name: opendx-os
 
 services:
   postgres:
-    image: ${POSTGRES_IMAGE:-postgres:17-alpine}
+    # Built from platform/postgres/image: PostgreSQL 17 Alpine, the base the
+    # default stack and Kubernetes run, with pgvector and PGMQ. The AI overlay
+    # adds no image of its own; POSTGRES_IMAGE still overrides this. The tag
+    # carries the project name, so building another project leaves this one's.
+    image: ${POSTGRES_IMAGE:-${COMPOSE_PROJECT_NAME:-opendx-os}-postgres:dev}
+    build:
+      context: ./platform/postgres/image
+      additional_contexts:
+        legal: .
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-dxos_admin}
@@ -52,7 +60,7 @@ services:
       - ./platform/postgres/init/08_runtime_passwords.sh:/docker-entrypoint-initdb.d/08_runtime_passwords.sh:ro
       - ./platform/postgres/capabilities:/docker-entrypoint-initdb.d/capabilities:ro
       - ./platform/postgres/migrations:/docker-entrypoint-initdb.d/migrations:ro
-      - ./platform/postgres/init/09_rag_migrations.sh:/docker-entrypoint-initdb.d/09_rag_migrations.sh:ro
+      - ./platform/postgres/init/09_core_migrations.sh:/docker-entrypoint-initdb.d/09_core_migrations.sh:ro
     healthcheck:
       # TCP, not the socket: the init-time server listens on the socket only, so
       # this passes once init scripts have finished and the real server is up.
@@ -62,7 +70,7 @@ services:
       retries: 10
 
   hasura:
-    image: hasura/graphql-engine:v2.45.1-ce
+    image: hasura/graphql-engine:v2.45.12-ce@sha256:a5d72d1c754d29330d01c1b8b7ff96262fdae76f71b8a63a677d1387cc0045cb
     restart: unless-stopped
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${HASURA_PORT:-8080}:8080"
@@ -75,6 +83,8 @@ services:
       # core.user_roles on each request (ADR 0007). Tokens carry no roles.
       HASURA_GRAPHQL_AUTH_HOOK: http://authz:8090/hasura
       HASURA_GRAPHQL_AUTH_HOOK_MODE: GET
+      # The gateway answers CORS for the Workspace UI origin; Hasura sends none.
+      HASURA_GRAPHQL_DISABLE_CORS: "true"
     depends_on:
       postgres:
         condition: service_healthy
@@ -96,7 +106,7 @@ services:
       OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-dxos-authz}
       OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-}
       DATABASE_URL: postgres://dxos_authz:${AUTHZ_DATABASE_PASSWORD:-change-me-local-authz-db}@postgres:5432/${POSTGRES_DB:-dxos_db}?sslmode=disable
-      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-http://localhost:8085/realms/dxos}
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-http://localhost:${KEYCLOAK_PORT:-8085}/realms/dxos}
       OIDC_JWKS_URL: ${OIDC_JWKS_URL:-http://keycloak:8085/realms/dxos/protocol/openid-connect/certs}
       OIDC_AUDIENCE: ${OIDC_AUDIENCE:-dxos-runtime}
       ROLE_CACHE_TTL: ${ROLE_CACHE_TTL:-5s}
@@ -136,7 +146,7 @@ services:
       OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-cap-hr}
       OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-}
       DATABASE_URL: postgres://dxos_hr:${HR_DATABASE_PASSWORD:-change-me-local-hr-db}@postgres:5432/${POSTGRES_DB:-dxos_db}?sslmode=disable
-      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-http://localhost:8085/realms/dxos}
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-http://localhost:${KEYCLOAK_PORT:-8085}/realms/dxos}
       OIDC_JWKS_URL: ${OIDC_JWKS_URL:-http://keycloak:8085/realms/dxos/protocol/openid-connect/certs}
       OIDC_AUDIENCE: ${OIDC_AUDIENCE:-dxos-runtime}
       ROLE_CACHE_TTL: ${ROLE_CACHE_TTL:-5s}
@@ -152,7 +162,7 @@ services:
         condition: service_healthy
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.0
+    image: quay.io/keycloak/keycloak:26.0.8@sha256:09a381c715ab0b111835b70f2905955274843a219c6f27efb348e4d9f4086858
     restart: unless-stopped
     command: start-dev --import-realm
     environment:
@@ -168,9 +178,9 @@ services:
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
       # Tokens must carry the same issuer the services verify, even when they
       # are requested from another container over the internal hostname.
-      KC_HOSTNAME: ${KEYCLOAK_HOSTNAME:-http://localhost:8085}
+      KC_HOSTNAME: ${KEYCLOAK_HOSTNAME:-http://localhost:${KEYCLOAK_PORT:-8085}}
       # Address of the Workspace UI, allowed as a sign-in redirect by the realm import.
-      DXOS_APP_URL: ${DXOS_APP_URL:-http://localhost:5173}
+      DXOS_APP_URL: ${DXOS_APP_URL:-http://localhost:${WORKSPACE_UI_PORT:-5173}}
       KC_HTTP_PORT: 8085
       KC_HEALTH_ENABLED: "true"
     ports:
@@ -195,7 +205,7 @@ services:
   # One-shot: creates or disables the read-only Keycloak client dxos-authz lists
   # users with (platform/keycloak/directory-client.sh), then exits.
   keycloak-directory:
-    image: quay.io/keycloak/keycloak:26.0
+    image: quay.io/keycloak/keycloak:26.0.8@sha256:09a381c715ab0b111835b70f2905955274843a219c6f27efb348e4d9f4086858
     restart: "no"
     entrypoint: ["bash", "/opt/dxos/directory-client.sh"]
     environment:
@@ -209,16 +219,23 @@ services:
       keycloak:
         condition: service_healthy
 
+  # start.sh writes the S3 identity from the key pair below, then starts the
+  # server. The S3 port stays inside the Compose network.
   seaweedfs:
-    image: chrislusf/seaweedfs:3.80
+    image: chrislusf/seaweedfs:3.80@sha256:1055999e08eed1789b0ae45d235126e4495e23d3fb9d6396293fd42539b1ae6a
     restart: unless-stopped
-    command: server -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json -dir=/data
+    entrypoint: ["/bin/sh", "/opt/dxos/start.sh"]
+    command: server -s3 -s3.port=8333 -s3.config=/tmp/s3.json -dir=/data
+    environment:
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-change-me-local-s3-access-key}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-change-me-local-s3-secret-key}
     volumes:
       - seaweedfs-data:/data
-      - ./platform/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+      - ./platform/seaweedfs/s3.json:/opt/dxos/s3.json:ro
+      - ./platform/seaweedfs/start.sh:/opt/dxos/start.sh:ro
 
   clamav:
-    image: clamav/clamav:1.4
+    image: clamav/clamav:1.4.7@sha256:ac15046e610610347c459afabea6683a52cd041c7a10adf5f050ebb05525d62d
     restart: unless-stopped
     environment:
       CLAMD_CONF_StreamMaxLength: 25M
@@ -234,7 +251,7 @@ services:
       - clamav-data:/var/lib/clamav
 
   kestra:
-    image: kestra/kestra:v0.20.7
+    image: kestra/kestra:v0.20.7@sha256:bde1dba3e9258f488228a00320fc6cd7276be2075ad2fd6bc7849f7e514690ee
     restart: unless-stopped
     # start.sh hands the platform's secrets to Kestra, then starts the server.
     entrypoint: ["/bin/bash", "/app/config/start.sh"]
@@ -309,7 +326,7 @@ services:
       OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-cap-process}
       OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-}
       DATABASE_URL: postgres://dxos_process:${PROCESS_DATABASE_PASSWORD:-change-me-local-process-db}@postgres:5432/${POSTGRES_DB:-dxos_db}?sslmode=disable
-      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-http://localhost:8085/realms/dxos}
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-http://localhost:${KEYCLOAK_PORT:-8085}/realms/dxos}
       OIDC_JWKS_URL: ${OIDC_JWKS_URL:-http://keycloak:8085/realms/dxos/protocol/openid-connect/certs}
       OIDC_AUDIENCE: ${OIDC_AUDIENCE:-dxos-runtime}
       WORKFLOW_SERVICE_USER_ID: ${WORKFLOW_SERVICE_USER_ID:-22222222-2222-4222-8222-000000000005}
@@ -324,8 +341,8 @@ services:
       S3_ENDPOINT: ${S3_ENDPOINT:-http://seaweedfs:8333}
       S3_BUCKET: ${S3_BUCKET:-dxos-attachments}
       S3_REGION: ${S3_REGION:-us-east-1}
-      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-dxos_s3_access_key}
-      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-dxos_s3_secret_key}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-change-me-local-s3-access-key}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-change-me-local-s3-secret-key}
       CLAMAV_ADDRESS: ${CLAMAV_ADDRESS:-clamav:3310}
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${CAP_PROCESS_PORT:-8091}:8081"
@@ -342,13 +359,15 @@ services:
         condition: service_started
 
   apisix:
-    image: apache/apisix:3.10.0-debian
+    image: apache/apisix:3.10.0-debian@sha256:9cdae894b9e1cefe7ef838142c11ed2b07daff57d0d48d1fe6b735006c2d4468
     restart: unless-stopped
     environment:
       # Gateway spans are off until a Collector is set: with nothing listening,
       # every export attempt would log an error.
       OTEL_APISIX_SAMPLER: ${OTEL_APISIX_SAMPLER:-always_off}
       OTEL_COLLECTOR_ADDRESS: ${OTEL_COLLECTOR_ADDRESS:-127.0.0.1:4318}
+      # The one browser origin the gateway allows (CORS): the Workspace UI.
+      DXOS_APP_URL: ${DXOS_APP_URL:-http://localhost:${WORKSPACE_UI_PORT:-5173}}
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${APISIX_GATEWAY_PORT:-9080}:9080"
     volumes:
@@ -371,8 +390,8 @@ services:
     environment:
       # Realm the UI signs in with, and its origin the browser may call
       # (Content-Security-Policy connect-src).
-      DXOS_OIDC_ISSUER: ${OIDC_ISSUER_URL:-http://localhost:8085/realms/dxos}
-      DXOS_OIDC_ORIGIN: ${DXOS_OIDC_ORIGIN:-http://localhost:8085}
+      DXOS_OIDC_ISSUER: ${OIDC_ISSUER_URL:-http://localhost:${KEYCLOAK_PORT:-8085}/realms/dxos}
+      DXOS_OIDC_ORIGIN: ${DXOS_OIDC_ORIGIN:-http://localhost:${KEYCLOAK_PORT:-8085}}
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${WORKSPACE_UI_PORT:-5173}:8080"
     depends_on:

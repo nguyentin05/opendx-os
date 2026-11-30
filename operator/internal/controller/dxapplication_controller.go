@@ -20,6 +20,7 @@ package controller
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -100,7 +101,7 @@ type DXApplicationReconciler struct {
 // +kubebuilder:rbac:groups=dxos.io,resources=dxapplications,verbs=get;list;watch;update;patch
 // +kubebuilder:rbac:groups=dxos.io,resources=dxapplications/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=dxos.io,resources=dxapplications/finalizers,verbs=update
-// +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
+// +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
 // Reconcile converges one resource:
 //
@@ -109,10 +110,11 @@ type DXApplicationReconciler struct {
 //  2. return early when the resource is suspended (spec.suspend);
 //  3. convert and validate the spec (Valid); an invalid spec has no side effects;
 //  4. short-circuit when core.apps already holds this definition as Ready and
-//     Hasura shows no drift (InSync); otherwise plan against all active
-//     definitions, refuse registry conflicts, converge the schema
-//     (SchemaInSync), apply DDL and Hasura metadata (PermissionsInSync) and
-//     record core.apps, roles and capabilities (Published);
+//     neither Hasura metadata nor table grants drifted (InSync); otherwise
+//     plan against all active definitions, refuse registry conflicts,
+//     converge the schema (SchemaInSync), apply DDL and Hasura metadata
+//     (PermissionsInSync) and record core.apps, roles and capabilities
+//     (Published);
 //  5. report Ready with observedGeneration and the active version, and requeue
 //     at the resource's interval or the controller default.
 //
@@ -217,11 +219,12 @@ func (r *DXApplicationReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 		})
 	}
 
-	// When the database already matches, only Hasura-side drift (for example a
-	// permission removed by hand) requires a write; otherwise nothing is touched.
-	driftDetected := false
+	// When the registry already holds this definition, only drift (a Hasura
+	// permission or a table grant removed or added by hand) requires a write;
+	// otherwise nothing is touched.
+	var drift []string
 	if inSync(desired, rows) {
-		drift, err := r.Applier.MetadataDrift(workCtx, plan)
+		drift, err = r.Applier.Drift(workCtx, plan)
 		if err != nil {
 			return ctrl.Result{}, err
 		}
@@ -233,8 +236,7 @@ func (r *DXApplicationReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 				markReady(a, desired.Metadata.Version)
 			})
 		}
-		driftDetected = true
-		log.Info("repairing Hasura metadata drift", "differences", drift)
+		log.Info("repairing drift", "differences", drift)
 	}
 
 	if err := r.Applier.Run(workCtx, plan, []string{desired.Metadata.Name}); err != nil {
@@ -275,9 +277,9 @@ func (r *DXApplicationReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 		return ctrl.Result{}, errors.Join(err, patchErr)
 	}
 
-	if driftDetected {
-		log.Info("repaired Hasura metadata drift", "version", desired.Metadata.Version)
-		r.event(&app, corev1.EventTypeNormal, EventDriftRepaired, "restored Hasura metadata drift at version "+desired.Metadata.Version)
+	if len(drift) > 0 {
+		log.Info("repaired drift", "version", desired.Metadata.Version, "differences", drift)
+		r.event(&app, corev1.EventTypeNormal, EventDriftRepaired, "repaired drift at version "+desired.Metadata.Version+": "+strings.Join(drift, "; "))
 	} else {
 		log.Info("applied", "version", desired.Metadata.Version)
 		r.event(&app, corev1.EventTypeNormal, EventApplied, "applied version "+desired.Metadata.Version)
@@ -303,6 +305,9 @@ func (r *DXApplicationReconciler) requeue(app *dxosv1alpha1.DXApplication) time.
 func (r *DXApplicationReconciler) event(app *dxosv1alpha1.DXApplication, eventtype, reason, message string) {
 	if r.EventRecorder == nil {
 		return
+	}
+	if len(message) > maxMessageLength { // the API server refuses a longer event note
+		message = message[:maxMessageLength-3] + "..."
 	}
 	r.EventRecorder.Eventf(app, nil, eventtype, reason, "Reconcile", "%s", message)
 }

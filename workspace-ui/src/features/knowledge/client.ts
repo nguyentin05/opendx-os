@@ -1,12 +1,41 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 DX-OS Open-Core Contributors
 import { bearer } from '../../auth';
+export interface IndexingProgress {
+ error_code?:string|null;
+ embedded_chunks?:number;
+ total_chunks?:number|null;
+ can_retry?:boolean;
+}
+
+export const uncertainRetryWarning =
+ 'Chưa xác nhận được kết quả lần gọi trước. Gọi lại mô hình có thể sử dụng thêm tài nguyên và phát sinh chi phí. Bạn có muốn thử lại?';
+
+export function indexingStatus(status: string | undefined, errorCode: string | null | undefined) {
+ if (status === 'FAILED') return 'Đánh chỉ mục thất bại';
+ if (status === 'READY' || status === 'INDEXED') return 'Sẵn sàng';
+ if (errorCode === 'MODEL_UNAVAILABLE') return 'Đang chờ mô hình embedding';
+ if (errorCode === 'MODEL_PROCESSING_DENIED') return 'Đang chờ quản trị viên bật tri thức cho mô hình bên ngoài';
+ if (status === 'INDEXING' || status === 'PROCESSING') return 'Đang đánh chỉ mục';
+ return 'Đang chờ đánh chỉ mục';
+}
+
 export interface Registration { document_id:string;version_id:string;job_id:string;revision:number;status:string }
-export interface DocumentSummary {document_id:string;title:string;revision:number;desired_version_status?:string;active_version_status?:string;warnings:string[]}
+export interface DocumentSummary extends IndexingProgress {document_id:string;title:string;revision:number;desired_version_status?:string;active_version_status?:string;warnings:string[];active_version_available?:boolean}
 export interface DocumentPage {documents:DocumentSummary[];next_cursor?:string}
 export interface SearchHit {document_id:string;version_id:string;chunk_id:string;title:string;snippet:string;section_path:string[];element_ids:string[];positions:Array<{page_no?:number;provenance:string}>;warnings:string[];url:string}
 export interface SearchResult {status:string;results:SearchHit[];warnings:string[]}
 export interface ClientContext {token:string;role:string;appID:string;signal:AbortSignal}
+// Refusals the services name with a code; each says what the user can do.
+const refusals = new Map<string, string>([
+ ['MODEL_CALL_UNCERTAIN', 'Chưa xác nhận được kết quả gọi mô hình. Hãy thử lại sau khi kiểm tra các nguồn đã tìm.'],
+ ['UNSUPPORTED_FORMAT', 'Định dạng tệp chưa được hỗ trợ. Thư viện chỉ nhận tệp PDF và Markdown (.md).'],
+ ['FILE_INFECTED', 'Tệp bị từ chối vì bước quét virus phát hiện mã độc.'],
+ ['FILE_NOT_SCANNED', 'Tài liệu chưa quét xong. Hãy thử lại sau ít phút.'],
+ ['INVALID_FILE_NAME', 'Tên tệp trống, quá dài hoặc chứa ký tự điều khiển. Hãy đổi tên tệp rồi thử lại.'],
+ ['INVALID_CHARACTER', 'Nội dung chứa ký tự NUL không hợp lệ. Hãy xoá ký tự đó rồi thử lại.'],
+]);
+
 export class KnowledgeRequestError extends Error {
  constructor(readonly status: number, message: string, readonly code?: string) {
   super(message);
@@ -39,21 +68,26 @@ export class KnowledgeClient {
     415: 'Định dạng hoặc quy trình xử lý tài liệu này chưa được hỗ trợ.', 422: 'Tài liệu chưa sạch hoặc chưa xử lý được.',
     503: 'Thư viện cá nhân tạm thời không khả dụng. Hãy thử lại sau ít phút.',
    };
-   const message = code === 'MODEL_CALL_UNCERTAIN'
-    ? 'Chưa xác nhận được kết quả gọi mô hình. Hãy thử lại sau khi kiểm tra các nguồn đã tìm.'
-    : messages[response.status] ?? 'Yêu cầu tài liệu thất bại.';
+   const message = (code ? refusals.get(code) : undefined)
+    ?? messages[response.status] ?? 'Yêu cầu tài liệu thất bại.';
    throw new KnowledgeRequestError(response.status, message, code);
   }
   const data = response.status === 204 ? undefined : await response.json();
   signal.throwIfAborted();
   return data as T;
  }
- async uploadPrivate(file:File):Promise<{file_id:string}>{if(!/\.(md|pdf)$/i.test(file.name)||file.size>20*1024*1024)throw new Error('Chọn tệp PDF văn bản hoặc Markdown tối đa 20 MiB.');const form=new FormData();form.append('app_id',this.context.appID);form.append('file',file);return this.request('/api/cap/process/files/private/upload',{method:'POST',body:form})}
- async waitClean(fileID:string):Promise<void>{const deadline=Date.now()+60000;while(Date.now()<deadline){const reply=await this.request<{data?:{core_files_by_pk?:{scan_status:string}|null};errors?:unknown[]}>('/v1/graphql',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:'query PrivateScan($id:uuid!){core_files_by_pk(id:$id){scan_status}}',variables:{id:fileID}})});if(reply.errors?.length||!reply.data?.core_files_by_pk)throw new Error('Không lấy được trạng thái quét tài liệu.');const status=reply.data.core_files_by_pk.scan_status;if(status==='CLEAN')return;if(status!=='QUARANTINED')throw new Error('Tài liệu không vượt qua bước quét an toàn.');await new Promise<void>((resolve,reject)=>{const abort=()=>{clearTimeout(timer);reject(new DOMException('Context changed','AbortError'))};const timer=setTimeout(()=>{this.context.signal.removeEventListener('abort',abort);resolve()},500);this.context.signal.addEventListener('abort',abort,{once:true});if(this.context.signal.aborted)abort()})};throw new Error('Tài liệu vẫn đang được quét. Hãy tải lại sau.')}
+ async uploadPrivate(file:File):Promise<{file_id:string}>{if(!/\.(md|pdf)$/i.test(file.name)||file.size>20*1024*1024)throw new Error('Chọn tệp PDF hoặc Markdown tối đa 20 MiB.');const form=new FormData();form.append('app_id',this.context.appID);form.append('file',file);return this.request('/api/cap/process/files/private/upload',{method:'POST',body:form})}
+ async waitClean(fileID:string):Promise<void>{const deadline=Date.now()+60000;while(Date.now()<deadline){const reply=await this.request<{data?:{core_files_by_pk?:{scan_status:string}|null};errors?:unknown[]}>('/v1/graphql',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:'query PrivateScan($id:uuid!){core_files_by_pk(id:$id){scan_status}}',variables:{id:fileID}})});if(reply.errors?.length||!reply.data?.core_files_by_pk)throw new Error('Không lấy được trạng thái quét tài liệu.');const status=reply.data.core_files_by_pk.scan_status;if(status==='CLEAN')return;if(status==='INFECTED')throw new Error(refusals.get('FILE_INFECTED'));if(status!=='QUARANTINED')throw new Error('Tài liệu không vượt qua bước quét an toàn.');await new Promise<void>((resolve,reject)=>{const abort=()=>{clearTimeout(timer);reject(new DOMException('Context changed','AbortError'))};const timer=setTimeout(()=>{this.context.signal.removeEventListener('abort',abort);resolve()},500);this.context.signal.addEventListener('abort',abort,{once:true});if(this.context.signal.aborted)abort()})};throw new Error('Tài liệu vẫn đang được quét. Hãy tải lại sau.')}
  register(fileID:string):Promise<Registration>{return this.request('/api/cap/ai/documents',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':this.key('register:'+fileID)},body:JSON.stringify({file_id:fileID,parser_profile:'standard-text-v1'})})}
  list(cursor=''):Promise<DocumentPage>{return this.request('/api/cap/ai/documents?scope=PERSONAL'+(cursor?'&cursor='+encodeURIComponent(cursor):''))}
  search(query:string):Promise<SearchResult>{return this.request('/api/cap/ai/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scope:{kind:'PERSONAL'},query,limit:10,retrieval:'LEXICAL'})})}
  remove(doc:DocumentSummary):Promise<void>{return this.request('/api/cap/ai/documents/'+encodeURIComponent(doc.document_id),{method:'DELETE',headers:{'Idempotency-Key':this.key('delete:'+doc.document_id+':'+doc.revision),'If-Match':`"${doc.revision}"`}})}
+ retry(docID:string,revision:number,acceptUncertain:boolean):Promise<void>{
+  return this.request('/api/cap/ai/documents/'+encodeURIComponent(docID)+'/retry',{
+   method:'POST',headers:{'Content-Type':'application/json','If-Match':`"${revision}"`},
+   body:JSON.stringify({accept_uncertain:acceptUncertain}),
+  });
+ }
  citation(hit:SearchHit):Promise<SearchHit>{return this.request('/api/cap/ai/documents/'+encodeURIComponent(hit.document_id)+'/citations/'+encodeURIComponent(hit.chunk_id)+'?version_id='+encodeURIComponent(hit.version_id))}
  async original(doc:DocumentSummary):Promise<Blob>{const response=await fetch('/api/cap/ai/documents/'+encodeURIComponent(doc.document_id)+'/original',{signal:this.context.signal,headers:{Authorization:bearer(this.context.token),'X-Hasura-Role':this.context.role}});if(!response.ok)throw new Error('Không tải được tệp gốc.');const blob=await response.blob();if(this.context.signal.aborted)throw new DOMException('Context changed','AbortError');return blob}
  appSources():Promise<{sources:AppSource[]}>{return this.request('/api/cap/ai/app-knowledge?app_id='+encodeURIComponent(this.context.appID))}
@@ -64,7 +98,7 @@ export class KnowledgeClient {
 
 }
 
-export interface AppSource {source_id:string;document_id?:string;title?:string;status:'PENDING'|'INDEXING'|'READY'|'FAILED';readable:boolean;manageable:boolean;active_version_available:boolean}
+export interface AppSource extends IndexingProgress {revision?:number;source_id:string;document_id?:string;title?:string;status:'PENDING'|'INDEXING'|'READY'|'FAILED';readable:boolean;manageable:boolean;active_version_available:boolean}
 export interface GrantPage {document_id:string;revision:number;authorization_generation:number;ceiling:{mode:string;allowedRoles:string[];grantsManagedBy:string};pending_publication:boolean;grants:Array<{user_id:string;status:string}>;next_cursor?:string}
 
 export interface AnswerResponse {status:"ANSWERED"|"SEARCH_ONLY"|"NO_EVIDENCE";answer:string|null;results:SearchHit[];citations:SearchHit[];reason?:string;model_profile?:{id:string;revision:number};usage?:{input_tokens:number;output_tokens:number}}

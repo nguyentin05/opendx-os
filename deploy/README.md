@@ -2,13 +2,14 @@
 
 | Target | Files | Status |
 | --- | --- | --- |
-| Docker Compose, one host | `compose.yaml` (+ `compose.rag.yaml`, `compose.models.yaml`) at the repository root | Supported; see `docs/operations/installation.md` |
+| Docker Compose, one host | `compose.yaml` (+ `compose.rag.yaml`) at the repository root | Supported; see `docs/operations/installation.md` |
 | Local Kubernetes for controller development (kind) | `platform/k8s/dev`, `scripts/k8s/dev-cluster.sh` | PostgreSQL, Hasura and the controller only |
 | Kubernetes, whole platform, any cluster | `deploy/k8s/base` plus an overlay for your cluster | Being tested (#166) |
 | Example overlay: Amazon EKS | `deploy/k8s/overlays/eks` | Reference; the cluster used to test the Kubernetes deployment (#166, #169) |
 | Example overlay: Google GKE | `deploy/k8s/overlays/gke` | Reference only, not run on a cluster |
 | Example overlay: Azure AKS | `deploy/k8s/overlays/aks` | Reference only, not run on a cluster |
 | Example overlay: your own cluster (on-premises) | `deploy/k8s/overlays/onprem` | Reference only |
+| Example: local models with Ollama and Infinity | `deploy/examples/model-serving` | Reference only; not part of OpenDX-OS. The organization chooses and runs its own models |
 
 `deploy/` is added beside the other deployment files; none of them is replaced.
 In this file, paths such as `overlays/eks` and `apply.sh` are relative to
@@ -86,9 +87,9 @@ out of date. In `postgres-seed`, a key's `__` stands for `/`
 ### Pod security
 
 Every workload runs with the `RuntimeDefault` seccomp profile, without
-privilege escalation and with all Linux capabilities dropped. Where the image
-allows it, it also runs as a fixed non-root user on a read-only root filesystem,
-with `emptyDir` volumes only for the paths it must write:
+privilege escalation, with all Linux capabilities dropped and on a read-only
+root filesystem, with `emptyDir` volumes only for the paths it must write.
+Where the image allows it, it also runs as a fixed non-root user:
 
 | Service | User | Read-only root | Writable |
 | --- | --- | --- | --- |
@@ -99,13 +100,13 @@ with `emptyDir` volumes only for the paths it must write:
 | kestra | 1000 | yes | `/tmp`, the data volume |
 | seaweedfs | 1000 | yes | `/tmp`, the data volume |
 | dxos-controller | 10001 (image) | yes | none |
-| keycloak | 1000 | no: `start-dev` rebuilds the server into `/opt/keycloak/lib` | the data volume |
-| apisix | 636 | no: writes its generated `nginx.conf`, logs and temp files under `/usr/local/apisix` | |
-| clamav | starts as root | no: prepares its directories, then runs as `clamav`; keeps only CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID | the signature volume |
+| keycloak | 1000 | yes | `/opt/keycloak/lib/quarkus` (rebuilt at start; an init container copies the image's build there), `/tmp`, the data volume |
+| apisix | 636 | yes | `/usr/local/apisix/conf` and `logs` (an init container copies the image's files there), nginx's `*_temp` directories, `/tmp` |
+| clamav | starts as root | yes | `/etc/clamav` (an init container copies it there for the `CLAMD_CONF_*` settings), `/var/log/clamav`, `/run`, `/tmp`, the signature volume |
 
-The three exceptions are recorded with their reasons in `.trivyignore.yaml` and
-tracked in #170; `tests/test_deploy.py` fails if a workload loses any of these
-settings.
+ClamAV starts as root to prepare its directories, then runs as `clamav`; it
+keeps only CHOWN, DAC_OVERRIDE, FOWNER, SETGID and SETUID.
+`tests/test_deploy.py` fails if a workload loses any of these settings.
 
 ### Keeping Compose and Kubernetes in step
 
@@ -120,7 +121,11 @@ configuration, and checks that:
   image built from the same source), the same container port and the same
   environment variable names (`scripts/k8s/check-compose-parity.py`). Values are
   not compared. An intended difference goes in `ALLOWED` in that script, with its
-  reason; an entry that is no longer needed fails too.
+  reason; an entry that is no longer needed fails too;
+- every third-party image, in both files and in init containers and components,
+  is pinned as `name:tag@sha256:<digest>`, with the same pin everywhere. The
+  PostgreSQL image Kubernetes runs is the base Compose builds `opendx-postgres`
+  from (`platform/postgres/image/Dockerfile`).
 
 Run both locally with `make k8s-config` and
 `python3 scripts/k8s/check-compose-parity.py`.
@@ -167,10 +172,11 @@ nothing else:
 | `APP_HOST` | `/` (prefix) | `workspace-ui:8080` |
 | `AUTH_HOST` | `/` (prefix) | `keycloak:8085` |
 
-On `AUTH_HOST`, `/admin` and `/realms/master` must not be reachable: they are
-the Keycloak administration console and master realm. The EKS overlay answers
+On `AUTH_HOST`, `/admin`, `/realms/master` and the start page `/` (exact) must
+not be reachable: they are the Keycloak administration console, the master
+realm, and a redirect to the console. The EKS overlay answers
 404 with an ALB fixed response. Neither a plain Ingress nor Gateway API's
-standard routes have a fixed response, so the other overlays send both paths to
+standard routes have a fixed response, so the other overlays send these paths to
 `not-found`, a Service that selects no pod; the load balancer answers 502 or 503
 (Gateway API specifies 503) and Keycloak is never reached. Use that, or
 your controller's equivalent rule. `tests/test_deploy.py` checks every overlay
@@ -195,15 +201,16 @@ configMapGenerator:
   - DXOS_APP_URL=https://app.example.org
 ```
 
+Also set `APISIX_TRUSTED_PROXY` there to the address range your load balancer
+connects from, so the gateway's rate limits count per client
+([Gateway client address](../docs/operations/kubernetes.md#gateway-client-address)).
+
 ### Secrets
 
 Write a secrets file outside the repository:
 
 ```bash
 scripts/init-env.sh ~/dxos-k8s.env
-# add two more random values of at least 16 letters or digits:
-echo "S3_ACCESS_KEY_ID=$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | head -c 32)" >> ~/dxos-k8s.env
-echo "S3_SECRET_ACCESS_KEY=$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | head -c 32)" >> ~/dxos-k8s.env
 ```
 
 `apply.sh` refuses any secret that is shorter or keeps a development default.
@@ -229,8 +236,9 @@ committed, and then runs `kubectl apply --server-side` on the overlay. Without
 the script:
 
 1. Create `dxos-secrets` in namespace `dxos` with the keys listed in `apply.sh`
-   (`SECRETS=`), `seaweedfs-s3` from `platform/seaweedfs/s3.json` with your two S3
-   keys in place of the development ones, and `dxos-operator-config` in
+   (`SECRETS=`), `seaweedfs-s3` from the template `platform/seaweedfs/s3.json`
+   with your two S3 keys in place of `${S3_ACCESS_KEY_ID}` and
+   `${S3_SECRET_ACCESS_KEY}`, and `dxos-operator-config` in
    `dxos-operator-system` (`DATABASE_URL`, `HASURA_URL`, `HASURA_ADMIN_SECRET`,
    `KESTRA_URL`, `KESTRA_USER`, `KESTRA_PASSWORD`).
 2. `kubectl apply --server-side -k deploy/k8s/overlays/<your-overlay>`.

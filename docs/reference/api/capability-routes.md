@@ -5,7 +5,7 @@ diataxis: reference
 audience: [app-author, platform-developer]
 status: active
 owner: platform
-last_reviewed: 2026-11-23
+last_reviewed: 2026-11-30
 ---
 
 # Capability routes
@@ -49,24 +49,31 @@ source-app roles. Its base path is `/api/cap/ai/conversations`.
 
 | Method and relative path | Request and response |
 | --- | --- |
-| `POST` (base path) | Send `{"title":"…"}` to create an owned conversation. Returns 201 with the conversation ID and `created_at` timestamp. |
-| `GET` (base path) | List owned conversations. Optional `limit` and `cursor`. Returns `conversations` with their creation timestamps and nullable `next_cursor`. |
-| `GET /{id}` | Read ordered owner history. Optional `limit` and `after_seq`. Returns `conversation_id`, `messages` and nullable `next_after_seq`. |
+| `POST` (base path) | Send `{"title":"…"}` to create an owned conversation. Returns 201 with `id`, `title` and `created_at`. |
+| `GET` (base path) | List up to 50 owned conversations. Optional UUID `cursor`. Returns `conversations` with their creation timestamps and nullable `next_cursor`. |
+| `GET /{id}` | Read up to 50 ordered owner messages. Optional `after_seq`. Returns the current `title`, `messages` and nullable `next_after_seq`. |
 | `DELETE /{id}` | End access to the conversation. Returns 204. |
-| `POST /{id}/messages` | Send `{"query":"…"}` and one `Idempotency-Key` per intent. Returns a non-streaming turn. Reuse that key and question on transport retry. |
+| `POST /{id}/messages` | Send `{"query":"…"}` and one UUID `Idempotency-Key` per intent. Returns a non-streaming turn. Reuse that key and question on transport retry. |
 | `GET /{id}/citations/{chunk}` | Fetch the returned citation URL with its exact `document_id`, `version_id` and assistant `message_seq`. Current READ is checked on every fetch. |
 
-Turn responses contain `status` (`ANSWERED`, `SEARCH_ONLY`, or `NO_EVIDENCE`),
-nullable `answer`, and `citations`. They may include `search_status`, `warnings`,
-`reason` and `usage`. A terminal response and its replay carry the durable
-assistant `message_seq`; the adjacent USER sequence is one less. A pending
-replay returns `SEARCH_ONLY` with `TURN_PENDING` and omits the sequence.
-When a search fails and no scope completes successfully, the terminal response
-is `SEARCH_ONLY` with `SEARCH_UNAVAILABLE`. When some scopes complete and
-others fail, the response carries the generic `SEARCH_INCOMPLETE` warning and
-may still use authorized evidence. Scope denials are concealed.
-Reusing a key with different text or posting a competing intent returns 409.
-Unauthorized callers receive 401, foreign conversations and inaccessible
-citations return 404, and disabled chat on cap-ai returns 503. Source
-revocation preserves the owner's delivered transcript and restricts future
-citation access and model context. See the [processing policy](../rag/authorization.md).
+After the first eligible turn, the service can generate a short title for
+a conversation that still has its default title. It starts after sending
+the turn response and sends a title instruction and the first question to
+the turn's pinned LLM, subject to the current context limit and processing
+policy. Unavailable turns, replays and later turns keep the existing title.
+The owner can read the saved title from the conversation list or history.
+
+Turn responses contain `status` (`ANSWERED`, `NO_EVIDENCE` or `UNAVAILABLE`),
+`mode` (`GENERAL`, `GROUNDED` or `INSUFFICIENT`), nullable `answer` and
+`reason`, and `citations`. An `ANSWERED` general reply has no citations.
+A stored terminal response carries the durable assistant `message_seq`.
+The adjacent user sequence is one less.
+
+A retry with the same key and question reuses the stored response
+without another model send. If its sources no longer qualify, the
+retry returns `NO_EVIDENCE` with `AUTHORIZATION_CHANGED` and omits
+the sequence. A pending retry, a competing intent, or different text
+with the same key returns HTTP 409. Unauthenticated calls return 401.
+Foreign conversations and inaccessible citations return 404. Source
+revocation preserves the owner's delivered transcript and restricts
+future citation access and model context. See [Assistant behavior](../rag/answers.md).

@@ -5,66 +5,125 @@ diataxis: reference
 audience: [platform-developer, security-reviewer]
 status: active
 owner: platform
-last_reviewed: 2026-11-16
+last_reviewed: 2026-11-30
 ---
 
-### Native knowledge metadata and jobs
+# Knowledge metadata and jobs
 
-cap_ai owns the fourteen metadata/job tables: collections, documents, allowed
-roles, named-user grants, processing policies, package sources/revisions and
-publications, versions, processing runs, ingestion jobs/attempts, request receipts
-and source delegations. Package reconciliation is scoped to the current Core
-publication; see [package knowledge](../../guides/knowledge/package-knowledge.md). No cap_ai table is tracked by Hasura or granted to browser SQL roles.
-Core has no capability/domain FK. Original, source, owner, recipe and version
-identities are immutable; active/desired pointers have same-document deferred FKs.
+Alembic owns the `cap_ai` schema. Core owns users, roles, applications,
+file originals and its own migration ledger. An AI document records a
+private file identity and owner or an app and a declared source identity.
+Versions identify verified bytes and current publication provenance.
+Grants bind a named user to the app source's incarnation and authority
+generation. A document has one desired version and at most one active
+version.
 
-`dxos_ai_owner` is a non-login owner. `dxos_ai_api` has current Core reads and
-EXECUTE on scoped lifecycle functions, with no direct cap_ai table reads/writes
-and no Core identity writes. `dxos_ai_worker` can only claim, heartbeat,
-checkpoint, retry/recover and validate exact-source delegation through reviewed
-functions; it cannot change document ACLs or active pointers directly.
-`dxos_ai_dispatcher` executes scoped package snapshot/reconcile and Core knowledge
-notification claim/acknowledgment functions; it has no arbitrary chunk or grant access. SECURITY DEFINER functions use a fixed search path; the controlled public
-schema is needed by the existing Core audit hash trigger's pgcrypto dependency,
-and PUBLIC cannot create there. Sign-in remains the sole identity mirror.
+Registration writes the document, version and job in one transaction. The
+dispatcher queues eligible current sources and polls every two seconds. A
+missing or disabled model or a processing denial keeps a job pending
+without consuming a broker or processing attempt. Expired leases and
+undispatched jobs are recovered with bounded retries.
 
-`POST /api/cap/ai/documents` accepts only `collection_id?`, `file_id`, `title?`
-and `parser_profile`. `standard-text-v1` pins local recipe limits without claiming
-a qualified parser. The server resolves the current library and owner, accepts a
-CLEAN OWNER_ONLY file, and atomically writes document/version/PARSE job, audit and
-receipt. `Idempotency-Key` is required. Equal retries reconstruct the same IDs
-after current authorization; changed payload returns 409. Different keys for the
-same owner/collection/source/recipe converge. There is no cross-owner hash dedup.
-Only CLEAN PDF sources under the supported text recipe are admitted in this slice;
-owner-authorized unsupported MIME/recipe requests return 415 without durable work.
-Source existence is concealed before reporting owner-only admission errors.
+The worker stages every text chunk and its provenance in one transaction,
+then persists embeddings in stable batches of eight. It yields after a
+45-second embedding slice and resumes from committed vectors. Each write
+checks the lease, desired version, live source and target revision. A
+known-unsent failure backs off and uses a new attempt. When the ledger
+records a possible send or a success and the batch is missing, indexing
+fails with `MODEL_CALL_UNCERTAIN` until an authorized user explicitly
+accepts a new attempt.
 
-`POST /documents/{id}/versions` accepts only `file_id` and `parser_profile` and
-requires an `If-Match: "<revision>"` header. Receipt replay precedes revision
-comparison but follows current authority. A new desired version preserves the
-old active pointer. A request to reselect a superseded or terminal source/recipe
-returns 409; it cannot report a cancelled historical job as newly queued. A fresh
-private file identity is required for another processing request in that case.
-`GET /documents`, `/documents/{id}`, `/collections?kind=PERSONAL`
-and `/ingestions/{job_id}` expose only owner metadata and safe error codes.
-Lists have bounded owner/library-bound cursors and no total count, worker identity,
-object key or original bytes. Other owners and application admins receive 404.
-`DELETE /documents/{id}` requires the key/revision, tombstones atomically,
-cancels live work/delegations and appends audit; evidence/originals are retained.
-No policy-edit, sharing, search, parsing or model API is enabled by this slice.
+Finalization sets the job and version to `READY` and activates the version
+in the same transaction. Search and citations require a positive
+`chunk_count`, exactly that many contiguous chunk ordinals, and a
+published `indexed_embedding_revision` equal to the current enabled
+embedding revision. Every vector must match that revision and dimension.
+A revision switch immediately hides incompatible indexes from all live
+retrieval. The dispatcher requeues current desired versions and reuses
+their staged text. Disabling the slot pauses dispatch. Reenabling the same
+revision can restore compatible published versions immediately.
 
-Jobs use SKIP LOCKED, a 60-second lease, 15-second heartbeat interval, at most two
-live leases per worker and five attempts. Every claim creates a new attempt/run
-and increments the fence. Retry uses bounded exponential full jitter; recovery
-reclaims expired work without deleting originals/history. Activation remains
-unavailable until a qualified derived-content pipeline exists. Delegations use
-256-bit random opaque tokens, persist hashes only, expire no later than the lease,
-and bind worker/job/fence/run/source/hash/owner/local policy. Validation reads
-metadata only. The internal File Service validates before and after bounded object
-retrieval and independently enforces CLEAN/hash/owner/private policy.
+Alembic revision `0008` preserves the originals, document/version IDs,
+grants, messages, chunks and model ledger. It keeps complete compatible
+legacy indexes published, and queues current desired legacy READY
+versions with missing or incompatible vectors. Existing failed jobs
+require an authorized retry. Protected originals remain in Core File
+Service storage or immutable package artifacts.
 
-Bootstrap runs the same reviewed migrations through `09_rag_migrations.sh`, after
-the app-capability registry exists; upgrades use `scripts/migrate-rag.sh` with
-`--scope core --through 0001` then `--scope cap-ai --through 0001`. Both paths use
-the shared checksum/version ledger and advisory lock. Rollback disables routes
-and workers while retaining source guards, originals, metadata and evidence.
+Alembic revision `0009` replaces the per-app/per-purpose policy table with
+the constrained `cap_ai.processing_settings` singleton and preserves every
+other table. Upgrade starts both hosted knowledge switches disabled; a
+missing singleton denies hosted knowledge. The dispatcher treats a disabled
+class the same way it treats a missing model: the job waits with
+`MODEL_PROCESSING_DENIED`, keeps its staged text and ledger, and resumes
+when the class is enabled. Disabling hosted knowledge never deletes
+documents, vectors or history and does not bypass the current READ and
+readiness checks. See [ADR 0014](../../adr/0014-global-model-processing-policy.md).
+
+## Assistant conversation memory
+
+`cap_ai.messages` keeps the original transcript. A rolling checkpoint in
+`cap_ai.conversations` stores `summary`, the union of input provenance
+in `summary_sources`, and `summarized_through_seq`. This cursor starts
+at zero and ends on a completed assistant message when compaction
+succeeds. It marks prefix coverage. Ineligible pairs within that prefix
+may have been omitted. The runtime scans a bounded number of pairs
+after the cursor and can omit older history from the working context.
+
+The runtime saves a validated, space-saving summary and its provenance
+and cursor in one transaction. The write checks current owner and
+actor authority, source readiness and READ, the active turn's lease, and
+the expected previous cursor. The model call runs outside that write
+transaction. A failed checkpoint keeps the prior memory, and deleting
+a conversation clears all three memory fields.
+
+Revision `0011` clears legacy excerpt summaries and initializes the
+cursor and the `cap_ai.assistant_settings` singleton. The migration
+preserves original messages, their IDs and provenance, and the model
+operation ledger. Revision `0012` adds an API-only helper to lock and
+validate current reader roles when saving a checkpoint.
+
+## Contextual index profile
+
+Revision `0013` adds an internal index profile; revision `0014` publishes the
+figure-aware representation. A version's derived rows record what
+representation produced them: `document_versions.index_profile` is nullable,
+`document_versions.figure_status` holds a bounded optional-caption warning,
+and each `document_chunks` row stores `index_text` (the text an embedding
+model sees), `chunk_type` (`TEXT`, `TABLE` or `FIGURE`), the exact lexical
+fields (`lexical_title`, `lexical_headings`, `lexical_body`) and folded copies
+of them (`folded_title`, `folded_headings`, `folded_body`).
+Two generated weighted indexes cover the lexical and folded fields
+(`search_weighted`, `folded_search`, weights A/B/C for title, headings and
+body); the original `search_vector` column is unchanged.
+
+`cap_ai.current_index_profile()` returns the internal profile name
+(`contextual-v2-figures`). It is a database helper, not a registry table and
+not a second index: the external manifest profile stays `standard-text-v1`, so
+package declarations and their parser profile do not change. Staging writes
+`index_text` and the lexical fields, and publishes `chunk_count` with the
+current profile in one transaction. The worker embeds `index_text`, falling
+back to `body` for rows staged before this revision.
+
+An optional figure caption is a derived `FIGURE` chunk, never verbatim source
+text. It carries the figure's element id, section path and pages, and its
+captions are split under the same bounds as parser output. The parser collects
+at most four figures, each a bounded PNG. A figure call that is denied,
+uncertain or cut off before completion leaves the text and table chunks
+searchable and records one bounded `figure_status` value on the version; the
+job reports `FIGURE_PARTIAL` or `MODEL_CALL_UNCERTAIN`. A recorded figure
+operation is not replayed, and the profile in `figure_operation_key` keeps an
+older representation's keys distinct.
+
+Search, citations and Assistant memory reuse require the current profile in
+addition to every earlier readiness check (READY status, chunk count,
+complete compatible vectors, enabled provider and slot). Rows derived by an
+older profile keep their existing `index_profile` (or NULL) and are therefore
+not searchable. A partially staged version from an older profile keeps its
+staged chunks and is not re-staged automatically, so it stays unavailable too:
+staging a profile is all-or-nothing.
+The upgrade deletes nothing: it preserves originals, document and version
+IDs, grants, chunk bodies and provenance, the model registry, the operation
+ledger and conversations. An installation that is not explicitly rebuilt
+keeps those legacy indexes unavailable; the development-only procedure is
+[Model answers](../../guides/knowledge/models.md#rebuild-the-derived-index-development-only).

@@ -45,9 +45,22 @@ spec:
       labels:
         app: postgres
     spec:
+      # Same pod hardening as deploy/k8s/base/platform/postgres.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile:
+          type: RuntimeDefault
       containers:
       - name: postgres
         image: postgres:17-alpine
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
         env:
         - name: POSTGRES_USER
           value: dxos_admin
@@ -76,18 +89,23 @@ spec:
           initialDelaySeconds: 5
           periodSeconds: 5
         resources:
-          requests:
-            cpu: 100m
-            memory: 256Mi
-          limits:
-            memory: 1Gi
+          requests: {cpu: 250m, memory: 512Mi}
+          limits: {memory: 2Gi}
         volumeMounts:
+        - name: run
+          mountPath: /var/run/postgresql
+        - name: tmp
+          mountPath: /tmp
         - name: initdb
           mountPath: /docker-entrypoint-initdb.d
           readOnly: true
         - name: data
           mountPath: /var/lib/postgresql/data
       volumes:
+      - name: run
+        emptyDir: {}
+      - name: tmp
+        emptyDir: {}
       - name: initdb
         projected:
           sources:
@@ -127,29 +145,5 @@ spec:
                 path: migrations/core/0007_work_item_source_version.sql
               - key: core-0008_account_status.sql
                 path: migrations/core/0008_account_status.sql
-              - key: cap_ai-0001_metadata_jobs.sql
-                path: migrations/cap_ai/0001_metadata_jobs.sql
-              - key: cap_ai-0002_docir_fts.sql
-                path: migrations/cap_ai/0002_docir_fts.sql
-              - key: cap_ai-0003_package_knowledge.sql
-                path: migrations/cap_ai/0003_package_knowledge.sql
-              - key: cap_ai-0004_models_vectors.sql
-                path: migrations/cap_ai/0004_models_vectors.sql
-              - key: cap_ai-0005_model_registry.sql
-                path: migrations/cap_ai/0005_model_registry.sql
-              - key: cap_ai-0006_agent_conversations.sql
-                path: migrations/cap_ai/0006_agent_conversations.sql
-              - key: cap_ai-0007_agent_scopes.sql
-                path: migrations/cap_ai/0007_agent_scopes.sql
-              - key: cap_ai-0008_personal_model_processing.sql
-                path: migrations/cap_ai/0008_personal_model_processing.sql
-              - key: cap_ai-0009_personal_hybrid.sql
-                path: migrations/cap_ai/0009_personal_hybrid.sql
-              - key: cap_ai-0010_agent_model_authority.sql
-                path: migrations/cap_ai/0010_agent_model_authority.sql
-              - key: cap_ai-0011_model_administration.sql
-                path: migrations/cap_ai/0011_model_administration.sql
-              - key: cap_ai-0012_personal_admin_authority_locks.sql
-                path: migrations/cap_ai/0012_personal_admin_authority_locks.sql
       - name: data
         emptyDir: {}

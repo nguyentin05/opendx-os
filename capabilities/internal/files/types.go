@@ -21,6 +21,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 
 	"github.com/opendx-os/opendx-os/capabilities/internal/registry"
@@ -32,6 +33,15 @@ var (
 	ErrDenied  = errors.New("file unavailable")
 	ErrUnclean = errors.New("file is not clean")
 	ErrContent = errors.New("unsupported or oversized content")
+	// ErrFormat and ErrFileName are kinds of ErrContent that the client can correct.
+	ErrFormat   = fmt.Errorf("%w: unsupported format", ErrContent)
+	ErrFileName = fmt.Errorf("%w: invalid file name", ErrContent)
+)
+
+// Accepted media types, by upload route.
+var (
+	AttachmentTypes = []string{"application/pdf", "image/png", "image/jpeg"}
+	LibraryTypes    = []string{"application/pdf", "text/markdown"}
 )
 
 type Storage interface {

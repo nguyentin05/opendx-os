@@ -23,12 +23,44 @@ spec:
         runAsGroup: 636
         seccompProfile:
           type: RuntimeDefault
-      containers:
-      - name: apisix
-        image: apache/apisix:3.10.0-debian
+      # The root filesystem is read-only. APISIX writes the nginx.conf it
+      # generates into conf/ and its pid and socket into logs/, next to files
+      # the image ships there, so this copies both directories into a volume and
+      # creates the directories nginx writes request buffers to.
+      initContainers:
+      - name: copy-conf
+        image: apache/apisix:3.10.0-debian@sha256:9cdae894b9e1cefe7ef838142c11ed2b07daff57d0d48d1fe6b735006c2d4468
+        command:
+        - sh
+        - -c
+        - >-
+          cp -a /usr/local/apisix/conf /usr/local/apisix/logs /work/ &&
+          mkdir -p /work/client_body_temp /work/proxy_temp /work/fastcgi_temp
+          /work/uwsgi_temp /work/scgi_temp /work/tmp
         securityContext:
           allowPrivilegeEscalation: false
-          readOnlyRootFilesystem: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+        resources:
+          requests: {cpu: 10m, memory: 16Mi}
+          limits: {memory: 64Mi}
+        volumeMounts:
+        - name: work
+          mountPath: /work
+      containers:
+      - name: apisix
+        image: apache/apisix:3.10.0-debian@sha256:9cdae894b9e1cefe7ef838142c11ed2b07daff57d0d48d1fe6b735006c2d4468
+        env:
+        # The one browser origin the gateway allows (CORS): the Workspace UI.
+        - name: DXOS_APP_URL
+          valueFrom: {configMapKeyRef: {name: dxos-public, key: DXOS_APP_URL}}
+        # The load balancer range whose X-Forwarded-For names the client.
+        - name: APISIX_TRUSTED_PROXY
+          valueFrom: {configMapKeyRef: {name: dxos-public, key: APISIX_TRUSTED_PROXY}}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
           capabilities:
             drop: [ALL]
         ports:
@@ -41,6 +73,30 @@ spec:
           requests: {cpu: 100m, memory: 128Mi}
           limits: {memory: 512Mi}
         volumeMounts:
+        - name: work
+          mountPath: /usr/local/apisix/conf
+          subPath: conf
+        - name: work
+          mountPath: /usr/local/apisix/logs
+          subPath: logs
+        - name: work
+          mountPath: /usr/local/apisix/client_body_temp
+          subPath: client_body_temp
+        - name: work
+          mountPath: /usr/local/apisix/proxy_temp
+          subPath: proxy_temp
+        - name: work
+          mountPath: /usr/local/apisix/fastcgi_temp
+          subPath: fastcgi_temp
+        - name: work
+          mountPath: /usr/local/apisix/uwsgi_temp
+          subPath: uwsgi_temp
+        - name: work
+          mountPath: /usr/local/apisix/scgi_temp
+          subPath: scgi_temp
+        - name: work
+          mountPath: /tmp
+          subPath: tmp
         - name: config
           mountPath: /usr/local/apisix/conf/config.yaml
           subPath: config.yaml
@@ -50,6 +106,8 @@ spec:
           subPath: apisix.yaml
           readOnly: true
       volumes:
+      - name: work
+        emptyDir: {}
       - name: config
         configMap:
           name: apisix-config

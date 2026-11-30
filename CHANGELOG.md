@@ -11,6 +11,58 @@ is published; see [Releasing](docs/contribute/releasing.md).
 
 ## [Unreleased]
 
+### Changed
+
+- Compose: `OIDC_ISSUER_URL`, `KEYCLOAK_HOSTNAME` and `DXOS_OIDC_ORIGIN`
+  follow `KEYCLOAK_PORT`, and the Keycloak realm's `DXOS_APP_URL` follows
+  `WORKSPACE_UI_PORT`, so changing a port in `.env` is enough. A `.env` written
+  from an older `.env.example` still pins the first two to `8085`; see
+  [other ports](docs/get-started/prerequisites.md#other-ports).
+- Compose: the built PostgreSQL and AI images are tagged
+  `<project>-postgres:dev` and `<project>-ai:dev` instead of `dxos-postgres:dev`
+  and `dxos-ai:dev`, so building another Compose project no longer retags them.
+  The next `docker compose up --build` builds the new tag; the old one can be
+  removed.
+- AI: providers are registered in Workspace AI Management. The
+  `AI_HOSTED_MODEL_ENDPOINTS` and `AI_LOCAL_MODEL_ENDPOINTS` deployment
+  allowlists are removed with no replacement, and values left in an older
+  `.env` are ignored. Re-run each provider's synthetic probe after upgrading
+  to confirm its endpoint still resolves inside the required address class.
+- AI: `make rag-up` and `scripts/rag-up.sh` are now `make ai-up` and
+  `scripts/ai-up.sh`, and the `RAG_ENV_FILE` override is now `AI_ENV_FILE`.
+  The helper writes the generated secrets to `.env` with every other setting;
+  set `AI_ENV_FILE` to another path to keep them in a separate file.
+  An installation created with `.env.rag` must move those values into `.env`
+  before the next `make ai-up`, because PostgreSQL applies role passwords only
+  on first initialization and a fresh value would not match the existing volume.
+
+- Gateway: rate limits now count per client address on every route (GraphQL
+  1,200 per minute instead of 600 per bearer token; see the installation
+  guide), a GraphQL request may hold at most 100 selection sets, a stopped
+  service answers within about 2 seconds, and only the `dxos` realm is
+  forwarded. Cross-origin calls are allowed for `DXOS_APP_URL` only, and
+  Hasura no longer sends CORS headers. The Keycloak start-up job turns on the
+  wrong-password lockout of the `master` realm.
+- Gateway: the rate limits read the client address from `X-Forwarded-For`
+  only when the request comes from a trusted proxy, `APISIX_TRUSTED_PROXY`
+  in `dxos-public` (the `eks` overlay sets its VPC range). Compose trusts no
+  proxy, so requests through the Workspace UI share one allowance.
+- Deployment: Compose and Kubernetes pin every third-party image by digest,
+  with the same pins on both sides, and the drift check fails when one is
+  missing or they differ. Hasura moves to v2.45.12-ce and ClamAV to 1.4.7
+  (patch releases); Keycloak is pinned to 26.0.8, the release `26.0` already
+  pointed to. On Kubernetes, APISIX, Keycloak and ClamAV now run on a
+  read-only root filesystem, with init containers copying the files each one
+  rewrites at start into a volume.
+
+### Fixed
+
+- Workflows: a committed command no longer loses its workflow effect when
+  Kestra or cap-process fails during delivery. The operator deploys effect
+  requests with a retry policy, and cap-process delivers an event again when a
+  step its application declares has not run 5 minutes after delivery. After 10
+  attempts the event keeps a visible `last_error` and an error is logged (#219).
+
 ## [0.3.0] - 2026-11-23
 
 ### Added

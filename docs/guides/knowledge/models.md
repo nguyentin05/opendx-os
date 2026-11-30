@@ -1,1101 +1,468 @@
 ---
 title: Model answers
-description: Configure the optional model gateway for knowledge answers.
+description: Configure embedding for knowledge search and optional models for answers.
 diataxis: how-to
 audience: [operator, platform-developer]
 status: active
 owner: platform
-last_reviewed: 2026-11-24
+last_reviewed: 2026-11-30
 ---
 
-# Optional model retrieval and answers
-
-The model boundary is optional. Personal libraries and package lexical search
-continue without pgvector, profiles, credentials or model availability. Personal
-content and questions may use hosted EMBED/GENERATE only under the amended
-[processing policy](../../reference/rag/authorization.md#model-processing-policy):
-audited Platform Admin approval is separate from model-slot activation and
-requires purpose, provider/profile revision, enabled state, independent
-source/query classification and retention/training-use review. There is no
-per-user hosted opt-in. Unapproved PERSONAL egress denies. Hosted RERANK,
-OCR/VLM and local-model serving are outside this increment. App selection is
-not a permission grant. Legacy `/rag` remains unavailable.
-
-Migrations 0008–0010 add audited PERSONAL processing, PERSONAL semantic
-retrieval and the mixed-source AGENT model boundary. Migration 0011 adds the
-narrow audited slot administration functions and the deployment administration
-login; it follows the same agent-schema opt-in and changes no default. Follow the
-[ADR 0009 migration/consumer delta](../../adr/0009-native-rag-identity-and-source-boundaries.md#contract-amendment-and-implementation-delta-2026-11-18)
-before enabling the new behavior; provisioning an active slot alone cannot
-implement or authorize it.
+# AI installation and model administration
 
 ## Compose installation
 
-The base `compose.yaml` runs the regular stack. Add `compose.rag.yaml` for the
-knowledge API, private File Service delegation, package dispatcher, parser and
-worker. Add `compose.models.yaml` only for model schema/runtime support. Use
-the same file order and project name throughout an installation.
+Run `scripts/init-env.sh`, then `make ai-up` on a fresh named project.
+The helper defaults to `opendx-os-ai` and creates restricted database,
+broker and service-identity credentials in `.env`. Set
+`COMPOSE_PROJECT_NAME` in `.env` or the shell to use another isolated project. Set
+`AI_ENV_FILE` to another path to keep those credentials in a separate file;
+the helper fills its empty placeholders. Switching files after the database volume
+exists needs the same credential values or a fresh volume, because PostgreSQL
+applies role passwords only on first initialization. The project needs
+free ports for the base stack. The overlay builds PostgreSQL 17 with
+pgvector 0.8.7 and PGMQ 1.13.2 and shares one AI image across the API,
+Celery worker and one-shot Alembic service.
 
-1. From a clean checkout, run:
-   ```bash
-   make rag-up
-   ```
-   It uses the same Compose project as `docker compose up`; set
-   `COMPOSE_PROJECT_NAME` and `POSTGRES_PORT` to run a separate stack.
-   The target calls `scripts/rag-up.sh`, which creates `.env.rag` (git-ignored,
-   mode 0600) when it is missing. It fills random DB passwords, a parser token
-   and the three Keycloak client secrets, and sets the fixed service subjects,
-   client ids and FTS flags. It never prints or overwrites a secret; a later run
-   leaves the file unchanged.
-2. The script starts the base and RAG files with
-   `docker compose --env-file .env --env-file .env.rag -f compose.yaml -f
-   compose.rag.yaml up -d --build` (merging the files for older Compose
-   releases). It waits for `personal_library` to become `Ready`, sets
-   `AI_AGENT_PROCESSING_APP_ID=personal_library` and `RAG_AGENT_ENABLED=true`, and
-   reruns `up -d`. The UI is at `http://localhost:5173`; the Assistant and
-   personal library are on. `scripts/test-compose.sh` and the demo seed remain
-   optional follow-ups.
-3. The overlay enables `cap-ai` in `ENABLED_CAPABILITIES`. That list is applied
-   only when the PostgreSQL volume is first initialized. If an existing volume
-   was created without it, `rag-up` stops with a message to recreate that volume;
-   it does not delete data. The models overlay also requires
-   `AI_GATEWAY_DATABASE_PASSWORD` and selects PostgreSQL 17 with pgvector. To
-   upgrade retained data, use the checksummed migration procedure below,
-   register cap-ai and provision its restricted roles and passwords before app
-   reconciliation, and back up the volume before changing its image.
-4. The services obtain their own tokens: `dxos-rag-worker`,
-   `dxos-file-service` and `dxos-rag-dispatcher` are confidential realm clients
-   with service accounts, each with a fixed subject that is an ACTIVE Core
-   identity. The realm imports them disabled with a generated secret, so a stack
-   without this overlay cannot mint service tokens. `rag-up` starts Keycloak
-   first, then enables the three clients through the admin API with the
-   `RAG_*_CLIENT_SECRET` values from `.env.rag`. Keycloak's public hostname is
-   fixed with `KEYCLOAK_HOSTNAME` (default `http://localhost:8085`) so tokens
-   fetched over the internal network carry the issuer the services verify; it
-   must match `OIDC_ISSUER_URL`. The worker, File Service delegation client
-   and dispatcher refresh at 75% of the token lifetime, so no manual renewal or
-   container recreation is needed. `PARSER_SERVICE_TOKEN` is still a separate
-   random secret of at least 32 characters, and the parser and worker share a
-   private socket volume and UID 10001. API, worker and dispatcher each connect
-   under the corresponding restricted DB login.
-5. Model activation stays manual. Add `compose.models.yaml`, provide the schema
-   flags, catalog and credential file, and follow the steps below. For the bundled
-   adapter, additionally prepare the private files and add
-   `compose.model-adapter.yaml` as the last `-f` file
-   ([bundled hosted adapter](#bundled-hosted-adapter-opt-in)). `make rag-up` never
-   enables models and never starts the adapter.
-6. Before enabling model calls, qualify the bounded adapter, import disabled
-   candidates, complete Platform Admin review and activate the exact EMBEDDING
-   and/or LLM revisions through the deployment's audited slot procedure.
-   Provision the processing reviews below. Then enable
-   `RAG_MODELS_QUALIFIED`, `RAG_MODELS_ENABLED` and
-   `RAG_GLOBAL_MODEL_REGISTRY_ENABLED` for the API and worker and recreate
-   them. The agent only resolves global slots. Missing review, binding or
-   adapter keeps the affected operation unavailable. The optional overlays
-   provide no active slot, consumer attribution or provider approval.
+For a deployment with your own identities, set the credentials in a
+private environment file and combine `compose.yaml` and `compose.rag.yaml`.
+The API and worker use separate application database logins and the broker
+has its own restricted login. Only `ai-migrate` receives the deployment
+database identity. Configure distinct, verified Keycloak subjects for the
+worker, File Service and dispatcher. Leave static bearer tokens empty to
+use renewing client credentials.
 
-### Advanced: bring your own identities
+Existing Go AI installations require a deliberate cutover. [Installation and
+rebuild](../../operations/installation.md#rebuilding-an-existing-model-installation).
 
-Use this path when the deployment already issues tokens or manages its own
-Keycloak clients.
+## Bring your own models
 
-- Set `RAG_WORKER_SERVICE_SUBJECT`, `RAG_FILE_SERVICE_SUBJECT` and
-  `RAG_DISPATCHER_SERVICE_SUBJECT` to distinct OIDC subjects and register each
-  as an ACTIVE Core identity. The shipped realm clients use the fixed subjects
-  in `.env.example`.
-- Either supply renewable audience-matched tokens in
-  `RAG_WORKER_BEARER_TOKEN`, `RAG_FILE_BEARER_TOKEN` (cap-process receives it
-  as `RAG_INTERNAL_BEARER_TOKEN`) and `RAG_DISPATCHER_BEARER_TOKEN`, or leave
-  them empty and set the `RAG_*_CLIENT_ID` / `RAG_*_CLIENT_SECRET` pairs. A
-  configured static token wins; otherwise the service uses client credentials.
-  Static tokens must be renewed before expiry and their consumers recreated.
-- Configure the same issuer, JWKS and audience on the services
-  (`OIDC_ISSUER_URL`, `OIDC_JWKS_URL`, `OIDC_AUDIENCE`) and the internal token
-  endpoint (`OIDC_TOKEN_URL`). Set `KEYCLOAK_HOSTNAME` to the public origin of
-  that issuer, so tokens requested over the internal Keycloak hostname still
-  carry the issuer the services verify.
-- Use a separate random `PARSER_SERVICE_TOKEN` of at least 32 characters and
-  separate DB passwords.
-- Set `RAG_SOURCE_QUALIFIED`, `RAG_METADATA_QUALIFIED` and
-  `RAG_PARSER_QUALIFIED` only after verifying the source and parser
-  prerequisites. Set `RAG_METADATA_ENABLED=true` and enable
-  `RAG_PACKAGE_ENABLED`, `RAG_PERSONAL_ENABLED`, or both. Enable
-  `RAG_PRIVATE_UPLOAD_ENABLED` for private uploads.
-- Run `docker compose -f compose.yaml -f compose.rag.yaml up -d --build` with
-  your env file. Select a registered `Ready` app for
-  `AI_AGENT_PROCESSING_APP_ID`, set `RAG_AGENT_ENABLED=true`, and rerun the same
-  command. With models off, chat returns owner-scoped lexical evidence.
+OpenDX-OS does not provide or require model serving. The organization chooses
+its models and runs them itself: a hosted provider, its own inference platform,
+or a self-hosted runtime. Any endpoint that speaks the protocols in
+[Configure a model in Workspace](#configure-a-model-in-workspace) can be
+registered. The same applies to its hardware, scaling, authentication and model
+licenses.
 
-## Storage and activation
+## Example: run models locally
 
-Apply `cap-ai/0004_models_vectors.sql` explicitly with `scripts/migrate-rag.sh`
-only after pgvector is provisioned. This is additive after package migration 0003;
-never change checksums of applied migrations, with the single coordinated
-exception recorded in
-[ADR 0010](../../adr/0010-model-operations-without-monetary-admission.md).
-Bootstrap skips 0004 unless
-`RAG_MODELS_SCHEMA_ENABLED=true`; that setting requires an image containing the
-extension. No enabled profiles or provider approvals are seeded. Source guards,
-originals, audit and lexical tables are retained when models are disabled.
+`deploy/examples/model-serving/` is a reference example for trying the AI
+features on one host, not a component of OpenDX-OS. It holds two standalone
+Compose projects that are not services in `compose.yaml` or `compose.rag.yaml`;
+the platform and the AI services start without them. Each runs one unmodified
+upstream runtime:
 
-The optional global registry adds `cap-ai/0005_model_registry.sql` after 0004.
-Use `scripts/migrate-rag.sh --database-url-env DATABASE_URL --scope cap-ai
---through 0005` to opt in explicitly (the named environment variable contains the
-connection URL). The runner applies and checksums 0004 and 0005 independently.
-Bootstrap requires both `RAG_MODELS_SCHEMA_ENABLED=true` and
-`RAG_GLOBAL_MODEL_REGISTRY_SCHEMA_ENABLED=true` for 0005; both schema flags default
-to false. These schema flags do not enable runtime models or the registry.
-Migration 0005 creates four empty slots and no candidates, enabled profiles,
-provider approvals or bindings. VLM and RERANKING cannot be bound in R1.
+| Runtime | Project | Serves | Default image |
+| --- | --- | --- | --- |
+| Ollama | `opendx-model-ollama` | LLM, EMBEDDING, VLM over the OpenAI-compatible API | `ollama/ollama:0.40.19` |
+| Infinity Python/v2 | `opendx-model-infinity` | RERANKER over `/rerank` | `michaelf34/infinity:0.0.80-cpu` |
 
-### Rebasing an existing installation
+The pinned images are MIT-licensed upstream projects. Infinity v3 uses a
+different, restricted license and is not used here. Model weights keep their own
+licenses: check the license of every selected model before use. This repository
+does not distribute weights or claim that every supported model is open source.
 
-`0004` and `0005` were rebased in place for the coordinated baseline
-([ADR 0010](../../adr/0010-model-operations-without-monetary-admission.md)).
-A database that applied the earlier model checksums cannot be upgraded in place:
-both runners detect the conflict before any domain SQL and refuse to proceed, and
-no ledger edit or checksum bypass is an accepted remedy. The installation owner
-must rebuild a named database on the approved revision, bootstrap it, load valid
-`schema_version: 2` declarations and current model approvals, and start matching
-binaries against it. Do not restore a `cap_ai` dump wholesale onto the rebased
-schema: it reintroduces the removed monetary relations and rows and carries
-operation rows that no longer match. Re-derive model state instead—re-publish
-packages, re-register sources, re-import candidates, re-approve processing
-policies and re-issue grants. The scoped rebuild procedure, approved evidence and
-service window are in [installation](../../operations/installation.md#rebuilding-an-existing-model-installation).
-
-The separate `dxos_ai_model_catalog` deployment login may execute only
-`cap_ai.registry_import_candidates(jsonb)` within the registry. It cannot activate
-profiles, change slots, policies or grants, or read protected knowledge. Provision
-its credentials through deployment secrets; no runtime API/worker uses this login.
-`dxos_ai_gateway` gains read-only `cap_ai.registry_resolve_slot(text)` execution.
-The importer requires the exact catalog session identity and rejects unknown
-fields, invalid limits and immutable revision conflicts atomically. Its R1
-candidate subset is HOSTED EMBED/GENERATE; it stores only adapter keys and
-credential environment-variable references, with no endpoint or credential value.
-The caller-supplied declaration digest is metadata; full normalized declarations
-are also compared, so equal digests never authorize conflicting definitions.
-Activation requires an independently reviewed Platform Admin deployment operation.
-Migration 0011 supplies that operation; the `dxos-model activate`, `deactivate`,
-`slots` and `list` commands
-([CLI reference](../../reference/cli/dxos-model.md)) are its only interface.
-Authenticate the Platform Admin, verify the candidate digest, purpose, limits
-and adapter, and record the review. The administration transaction
-enables the reviewed profile, advances the expected slot revision to bind that
-exact profile ID and revision, and records the actor and action in
-`cap_ai.model_slot_events`. Concurrent revisions require a fresh review of
-the current slot. API, worker, catalog and Gateway logins cannot do this.
-
-The model tables hold immutable profile/policy revisions, policy allowlists,
-independent embedding generations and durable operation state. Policy/profile revisions may
-be disabled, but their definitions and allowlist history cannot be rewritten.
-Provision each new approved policy/profile revision through reviewed operations;
-record the audited Platform Admin approval and immutable review metadata in the
-same provisioning transaction. Document policies and query policy are checked
-separately. Existing APP processing keeps enabled `NON_PERSONAL`, app-bound hosted query
-policies. Migration 0008 adds independently reviewed PERSONAL source and query
-processing. AGENT consumers must still apply the canonical per-source predicates.
-Mixed-source context retains PERSONAL handling requirements. Request JSON cannot
-assert classification or choose credentials/endpoints. Do not amend an existing
-local-only policy into a hosted approval; create a new reviewed revision and
-explicitly bind eligible sources. Disabled or mismatched approvals deny egress.
-
-After activating a new EMBEDDING revision, keep the worker running. Each
-`Worker.Once` poll resolves the current slot and calls `cap_ai.queue_embeddings`
-through the worker login for eligible active document versions, including
-previously parsed documents. The new revision needs its own reviewed processing
-policy allowlist or PERSONAL approval before a job can be queued. Queueing is
-idempotent for the version and exact profile identity. The worker then resolves
-the fenced lease's pinned revision before building its generation. Keep old
-provider routes available until their outstanding leases have finished.
-
-EMBED jobs pin `profile@revision`, lexical run, chunk hashes and dimensions.
-Only a complete generation is READY; lease loss, source removal, a newer desired
-version or a disabled policy blocks writes/activation. Exact cosine ranking
-materializes eligible active sources before ranking. No ANN or reranker is
-installed. Fusion uses top 50 per list, RRF constant 60, stable ties, four chunks
-per document and at most 20 results. Source policy/profile eligibility is checked
-again for vector retrieval. Role membership is never embedded into vectors.
-
-## Audited PERSONAL processing provisioning
-
-Migration `0008_personal_model_processing.sql` adds the approval interface to the
-existing `dxos_authz` deployment connection. Both approval and disable operations
-require an ACTIVE Core user with a current DB `role_operator` grant. Application
-admins, API, worker, Gateway and `dxos_ai_model_catalog` cannot approve processing.
-The functions authenticate `session_user`, reject substituted roles and privileged
-runtime logins, and audit the verified actor and deployment session. There is no
-management UI in this increment. The deployment operator runs these functions
-through a protected `dxos_authz` connection after authenticating the Platform Admin,
-either with `psql` as shown here or with
-`dxos-model policy approve|revoke` on `AI_MODEL_APPROVAL_DATABASE_URL` and a
-protected token ([CLI reference](../../reference/cli/dxos-model.md)).
-
-For a retained default volume, back up first and connect as the deployment database
-administrator using standard libpq environment variables (`PGHOST`, `PGPORT`,
-`PGDATABASE`, `PGUSER`, `PGPASSWORD`, `PGSSLMODE`). Set nonempty, URL-safe
-`AI_DATABASE_PASSWORD`, `AI_WORKER_DATABASE_PASSWORD` and
-`AI_DISPATCHER_DATABASE_PASSWORD` in the same protected environment. From the
-repository root, run the following before reconciling apps. The registry upsert
-and role creation are idempotent; rerunning updates these three passwords.
-
-```sh
-psql -X -v ON_ERROR_STOP=1 -f platform/postgres/capabilities/cap_ai.sql
-psql -X -v ON_ERROR_STOP=1 <<'SQL'
-DO $$
-DECLARE name text;
-BEGIN
-  FOREACH name IN ARRAY ARRAY['dxos_ai_api','dxos_ai_worker','dxos_ai_dispatcher'] LOOP
-    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = name) THEN
-      EXECUTE format('CREATE ROLE %I LOGIN', name);
-    END IF;
-    EXECUTE format('ALTER ROLE %I LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT', name);
-  END LOOP;
-END $$;
-\getenv api_password AI_DATABASE_PASSWORD
-\getenv worker_password AI_WORKER_DATABASE_PASSWORD
-\getenv dispatcher_password AI_DISPATCHER_DATABASE_PASSWORD
-ALTER ROLE dxos_ai_api PASSWORD :'api_password';
-ALTER ROLE dxos_ai_worker PASSWORD :'worker_password';
-ALTER ROLE dxos_ai_dispatcher PASSWORD :'dispatcher_password';
-SQL
-```
-
-Use deployment secrets to supply these same passwords to the runtime services.
-For model storage, additionally provision the restricted `dxos_ai_gateway`
-login and its password through deployment administration before applying the
-model migrations; the fresh-volume bootstrap uses `08_runtime_passwords.sh`.
-Set `DATABASE_URL` in the protected environment to the administrator connection
-URL for the migration runner.
-
-For an FTS-only upgrade, `scripts/migrate-rag.sh --database-url-env DATABASE_URL
---scope cap-ai --through 0007` skips optional 0004/0005. The existing explicit
-`--through 0004` and `--through 0005` opt-ins retain their meaning. To install
-audited PERSONAL processing, hybrid search and AGENT model authority, set all
-three schema flags to `true` in the migration environment: `RAG_MODELS_SCHEMA_ENABLED`,
-`RAG_GLOBAL_MODEL_REGISTRY_SCHEMA_ENABLED`, and
-`RAG_AGENT_MODELS_SCHEMA_ENABLED`.
-Use `--through 0010` to apply these migrations, or `--through 0012` to add the
-audited slot administration functions, the `dxos_ai_model_admin` login and
-PERSONAL approval authority locks. The
-bootstrap runner uses the same prerequisites. The agent-model flag defaults to
-`false` and also gates later model-dependent migrations when present. None of
-these flags activate a profile, slot or approval, and migration 0008 seeds no
-approvals; migration 0011 seeds no slot event either.
-
-The minimal approval object binds one immutable provider/profile revision and
-purpose, one existing PERSONAL `LOCAL_ONLY` source-policy revision, and an
-independent PERSONAL query classification for one Ready app. It records
-retention, training-use and region review evidence. This is a processing review,
-not a rewrite of the parsing policy: source ownership and `LOCAL_ONLY` parsing
-remain unchanged. A matching review is required for every supplied source;
-a query-only EMBED call independently requires an applicable query review.
-The SQL interface deliberately supports PERSONAL/PERSONAL only; APP reviews
-continue through their existing processing-policy contract.
-
-Provision the connection using deployment secrets in standard libpq environment
-variables (`PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER=dxos_authz`, `PGPASSWORD`, and
-`PGSSLMODE`). Do not pass the password or connection URL on the command line.
-Set `APPROVER_CORE_USER_ID` to the authenticated Platform Admin Core UUID.
-With those variables already supplied, a reviewed operation has this form:
-
-```sh
-psql -X -v ON_ERROR_STOP=1 -v approver="$APPROVER_CORE_USER_ID" <<'SQL'
-SELECT cap_ai.approve_agent_processing(:'approver'::uuid, '{
-  "profile_id":"reviewed-generator",
-  "profile_revision":1,
-  "provider_id":"reviewed-provider",
-  "purpose":"GENERATE",
-  "source_policy_id":"local-only",
-  "source_policy_version":1,
-  "source_classification":"PERSONAL",
-  "query_app_id":"personal-library",
-  "query_classification":"PERSONAL",
-  "retention_evidence":"review-record/retention",
-  "training_use_evidence":"review-record/training-use",
-  "region_evidence":"review-record/processing-region"
-}'::jsonb) AS approval_id;
-SQL
-```
-
-Replace the example identities and review references with the actually reviewed
-immutable profile, Ready app and evidence. EMBED needs its own review with
-`purpose: EMBED` and the exact embedding profile revision. The returned UUID
-identifies the review. Definitions and audit events are immutable. Retrying an
-identical review while it is active returns its existing UUID, including
-after a lost response. Approving again after withdrawal creates a new revision.
-To withdraw a review, use the same protected connection.
-
-```sh
-psql -X -v ON_ERROR_STOP=1 -v approver="$APPROVER_CORE_USER_ID" \
-  -v approval="$PROCESSING_APPROVAL_ID" <<'SQL'
-SELECT cap_ai.disable_agent_processing(
-  :'approver'::uuid, :'approval'::uuid, 'Review withdrawn');
-SQL
-```
-
-Disable is idempotent and audited atomically; the disabled revision cannot be
-reactivated. Set `PROCESSING_APPROVAL_ID` to the returned review UUID before
-running the disable example. Disable every applicable review when withdrawing all permission for
-a provider/profile, including any separately issued EMBED/GENERATE reviews.
-No direct approval-table writes are needed or granted to this connection. Review
-records contain references to evidence, never credentials, prompts or source text.
-The Gateway rechecks current approval after the operation claim and dispatch intent; workers
-also recheck the exact lease fence, source snapshot and current owner READ.
-
-Migration `0009_personal_hybrid.sql` records the owner, source authority and exact
-hosted approval revision on each PERSONAL embedding job and generation. Search
-checks current owner READ and source approval before exact vector ranking.
-A generation qualifies only when every expected chunk has a usable vector of
-the pinned dimension. If the selected collections have no qualified READY
-generation, search returns `LEXICAL_ONLY` with `SEMANTIC_UNAVAILABLE` without
-sending the query.
-
-A new approval after withdrawal has a new revision. The worker queues a separate
-build for the currently approved source snapshot, including when the parsed
-content and embedding profile are unchanged. Each build has its own durable
-operation identity, and retries of that build keep the same identity. Hybrid search
-excludes generations tied to a superseded snapshot and pre-0009 PERSONAL
-generations that lack a recorded snapshot. Authorized FTS remains available
-while the current generation builds.
-
-Migration `0010_agent_model_authority.sql` checks each source's current app,
-role, READ snapshot and processing policy before a grounded AGENT generation.
-Use the audited provisioning function above for the following global-query reviews.
-
-- For hosted query-only EMBED, review the exact embedding provider and profile
-  revision with `purpose` set to `EMBED`, `query_app_id` set to the app being
-  searched, and `query_classification` set to `PERSONAL`. APP scopes also need
-  their ordinary app-bound processing approval. Repeat this review for each
-  eligible app where hosted global-query embedding is intended.
-- For AGENT GENERATE, review the exact generation provider and profile revision
-  with `purpose` set to `GENERATE`, `query_app_id` set to
-  `AI_AGENT_PROCESSING_APP_ID`, and `query_classification` set to `PERSONAL`.
-  Apply this review even when every selected source is APP. Each PERSONAL
-  source still needs its matching source-policy review for its library app.
-  Each APP source still needs its existing approved processing policy.
-
-Both operations require a current review for the question because any global
-question may contain PERSONAL information. The processing consumer needs its own
-query review, while READ and source processing authority come from each
-actual source.
-
-## Deployment configuration
-
-API and worker independently load `models.FromEnvironment`. Defaults are off.
-Enabling requires all of `RAG_MODELS_ENABLED`, `RAG_MODELS_QUALIFIED`,
-`RAG_SOURCE_QUALIFIED`, `RAG_METADATA_QUALIFIED`, `RAG_PARSER_QUALIFIED` to be
-`true`, plus `AI_GATEWAY_DATABASE_URL` and `RAG_MODEL_DEPLOYMENT_FILE`.
-The Gateway connection must log in as `dxos_ai_gateway`, without superuser or
-BYPASSRLS. It executes the policy and operation-state functions and cannot export chunks,
-change grants or mutate policy. The API and worker keep their existing roles.
-Bootstrap accepts `AI_GATEWAY_DATABASE_PASSWORD` only with the optional schema
-setting. Store secrets in deployment secrets, never in manifests or the browser.
-
-The current Plan05 private deployment JSON has `providers`, `embed_profile` and
-`generate_profile`. Profile references contain `id` and `revision`. Each provider
-contains `id`, `endpoint`, `credential_ref` (an environment-variable reference)
-and `loopback_test`. Profiles and deployment references must agree. HTTPS is
-required; redirects, URL credentials and query strings are rejected. An explicit
-`RAG_MODEL_TEST_MODE=true` permits a loopback HTTP test adapter. This is not a
-production provider approval. Existing LOCAL profiles additionally require
-`RAG_LOCAL_MODELS_QUALIFIED=true`; no local model is bundled or prequalified, and
-local-model serving is outside the new harness scope. APP and owner-only
-PERSONAL search use bounded FTS and embedding fusion with qualified profiles.
-PERSONAL hybrid search requires migration 0009. Hosted PERSONAL embedding and
-generation each require a current audited approval for that purpose. Absent or
-unqualified semantic models preserve authorized FTS. PERSONAL-only model
-operations retain the actual registered library app for attribution, regardless of
-UI context.
-
-The HTTP adapter receives a fixed system instruction, model, purpose, bounded
-JSON input and pinned limits. It returns bounded `text`, `vector`,
-`citation_ids`, `usage` and optional `status`; unknown fields reject. An optional
-`X-Request-ID` supports operation attribution. This is a deployment adapter
-protocol, not a claim of compatibility with a vendor's API. Qualify its tokenizer,
-context, output caps and provider-side pricing agreement before real use. Input token
-admission uses a conservative byte bound and a fixed envelope allowance; whole
-chunks are omitted rather than truncating tables to fit. No tools, SQL execution,
-URL fetching or streaming are exposed.
-
-## Bundled hosted adapter (opt-in)
-
-`compose.model-adapter.yaml` is an optional overlay for the bundled adapter: a
-Tier 2 boundary integration that translates the existing `bounded-http-v1`
-request into one OpenAI-compatible `POST`, owns no database, holds no application
-identity and applies no policy. The Gateway remains the only dispatch authority
-and the registry remains the only model-selection authority. Leaving the overlay
-out keeps every existing installation on its external-endpoint provider path and
-starts no adapter; [`make rag-up`](../../operations/installation.md) is unchanged
-and never enables model calls.
-
-The overlay publishes no host port and adds no APISIX route. `cap-ai` and
-`cap-ai-worker` reach it at `https://cap-ai-model-adapter:8443` over the private
-Compose network and trust it through a CA bundle that also contains the system
-roots. Only `HOSTED` `EMBED` and `GENERATE` are served; `VLM`, `RERANKING`,
-streaming, tools and local serving remain out of scope.
-
-### Files the owner prepares
-
-Prepare these outside Git, with `umask 077`. Never pass a value as a command
-argument, and never render the resolved Compose configuration into a terminal or a
-log: `docker compose config` prints environment values.
-
-| File | Contents |
-| --- | --- |
-| `.env.providers` | Adapter-only upstream vendor keys, one per route `credential_ref`. Loaded only by the adapter |
-| `.env.models` | Exactly `MODEL_ADAPTER_TOKEN=<random 32+ bytes>`, the internal Gateway token |
-| `model-adapter.json` | The reviewed route declaration |
-| `adapter-tls.crt`, `adapter-tls.key` | The adapter's server certificate and private key |
-| `adapter-ca-bundle.crt` | System trust roots plus the adapter CA |
+### Run Ollama
 
 ```bash
-umask 077
-{ printf 'MODEL_ADAPTER_TOKEN='; openssl rand -hex 32; } > .env.models
-read -rsp 'Embed provider API key: ' KEY; printf 'EMBED_PROVIDER_API_KEY=%s\n' "$KEY" > .env.providers; unset KEY
-read -rsp 'Generate provider API key: ' KEY; printf 'GENERATE_PROVIDER_API_KEY=%s\n' "$KEY" >> .env.providers; unset KEY
+cd deploy/examples/model-serving/ollama
+cp .env.example .env
+docker compose up -d
+docker compose exec ollama ollama pull <chosen-llm>
+docker compose exec ollama ollama pull <chosen-embedding-model>
+docker compose exec ollama ollama pull <chosen-vlm>   # optional
+docker compose exec ollama ollama list
 ```
 
-Check the pair before starting the stack. The preflight prints variable names and
-static reasons only, never a value:
+The project publishes `127.0.0.1:11434` by default and sets `OLLAMA_NO_CLOUD=1`
+so only local weights are used; do not replace a model with a cloud alias.
+Models persist in the `ollama-models` volume. Publish another host interface
+only as described in [Private networking](#private-networking-and-provider-registration).
 
 ```bash
-python3 scripts/check_model_adapter_env.py \
-  --provider-env .env.providers --internal-env .env.models
+docker compose stop
+docker compose start
+docker compose down       # keeps the named volume
+docker compose down -v    # deletes cached weights
 ```
 
-It rejects a provider file that defines `MODEL_ADAPTER_TOKEN` or any reserved
-name (`MODEL_ADAPTER_*`, `AI_*`, `AI_MODEL_*`, `RAG_*`, `POSTGRES_*`, `OIDC_*`,
-`DATABASE_URL`, `PG*`, `SSL_CERT_FILE`), a repeated name, an internal file that is
-not exactly one nonempty `MODEL_ADAPTER_TOKEN`, and a file that grants group or
-other access. The adapter loads the provider file first and the internal file
-second, so the deployment's own token wins; the preflight is what stops the
-collision before Compose silently accepts it.
-
-### Route declaration
-
-Two routes, one per purpose, each with its own immutable provider identity. The
-upstream URLs, model identifiers and keys below are placeholders: use the exact
-reviewed endpoint, literal model identifier and credential reference. Router
-aliases (`openrouter/auto`, `@preset/...`, `:nitro`) are rejected, and an
-`openrouter.ai` route additionally requires the reviewed `routing` object.
-
-```json
-{
-  "schema_version": 1,
-  "routes": [
-    {
-      "protocol_version": 1,
-      "type": "openai-compatible",
-      "base_url": "https://embed.example.com/v1",
-      "credential_ref": "EMBED_PROVIDER_API_KEY",
-      "models": [
-        {
-          "model_id": "example-embed-v1",
-          "purpose": "EMBED",
-          "dimension": 1536,
-          "limits": {"max_input_tokens": 8191, "max_output_tokens": 1, "max_bytes": 65536, "timeout_ms": 30000}
-        }
-      ]
-    },
-    {
-      "protocol_version": 1,
-      "type": "openai-compatible",
-      "base_url": "https://generate.example.com/v1",
-      "credential_ref": "GENERATE_PROVIDER_API_KEY",
-      "models": [
-        {
-          "model_id": "example-generate-v1",
-          "purpose": "GENERATE",
-          "limits": {"max_input_tokens": 64000, "max_output_tokens": 2048, "max_bytes": 262144, "timeout_ms": 60000}
-        }
-      ]
-    }
-  ]
-}
-```
-
-A route is immutable configuration. Changing the base URL, the credential
-reference, a model, a purpose, a dimension, any limit or a routing policy changes
-its digest and therefore its served path, so it needs a new catalog revision and a
-new review. Rotating the secret value behind an unchanged reference does not
-change the digest.
-
-### Digest and path before the catalog
-
-Derive each route's identity offline, before a catalog exists:
+Use the same files for every GPU lifecycle command:
 
 ```bash
-bin/dxos-model validate --adapter-config model-adapter.json
+docker compose -f compose.yaml -f compose.gpu.yaml up -d
+docker compose -f compose.yaml -f compose.gpu.yaml stop
+docker compose -f compose.yaml -f compose.gpu.yaml start
 ```
 
-```text
-route digest=83ad328c6b4af2ecda6416cdf6f488dd062018548079fbb9684021917ae92082 path=/v1/routes/83ad328c6b4af2ecda6416cdf6f488dd062018548079fbb9684021917ae92082/call protocol_version=1 type=openai-compatible base_url=https://embed.example.com/v1 credential_ref=EMBED_PROVIDER_API_KEY
-model example-embed-v1 purpose=EMBED dimension=1536 max_input_tokens=8191 max_output_tokens=1 max_bytes=65536 timeout_ms=30000
-route digest=7e26c5c3ab5c23ca79e0ecf4af17e7c6b3e0fc55fe44a17d10dd24cefa924038 path=/v1/routes/7e26c5c3ab5c23ca79e0ecf4af17e7c6b3e0fc55fe44a17d10dd24cefa924038/call protocol_version=1 type=openai-compatible base_url=https://generate.example.com/v1 credential_ref=GENERATE_PROVIDER_API_KEY
-model example-generate-v1 purpose=GENERATE max_input_tokens=64000 max_output_tokens=2048 max_bytes=262144 timeout_ms=60000
-```
+### Run Infinity v2 for reranking
 
-The digests are path segments, not routing decisions: the adapter serves each
-route only at its own `/v1/routes/<digest>/call` path. See the
-[CLI reference](../../reference/cli/dxos-model.md#route-only-validation).
-
-### Catalog declaration
-
-Use the derived path in each provider endpoint. Two provider IDs keep the two
-routes independent, and the profile revisions carry the exact dimension and
-limits from the route:
-
-```json
-{
-  "schema_version": 2,
-  "providers": [
-    {
-      "id": "example-embed",
-      "adapter": "bounded-http-v1",
-      "endpoint": "https://cap-ai-model-adapter:8443/v1/routes/83ad328c6b4af2ecda6416cdf6f488dd062018548079fbb9684021917ae92082/call",
-      "credential_ref": "MODEL_ADAPTER_TOKEN"
-    },
-    {
-      "id": "example-generate",
-      "adapter": "bounded-http-v1",
-      "endpoint": "https://cap-ai-model-adapter:8443/v1/routes/7e26c5c3ab5c23ca79e0ecf4af17e7c6b3e0fc55fe44a17d10dd24cefa924038/call",
-      "credential_ref": "MODEL_ADAPTER_TOKEN"
-    }
-  ],
-  "models": [
-    {
-      "adapter": "bounded-http-v1",
-      "profile": {
-        "id": "embed-primary",
-        "revision": 1,
-        "purpose": "EMBED",
-        "execution": "HOSTED",
-        "provider_id": "example-embed",
-        "model_id": "example-embed-v1",
-        "credential_ref": "MODEL_ADAPTER_TOKEN",
-        "dimension": 1536,
-        "limits": {"max_input_tokens": 8191, "max_output_tokens": 1, "max_bytes": 65536, "timeout_ms": 30000},
-        "enabled": false
-      }
-    },
-    {
-      "adapter": "bounded-http-v1",
-      "profile": {
-        "id": "generate-primary",
-        "revision": 1,
-        "purpose": "GENERATE",
-        "execution": "HOSTED",
-        "provider_id": "example-generate",
-        "model_id": "example-generate-v1",
-        "credential_ref": "MODEL_ADAPTER_TOKEN",
-        "limits": {"max_input_tokens": 64000, "max_output_tokens": 2048, "max_bytes": 262144, "timeout_ms": 60000},
-        "enabled": false
-      }
-    }
-  ]
-}
-```
-
-The provider `credential_ref` is the Gateway's internal adapter token; the route's
-own `credential_ref` names the vendor key inside the adapter. Cross-check the
-catalog against the routes offline:
+The selected reranker is required. An empty `INFINITY_MODEL_ID` fails before
+the container starts, so nothing is downloaded implicitly.
 
 ```bash
-bin/dxos-model validate --catalog model-catalog.json --adapter-config model-adapter.json
+cd deploy/examples/model-serving/infinity
+cp .env.example .env
+# edit .env: INFINITY_MODEL_ID=<model-id-or-local-path>
+docker compose up -d
+docker compose logs -f infinity
+curl http://127.0.0.1:7997/health
+curl http://127.0.0.1:7997/models
 ```
 
-```text
-embed-primary@1 example-embed EMBED fb3a4c787dc2a7cce37bfbcdb7dea872a01ac9961f08a582f3d999c2f42a83aa /v1/routes/83ad328c6b4af2ecda6416cdf6f488dd062018548079fbb9684021917ae92082/call
-generate-primary@1 example-generate GENERATE ac8d1b0c1de5dd293603c9a15d83e3f63900c581e78c8753c8abc5bb9e42de7c /v1/routes/7e26c5c3ab5c23ca79e0ecf4af17e7c6b3e0fc55fe44a17d10dd24cefa924038/call
-```
+The runtime fetches only the selected model on its first start and caches it in
+`/app/.cache` in the `infinity-models` volume. Later restarts reuse the cache.
+The `0.0.80-cpu` image is published for `linux/amd64` only. On arm64, set
+`INFINITY_IMAGE=michaelf34/infinity:0.0.80` (the same release, CPU-only PyTorch
+on arm64), or run the amd64 image under emulation.
+For an offline start from a warmed cache, add `HF_HUB_OFFLINE=1` to the service
+environment in a local Compose override and verify that no fetch occurs. To pin
+a model revision, add the supported `--revision <commit>` argument to the
+service command in a local override. To use local artifacts, mount their
+directory and set `INFINITY_MODEL_ID` to the mounted path. The project sets
+`INFINITY_TRUST_REMOTE_CODE=false`; do not enable remote model code. Lifecycle
+and GPU commands are the same as for Ollama, with `-f compose.gpu.yaml`
+selecting the CUDA image and `--device cuda`.
 
-The third column is the immutable declaration digest the review must carry. A
-candidate that the route does not permit exactly (model, purpose, dimension,
-limits no greater than the ceiling) fails here, before any database exists.
+### Resource expectations
 
-### TLS trust
+CPU is the default. Memory use and cold-start time depend on the selected
+models, context and host. Weights load on the first start, and the first request
+is slower than steady state. A GPU improves latency but does not make an
+oversized model fit. Size the host for the models you actually select; there is
+no universal hardware promise for either runtime.
 
-The adapter serves TLS only on `cap-ai-model-adapter:8443`; the certificate SAN
-must contain that name. Generate a private CA for this installation and keep it
-out of the adapter's own trust: the adapter verifies public vendor endpoints with
-the system roots.
+## Private networking and provider registration
+
+The default host publication is loopback only. That is suitable for host-side
+diagnostics, not for the AI services: inside `cap-ai` and `cap-ai-worker`,
+`localhost` and `127.0.0.1` name the container itself.
+
+1. Choose a private address reachable from both containers. On one host, bind a
+   real private host or bridge address; on separate servers, bind a private
+   interface or VPN address and allow only authorized clients. Set
+   `OLLAMA_BIND_ADDRESS` or `INFINITY_BIND_ADDRESS` and, if needed, the host
+   port, then recreate the project (`docker compose up -d`).
+2. Restrict ingress with the host firewall or private network. Docker-published
+   ports can bypass a frontend firewall, so verify the actual listener instead
+   of assuming a proxy protects it.
+3. Neither runtime API is an authentication boundary by default. Do not publish
+   it publicly. For authenticated remote access, use a separately managed
+   authenticated TLS proxy or VPN; this repository ships neither.
+
+Run bounded diagnostics from both AI services, replacing the address. They
+prove connectivity; they are not dispatch paths.
 
 ```bash
-umask 077
-openssl ecparam -name prime256v1 -genkey -noout -out adapter-ca.key
-openssl req -x509 -new -key adapter-ca.key -sha256 -days 3650 \
-  -subj '/CN=OpenDX-OS bundled model adapter CA' -out adapter-ca.crt
-openssl ecparam -name prime256v1 -genkey -noout -out adapter-tls.key
-openssl req -new -key adapter-tls.key -subj '/CN=cap-ai-model-adapter' -out adapter-tls.csr
-printf 'subjectAltName=DNS:cap-ai-model-adapter\nextendedKeyUsage=serverAuth\n' > adapter-tls.ext
-openssl x509 -req -in adapter-tls.csr -CA adapter-ca.crt -CAkey adapter-ca.key \
-  -CAcreateserial -days 825 -sha256 -extfile adapter-tls.ext -out adapter-tls.crt
-cat /etc/ssl/certs/ca-certificates.crt adapter-ca.crt > adapter-ca-bundle.crt
-chown 10001:10001 adapter-tls.key adapter-tls.crt model-adapter.json adapter-ca-bundle.crt
-chmod 0400 adapter-tls.key adapter-tls.crt model-adapter.json adapter-ca-bundle.crt
+# From the repository root. If the AI stack uses custom env files, pass the same --env-file options.
+docker compose -p "${COMPOSE_PROJECT_NAME:-opendx-os-ai}" -f compose.yaml -f compose.rag.yaml exec cap-ai \
+  python -c "from urllib.request import urlopen; print(urlopen('http://<private-host>:11434/api/version', timeout=5).read().decode())"
+docker compose -p "${COMPOSE_PROJECT_NAME:-opendx-os-ai}" -f compose.yaml -f compose.rag.yaml exec cap-ai-worker \
+  python -c "from urllib.request import urlopen; print(urlopen('http://<private-host>:11434/api/version', timeout=5).read().decode())"
 ```
 
-`capabilities/Dockerfile` runs the service as UID 10001, and Compose mounts a file
-secret with the host file's ownership and mode, so the key, certificate and
-configuration must be owned by that UID and readable by it alone. The CA bundle is
-not secret, but `cap-ai` and `cap-ai-worker` also run as UID 10001 and must be able
-to read it: an operator-only `0600` bundle leaves both services unable to verify
-the adapter. Never `chmod` the private key to 644 and never add it to Git. The
-bundle mounts read-only into
-`cap-ai` and `cap-ai-worker` as `SSL_CERT_FILE`; it must keep the system roots
-(`cat /etc/ssl/certs/ca-certificates.crt ...`), because removing them would break
-every other TLS connection those services make. An empty or adapter-only bundle is
-not a supported configuration: verification is never disabled.
+Use `http://<private-host>:7997/health` for Infinity. A successful probe from
+one service does not prove the other path. Ollama `/api/version` proves the
+server is up, not that a model is loaded; Infinity `/health` is available after
+startup loads the selected model.
 
-Rotation: replace `adapter-tls.crt`/`adapter-tls.key` (or the vendor key value in
-`.env.providers`) and recreate only the affected containers with the same Compose
-files. Keep `credential_ref` unchanged when only a secret value rotates. Re-review
-the route when processing terms, account scope or the endpoint change.
+Register providers and model revisions in **Quản trị AI**:
 
-### Compose invocation
+| Slot | Provider | Execution | Protocol | Base URL | Model |
+| --- | --- | --- | --- | --- | --- |
+| LLM | Ollama | `LOCAL` | `openai` | `http://<private-host>:11434/v1` | tool-capable chat model |
+| EMBEDDING | Ollama | `LOCAL` | `openai` | `http://<private-host>:11434/v1` | embedding model |
+| VLM | Ollama | `LOCAL` | `openai` | `http://<private-host>:11434/v1` | image-capable chat model |
+| RERANKER | Infinity v2 | `LOCAL` | `infinity` | `http://<private-host>:7997` | selected reranker |
 
-Set the five opt-in paths in the protected env file (or a second `--env-file`),
-then start the same project with the added overlay:
+The Ollama base includes `/v1`. The Infinity base is the root, with no trailing
+slash and no `/rerank`; the gateway appends `/rerank`. Register the exact model
+name or tag the runtime serves, and give each purpose its own immutable
+revision. For EMBEDDING, set the dimension to the actual vector length and
+confirm it with the synthetic probe before binding. The probe is admin-only and
+uses fixed inputs. Run it for every selected model, then bind each slot
+independently. A successful probe checks the endpoint, protocol and response
+shape with a fixed input. Use the model operations view to confirm success
+during each consumer check.
+
+- For **LLM**, ask the Assistant a question that requires `search_knowledge`.
+  Verify a grounded answer with a citation you can open.
+- For **EMBEDDING**, index a document and verify `embedded_chunks == total_chunks`.
+  Run a hybrid search with a paraphrase and confirm a successful query EMBEDDING
+  operation and retrieval of the expected document.
+- For **VLM**, index a PDF with a recognizable picture. Verify a successful VLM
+  operation and a stored `vlm-picture` caption that describes the picture.
+- For **RERANKER**, run a hybrid search with multiple candidates. Verify a
+  successful RERANKER operation and check that the result order follows its ranking.
+
+If the gateway rejects the protocol or base URL, capture the minimal request
+and review the contract for the locked gateway version.
+
+The Assistant needs an LLM. A search-ready knowledge index needs EMBEDDING
+([ADR 0013](../../adr/0013-mandatory-embedding.md)). VLM and RERANKER are
+optional. You do not need Infinity to use Ollama, and you do not need to bind
+every slot. A stopped runtime keeps its binding and operations fail as
+unavailable; clearing the slot disables the purpose. Local execution still
+requires current actor or job authority, and an applicable processing DENY still
+wins. A provider registration chooses a destination; it does not authorize
+sending personal or application data.
+
+There is no automatic hosted fallback. An uncertain operation is never replayed.
+Use only the documented authorized retry, with `accept_uncertain` where the
+ingestion surface requires it; retries are bounded, not an indefinite loop. A
+missing VLM omits the optional figure captions; a figure call that is denied,
+uncertain or cut off by the caption/deadline bound still leaves the text and
+table index searchable, with a bounded `FIGURE_PARTIAL` or
+`MODEL_CALL_UNCERTAIN` job warning. A missing reranker falls
+back to the existing fusion ranking. See [RAG
+authorization](../../reference/rag/authorization.md#model-processing-policy) and
+[Verification](../../contribute/verification.md).
+
+### Qualify rerank scores (optional, owner-calibrated)
+
+Reranking orders candidates; by default it never drops one, because a raw score
+is only meaningful for the model that produced it. To also exclude evidence
+that scores below a relevance floor, calibrate the exact reranker revision you
+bound. Set `AI_RERANK_CALIBRATION` to a JSON object that maps the immutable
+revision UUID to that floor, for example
+`AI_RERANK_CALIBRATION='{"<reranker-revision-uuid>": 0.42}'`, then recreate
+`cap-ai` (search and Assistant calls) and, when it reranks, `cap-ai-worker`.
+
+The floor applies only when the provider scores every candidate it was sent. A
+missing, partial or non-finite score set, or a revision without an entry,
+keeps rank-only order and is reported as a fallback in the operation log.
+There is no built-in threshold and no cross-model value: calibrate each model
+on your own data, review the effect before relying on it, and remove the entry
+to disable qualification.
+
+## Configure a model in Workspace
+
+Sign in as a current Platform Admin. Open **Quản trị AI**, add a hosted or
+local provider, register a model and run its synthetic probe. Select the
+revision in one of the four slots. Use the enabled control to stop dispatch
+through a provider immediately or clear a single slot to disable its purpose.
+
+| Slot | Purpose | Supported protocol |
+| --- | --- | --- |
+| LLM | Assistant and evidence-grounded application answers | OpenAI-compatible chat completions |
+| EMBEDDING | Compatible vectors for indexing and search | OpenAI-compatible embeddings |
+| VLM | Optional image descriptions for indexing | OpenAI-compatible chat with image inputs |
+| RERANKER | Optional candidate reranking | Cohere v1 or Infinity rerank |
+
+Register each embedding model with its actual output dimension. Uploads
+and app installations can complete before an embedding model is bound. Their
+jobs wait for the required model and an enabled hosted knowledge class.
+After a switch, incompatible documents temporarily disappear from search.
+The dispatcher re-embeds saved chunks and each document returns to search
+as soon as its index is complete. Platform Admin can retry failed app
+indexing from AI Management.
+The Assistant requires an active LLM. No public-cloud route is selected
+automatically.
+
+Register the provider's exact base URL in **Quản trị AI**; no environment
+allowlist or redeployment is required. Use an OpenAI-compatible API base
+such as `https://api.openai.com/v1`. Hosted providers require HTTPS and
+must resolve to globally routable addresses. Local providers allow HTTP or
+HTTPS and must resolve to private or loopback addresses. A hostname may be
+registered before its DNS or service is available, but every dispatch
+validates the actual resolution. The gateway pins a validated address for
+each operation, verifies HTTPS host identity and rejects redirects, metadata
+services, non-unicast addresses and mixed DNS answers. Replacing a
+destination means registering a new provider and model revision.
+
+Hosted processing needs no per-query, per-app or per-revision approval.
+Binding a hosted model in a slot is the decision to send prompts to that
+destination. Two installation-wide switches control hosted knowledge:
+`Tri thức cá nhân` (`allow_hosted_personal`) and `Tri thức ứng dụng`
+(`allow_hosted_application`). Both start disabled. QUERY prompts need no
+switch once a hosted model is bound. In mixed context every represented
+class must be enabled, and a disabled class blocks the whole payload. Each
+setting applies to all four purposes and every app and model revision, so a
+new hosted revision or provider needs no recreated approval. Local models
+need no processing setting. See
+[ADR 0014](../../adr/0014-global-model-processing-policy.md).
+
+An active hosted embedding model with a disabled class shows a warning in
+AI Management; denied indexing waits with `MODEL_PROCESSING_DENIED` and
+resumes when the class is enabled. Disabling a class never deletes indexed
+documents, vectors or history.
+
+## Rebuild the derived index (development only)
+
+Revision `0013` publishes the internal search representation and revision
+`0014` publishes the figure-aware one, so indexes derived by an older profile
+stay unavailable instead of being misread
+([metadata contract](../../reference/rag/native-metadata.md#contextual-index-profile)).
+The reset also clears `figure_status` and installs a fresh job UUID, so figure
+caption operations recorded for the old representation are never reused.
+A normal upgrade never deletes derived data. Rebuilding is a separate,
+explicitly confirmed maintenance action; run it only on a disposable
+development or test installation, never as an ordinary deployment step and
+never against a user installation.
+
+Prerequisites:
+
+1. Stop or fence every writer: `cap-ai`, `cap-ai-worker` and
+   `knowledge-dispatcher`. No claim, embedding write or dispatch may run while
+   the reset deletes rows.
+2. Take a database backup. The reset deletes derived chunks and ingestion jobs;
+   it preserves documents, versions, originals, grants, roles, the model
+   registry, the operation ledger, conversations and replay protection.
+3. Use the migration database identity (the one `ai-migrate` uses), never the
+   API, worker, dispatcher or broker login. The command refuses a runtime role
+   and refuses any database whose name does not end in `_test` unless
+   `AI_ALLOW_DESTRUCTIVE_RESET=1` is set deliberately.
 
 ```bash
-docker compose --env-file .env --env-file .env.rag \
-  -f compose.yaml -f compose.rag.yaml -f compose.models.yaml \
-  -f compose.model-adapter.yaml up -d
+# From the repository root, with the writers stopped.
+docker compose -p "${COMPOSE_PROJECT_NAME:-opendx-os-ai}" -f compose.yaml -f compose.rag.yaml \
+  stop cap-ai cap-ai-worker knowledge-dispatcher
+docker compose -p "${COMPOSE_PROJECT_NAME:-opendx-os-ai}" -f compose.yaml -f compose.rag.yaml \
+  run --rm --no-deps ai-migrate \
+  python -m dxos_ai.knowledge.rebuild --confirm "${POSTGRES_DB:-dxos_db}" --dry-run
 ```
 
-`RAG_MODEL_ADAPTER_CONFIG_FILE`, `RAG_MODEL_ADAPTER_CREDENTIAL_ENV_FILE`,
-`RAG_MODEL_ADAPTER_TLS_CERT_FILE`, `RAG_MODEL_ADAPTER_TLS_KEY_FILE` and
-`RAG_MODEL_ADAPTER_CA_FILE` are required by the overlay: omitting one stops
-Compose with a static message naming the missing variable. Validate the same file
-list with `docker compose ... config --quiet`, which prints nothing; never inspect
-the rendered form, which resolves secrets.
+`ai-migrate` already carries the migration URL and identity. A disposable
+database whose name does not end in `_test` also needs
+`-e AI_ALLOW_DESTRUCTIVE_RESET=1` on that `run` command; do not set it anywhere
+else.
 
-### Database logins and migrations
+The dry run reports the scope: how many current desired versions are eligible,
+which ones would be reset and which stay blocked, and how many chunks would be
+deleted. It changes nothing. Repeat the same command without `--dry-run` to
+perform the reset, which requires `--confirm` to equal the current database
+name.
 
-Apply `0012_personal_admin_authority_locks.sql` before using the CLI for PERSONAL
-approval changes. It holds the operator identity and membership rows through
-each mutation, serializing concurrent role withdrawal. It uses the existing
-non-login owner and narrow row-lock privileges introduced by 0011.
+For each eligible version, one transaction first takes the exclusive
+model-metadata advisory lock (`pg_advisory_xact_lock(hashtext('dxos.ai.models'))`)
+that every worker write path holds shared, so an in-flight claim or embedding
+write finishes before anything is deleted and a later worker write waits for the
+reset to commit. That transaction deletes only the derived chunks,
+clears `chunk_count`, `indexed_embedding_revision` and `index_profile`, sets the
+version to `PENDING`, clears the document's active version (an original download
+still resolves through the desired version) and replaces the ingestion job with
+a new job with a fresh UUID, no lease, no dispatch and no error. The fresh UUID
+means keys recorded in the model operation ledger cannot collide with the new
+attempt. Each version commits on its own connection, so the command never
+commits a transaction its caller still owns. Running the command again is safe:
+each version keeps exactly one job and nothing leaks between sources.
 
-Migration `0011_model_administration.sql` is additive: narrow audited slot
-functions plus the `dxos_ai_model_admin` login, no password and no seeded profile,
-slot or approval. It follows the existing agent-schema opt-in, so a runner that
-stops at `0010` keeps stopping there and no default changes.
+A version whose previous embedding attempt is unresolved is left blocked, with
+its ledger untouched, and is listed in the report. Only add
+`--accept-uncertain` when that uncertainty was reviewed and a new attempt is
+authorized; the reset then proceeds with the fresh job UUID.
 
-Provision the two new deployment logins as the database owner, with passwords read
-from the protected environment rather than written in a statement:
+After the reset, restart the writers and enable the EMBEDDING slot. The
+dispatcher stages and embeds each version again, and it returns to search when
+it is `READY`.
 
-```sh
-psql -X -v ON_ERROR_STOP=1 <<'SQL'
-DO $$
-DECLARE name text;
-BEGIN
-  FOREACH name IN ARRAY ARRAY['dxos_ai_model_catalog','dxos_ai_model_admin'] LOOP
-    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = name) THEN
-      EXECUTE format('CREATE ROLE %I LOGIN', name);
-    END IF;
-    EXECUTE format('ALTER ROLE %I LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT', name);
-  END LOOP;
-END $$;
-\getenv catalog_password MODEL_CATALOG_DATABASE_PASSWORD
-\getenv admin_password MODEL_ADMIN_DATABASE_PASSWORD
-ALTER ROLE dxos_ai_model_catalog PASSWORD :'catalog_password';
-ALTER ROLE dxos_ai_model_admin PASSWORD :'admin_password';
-SQL
-```
+## Set up models from the environment
 
-`dxos_ai_model_catalog` executes only the candidate importer; it cannot activate,
-change a slot or read protected knowledge. `dxos_ai_model_admin` executes only the
-administration functions and validates the exact session plus the current Core
-`role_operator`. The approval commands use the existing protected `dxos_authz`
-login and its password; no CLI command runs on the owner login.
+On a stack that is rebuilt often, `scripts/seed-models.py` repeats the AI
+Management setup above from environment variables instead of the UI. It is a
+helper, not a configuration source: it calls the same AI Management API as
+the UI, so endpoint validation, credential encryption, probes and the audit
+log are unchanged, and later changes in the UI stay as they are.
 
-Apply the schema with all three schema flags, then verify the ledger:
+For each slot `LLM`, `EMBEDDING`, `VLM` and `RERANKER`, set
+`AI_<SLOT>_MODEL`, `AI_<SLOT>_ENDPOINT`, `AI_<SLOT>_EXECUTION` (`HOSTED` or
+`LOCAL`), `AI_<SLOT>_PROTOCOL` and, when needed, `AI_<SLOT>_API_KEY`.
+`EMBEDDING` also needs `AI_EMBEDDING_DIMENSION`. `AI_<SLOT>_INPUT_CHARS` and
+`AI_<SLOT>_OUTPUT_TOKENS` are optional. `AI_ALLOW_HOSTED_PERSONAL` and
+`AI_ALLOW_HOSTED_APPLICATION` set the hosted knowledge switches when given.
+The variables live in their own file, `.env.models`, not in `.env`: copy
+`.env.models.example` and fill it in. Git ignores `.env.models` because it
+holds API keys, and the services never read it. A variable exported in the
+shell overrides the file, and `--env-file` selects another file.
 
 ```bash
-RAG_MODELS_SCHEMA_ENABLED=true RAG_GLOBAL_MODEL_REGISTRY_SCHEMA_ENABLED=true \
-RAG_AGENT_MODELS_SCHEMA_ENABLED=true \
-  scripts/migrate-rag.sh --database-url-env DATABASE_URL --scope cap-ai --through 0012
+cp .env.models.example .env.models   # then fill in the slots you use
+scripts/seed-demo.py seed            # the admin account must exist
+scripts/seed-models.py --dry-run     # what would change
+scripts/seed-models.py
 ```
 
-A retained installation that conflicts with an earlier `cap_ai` checksum must
-stop: no ledger edit, checksum bypass or reset command is accepted. Follow the
-named owner-approved rebuild in
-[installation](../../operations/installation.md#rebuilding-an-existing-model-installation),
-which rebuilds a separate database and re-derives model state.
+The script signs in as `AI_SEED_ADMIN` (default `quan.tri`, a Platform Admin
+with `role_operator`). Slots with the same endpoint, execution and protocol
+share one provider; an existing provider or model revision with the same
+values is reused. A slot is bound only after its probe succeeds; after a
+failed probe the slot keeps its current binding (or stays empty) and the script
+exits non-zero. The new model revision stays registered, unbound. Running it again
+with the same variables changes nothing. API keys are never printed.
+## Assistant working context
 
-### Import, verify, review and activate
+In **Quản trị AI**, set **Giới hạn ngữ cảnh làm việc (token)** to an
+integer from 4,096 through 131,072. The installation-wide default is
+16,384 input tokens. Choose a limit that leaves room for the configured
+`output_tokens` and provider overhead, especially if your model has
+a smaller context window.
 
-Export one DSN at a time from the protected environment; the CLI reads exactly the
-login its command needs and never echoes a value.
+The Assistant counts the serialized instructions, messages and tools
+using bundled model metadata and a local tokenizer for verified models
+when available. It reserves room for output and framing where it knows
+the model window. Otherwise it estimates from serialized UTF-8 bytes
+and framing overhead. The estimate can differ from the provider's
+tokenizer. The model revision's exact JSON `input_chars` limit and its
+`output_tokens` limit still apply. If the provider rejects a request
+after a possible send, the gateway records the operation as uncertain
+and never sends it again. See [Assistant behavior](../../reference/rag/answers.md).
 
-```bash
-export AI_MODEL_CATALOG_DATABASE_URL   # restricted catalog login
-bin/dxos-model import --catalog model-catalog.json
-bin/dxos-model validate --catalog model-catalog.json --adapter-config model-adapter.json
-unset AI_MODEL_CATALOG_DATABASE_URL
-```
+## Slow providers
 
-`import` declares disabled candidates only. Then make one explicit synthetic call
-per reviewed candidate. `verify` sends the fixed synthetic input to the adapter
-route the catalog names; it reads the candidate's `credential_ref` (the internal
-adapter token) from the protected environment and no vendor key:
+Each model call has a time limit. A hosted model can be much slower than
+the defaults allow, and a free hosted tier is often the slowest: some
+embedding models take 35 to 45 seconds per call. A call that exceeds its
+limit is recorded as uncertain and is never sent again. The symptoms are:
 
-```bash
-bin/dxos-model verify --catalog model-catalog.json --profile embed-primary --revision 1 --json > verify-embed.json
-bin/dxos-model verify --catalog model-catalog.json --profile generate-primary --revision 1 --json > verify-generate.json
-```
+- the synthetic probe ends `UNCERTAIN`;
+- indexing stops with `MODEL_CALL_UNCERTAIN` and waits for an authorized
+  retry with `accept_uncertain`;
+- the Assistant returns `UNAVAILABLE` with `MODEL_CALL_UNCERTAIN` if a
+  query embedding may have been sent and its outcome is unknown.
 
-The JSON report carries the profile identity, the declaration digest, the
-dimension and the bounded usage, never response text, an endpoint or a key. A
-transport failure after a possible send exits 6 and is never re-sent: reconcile
-the state before another reviewed attempt.
+Set the limits in the AI environment file and recreate `cap-ai` and
+`cap-ai-worker`. Both services read both settings at start-up and refuse
+to start with a value outside the range.
 
-Write the review that binds the probe to one independent human attestation. The
-`qualification` object is the verify report unchanged; the `attestation_ref` is
-the review record, not a copy of the probe:
+| Setting | Default | Range | Applies to |
+| --- | --- | --- | --- |
+| `AI_MODEL_TIMEOUT_SECONDS` | 18 | over 0, up to 120 | Interactive calls: Assistant answers, query embedding and reranking during search, and the LLM and RERANKER probes |
+| `AI_MODEL_BACKGROUND_TIMEOUT_SECONDS` | 120 | over 0, up to 180 | Worker calls: embedding and picture captions during indexing, and the EMBEDDING and VLM probes |
 
-```json
-{
-  "declaration_digest": "fb3a4c787dc2a7cce37bfbcdb7dea872a01ac9961f08a582f3d999c2f42a83aa",
-  "qualification": {"profile_id": "embed-primary", "revision": 1, "declaration_digest": "fb3a4c787dc2a7cce37bfbcdb7dea872a01ac9961f08a582f3d999c2f42a83aa", "purpose": "EMBED", "passed": true, "dimension": 1536, "citation_ids": [], "checked_at": "2026-11-24T10:00:00Z"},
-  "attestation_ref": "review/2026-11-24/model-board/embed-primary"
-}
-```
+The query embedding of an Assistant turn or a search is interactive, so
+`AI_MODEL_TIMEOUT_SECONDS` must also cover the embedding model's latency;
+for a model that answers in 45 seconds, use 60. The upper bounds follow
+the other time budgets: an Assistant turn must finish within 200 seconds
+across all its calls, and a worker task stops after 240 seconds. Raising a
+limit does not add retries.
 
-Authenticate as a Platform Admin without putting the token in a command line, then
-activate the exact revision. Check `slots` first: a fresh installation reports
-`EMBEDDING slot_revision=0`, and the expected revision is required explicitly,
-including 0.
+## Credentials and model-operation logs
 
-```bash
-export AI_MODEL_ADMIN_DATABASE_URL
-bin/dxos-model slots --token-file operator.jwt
-bin/dxos-model activate --slot EMBEDDING --profile embed-primary --revision 1 \
-  --expected-slot-revision 0 --review embed-review.json --token-file operator.jwt
-bin/dxos-model slots --token-file operator.jwt
-unset AI_MODEL_ADMIN_DATABASE_URL
-```
+Set one Fernet key in `AI_MODEL_MASTER_KEY` for the API and worker. The
+deployment helper generates one. Store it outside the database and back
+it up separately from database backups. The UI clears submitted secrets
+and reports only whether a credential exists. To rotate the master key,
+disable the providers, quiesce the AI services, securely retain the old
+backup and key, update the deployment key, and replace each provider
+credential through AI Management before reenabling dispatch.
 
-The mutation verifies the token subject and the current `role_operator` in the
-same transaction, locks the slot, compares the expected revision, enables the
-reviewed profile, advances the slot revision exactly once and appends the audit
-event with the review. A stale revision exits 4 and changes nothing. `LLM` binds
-`generate-primary` the same way.
+The operations view shows safe outcomes and confirmed token observations.
+A durable operation whose network result is uncertain stays ineligible
+for replay. See [Model Gateway](../../reference/rag/api.md#model-gateway).
 
-- Rollback is an explicit action with a fresh review, never a revision decrement:
-  `bin/dxos-model activate --slot EMBEDDING --profile <older> --revision <n>
-  --expected-slot-revision <current> --review <fresh-review> --rollback
-  --token-file operator.jwt`. The slot revision still advances.
-- Deactivate unbinds without deleting the profile or any vector:
-  `bin/dxos-model deactivate --slot EMBEDDING --expected-slot-revision <current>
-  --reason 'review withdrawn' --token-file operator.jwt`.
-- Read-only commands (`list`, `inspect`, `slots`) use the same administration
-  login and authenticate the operator; they never mutate.
+## Verification and parser limits
 
-### PERSONAL processing approval
+Run `make test-ai` with Docker, uv, Tesseract Vietnamese
+(`tesseract-ocr-vie`) and a Vietnamese-capable font (`fonts-noto-core` or
+equivalent) installed. It provisions a disposable PostgreSQL instance and
+exercises API, authorization, broker recovery, real PDF and Markdown
+ingestion, Vietnamese OCR, table structure, retrieval and deterministic model
+paths. Verify the deployed provider separately with a synthetic probe.
 
-Slot activation never approves personal egress. Record the separate audited
-PERSONAL approval for each purpose on the protected `dxos_authz` session:
-
-```json
-{
-  "profile_id": "embed-primary",
-  "profile_revision": 1,
-  "provider_id": "example-embed",
-  "purpose": "EMBED",
-  "source_policy_id": "local-only",
-  "source_policy_version": 1,
-  "source_classification": "PERSONAL",
-  "query_app_id": "personal_library",
-  "query_classification": "PERSONAL",
-  "retention_evidence": "review/2026-11-24/retention",
-  "training_use_evidence": "review/2026-11-24/training-use",
-  "region_evidence": "review/2026-11-24/region"
-}
-```
-
-```bash
-export AI_MODEL_APPROVAL_DATABASE_URL   # the protected dxos_authz login
-bin/dxos-model policy approve --file approval-embed.json --token-file operator.jwt
-unset AI_MODEL_APPROVAL_DATABASE_URL
-```
-
-`query_app_id` must be the genuine registered app that is currently `Ready` for the
-query; confirm the deployed app identifier rather than assuming a directory name,
-and use the value configured as `AI_AGENT_PROCESSING_APP_ID` for AGENT queries.
-`GENERATE` needs its own review with its own provider, profile revision and
-`purpose`. Withdraw one approval with
-`bin/dxos-model policy revoke --approval <uuid> --reason '<reason>' --token-file
-operator.jwt`; the withdrawn revision cannot be reactivated. APP `NON_PERSONAL`
-processing keeps its separately reviewed procedure above and is not a PERSONAL
-approval.
-
-### Enable, rotate and retire routes
-
-Only after qualification, import, activation and the required approvals, set
-`RAG_MODELS_QUALIFIED`, `RAG_MODELS_ENABLED` and
-`RAG_GLOBAL_MODEL_REGISTRY_ENABLED` for `cap-ai` and the worker and recreate them.
-Missing any of them keeps inference off; authorized FTS remains available.
-
-When a route changes, add the new route and a new provider ID (one endpoint per
-provider ID), import the new disabled revision and review it, then keep the old
-and new routes and IDs until every fenced embedding job and pinned operation has
-drained or failed closed. Retire the old configuration explicitly: remove its
-route, re-import, deactivate its slot and confirm the old digest no longer
-resolves. Never rewrite an old provider declaration or reinterpret existing
-vectors under a new dimension.
-
-Environment files are not encrypted and are not a boundary against a privileged
-host or container operator; they only keep secrets out of Git, images, rendered
-Compose output and shell history.
-
-## Global registry compatibility
-
-The [R1 registry contract](../../reference/rag/api.md#global-model-registry-foundation-r1)
-defines a separate `RAG_GLOBAL_MODEL_REGISTRY_ENABLED=false` default. This is an
-opt-in loader; the OFF path uses the legacy profile references
-described above. Turning it ON requires the additive registry migrations; the
-flag does not qualify a provider or bypass existing enablement gates.
-
-With the registry ON, DB `ACTIVE` slots supply the exact EMBEDDING/LLM profile
-revisions. Deployment configuration declares candidates and adapter/secret
-references only; legacy `embed_profile`/`generate_profile` cannot override slots
-or serve as fallback. Apps and users cannot select models. Unbound/unavailable
-models preserve authorized FTS and optional search-only answers; required
-generation with evidence returns 503 `MODEL_UNAVAILABLE`. VLM is reserved and
-unbound, and RERANKING remains disabled. Follow the canonical contract for
-provisioning identities, future Platform Admin lifecycle, and consumer impacts.
-
-For new chat, `AGENT` source selection is server-side across all current DB role
-memberships and owner-only PERSONAL sources. The turn accepts only a question. Role claims, client lists and LLM app suggestions confer no authority.
-Existing Hasura/capability APP routes keep ADR 0007's selected-role behavior.
-
-## Durable operations and token observations
-
-The platform enforces no monetary ceiling. There are no budget accounts,
-reservations, allocations, usage ledger or priced profiles, and nothing to
-provision before a model call. Spend limits belong to the provider agreement;
-the platform's own controls are the resource bounds (`max_input_tokens`,
-`max_output_tokens`, `max_bytes`, `timeout_ms`), profile enablement, slot
-authority, processing approval and the kill switch.
-
-Every model operation keeps exactly one durable `cap_ai.model_operations` row for
-its operation key. Only the model gateway, through
-`cap_ai.claim_model_operation`, `cap_ai.begin_model_operation` and
-`cap_ai.finish_model_operation`, may create or transition it. The row binds the
-actor, attributed app, immutable profile ID/revision, purpose and a fingerprint of
-the authority snapshot and payload, and no model response or source text is
-stored. Direct table and dispatch-token access is revoked from the API, worker and
-catalog roles. Operation keys bind actor, profile, source/policy fingerprint and
-payload hash, so a concurrent or replayed call intent cannot send the same
-operation twice.
-
-For cross-app AGENT model operations, configure `AI_AGENT_PROCESSING_APP_ID` to a
-genuine registered app currently `Ready`; the retired
-`AI_AGENT_BILLING_APP_ID` name is not read. Missing or invalid configuration
-denies the model call. The app is attribution and query-review scope: it requires
-the independent PERSONAL query review described above, but it supplies no budget
-and no source authority. Every actual source app and PERSONAL source must pass
-its own READ and processing checks. See
-[canonical attribution and durable state](../../reference/rag/authorization.md#model-operation-attribution-and-durable-state).
-The RAG overlay supplies the configured consumer to cap-ai. The public APISIX
-route preserves selected-role behavior for existing knowledge APIs.
-
-Recheck authority after the claim, after persisting intent and immediately before
-send. A state that may have been sent (`MAY_HAVE_SENT` or `UNCERTAIN`) is never
-resent by the same or a later attempt. An uncertain EMBED job becomes an
-ingestion job `FAILED` with `error_code` `MODEL_CALL_UNCERTAIN`. That code is
-public, not a private database value: a caller who currently holds READ on the
-job's document sees it from `GET /api/cap/ai/ingestions/{id}`
-(`{"status":"FAILED","error_code":"MODEL_CALL_UNCERTAIN"}`) because the route
-serializes `cap_ai.ingestion_metadata` unchanged, and any other caller keeps the
-concealed `404 NOT_FOUND` with no status and no code. The job state `FAILED` is
-distinct from the durable operation state `UNCERTAIN`: the job says the embedding
-build did not complete, the operation says a call may have been sent and must
-never be resent. Operation identity for each embedding chunk stays stable across
-lease fences, so a crash after send cannot create an automatic second call. Other
-explicitly approved new attempts need their own operation identity.
-
-Token counters are observational. They are recorded, together with an optional
-provider request ID and latency, only for a succeeded operation; `UNCERTAIN` and
-`FAILED_UNSENT` rows carry no counters. There is no reconciler, invoice inspector
-or settlement adapter in this baseline, and no public usage-admin endpoint. No
-content READ is conferred by an operation row.
-
-A stuck operation is an owner-run review, not an automatic transition. The
-`model_operations_stuck` index on `(state, intent_at)` gives the oldest ambiguous
-rows per attributed app; the gateway, API and worker roles cannot read the table,
-so the owner runs the query with owner credentials:
-
-```sql
-SELECT app_id,
-       state,
-       count(*) AS operations,
-       min(intent_at) AS oldest_intent
-FROM cap_ai.model_operations
-WHERE state IN ('MAY_HAVE_SENT', 'UNCERTAIN')
-GROUP BY app_id, state
-ORDER BY oldest_intent;
-```
-
-`intent_at` is null only for a `CLAIMED` row, so every listed row has already
-committed intent. The oldest rows are resolved by the owner against the provider
-agreement; the platform neither resends nor settles them.
-
-## Answer API
-
-`POST /api/cap/ai/answers` accepts `{scope,query,max_citations?,require_generation?}`.
-Response: `{status,answer,results,citations,reason?,model_profile?,usage?}`.
-`answer` is null for SEARCH_ONLY/NO_EVIDENCE. Status is ANSWERED, SEARCH_ONLY or
-NO_EVIDENCE. At most eight whole evidence chunks enter generation. Every supplied
-context source is checked after the model returns, including uncited context.
-If any becomes unavailable, the response contains no old text, titles, results or
-citations and reason `AUTHORIZATION_CHANGED`. Fabricated citation IDs abstain with
-`UNSUPPORTED_ANSWER`. ID validation establishes provenance, not semantic truth.
-
-Policy/outage returns scoped search-only unless `require_generation=true`, which
-returns 403 POLICY_BLOCKED or 503 MODEL_UNAVAILABLE. A model call that may have
-been sent returns `SEARCH_ONLY` with reason `MODEL_CALL_UNCERTAIN` (HTTP 200,
-null answer, no citations, no usage), or 503 `MODEL_CALL_UNCERTAIN` with
-`require_generation=true`. There is no quota response.
-No evidence makes no generation call. The app UI shows a grounded answer with
-protected citations, explicit abstention or search-only, and cancels old context
-on app/role change. Missing PERSONAL approval never triggers hosted fallback.
-New chat history is owner-only: old snapshots remain readable after ordinary
-source revoke, while linked originals/citations require current source READ.
-Reauthorize source-derived history, including summaries, before new generation;
-readable history alone is not reusable evidence.
-
-## Qualification
-
-Run capability unit tests, Go integration with real PostgreSQL/pgvector and
-`-p 1` (fixtures share cluster-global role DDL), focused race tests, UI tests/build,
-and `scripts/test-rag.sh models`. The models runner requires all source-service
-inputs plus two explicit loopback fake adapters, test-only profile IDs, Operator,
-dispatcher and Chromium/storage-state inputs listed by the shell preflight.
-`scripts/integration/rag_model_fake.py` is only a disposable test spy; never
-expose its controls publicly. The runner provisions reviewed fixture policy only
-for its new test app and `rag-test-fake`, never a real processor.
-
-R11/R12/R17/R18/R19/R20 cover scoped vectors, fresh final authority, independent
-readiness, the current personal zero-egress restriction, durable uncertain
-operations with bounded invocation counts and answers. Those existing cases do not
-prove the amended approval policy.
-The Go integration suite separately exercises approved PERSONAL EMBED/GENERATE, denied unapproved
-source/query egress, disabled/mismatched approval and retention/training-use
-review, per-source multi-role authority, retained owner-only snapshots without
-revoked-context reuse, and AGENT operation attribution to the configured
-processing app. Earlier R01–R16 source/package gates remain prerequisites. A
-deterministic fake gold case
-measures transport, citation/provenance plumbing, token observation and latency; it
-does not qualify real language-model groundedness, injection robustness,
-tokenizer limits or provider invoicing. The fake LOCAL adapter exercises the
-shared dispatch boundary only; no LOCAL serving adapter ships. Missing
-real-provider/classification approval leaves hosted production enablement
-blocked. No overall S01–S08 release claim follows.
-
-Registry mode reads a strict catalog from `RAG_MODEL_DEPLOYMENT_FILE`:
-
-```json
-{
-  "schema_version": 2,
-  "providers": [
-    {
-      "id": "hosted",
-      "adapter": "bounded-http-v1",
-      "endpoint": "https://provider.example",
-      "credential_ref": "MODEL_API_KEY"
-    }
-  ],
-  "models": []
-}
-```
-
-An empty `models` array supports runtime startup after deployment provisioning.
-To provision candidates, each model entry has `adapter: "bounded-http-v1"` and
-a `profile` with `id`, `revision`, `purpose`, `execution`, `provider_id`,
-`model_id`, `credential_ref`, and resource-only `limits`
-(`max_input_tokens`, `max_output_tokens`, `max_bytes`, `timeout_ms`); EMBED also
-requires `dimension`. Monetary fields are not part of schema version 2. Follow the linked canonical contract for validation.
-Startup never imports candidates. Runtime verifies the immutable declaration
-digest against provider metadata; endpoint or loopback changes require a new
-profile revision and provisioning. Slot reads and fenced embedding lease profile
-reads use narrowly granted gateway functions. Registry enablement alone provides
-no production qualification.
-
-## Explicit real hosted qualification
-
-Run `scripts/test-rag.sh real-models` only in an owner-approved disposable
-installation. Setting `RAG_REAL_MODELS_OPT_IN=true` authorizes synthetic hosted
-requests, possible provider charges and withdrawal of the supplied GENERATE
-processing approval at the end of the test. The runner leaves that approval
-disabled. Restore it only through a fresh, independently reviewed approval.
-
-Use the CLI procedure above to import, verify, review and activate the exact
-EMBEDDING and LLM revisions first. Independently approve PERSONAL content and
-queries for both purposes with `policy approve`. Record the returned approval
-UUIDs. Both approvals must cover the dedicated library app, the `local-only@1`
-source policy, exact profile revisions and their actual processors. Use the same
-opaque `attestation_ref` in both slot activation reviews and supply that reference
-as `RAG_REAL_MODELS_REVIEW_REF`. A provider behind OpenRouter also needs review
-of the pinned underlying processor and routing settings.
-
-Prepare a separate installation whose Ready personal-library app ID begins with
-`ragreal`. Give fixture actors A and B its allowed library role and keep the
-library empty. Actor A uploads the synthetic document. Actor B must have no
-access to A's document. Use running File Service, scanner, parser, cap-ai and
-worker processes with their documented runtime identities and TLS trust.
-
-Supply these environment variables through the protected test environment.
-
-| Variables | Required values |
-| --- | --- |
-| `TEST_DATABASE_URL` | Disposable database name beginning `test_` or ending `_test` |
-| `RAG_TEST_AI_API_URL`, `RAG_TEST_FILE_API_URL` | Actual test service origins |
-| `RAG_TEST_OIDC_TOKEN_A`, `RAG_TEST_OIDC_TOKEN_B` | Valid, distinct authenticated fixture sessions |
-| `RAG_REAL_TEST_APP`, `RAG_REAL_TEST_ROLE` | Dedicated `ragreal` library app and allowed role |
-| `RAG_REAL_EMBED_PROFILE`, `RAG_REAL_EMBED_REVISION` | Exact reviewed active EMBEDDING profile |
-| `RAG_REAL_GENERATE_PROFILE`, `RAG_REAL_GENERATE_REVISION` | Exact reviewed active LLM profile |
-| `RAG_REAL_EMBED_APPROVAL`, `RAG_REAL_GENERATE_APPROVAL` | Actual enabled PERSONAL approval UUIDs |
-| `RAG_REAL_MODELS_REVIEW_REF` | Opaque shared slot review reference |
-| `RAG_REAL_MODEL_CLI` | Path to the built `dxos-model` executable |
-| `RAG_REAL_ADMIN_TOKEN_FILE` | Owner-only operator access-token file accepted by the CLI |
-| `AI_MODEL_APPROVAL_DATABASE_URL` | Protected `dxos_authz` connection to the same host, port and disposable database as `TEST_DATABASE_URL` |
-| `CLAMAV_ADDRESS`, `RAG_INTERNAL_AI_URL` | Running scanner and worker's internal AI endpoint |
-| `RAG_PARSER_QUALIFIED`, `RAG_SOURCE_QUALIFIED`, `RAG_METADATA_QUALIFIED` | Qualification gates for the actual ingestion deployment |
-
-Preflight requires `OIDC_ISSUER_URL`, `OIDC_AUDIENCE` and `OIDC_JWKS_URL`,
-an executable CLI and an owner-readable token file with no group or other access.
-Connection-target overrides in either DSN or `PGHOSTADDR`, `PGSERVICE` and
-`PGSERVICEFILE` are refused before hosted work. Keep
-vendor keys in the adapter's secret file. The runner uses service tokens and the
-protected approval session, and consumes safe model metadata from PostgreSQL.
-
-```sh
-RAG_REAL_MODELS_OPT_IN=true scripts/test-rag.sh real-models
-```
-
-The gate uploads fresh Markdown through File Service, waits for scanner/parser
-processing and a complete matching vector generation, then requires a document
-that lexical search missed to appear in hybrid retrieval. It requires a grounded
-`BLUE-17` answer with an accessible chunk citation and successful EMBED/GENERATE
-operation evidence. It checks the denied fixture actor and withdraws the
-GENERATE approval before checking that no further generation was dispatched.
-The final output contains safe document, run, generation and profile identities.
-Capture it in a local qualification report under `.scratch/` together with the
-tested commit, command, result and reviewed routing evidence.
-
-Missing prerequisites exit 2 with `NOT_RUN`. A transport or provider failure
-exits 1 and is never retried automatically. A failed run can leave the synthetic
-document and approval withdrawal in place. Inspect the safe operation state and
-prepare another isolated empty fixture before a new qualification attempt.
-
-A second live embedding revision remains a separate owner-run qualification.
-Activate its independently reviewed candidate and approval, keep both adapter
-routes available, allow worker polling to build the new complete generation and
-verify its exact profile revision and dimension before claiming a live switch.
-Record this criterion as `NOT_RUN` when a second reviewed revision is unavailable.
-The deterministic revision-isolation tests cover the code regression. Record
-only provider/model combinations that actually passed the live gate.
+Docling uses pinned offline layout and TableFormer assets and Tesseract in the
+worker; no model asset or parser service is fetched at runtime.
+The worker processes one task at a time and limits each input to 20 MiB,
+each PDF to 100 pages, and each document to 512 chunks. Optional visual
+indexing is bounded to four figures per document, each a 1 MB, 512 px PNG;
+the VLM route is the only egress for an image. ClamAV admission
+and format, size and checksum checks apply before parsing. A parser
+compromise can expose worker privileges. See [ADR 0011](../../adr/0011-python-intelligence-runtime.md).

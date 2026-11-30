@@ -5,7 +5,7 @@ diataxis: how-to
 audience: [platform-developer]
 status: active
 owner: platform
-last_reviewed: 2026-11-23
+last_reviewed: 2026-11-29
 ---
 
 # Verification and evidence
@@ -36,7 +36,7 @@ the current `Makefile`, module manifests, and prerequisites first.
 | Tier boundaries | Root | `make check-architecture` | Python 3; static check that Tier 1 and Tier 2 runtime code does not name Tier 3 applications |
 | Static contracts | Root | `python3 -m unittest discover -s tests -v` | Python 3 and PyYAML; source/fixture checks, not live database authorization |
 | Operator unit tests | `operator/` | `go test ./...` | Go version/dependencies from `go.mod` |
-| Capability unit tests | `capabilities/` | `go test ./...` | Go version/dependencies from `go.mod`; PDF parser subtests skip unless `poppler-utils` (`pdfinfo`, `pdfimages`, `pdftotext`) is installed |
+| Capability unit tests | `capabilities/` | `go test ./...` | Go version/dependencies from `go.mod` |
 | Operator integration | `operator/` | `make test-integration` | `TEST_DATABASE_URL` naming a disposable PostgreSQL 17 test database; Hasura is a local fake |
 | Operator CRD schema | `operator/` | `make test-envtest` | Downloads envtest binaries (kube-apiserver, etcd) into `operator/bin/` |
 | Operator controller lifecycle | `operator/` | `make test-controller` | envtest plus `TEST_DATABASE_URL`; Hasura is a fake modelling `export_metadata` |
@@ -53,7 +53,43 @@ Inspect tests before attributing S01–S08 coverage. Neither a `make test` resul
 static DDL assertions establish live PostgreSQL/Hasura behavior, concurrency,
 event delivery, or complete acceptance coverage. Integration verification must
 identify the test, environment, and observed behavior for each affected group.
-The capability module is Go; pytest does not run its Go tests.
+The Python AI suite runs separately from the Go capability module.
+
+## Stack test scripts
+
+These scripts check a running Compose stack (the platform stack layer of the
+release test plan). Run them from the directory the stack was started in, the
+checkout or the installed directory, after `docker compose up -d`. They find the
+stack as `docker compose` does (`COMPOSE_PROJECT_NAME` and the ports in `.env`),
+and a variable exported in the shell wins over `.env`, so unset stale exports
+such as `POSTGRES_PORT` first. Each script can also check another installation
+through the variables in the last column.
+
+`scripts/test-rag.sh source` needs a stack made for it, because it writes
+fixture rows and refuses a database whose name does not contain `test`. Start
+it on a new Compose project and volumes:
+
+```sh
+scripts/init-env.sh
+sed -i 's/^POSTGRES_DB=.*/POSTGRES_DB=dxos_test/' .env  # before the first start
+echo COMPOSE_PROJECT_NAME=dxos-rag-test >> .env
+make ai-up
+scripts/seed-demo.py seed
+scripts/test-rag.sh source
+```
+
+Without `TEST_DATABASE_URL` the script signs in as `an.nguyen`, `binh.tran` and
+`quan.tri` through the temporary client that `seed-demo.py` uses, grants them
+the library role, and runs the probe in a container on the stack network that
+installs Python and `websocket-client` from the Alpine package mirror.
+
+| Script | What it checks | Inputs for the Compose stack | Inputs for another installation |
+| --- | --- | --- | --- |
+| `scripts/test-compose.sh` | Services healthy, runtime role logins, applications Ready, HTTP entry points | `.env`; `WAIT_SECONDS` (default 300) | Compose only |
+| `scripts/test-identity.sh` | OIDC discovery; the gateway refuses spoofed identity headers | `KEYCLOAK_PORT` (or `OIDC_ISSUER_URL`) and `APISIX_GATEWAY_PORT` from `.env` | `OIDC_ISSUER_URL`, `APISIX_URL` |
+| `scripts/test-platform.sh` | Platform schema and SQL contract assertions on an empty database | None: it creates a scratch database `contract_test_<pid>` in the stack's PostgreSQL and drops it at exit | `TEST_DATABASE_URL`, an empty disposable PostgreSQL 17 database whose login may create schemas; needs `psql` |
+| `scripts/test-supporting-services.sh` | S3 answers `AccessDenied`, the Kestra API `401`, ClamAV `PONG` | None: it probes from a container on the stack network (S3 and ClamAV are not published), which installs Python from the Alpine package mirror | `S3_ENDPOINT`, `CLAMAV_ADDRESS` (`host:port`) and `KESTRA_URL` (a Kestra API URL); Python 3 |
+| `scripts/test-rag.sh source` | Private knowledge sources: owner-only originals and metadata, revoked subscriptions, private storage, scanner | A stack prepared as below; leave `TEST_DATABASE_URL` unset | `TEST_DATABASE_URL` (a name containing `test`) and the `RAG_TEST_*` variables in [acceptance](../reference/security/acceptance.md#native-private-source-qualification); Python 3 with `websocket-client`, `psql` 17 |
 
 ## Continuous integration
 
@@ -71,8 +107,8 @@ toolchain bump fails instead of silently downloading another Go release.
 | `lint (operator)`, `lint (capabilities)` | golangci-lint v2.15.0 with the root `.golangci.yml` (errcheck, govet, ineffassign, staticcheck, unused) over the whole module | none | `cd <module> && golangci-lint run --config ../.golangci.yml` |
 | `unit-test` | `python3 -m unittest discover -s tests -p 'test_*.py' -v` | none | `python3 -m pip install pyyaml && python3 -m unittest discover -s tests -p 'test_*.py' -v` |
 | `ui` | `npm ci`, `npm test`, `npm run build` in `workspace-ui/` | none | `cd workspace-ui && npm ci && npm test && npm run build` |
-| `integration` | `go test -tags=integration -p 1 -count=1 ./...` in both modules, then the same pair again against one server | `pgvector/pgvector:pg17`, superuser login, database name containing `test`, passwordless host auth for test roles | see below |
-| `parser` | `go test -count=1 -v ./internal/knowledge/docir/...` on Alpine with the pinned `poppler-utils`; the job fails if a PDF check reports `--- SKIP` | none | `docker run --rm -v "$PWD:/src" -w /src golang:1.27.4-alpine3.23 sh -c 'apk add --no-cache poppler-utils=25.12.0-r0 git && cd capabilities && go test -count=1 -v ./internal/knowledge/docir/...'` |
+| `integration` | `scripts/test-platform.sh`; `TestBackupRestoreDatabase` with the PostgreSQL 17 client from the PostgreSQL apt repository, failing if it is skipped; `go test -tags=integration -p 1 -count=1 ./...` in both modules, then the same pair again against one server | `pgvector/pgvector:pg17`, superuser login, database name containing `test`, passwordless host auth for test roles | see below |
+| `ai` | Locked Python dependencies, Ruff and the focused AI suite | Disposable PostgreSQL with PGMQ and pgvector, Docling and Tesseract | `make test-ai` |
 
 The Go jobs publish a coverage total in the job summary. Every job that runs a
 suite also runs `.github/actions/assert-clean-tree`, which fails if the suite
@@ -105,6 +141,8 @@ export TEST_DATABASE_URL='postgres://postgres:ci-local@localhost:5432/postgres_t
 scripts/ci/provision-test-db.sh
 (cd operator && go test -tags=integration -p 1 -count=1 ./...)
 (cd capabilities && go test -tags=integration -p 1 -count=1 ./...)
+# Needs pg_dump, pg_restore and psql 17 first on PATH.
+python3 -m unittest tests.operations.test_installation.TestBackupRestoreDatabase -v
 ```
 
 Run `actionlint .github/workflows/*.yml` after editing a workflow; it checks
@@ -168,47 +206,7 @@ change and rationale, affected consumers, results, remaining gaps, and open
 decisions. Review findings include a location, failure scenario, impact, and fix
 direction; distinguish contract defects from unimplemented requirements.
 
-The optional model slice uses `scripts/test-rag.sh models` with real PostgreSQL
-17/pgvector, Operator, File/scanner/Hasura and controlled HTTP model spies; see
-[model qualification](../guides/knowledge/models.md#qualification). Run Go integration
-packages with `-p 1` when fixtures share PostgreSQL cluster-global roles.
-After provisioning the disposable `TEST_DATABASE_URL`, run
-`(cd capabilities && go test -tags=integration -p 1 ./internal/agent -run TestAgentEndToEnd -count=1)`
-for signed identity, mixed-source turns, revocation and missing approval.
-These tests install parsed fixture chunks. The full `models` gate separately
-requires actual worker/parser processing, three authenticated user fixtures,
-two loopback adapter spies and browser state. Its preflight prints each missing
-environment variable and exits 2 before starting the test.
-Deterministic fake responses establish boundary, operation-state, token and
-citation behavior, not real-provider groundedness or provider invoicing. A fake
-LOCAL case exercises the shared dispatch boundary; it is not evidence that a
-LOCAL serving adapter ships.
-
-The model runner asserts the current baseline rather than the retired one: no
-budget, reservation or usage-ledger setup is performed or required, a successful
-call must be observed as a `SUCCEEDED` operation with its recorded token counters,
-and an ambiguous call must be observed as a durable `UNCERTAIN` operation with
-null counters, no public usage and no second invocation. Schema presence, absence
-of the retired relations, migration checksum refusal and restricted-role
-privileges are qualified by the dedicated Go integration cases instead, so a
-missing stack prerequisite is reported as `NOT_RUN` and never as a pass.
-
-A qualification run also has to record the rollout gate separately from the test
-suite: fresh bootstrap, checksum refusal against an old applied model checksum,
-database privileges, standalone capability behavior and the full-stack fake
-gate. The named-database rebuild for an installation that applied the earlier
-model checksums is an owner-run action with a human execution gate
-([installation](../operations/installation.md#rebuilding-an-existing-model-installation));
-no qualification run performs it, and a skipped rebuild stays pending rather than
-counting as verified.
-
-The separate `scripts/test-rag.sh real-models` mode requires explicit consent
-through `RAG_REAL_MODELS_OPT_IN=true`, a disposable test database, independently
-reviewed active hosted profiles and PERSONAL approvals, and the actual ingestion
-services. Follow [real hosted qualification](../guides/knowledge/models.md#explicit-real-hosted-qualification)
-for fixture setup, approval UUIDs, protected CLI identity and the approval
-withdrawal performed by the gate. Run its offline guards with
-`python3 -m unittest discover -s scripts/integration -p test_rag_real_models.py -v`.
-Record live results under `.scratch/`, including commit, command, qualified
-provider/model pair and any `NOT_RUN` live revision-switch criterion. This mode
-is excluded from default CI and `make rag-up`.
+The Python AI suite uses `make test-ai` with disposable PostgreSQL,
+PGMQ, Docling and a fake model provider. Run a synthetic provider probe
+for each deployed protocol you need. The Core source gate remains
+`scripts/test-rag.sh source`; see [stack test scripts](#stack-test-scripts).

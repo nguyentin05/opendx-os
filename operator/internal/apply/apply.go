@@ -167,6 +167,10 @@ func (r *Runner) Run(ctx context.Context, plan planner.Plan, targets []string) e
 	var attemptIDs []string
 	markFailed := func(cause error) error {
 		if r.db != nil {
+			// The reconcile context may already be cancelled (shutdown, timeout);
+			// a short detached context still closes the attempt as failed.
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
 			for _, id := range attemptIDs {
 				_, _ = r.db.ExecContext(ctx,
 					`UPDATE core.app_deployments SET status = 'Failed', last_error = $1, completed_at = now() WHERE id = $2`,
@@ -199,6 +203,15 @@ func (r *Runner) Run(ctx context.Context, plan planner.Plan, targets []string) e
 				 VALUES ($1, $2, $3, $4::jsonb, 'Applying') ON CONFLICT (app_id) DO NOTHING`,
 				name, app.Metadata.DisplayName, app.Metadata.Version, string(specBytes)); err != nil {
 				return fmt.Errorf("register %s: %w", name, err)
+			}
+			// Applies hold the advisory lock, so an attempt still open here was
+			// interrupted (for example, the controller stopped mid-apply).
+			if _, err := r.db.ExecContext(ctx,
+				`UPDATE core.app_deployments
+				    SET status = 'Failed', last_error = 'interrupted; superseded by a newer deployment attempt', completed_at = now()
+				  WHERE app_id = $1 AND status = 'Applying' AND completed_at IS NULL`,
+				name); err != nil {
+				return fmt.Errorf("close interrupted deployment attempts for %s: %w", name, err)
 			}
 			var attemptID string
 			if err := r.db.QueryRowContext(ctx,
@@ -266,6 +279,11 @@ func (r *Runner) Run(ctx context.Context, plan planner.Plan, targets []string) e
 				return markFailed(fmt.Errorf("execute DDL for %s: %w", app.Metadata.Name, err))
 			}
 		}
+		// The DDL granted what the plan declares; only the plan grants on
+		// application tables, so anything else is revoked.
+		if err := r.revokeUndeclaredGrants(ctx, plan); err != nil {
+			return markFailed(err)
+		}
 	}
 
 	// 3. Apply Hasura DropOps and HasuraOps (restore snapshot on error)
@@ -277,6 +295,16 @@ func (r *Runner) Run(ctx context.Context, plan planner.Plan, targets []string) e
 	if r.cfg.HasuraURL != "" {
 		for _, dropOp := range plan.DropOps {
 			_ = r.callHasuraIdempotent(ctx, dropOp, true)
+		}
+		tables, err := exportedTables(snapshot)
+		if err != nil {
+			return markFailed(err)
+		}
+		for _, op := range undeclaredPermissions(tables, plan) {
+			if err := r.callHasuraIdempotent(ctx, op, true); err != nil {
+				restore()
+				return markFailed(fmt.Errorf("drop undeclared Hasura permission: %w", err))
+			}
 		}
 		relationships := relationshipIndex(snapshot)
 		for _, op := range plan.HasuraOps {

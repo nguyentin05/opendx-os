@@ -7,11 +7,32 @@ import type { RequestContext } from './graphql';
 
 const definitiveFailures = new Set([400, 401, 403, 404, 409, 422]);
 
+const fieldCodes = new Set(['FIELD_REQUIRED', 'INVALID_PAYLOAD', 'INVALID_CHARACTER']);
+
 export class ProcessCommandError extends Error {
-  constructor(readonly status?: number) {
+  // field is the refused payload column, when the service names one.
+  constructor(readonly status?: number, readonly code?: string, readonly field?: string) {
     super('Process command failed.');
     this.name = 'ProcessCommandError';
   }
+}
+
+// Only a known code and a payload column are read from a JSON refusal; any other
+// error content stays unread.
+async function payloadRefusal(response: Response): Promise<{ code?: string; field?: string }> {
+  if (response.status !== 400 && response.status !== 422) return {};
+  if (!response.headers.get('Content-Type')?.startsWith('application/json')) return {};
+  try {
+    const body: unknown = await response.json();
+    const error = isRecord(body) && isRecord(body.error) ? body.error : undefined;
+    if (error && typeof error.code === 'string' && fieldCodes.has(error.code)
+      && typeof error.field === 'string' && /^payload\.[a-z][a-z0-9_]*$/.test(error.field)) {
+      return { code: error.code, field: error.field.slice('payload.'.length) };
+    }
+  } catch {
+    // A malformed refusal keeps the status-only message.
+  }
+  return {};
 }
 
 export class ProcessHistoryError extends Error {
@@ -110,7 +131,10 @@ export async function executeCommand(
 
     signal.throwIfAborted();
     if (response.status !== 200) {
-      throw new ProcessCommandError(definitiveFailures.has(response.status) ? response.status : undefined);
+      const status = definitiveFailures.has(response.status) ? response.status : undefined;
+      const { code, field } = await payloadRefusal(response);
+      signal.throwIfAborted();
+      throw new ProcessCommandError(status, code, field);
     }
 
     const result: unknown = await response.json();

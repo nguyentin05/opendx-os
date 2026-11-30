@@ -200,6 +200,33 @@ jobs:
           psql -v ON_ERROR_STOP=1 "${TEST_DATABASE_URL/postgres_test/postgres}" -c "CREATE DATABASE contract_test"
           TEST_DATABASE_URL="${TEST_DATABASE_URL/postgres_test/contract_test}" scripts/test-platform.sh
 
+      # backup.sh and restore.sh refuse a client older than the server; the
+      # runner's own client is PostgreSQL 16.
+      - name: Install the PostgreSQL 17 client
+        run: |
+          key=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+          sudo install -d "$(dirname "$key")"
+          sudo curl -fsSLo "$key" https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          # The PostgreSQL apt repository signing key, pinned by fingerprint.
+          fingerprint="$(gpg --show-keys --with-colons "$key" | awk -F: '/^fpr/ {print $10; exit}')"
+          test "$fingerprint" = B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+          echo "deb [signed-by=$key] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -q
+          sudo apt-get install -y -q postgresql-client-17
+
+      - name: Backup and restore with the PostgreSQL 17 client
+        shell: bash
+        run: |
+          export PATH="/usr/lib/postgresql/17/bin:$PATH"
+          python3 -m unittest tests.operations.test_installation.TestBackupRestoreDatabase -v 2>&1 \
+            | tee "$RUNNER_TEMP/backup-restore.log"
+          # This step exists to run the class: a skip is a failure.
+          if grep -Eq '\.\.\. skipped|skipped=' "$RUNNER_TEMP/backup-restore.log"; then
+            echo "::error::TestBackupRestoreDatabase was skipped"
+            exit 1
+          fi
+
       - name: Integration tests (first run)
         run: |
           (cd operator && go test -tags=integration -p 1 -count=1 ./...)
@@ -213,32 +240,21 @@ jobs:
         if: always()
         uses: ./.github/actions/assert-clean-tree
 
-  parser:
-    name: parser
+  ai:
+    name: ai
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The parser runs on Alpine in production. GitHub's JavaScript actions need
-      # glibc and cannot run inside an Alpine job container, so the tests execute
-      # through docker against the same image and pinned poppler-utils version.
-      - name: Parser tests must actually run the PDF checks
+
+      - name: Install the Python tooling and Tesseract
         run: |
-          docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src -e GOTOOLCHAIN=local \
-            golang:1.27.4-alpine3.23 sh -c '
-              set -e
-              apk add --no-cache poppler-utils=25.12.0-r0 git >/dev/null
-              cd capabilities
-              if ! go test -count=1 -v ./internal/knowledge/docir/... > /tmp/docir.log 2>&1; then
-                cat /tmp/docir.log
-                exit 1
-              fi
-              cat /tmp/docir.log
-              if grep -q -- "--- SKIP" /tmp/docir.log; then
-                echo "FAIL: PDF parser checks were skipped; poppler-utils is missing."
-                grep -- "--- SKIP" /tmp/docir.log
-                exit 1
-              fi
-            '
+          python3 -m pip install uv==0.13.3
+          sudo apt-get update
+          sudo apt-get install -y tesseract-ocr tesseract-ocr-eng tesseract-ocr-vie \
+            fonts-noto-core
+
+      - name: Python AI acceptance smoke
+        run: make test-ai
 
       - name: The suite must not modify the working tree
         if: always()

@@ -4,6 +4,7 @@
 import contextlib
 import importlib.util
 import io
+import ipaddress
 import os
 from pathlib import Path
 import re
@@ -43,6 +44,7 @@ else:
 def env_file(directory, **overrides):
     values = {key: 'A1b2C3d4E5f6G7h8' + key.replace('_', '') for key in SECRETS}
     values.update(overrides)
+    values = {k: v for k, v in values.items() if v is not None}  # None leaves the key out
     path = Path(directory) / 'deploy.env'
     path.write_text('# comment\n' + ''.join(f'{k}={v}\n' for k, v in values.items()))
     return path
@@ -64,8 +66,9 @@ class ApplyScript(unittest.TestCase):
 
     def test_refuses_development_defaults_before_touching_the_cluster(self):
         for key, bad in [('KEYCLOAK_ADMIN_PASSWORD', 'admin'),
-                         ('S3_ACCESS_KEY_ID', 'dxos_s3_access_key'),
+                         ('S3_ACCESS_KEY_ID', 'change-me-local-s3-access-key'),
                          ('KESTRA_PASSWORD', 'change-me-local-kestra'),
+                         ('KESTRA_PASSWORD', None),
                          ('HASURA_ADMIN_SECRET', '')]:
             with self.subTest(key=key), tempfile.TemporaryDirectory() as directory:
                 result, capture = self.run_script(directory, env_file(directory, **{key: bad}))
@@ -88,7 +91,8 @@ class ApplyScript(unittest.TestCase):
             secrets = dict(l.split('=', 1) for l in (capture / 'secrets.env').read_text().split())
             self.assertEqual(set(secrets), set(SECRETS))
             s3 = (capture / 's3.json').read_text()
-            self.assertNotIn('dxos_s3_', s3)
+            self.assertNotIn('${', s3)
+            self.assertIn(secrets['S3_ACCESS_KEY_ID'], s3)
             self.assertIn(secrets['S3_SECRET_ACCESS_KEY'], s3)
             self.assertIn('@postgres.dxos.svc:5432/dxos_db', (capture / 'operator.env').read_text())
             # Without the optional KEDA password, no dxos-keda; the setup Jobs run again.
@@ -119,6 +123,15 @@ class GeneratedConfigMaps(unittest.TestCase):
         result = subprocess.run([sys.executable, str(ROOT / 'scripts/k8s/render-configmaps.py'), '--check'],
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_configmaps_hold_no_credentials(self):
+        # Secrets come only from dxos-secrets: no ConfigMap carries a development
+        # default, and Kestra has no fallback login password.
+        for path in (ROOT / 'deploy/k8s').rglob('configmap.yaml'):
+            with self.subTest(path=path.relative_to(ROOT)):
+                self.assertNotRegex(path.read_text(), r'change-me|dxos_s3_')
+        kestra = (ROOT / 'deploy/k8s/base/platform/kestra/configmap.yaml').read_text()
+        self.assertIn('password: "${KESTRA_PASSWORD}"', kestra)
 
     def test_postgres_seed_restores_the_compose_layout(self):
         doc = yaml.safe_load((ROOT / 'deploy/k8s/base/platform/postgres/configmap.yaml').read_text())
@@ -174,6 +187,11 @@ class ComposeParity(unittest.TestCase):
             'not in deploy/k8s/base': lambda s, p: s.update(mailer={'image': 'mailhog', 'built': False,
                                                                     'env': set(), 'ports': set()}),
             'no longer needed': lambda s, p: s['keycloak']['env'].add('KC_PROXY_HEADERS'),
+            'clamav/clamav:1.4 is not pinned by digest': lambda s, p: s['clamav'].update(image='clamav/clamav:1.4'),
+            'postgres is pinned differently': lambda s, p: setattr(
+                p, 'base_images', lambda: {'platform/postgres/image/Dockerfile': 'postgres:17-alpine@sha256:' + '0' * 64}),
+            'kestra/kestra is pinned differently': lambda s, p: s['kestra'].update(
+                image=s['kestra']['image'].split('@')[0] + '@sha256:' + '1' * 64),
         }
         for expected, change in cases.items():
             with self.subTest(expected):
@@ -222,8 +240,7 @@ class RenderedManifests(unittest.TestCase):
                     self.assertEqual(volume['secret']['secretName'], 'seaweedfs-s3')
 
     def test_workloads_are_hardened(self):
-        # Accepted exceptions, each recorded with its reason in .trivyignore.yaml.
-        writable_root = {'apisix', 'keycloak', 'clamav'}
+        # The image's start script prepares its directories as root (clamav/deployment.yaml).
         starts_as_root = {'clamav'}
         for workload in self.kinds('Deployment') + self.kinds('StatefulSet') + self.kinds('Job'):
             name = workload['metadata']['name']
@@ -241,8 +258,7 @@ class RenderedManifests(unittest.TestCase):
                     c = container.get('securityContext', {})
                     self.assertIs(c.get('allowPrivilegeEscalation'), False)
                     self.assertEqual(c.get('capabilities', {}).get('drop'), ['ALL'])
-                    if name not in writable_root:
-                        self.assertIs(c.get('readOnlyRootFilesystem'), True)
+                    self.assertIs(c.get('readOnlyRootFilesystem'), True)
                     if name not in starts_as_root:
                         self.assertNotIn('add', c.get('capabilities', {}))
 
@@ -360,7 +376,7 @@ class EveryOverlay(unittest.TestCase):
                 routes = self.routes(docs)
                 self.assertEqual({backend for _, _, backend in routes},
                                  {'apisix', 'workspace-ui', 'keycloak', 'not-found'})
-                for path in ('/admin', '/realms/master'):
+                for path in ('/admin', '/realms/master', '/'):
                     self.assertIn(('auth.example.com', path, 'not-found'), routes)
                 self.assertIn(('auth.example.com', '/', 'keycloak'), routes)
                 self.assertIn(('app.example.com', '/v1/graphql', 'apisix'), routes)
@@ -371,6 +387,8 @@ class EveryOverlay(unittest.TestCase):
                 self.assertEqual((public['KEYCLOAK_HOSTNAME'], public['DXOS_OIDC_ORIGIN'],
                                   public['OIDC_ISSUER_URL'], public['DXOS_APP_URL']),
                                  (auth, auth, auth + '/realms/dxos', 'https://' + public['APP_HOST']))
+                # The gateway trusts X-Forwarded-For from one range, never from everyone.
+                self.assertGreater(ipaddress.ip_network(public['APISIX_TRUSTED_PROXY']).prefixlen, 0)
                 # An overlay may define the default StorageClass or use the cluster's.
                 defaults = [d for d in docs if d['kind'] == 'StorageClass' and d['metadata'].get(
                     'annotations', {}).get('storageclass.kubernetes.io/is-default-class') == 'true']

@@ -5,7 +5,7 @@ diataxis: how-to
 audience: [platform-developer, operator, evaluator]
 status: active
 owner: platform
-last_reviewed: 2026-11-24
+last_reviewed: 2026-11-29
 ---
 
 # Release test plan
@@ -50,7 +50,7 @@ in the [benchmark plan](benchmarks.md), using the
 | --- | --- | --- | --- |
 | Static and unit | Contracts, generators and handlers behave as written | The `ci.yml` jobs listed in [verification](../../contribute/verification.md#continuous-integration) | CI, on the candidate commit |
 | Database integration | Triggers, roles, migrations and services against real PostgreSQL 17 | `integration` and `parser` jobs | CI |
-| Archive installation | The release builds from source and runs outside the source tree | Download the archive, verify `SHA256SUMS` and the attestation, run `install.sh` into an empty directory, then `scripts/test-installation.sh` | Clean Linux VM |
+| Archive installation | The release builds from source and runs outside the source tree | Download the archive, verify `SHA256SUMS` and the attestation, run `install.sh` into an empty directory, then `scripts/test-installation.sh` from the extracted archive | Clean Linux VM |
 | Platform stack | The Compose stack starts and its services answer correctly | `scripts/test-compose.sh`, `test-identity.sh`, `test-platform.sh`, `test-supporting-services.sh`, `test-rag.sh` | Clean Linux VM |
 | Demo data | The procurement application works with realistic records | `scripts/seed-demo.py` and its refusal cases | Clean Linux VM |
 | Acceptance | S01 to S08 | See [acceptance matrix](#acceptance-matrix) | Clean Linux VM |
@@ -89,7 +89,7 @@ in `core.capabilities`.
 | Scenario | Expected result |
 | --- | --- |
 | Apply a `DXApplication` | `Ready` with every condition true and `status.activeVersion` set |
-| Edit Hasura metadata or a grant by hand | The next reconcile restores it and records the repair |
+| Remove, or add, a Hasura permission or a table grant by hand | The next reconcile restores what the plan declares, removes what it does not, and records the repair |
 | Raise the manifest version with an allowed schema change | The change is applied and the active version moves |
 | Raise the version with a refused schema change | The old version stays active and the condition explains why |
 | `spec.suspend`, `spec.interval`, annotation `dxos.io/reconcileAt` | Reconcile stops, follows the interval, runs on demand |

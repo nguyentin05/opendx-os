@@ -5,7 +5,7 @@
 # dxos-public (APP_HOST, AUTH_HOST) through the replacements in
 # kustomization.yaml. Only the UI, the gateway routes and the Keycloak realm
 # endpoints are public: Hasura, Kestra, PostgreSQL, SeaweedFS and ClamAV have no
-# rule, and the Keycloak admin console answers 404.
+# rule, and the Keycloak admin console and start page answer 404.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -52,6 +52,11 @@ spec:
           service: {name: not-found, port: {name: use-annotation}}
       - path: /realms/master
         pathType: Prefix
+        backend:
+          service: {name: not-found, port: {name: use-annotation}}
+      # Keycloak's start page only redirects to the admin console.
+      - path: /
+        pathType: Exact
         backend:
           service: {name: not-found, port: {name: use-annotation}}
       - path: /

@@ -5,7 +5,7 @@ diataxis: explanation
 audience: [platform-developer, operator]
 status: active
 owner: platform
-last_reviewed: 2026-11-24
+last_reviewed: 2026-11-29
 ---
 
 # Control plane
@@ -43,31 +43,14 @@ structured error while the previous version keeps serving. A removed state
 still used by records is refused the same way. CHECK constraints are not
 compared yet.
 
-## Model provisioning CLI
+## AI administration
 
-`dxos-model` is a second out-of-band control-plane tool, in the capabilities Go
-module, for the optional hosted-model path
-([CLI reference](../reference/cli/dxos-model.md)). An operator runs the binary
-explicitly in a protected deployment context to validate and import model catalog
-declarations, make one synthetic verification call, and perform audited model-slot
-and PERSONAL processing-approval changes.
-
-It is not an Operator dependency and not a resident service:
-
-- the `operator` service does not run it, wait for it or call it, and no Runtime
-  or reconciliation path imports its package;
-- Runtime services read published configuration and database slots, so a
-  `dxos-model` run is never on a request path;
-- it is not deployed as a container in the base stack. The optional
-  `compose.model-adapter.yaml` overlay starts only the model adapter, never the
-  CLI;
-- it holds no application identity and no long-lived credential: each invocation
-  authenticates one verified operator token and opens exactly one restricted
-  deployment login, then exits.
-
-The model adapter itself is a Tier 2 boundary integration, not part of the control
-plane: it translates the existing bounded protocol to one reviewed upstream call
-and owns no database, identity or policy decision.
+A current Platform Admin manages the installation's providers, immutable model
+revisions, active slots and two hosted knowledge switches in Workspace AI
+Management. The Tier 2 runtime applies those decisions at dispatch time. The
+Go Operator continues to publish application packages and the dispatcher
+delivers notifications from the Core outbox.
+[AI administration guide](../guides/knowledge/models.md).
 
 ## Install, upgrade, and uninstall
 
@@ -107,5 +90,29 @@ transitions are emitted as Kubernetes events. Failed reconciliations retry
 quickly a few times, then back off to one attempt per minute while the failure
 stays reported in conditions; `--concurrency` allows several resources to be
 reconciled at once, and their applies serialize on a database lock.
+
+## Drift repair
+
+Every reconcile, including the periodic requeue of a `Ready` resource and each
+`reconcile` pass under Compose, compares the installation with the plan in both
+directions. It covers the Hasura metadata (tracked tables, relationships and
+permissions) and the PostgreSQL privileges on the application's tables:
+
+- a declared permission or grant that is missing, or a permission that differs,
+  is applied again;
+- on an application table, a Hasura permission for a role or of a kind the plan
+  does not declare is dropped;
+- on an application table, a privilege the plan does not declare, held by any
+  role other than the table owner (`PUBLIC` included), is revoked, as is a grant
+  option. Column privileges are compared too.
+
+Only the plan grants on application tables, so a role the plan does not know
+loses its privileges there. Shared Core and capability tables are not compared.
+When the registry already holds the definition, the check costs one metadata
+export and one catalog query per reconcile, and only a difference triggers an
+apply. Each repair is logged (`repairing drift` and `repaired drift`, with the
+object and privilege of each difference) and recorded as a `DriftRepaired`
+event. Repeated repairs of one resource form an event series that keeps the
+first repair's note; the log names every repair.
 
 For the exact lifecycle rules, see [Manifest lifecycle](../reference/manifest/lifecycle.md).
