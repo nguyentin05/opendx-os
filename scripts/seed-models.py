@@ -273,7 +273,7 @@ def apply(api: Api | None, slots: list[Slot], switches: dict[str, bool], registr
         # A probe waits for the model itself, so it gets the longest model limit.
         state = api.must("POST", f"/models/{slot.purpose}/{revision}/probe", timeout=200)["state"]
         if state != "SUCCEEDED":
-            print(f"{slot.purpose}: probe of {slot.model} ended {state}; slot left unbound")
+            print(f"{slot.purpose}: probe of {slot.model} ended {state}; slot binding not changed")
             ok = False
             continue
         api.must("PUT", f"/slots/{slot.purpose}", {"revision": revision})

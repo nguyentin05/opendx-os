@@ -295,8 +295,9 @@ scripts/seed-models.py
 The script signs in as `AI_SEED_ADMIN` (default `quan.tri`, a Platform Admin
 with `role_operator`). Slots with the same endpoint, execution and protocol
 share one provider; an existing provider or model revision with the same
-values is reused. A slot is bound only after its probe succeeds; a failed
-probe leaves the slot unbound and the script exits non-zero. Running it again
+values is reused. A slot is bound only after its probe succeeds; after a
+failed probe the slot keeps its current binding (or stays empty) and the script
+exits non-zero. The new model revision stays registered, unbound. Running it again
 with the same variables changes nothing. API keys are never printed.
 
 ## Slow providers
