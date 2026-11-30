@@ -217,17 +217,21 @@ func TestProcurementDDLFixtureIsCurrent(t *testing.T) {
 	}
 }
 
-func TestChangedUsesDeclaredSourceContentNotServerEnvelope(t *testing.T) {
+func TestChangedDetectsRuntimeKnowledgePolicy(t *testing.T) {
 	a := loadFixtureApp(t)
-	a.SourceDigests = map[string]string{"policy": "hash-a"}
+	a.Spec.Knowledge = &manifest.KnowledgeDef{Version: 1, Application: &manifest.ApplicationKnowledgeDef{
+		AllowedRoles: []string{"role_reader_b", "role_reader_a"}, ManageRoles: []string{"role_manager"},
+	}}
 	live := *a.Clone()
-	live.SourceDigests = nil
-	live.Spec.Publication = &manifest.PackagePublication{Generation: 7, Sources: []manifest.PublishedSource{{SourceID: "policy", SHA256: "hash-a", Incarnation: "server"}}}
 	if got := Changed([]manifest.DXApplication{*a}, ManagedState{ActiveApps: []manifest.DXApplication{live}}); len(got) != 0 {
-		t.Fatal("server metadata caused perpetual reconcile", got)
+		t.Fatal("identical declaration caused perpetual reconcile", got)
 	}
-	a.SourceDigests["policy"] = "hash-b"
+	a.Spec.Knowledge.Application.AllowedRoles = []string{"role_reader_a", "role_reader_b"}
+	if got := Changed([]manifest.DXApplication{*a}, ManagedState{ActiveApps: []manifest.DXApplication{live}}); len(got) != 0 {
+		t.Fatal("role order caused reconcile", got)
+	}
+	a.Spec.Knowledge.Application.ManageRoles = []string{"role_other_manager"}
 	if got := Changed([]manifest.DXApplication{*a}, ManagedState{ActiveApps: []manifest.DXApplication{live}}); len(got) != 1 {
-		t.Fatal("content-only change missed")
+		t.Fatal("policy change missed")
 	}
 }

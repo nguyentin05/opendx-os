@@ -3,45 +3,22 @@
 
 package manifest
 
-import (
-	"bytes"
-	"encoding/json"
-)
-
+// KnowledgeDef declares the application's knowledge policy. Application
+// presence enables runtime Application Knowledge; PersonalLibrary is unchanged.
 type KnowledgeDef struct {
-	Version         int                       `yaml:"version" json:"version"`
-	PersonalLibrary *PersonalLibraryDef       `yaml:"personalLibrary,omitempty" json:"personalLibrary,omitempty"`
-	Sources         []KnowledgeSourceDef      `yaml:"sources,omitempty" json:"sources,omitempty"`
-	GrantPolicies   map[string]GrantPolicyDef `yaml:"grantPolicies,omitempty" json:"grantPolicies,omitempty"`
+	Version         int                      `yaml:"version" json:"version"`
+	Application     *ApplicationKnowledgeDef `yaml:"application,omitempty" json:"application,omitempty"`
+	PersonalLibrary *PersonalLibraryDef      `yaml:"personalLibrary,omitempty" json:"personalLibrary,omitempty"`
 }
+
+// ApplicationKnowledgeDef bounds Application Knowledge: AllowedRoles is the
+// READ ceiling, ManageRoles independently grants document administration.
+type ApplicationKnowledgeDef struct {
+	AllowedRoles []string `yaml:"allowedRoles" json:"allowedRoles"`
+	ManageRoles  []string `yaml:"manageRoles" json:"manageRoles"`
+}
+
 type PersonalLibraryDef struct {
 	Enabled      bool     `yaml:"enabled" json:"enabled"`
 	AllowedRoles []string `yaml:"allowedRoles" json:"allowedRoles"`
-}
-type KnowledgeSourceDef struct {
-	ID              string             `yaml:"id" json:"id"`
-	Path            string             `yaml:"path" json:"path"`
-	MediaType       string             `yaml:"mediaType" json:"mediaType"`
-	Access          KnowledgeAccessDef `yaml:"access" json:"access"`
-	IndexingProfile string             `yaml:"indexingProfile" json:"indexingProfile"`
-}
-type KnowledgeAccessDef struct {
-	Mode            string   `yaml:"mode" json:"mode"`
-	AllowedRoles    []string `yaml:"allowedRoles" json:"allowedRoles"`
-	GrantsManagedBy string   `yaml:"grantsManagedBy,omitempty" json:"grantsManagedBy,omitempty"`
-}
-type GrantPolicyDef struct {
-	AllowedRoles []string `yaml:"allowedRoles" json:"allowedRoles"`
-}
-
-func (k *KnowledgeDef) UnmarshalJSON(raw []byte) error {
-	type plain KnowledgeDef
-	var value plain
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&value); err != nil {
-		return err
-	}
-	*k = KnowledgeDef(value)
-	return nil
 }

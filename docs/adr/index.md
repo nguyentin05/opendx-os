@@ -29,6 +29,7 @@ with explicit supersession instead of rewriting the old one.
 | [0012](0012-dynamic-provider-management.md) | Dynamic provider management | Accepted; endpoint approval clauses of ADR 0011 superseded; processing-policy clauses superseded by ADR 0014 | 2026-11-28 |
 | [0013](0013-mandatory-embedding.md) | Mandatory embedding and resumable indexing | Accepted | 2026-11-28 |
 | [0014](0014-global-model-processing-policy.md) | Global model processing policy | Accepted | 2026-11-29 |
+| [0015](0015-runtime-application-knowledge-policy.md) | Runtime application knowledge policy | Accepted; package-source decisions of ADR 0009 superseded | 2026-11-30 |
 
 ## Reading the old decisions
 

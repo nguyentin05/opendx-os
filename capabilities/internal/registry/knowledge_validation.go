@@ -5,16 +5,14 @@ package registry
 
 import (
 	"fmt"
-	"path"
-	"regexp"
 	"slices"
-	"strings"
 )
 
 func hasKnowledge(k *KnowledgeDef) bool {
-	return k != nil && (len(k.Sources) > 0 || k.PersonalLibrary != nil && k.PersonalLibrary.Enabled)
+	return k != nil && (k.Application != nil || k.PersonalLibrary != nil && k.PersonalLibrary.Enabled)
 }
-func validateKnowledge(k *KnowledgeDef, roles map[string]bool, ai bool) error {
+
+func validateKnowledge(k *KnowledgeDef, roles map[string]bool, ai, process bool) error {
 	if k == nil {
 		return nil
 	}
@@ -39,46 +37,15 @@ func validateKnowledge(k *KnowledgeDef, roles map[string]bool, ai bool) error {
 			return err
 		}
 	}
-	for id, p := range k.GrantPolicies {
-		if !regexp.MustCompile(`^[a-z][a-z0-9_-]*$`).MatchString(id) {
-			return fmt.Errorf("invalid grant policy")
+	if a := k.Application; a != nil {
+		if !process {
+			return fmt.Errorf("application knowledge requires cap-process")
 		}
-		if err := checkRoles(p.AllowedRoles); err != nil {
+		if err := checkRoles(a.AllowedRoles); err != nil {
 			return err
 		}
-	}
-	seen := map[string]bool{}
-	for _, s := range k.Sources {
-		if !regexp.MustCompile(`^[a-z][a-z0-9_-]*$`).MatchString(s.ID) || seen[s.ID] {
-			return fmt.Errorf("invalid source id")
-		}
-		seen[s.ID] = true
-		if !strings.HasPrefix(s.Path, "knowledge/") || strings.Contains(s.Path, "\\") || path.Clean(s.Path) != s.Path || strings.Contains(s.Path, "..") {
-			return fmt.Errorf("unsafe knowledge source path")
-		}
-		if s.MediaType != "text/markdown" && s.MediaType != "application/pdf" {
-			return fmt.Errorf("unsupported knowledge media type")
-		}
-		if s.MediaType == "text/markdown" && !strings.HasSuffix(s.Path, ".md") || s.MediaType == "application/pdf" && !strings.HasSuffix(s.Path, ".pdf") {
-			return fmt.Errorf("knowledge media/path mismatch")
-		}
-		if s.IndexingProfile != "standard-text-v1" {
-			return fmt.Errorf("unsupported indexing profile")
-		}
-		if err := checkRoles(s.Access.AllowedRoles); err != nil {
+		if err := checkRoles(a.ManageRoles); err != nil {
 			return err
-		}
-		switch s.Access.Mode {
-		case "ROLE":
-			if s.Access.GrantsManagedBy != "" {
-				return fmt.Errorf("ROLE cannot manage grants")
-			}
-		case "RESTRICTED":
-			if _, ok := k.GrantPolicies[s.Access.GrantsManagedBy]; !ok {
-				return fmt.Errorf("unknown grant policy")
-			}
-		default:
-			return fmt.Errorf("invalid knowledge mode")
 		}
 	}
 	return nil
