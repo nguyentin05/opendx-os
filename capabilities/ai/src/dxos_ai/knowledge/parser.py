@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Literal
 
 from dxos_ai.config import settings
+from dxos_ai.knowledge.indexing import MAX_ESCAPED_BODY_CHARS, escaped_prefix_length, escaped_size
 from dxos_ai.knowledge.sources import MAX_BYTES, VerifiedSource
 
 MAX_CHUNKS = 512
@@ -26,6 +27,11 @@ MAX_CHUNK_TOKENS = MAX_TOKENS - CHUNK_HEADROOM_TOKENS
 TARGET_CHUNK_CHARS = TARGET_CHUNK_TOKENS * CHARS_PER_TOKEN
 MAX_CHUNK_CHARS = MAX_CHUNK_TOKENS * CHARS_PER_TOKEN
 OVERLAP_CHARS = OVERLAP_TOKENS * CHARS_PER_TOKEN
+# ``MAX_CHUNK_CHARS`` bounds raw characters and is the normal-case fast path.
+# Escape-heavy text needs up to twice as many serialized characters, so every
+# piece is additionally bounded by its JSON-escaped length. With that bound,
+# ``knowledge.indexing.build_index_text`` can never refuse parser output.
+MAX_CHUNK_ESCAPED_CHARS = MAX_ESCAPED_BODY_CHARS
 # Pinned offline parsing assets. Docling resolves them under artifacts_path by repository folder.
 LAYOUT_ASSETS = ("docling-project--docling-layout-heron", (
     "model.safetensors", "config.json", "preprocessor_config.json",
@@ -84,27 +90,36 @@ def _overlap_tail(text: str, limit: int) -> str:
     return tail[space + 1:].strip() if space >= 0 else ""
 
 
+def _window(rest: str, char_limit: int) -> int:
+    """Largest raw window of *rest* inside both the character and escaped bounds."""
+    return max(1, min(char_limit, escaped_prefix_length(rest, MAX_CHUNK_ESCAPED_CHARS)))
+
+
 def split_text(
     text: str, *, char_limit: int = MAX_CHUNK_CHARS, overlap: int = OVERLAP_CHARS,
 ) -> list[str]:
     """Split text at sentence, then word boundaries; no source content is dropped.
 
-    Overlap is carried only where a sentence has to be broken mid-way, so a
-    paragraph split at a sentence boundary never repeats itself.
+    Every piece is bounded twice: by *char_limit* raw characters (the normal-case
+    fast path) and by its JSON-escaped length, so an escape-heavy body is split
+    instead of overflowing the serialized index-item budget. Overlap is carried
+    only where a sentence has to be broken mid-way, so a paragraph split at a
+    sentence boundary never repeats itself.
     """
     pieces: list[str] = []
     rest = text.strip()
     while rest:
-        if len(rest) <= char_limit:
+        limit = _window(rest, char_limit)
+        if len(rest) <= limit:
             pieces.append(rest)
             break
-        window = rest[:char_limit]
+        window = rest[:limit]
         cut = _sentence_cut(window)
         whole_sentence = bool(cut)
         if not cut:
             cut = _word_cut(window)
         if not cut:
-            cut = char_limit
+            cut = limit
         pieces.append(rest[:cut].strip())
         carry = "" if whole_sentence else _overlap_tail(rest[:cut], overlap)
         rest = f"{carry} {rest[cut:]}".strip() if carry else rest[cut:].strip()
@@ -127,6 +142,9 @@ def split_table(markdown: str, *, char_limit: int = MAX_CHUNK_CHARS) -> list[str
 
     Cells of one row stay together: a row is the indivisible unit, so a single
     pathological row can exceed *char_limit* rather than lose its association.
+    A piece whose JSON-escaped length would not fit the index-item budget is the
+    one exception: it is split further at text boundaries, because that is the only
+    way to keep the source content and the serialized bound at once.
     """
     lines = [line for line in markdown.splitlines() if line.strip()]
     if len(lines) < 3 or not _is_table_rule(lines[1]):
@@ -142,7 +160,14 @@ def split_table(markdown: str, *, char_limit: int = MAX_CHUNK_CHARS) -> list[str
         else:
             current = candidate
     pieces.append(current)
-    return pieces
+    return [
+        piece
+        for oversized in pieces
+        for piece in (
+            split_text(oversized) if escaped_size(oversized) > MAX_CHUNK_ESCAPED_CHARS
+            else [oversized]
+        )
+    ]
 
 
 def _check_cap(chunks: list[Chunk]) -> None:
@@ -157,7 +182,10 @@ def merge_paragraphs(
 
     ``paragraphs`` carries ``(body, element_id, pages)`` in source order. Only
     paragraphs of the same section reach this function, so unrelated sections are
-    never merged. Merged chunks keep every contributing element id and page.
+    never merged. Merged chunks keep every contributing element id and page. A
+    merged body is split instead of emitted when its JSON-escaped length would
+    overflow the serialized index-item budget, so an escape-heavy group never
+    reaches the index builder as an unrepresentable chunk.
     """
     chunks: list[Chunk] = []
     group: list[tuple[str, str, tuple[int, ...]]] = []
@@ -167,12 +195,15 @@ def merge_paragraphs(
         nonlocal length
         if not group:
             return
-        chunks.append(Chunk(
-            "\n\n".join(body for body, _, _ in group),
-            section_path,
-            tuple(dict.fromkeys(element_id for _, element_id, _ in group)),
-            tuple(sorted({page for _, _, pages in group for page in pages})),
-        ))
+        body = "\n\n".join(body for body, _, _ in group)
+        element_ids = tuple(dict.fromkeys(element_id for _, element_id, _ in group))
+        pages = tuple(sorted({page for _, _, pages in group for page in pages}))
+        if escaped_size(body) > MAX_CHUNK_ESCAPED_CHARS:
+            chunks.extend(
+                Chunk(piece, section_path, element_ids, pages) for piece in split_text(body)
+            )
+        else:
+            chunks.append(Chunk(body, section_path, element_ids, pages))
         group.clear()
         length = 0
         _check_cap(chunks)

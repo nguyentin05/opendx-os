@@ -15,12 +15,23 @@ is built must bump ``INDEX_PROFILE``. The external manifest profile
 The item budget is enforced on the serialized JSON form, which is exactly what a
 provider receives. Eight maximal items always fit the default 24000
 ``input_chars`` binding, including JSON escaping and full contextual metadata.
+
+The ``MAX_ESCAPED_BODY_CHARS`` budget below is what the parser splits against, so
+``build_index_text`` never has to refuse parser output: the body always fits, and
+the context lines fit or are dropped. Keeping the escape measurement here means
+one definition of "serialized size" for both bound checks.
 """
 
-import json
-import unicodedata
+from __future__ import annotations
 
-from dxos_ai.knowledge.parser import Chunk
+import json
+import re
+import unicodedata
+from functools import lru_cache
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # The parser imports this module's bounds; keep the runtime dependency one-way.
+    from dxos_ai.knowledge.parser import Chunk
 
 INDEX_PROFILE = "contextual-v2"
 # 8 * 2800 + 20 characters of {"input": [...]} framing = 22420 < 24000.
@@ -28,14 +39,49 @@ MAX_INDEX_ITEM_CHARS = 2800
 # Context is search-only, so it is bounded instead of the evidence body.
 MAX_TITLE_CHARS = 300
 MAX_SECTION_CHARS = 300
+# Serialized room kept free for the index context lines (and the JSON quotes), so a
+# parser body of at most this escaped size leaves the builder's guard unreachable:
+# the minimal "Kind: Text" header occupies 16 serialized characters, far below slack.
+CONTEXT_SLACK_CHARS = 300
+MAX_ESCAPED_BODY_CHARS = MAX_INDEX_ITEM_CHARS - CONTEXT_SLACK_CHARS
 KIND_LABELS = {"TEXT": "Text", "TABLE": "Table", "FIGURE": "Figure"}
 
 _FOLD_D_STROKE = str.maketrans({"đ": "d", "Đ": "D"})
+# Characters JSON writes escaped: the quote, the backslash, C0 controls, surrogates.
+_ESCAPED_CHAR = re.compile('["\\\\\x00-\x1f\ud800-\udfff]')
 
 
 def serialized_size(text: str) -> int:
     """Characters *text* occupies as one JSON string exactly as the provider receives it."""
     return len(json.dumps(text, ensure_ascii=False))
+
+
+def escaped_size(text: str) -> int:
+    """Characters *text* occupies inside a JSON string, without the two quotes."""
+    return serialized_size(text) - 2
+
+
+@lru_cache(maxsize=None)
+def _escape_cost(char: str) -> int:
+    return escaped_size(char)
+
+
+def escaped_prefix_length(text: str, budget: int) -> int:
+    """Longest prefix of *text* whose escaped form fits *budget* characters.
+
+    Only characters JSON escapes cost more than one character, so the scan is
+    proportional to the number of quoted/control characters, not to the text
+    length. Every character costs at least one, so no prefix longer than *budget*
+    can fit and only that leading region is scanned. Returned indices are
+    exclusive: ``escaped_size(text[:n]) <= budget``.
+    """
+    extra = 0
+    for match in _ESCAPED_CHAR.finditer(text[:budget]):
+        if match.end() + extra + _escape_cost(match.group()) - 1 > budget:
+            # The plain characters before this one still cost one each.
+            return max(0, min(match.start(), budget - extra))
+        extra += _escape_cost(match.group()) - 1
+    return max(0, min(len(text), budget - extra))
 
 
 def _headings(chunk: Chunk) -> str:

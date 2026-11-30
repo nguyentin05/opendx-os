@@ -309,11 +309,13 @@ def test_embedding_wait_and_revision_switch_end_to_end(
     assert ready() and {hit["chunk_id"] for hit in search()} == chunk_ids
 
 
-def test_embeddings_fail_before_send_when_the_batch_exceeds_the_model(
-    admin_db, indexing, monkeypatch,  # noqa: F811 - fixture from test_embedding_resume
-):
-    """A pinned revision that cannot accept a batch is terminal and never sent."""
-    doc, revision, _ = indexing
+@pytest.fixture
+def tiny_budget_embedding(admin_db):
+    """Bind a 10-character embedding model and restore the previous slot unconditionally."""
+    with admin_db.connect() as db:
+        original = db.scalar(text(
+            "SELECT revision FROM cap_ai.model_slots WHERE purpose='EMBEDDING'"
+        ))
     with admin_db.begin() as db:
         tiny = db.scalar(text("""
             INSERT INTO cap_ai.models(provider_id,purpose,name,dimension,input_chars,output_tokens)
@@ -325,6 +327,21 @@ def test_embeddings_fail_before_send_when_the_batch_exceeds_the_model(
         db.execute(text(
             "UPDATE cap_ai.model_slots SET revision=:rev WHERE purpose='EMBEDDING'"
         ), {"rev": tiny})
+    try:
+        yield tiny
+    finally:
+        with admin_db.begin() as db:
+            db.execute(text(
+                "UPDATE cap_ai.model_slots SET revision=:rev WHERE purpose='EMBEDDING'"
+            ), {"rev": original})
+
+
+def test_embeddings_fail_before_send_when_the_batch_exceeds_the_model(
+    admin_db, indexing, tiny_budget_embedding, monkeypatch,  # noqa: F811 - fixture
+):
+    """A pinned revision that cannot accept a batch is terminal and never sent."""
+    doc, _, _ = indexing
+    tiny = tiny_budget_embedding
     sent = []
 
     def invoke(model, payload, before_send):
@@ -344,7 +361,3 @@ def test_embeddings_fail_before_send_when_the_batch_exceeds_the_model(
         assert db.scalar(text(
             "SELECT count(*) FROM cap_ai.model_operations WHERE revision=:rev"
         ), {"rev": tiny}) == 0
-    with admin_db.begin() as db:
-        db.execute(text(
-            "UPDATE cap_ai.model_slots SET revision=:rev WHERE purpose='EMBEDDING'"
-        ), {"rev": revision})

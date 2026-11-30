@@ -202,10 +202,50 @@ def test_eight_fully_escaped_items_fit_the_default_embedding_binding():
 
 
 def test_an_unrepresentable_body_fails_loudly_instead_of_truncating():
+    # Defence in depth: this is a caller-supplied body, not parser output. The parser
+    # bounds every piece by its escaped length, so it never reaches this guard.
     chunk = Chunk('"' * parser.MAX_CHUNK_CHARS, (), (), ())
 
     with pytest.raises(ValueError, match="INDEX_ITEM_TOO_LARGE"):
         indexing.build_index_text("Handbook", chunk)
+
+
+def test_escape_heavy_paragraphs_are_split_not_truncated_and_stay_representable():
+    # 1800 quotes serialize to ~3600 characters, twice the raw chunk cap.
+    paragraph = '"' * parser.MAX_CHUNK_CHARS
+    paragraphs = [(paragraph, f"#/texts/{i}", (1,)) for i in range(9)]
+
+    chunks = parser.merge_paragraphs(paragraphs, ("Safety",))
+
+    assert len(chunks) > len(paragraphs)
+    assert "".join(chunk.text for chunk in chunks) == paragraph * len(paragraphs)
+    assert all(
+        indexing.escaped_size(chunk.text) <= parser.MAX_CHUNK_ESCAPED_CHARS for chunk in chunks
+    )
+    items = [indexing.build_index_text("Handbook", chunk) for chunk in chunks]
+    assert all(indexing.serialized_size(item) <= indexing.MAX_INDEX_ITEM_CHARS for item in items)
+    for start in range(len(items)):
+        assert payload_size({"input": items[start:start + BATCH_SIZE]}) <= DEFAULT_INPUT_CHARS
+    assert all(chunk.section_path == ("Safety",) for chunk in chunks)
+    assert {chunk.element_ids for chunk in chunks} == {
+        (f"#/texts/{i}",) for i in range(len(paragraphs))
+    }
+
+
+def test_escape_heavy_table_row_is_split_rather_than_refused_by_the_builder():
+    row = '| ' + '"' * parser.MAX_CHUNK_CHARS + ' |'
+    table = "\n".join(["| Asset | Note |", "|---|---|", row])
+
+    pieces = parser.split_table(table)
+
+    assert sum(piece.count('"') for piece in pieces) == parser.MAX_CHUNK_CHARS
+    assert all(
+        indexing.escaped_size(piece) <= parser.MAX_CHUNK_ESCAPED_CHARS for piece in pieces
+    )
+    for piece in pieces:
+        chunk = Chunk(piece, ("Safety",), ("#/tables/0",), (1,), "TABLE")
+        item = indexing.build_index_text("Handbook", chunk)
+        assert indexing.serialized_size(item) <= indexing.MAX_INDEX_ITEM_CHARS
 
 
 def test_chunking_is_offline_and_never_downloads_a_tokenizer(monkeypatch):
