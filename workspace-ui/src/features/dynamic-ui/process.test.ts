@@ -39,6 +39,18 @@ it.each([400, 401, 403, 404, 409, 422])('reports HTTP %i without reading protect
   expect(response.bodyUsed).toBe(false);
 });
 
+it('reads only a known code and payload field from a JSON refusal', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(
+    { error: { code: 'INVALID_CHARACTER', message: 'Text must not contain the NUL character', field: 'payload.rejection_reason' } },
+    { status: 422 })));
+  await expect(reject()).rejects.toMatchObject({ status: 422, code: 'INVALID_CHARACTER', field: 'rejection_reason' });
+
+  for (const error of [{ code: 'Bad Request', field: 'payload.rejection_reason' }, { code: 'FIELD_REQUIRED', field: '<b>x</b>' }]) {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error }, { status: 400 })));
+    await expect(reject()).rejects.toMatchObject({ status: 400, code: undefined, field: undefined });
+  }
+});
+
 it('loads only the fixed history projection for the record route', async () => {
   const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json({
     entries: [{

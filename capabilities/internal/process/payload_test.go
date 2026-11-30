@@ -77,6 +77,25 @@ func TestPayloadWritesFollowTheDeclarationAndColumnTypes(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
+	// Each refusal names the payload key; NUL is refused, never stored shortened.
+	for name, c := range map[string]struct {
+		payload     map[string]any
+		status      int
+		code, field string
+	}{
+		"missing reason": {map[string]any{}, 400, "FIELD_REQUIRED", "payload.note"},
+		"blank reason":   {map[string]any{"note": " \t"}, 400, "FIELD_REQUIRED", "payload.note"},
+		"null reason":    {map[string]any{"note": nil}, 400, "FIELD_REQUIRED", "payload.note"},
+		"NUL in text":    {map[string]any{"note": "before\x00after"}, 422, "INVALID_CHARACTER", "payload.note"},
+		"NUL alone":      {map[string]any{"note": "x", "title": "\x00"}, 422, "INVALID_CHARACTER", "payload.title"},
+		"bad date":       {map[string]any{"note": "x", "due_on": "tomorrow"}, 400, "INVALID_PAYLOAD", "payload.due_on"},
+		"undeclared":     {map[string]any{"note": "x", "other": "y"}, 400, "INVALID_PAYLOAD", "payload.other"},
+	} {
+		_, err := payloadWrites(table, cmd, c.payload)
+		if err == nil || err.Status != c.status || err.Code != c.code || err.Field != c.field || err.Message == "" {
+			t.Errorf("%s: %+v, want %d %s %s", name, err, c.status, c.code, c.field)
+		}
+	}
 	// A command without a declared payload accepts only an empty one.
 	if _, err := payloadWrites(table, &registry.Command{Name: "open"}, map[string]any{}); err != nil {
 		t.Fatal(err)

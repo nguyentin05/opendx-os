@@ -70,7 +70,7 @@ services:
       retries: 10
 
   hasura:
-    image: hasura/graphql-engine:v2.45.1-ce
+    image: hasura/graphql-engine:v2.45.12-ce@sha256:a5d72d1c754d29330d01c1b8b7ff96262fdae76f71b8a63a677d1387cc0045cb
     restart: unless-stopped
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${HASURA_PORT:-8080}:8080"
@@ -162,7 +162,7 @@ services:
         condition: service_healthy
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.0
+    image: quay.io/keycloak/keycloak:26.0.8@sha256:09a381c715ab0b111835b70f2905955274843a219c6f27efb348e4d9f4086858
     restart: unless-stopped
     command: start-dev --import-realm
     environment:
@@ -205,7 +205,7 @@ services:
   # One-shot: creates or disables the read-only Keycloak client dxos-authz lists
   # users with (platform/keycloak/directory-client.sh), then exits.
   keycloak-directory:
-    image: quay.io/keycloak/keycloak:26.0
+    image: quay.io/keycloak/keycloak:26.0.8@sha256:09a381c715ab0b111835b70f2905955274843a219c6f27efb348e4d9f4086858
     restart: "no"
     entrypoint: ["bash", "/opt/dxos/directory-client.sh"]
     environment:
@@ -222,7 +222,7 @@ services:
   # start.sh writes the S3 identity from the key pair below, then starts the
   # server. The S3 port stays inside the Compose network.
   seaweedfs:
-    image: chrislusf/seaweedfs:3.80
+    image: chrislusf/seaweedfs:3.80@sha256:1055999e08eed1789b0ae45d235126e4495e23d3fb9d6396293fd42539b1ae6a
     restart: unless-stopped
     entrypoint: ["/bin/sh", "/opt/dxos/start.sh"]
     command: server -s3 -s3.port=8333 -s3.config=/tmp/s3.json -dir=/data
@@ -235,7 +235,7 @@ services:
       - ./platform/seaweedfs/start.sh:/opt/dxos/start.sh:ro
 
   clamav:
-    image: clamav/clamav:1.4
+    image: clamav/clamav:1.4.7@sha256:ac15046e610610347c459afabea6683a52cd041c7a10adf5f050ebb05525d62d
     restart: unless-stopped
     environment:
       CLAMD_CONF_StreamMaxLength: 25M
@@ -251,7 +251,7 @@ services:
       - clamav-data:/var/lib/clamav
 
   kestra:
-    image: kestra/kestra:v0.20.7
+    image: kestra/kestra:v0.20.7@sha256:bde1dba3e9258f488228a00320fc6cd7276be2075ad2fd6bc7849f7e514690ee
     restart: unless-stopped
     # start.sh hands the platform's secrets to Kestra, then starts the server.
     entrypoint: ["/bin/bash", "/app/config/start.sh"]
@@ -359,7 +359,7 @@ services:
         condition: service_started
 
   apisix:
-    image: apache/apisix:3.10.0-debian
+    image: apache/apisix:3.10.0-debian@sha256:9cdae894b9e1cefe7ef838142c11ed2b07daff57d0d48d1fe6b735006c2d4468
     restart: unless-stopped
     environment:
       # Gateway spans are off until a Collector is set: with nothing listening,

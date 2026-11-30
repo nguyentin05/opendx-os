@@ -24,7 +24,8 @@ import (
 // inSync reports whether core.apps already holds desired as the Ready
 // definition of the application. Roles and capabilities are written in the
 // same transaction as that row, so they match too. A true result skips DDL and
-// registry writes; Hasura-side drift is checked separately.
+// registry writes; drift of Hasura metadata and table grants is checked
+// separately, on every reconcile.
 func inSync(desired *manifest.DXApplication, rows []apply.AppRow) bool {
 	want, ok := planner.Canonical(desired.Spec)
 	if !ok {

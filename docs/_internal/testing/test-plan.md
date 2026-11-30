@@ -5,7 +5,7 @@ diataxis: how-to
 audience: [platform-developer, operator, evaluator]
 status: active
 owner: platform
-last_reviewed: 2026-11-24
+last_reviewed: 2026-11-29
 ---
 
 # Release test plan
@@ -89,7 +89,7 @@ in `core.capabilities`.
 | Scenario | Expected result |
 | --- | --- |
 | Apply a `DXApplication` | `Ready` with every condition true and `status.activeVersion` set |
-| Edit Hasura metadata or a grant by hand | The next reconcile restores it and records the repair |
+| Remove, or add, a Hasura permission or a table grant by hand | The next reconcile restores what the plan declares, removes what it does not, and records the repair |
 | Raise the manifest version with an allowed schema change | The change is applied and the active version moves |
 | Raise the version with a refused schema change | The old version stays active and the condition explains why |
 | `spec.suspend`, `spec.interval`, annotation `dxos.io/reconcileAt` | Reconcile stops, follows the interval, runs on demand |

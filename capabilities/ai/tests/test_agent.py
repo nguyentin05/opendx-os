@@ -146,3 +146,25 @@ def test_invalid_citation_rejected(client, actors, monkeypatch):
     monkeypatch.setattr(ModelGateway, "generate", lambda *args, **kwargs: next(answers))
     actor = actors["user"]
     assert ask(client, actor, create(client, actor))["status"] == "NO_EVIDENCE"
+
+
+def test_agent_requests_markdown_and_preserves_grounding(client, actors, admin_db, monkeypatch):
+    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance safety valve")
+    answer = "# Inspection\n\n| Step | Result |\n| --- | --- |\n| 1 | Pass |\n\n```text\nOK\n```"
+    prompts = []
+
+    def generate(self, messages, context, **kwargs):
+        prompts.append(messages[0]["content"])
+        if messages[-1]["role"] != "tool":
+            return tool()
+        return final("GROUNDED", answer, [doc["chunk_id"]])
+
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    actor = actors["user"]
+    result = ask(client, actor, create(client, actor))
+    assert result["answer"] == answer
+    assert [row["id"] for row in result["citations"]] == [doc["chunk_id"]]
+    for prompt in prompts:
+        assert "Markdown" in prompt and "raw HTML" in prompt
+        assert "only JSON" in prompt and "citation_ids" in prompt

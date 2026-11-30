@@ -43,6 +43,21 @@ is published; see [Releasing](docs/contribute/releasing.md).
   forwarded. Cross-origin calls are allowed for `DXOS_APP_URL` only, and
   Hasura no longer sends CORS headers. The Keycloak start-up job turns on the
   wrong-password lockout of the `master` realm.
+- Deployment: Compose and Kubernetes pin every third-party image by digest,
+  with the same pins on both sides, and the drift check fails when one is
+  missing or they differ. Hasura moves to v2.45.12-ce and ClamAV to 1.4.7
+  (patch releases); Keycloak is pinned to 26.0.8, the release `26.0` already
+  pointed to. On Kubernetes, APISIX, Keycloak and ClamAV now run on a
+  read-only root filesystem, with init containers copying the files each one
+  rewrites at start into a volume.
+
+### Fixed
+
+- Workflows: a committed command no longer loses its workflow effect when
+  Kestra or cap-process fails during delivery. The operator deploys effect
+  requests with a retry policy, and cap-process delivers an event again when a
+  step its application declares has not run 5 minutes after delivery. After 10
+  attempts the event keeps a visible `last_error` and an error is logged (#219).
 
 ## [0.3.0] - 2026-11-23
 
