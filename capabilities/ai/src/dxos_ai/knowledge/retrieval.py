@@ -2,6 +2,7 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 
 import logging
+import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -15,10 +16,17 @@ from pydantic import Field, model_validator
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from dxos_ai.config import settings
 from dxos_ai.database import engine
 from dxos_ai.knowledge.access import can_read
 from dxos_ai.knowledge.indexing import normalize_lexical
-from dxos_ai.models.gateway import EmbeddingResult, ModelError, ModelGateway, payload_size
+from dxos_ai.models.gateway import (
+    EmbeddingResult,
+    ModelError,
+    ModelGateway,
+    RankedCandidate,
+    payload_size,
+)
 from dxos_ai.models.registry import Input
 from dxos_ai.security.identity import Actor, ActorDep, SessionDep, holds_role
 from dxos_ai.security.processing import ProcessingContext, SourceRef
@@ -46,6 +54,7 @@ class Evidence:
     title: str
     text: str
     provenance: dict
+    index_text: str | None = None
 
     @property
     def source(self) -> SourceRef:
@@ -80,7 +89,8 @@ WITH eligible AS MATERIALIZED (
 )
 """
 COLUMNS = """
-    c.id AS citation_id,d.id AS document_id,c.version_id,d.title,c.body AS text,c.provenance
+    c.id AS citation_id,d.id AS document_id,c.version_id,d.title,c.body AS text,c.provenance,
+    COALESCE(c.index_text,c.body) AS index_text
 """
 # ts_rank_cd takes weights in {D,C,B,A} order; a title match outranks a heading match,
 # which outranks a body match.
@@ -141,7 +151,7 @@ VECTOR = AUTHORIZED + f"""
         JOIN cap_ai.model_providers p ON p.id=m.provider_id AND p.enabled
         WHERE c.model_revision=:revision AND c.dimension=:dimension
     )
-    SELECT citation_id,document_id,version_id,title,text,provenance FROM compatible
+    SELECT citation_id,document_id,version_id,title,text,provenance,index_text FROM compatible
     ORDER BY embedding OPERATOR(public.<=>) CAST(:vector AS public.vector),citation_id LIMIT 32
 """
 
@@ -223,6 +233,55 @@ def select_rerank_indices(query: str, documents: list[str], input_chars: int) ->
     return selected
 
 
+def rerank_threshold(revision: UUID) -> float | None:
+    """Return the owner-calibrated qualification score for this exact model revision.
+
+    The mapping is empty by default, so no candidate is ever filtered until the owner
+    calibrates a revision explicitly.
+    """
+    value = settings().ai_rerank_calibration.get(str(revision))
+    if value is None or not math.isfinite(value):
+        return None
+    return value
+
+
+def select_ranked_candidates(
+    ranked: list[RankedCandidate], *, sent_count: int, threshold: float | None,
+) -> tuple[list[int], str | None]:
+    """Return the surviving candidate indices and an optional fallback reason.
+
+    A threshold only applies when the response scored every sent candidate. A partial
+    or unscored response falls back to rank-only so an unscored candidate is never
+    treated as passing. Without a threshold the provider order is preserved.
+    """
+    order = [candidate.index for candidate in ranked]
+    if threshold is None:
+        return order, None
+    if len(order) != sent_count or any(candidate.score is None for candidate in ranked):
+        return order, "SCORE_UNAVAILABLE"
+    return [candidate.index for candidate in ranked if candidate.score >= threshold], None
+
+
+def deduplicate(evidence: list[Evidence]) -> list[Evidence]:
+    """Collapse a repeated chunk from the same evidence span, keeping distinct sections."""
+    seen: set[tuple] = set()
+    unique: list[Evidence] = []
+    for item in evidence:
+        provenance = item.provenance
+        key = (
+            item.document_id,
+            item.version_id,
+            tuple(provenance.get("element_ids") or ()),
+            tuple(provenance.get("section_path") or ()),
+            " ".join(item.text.split()).casefold(),
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(item)
+    return unique
+
+
 def search_knowledge(
     actor: Actor, query: str, scope: Scope, *, operation_key: str, limit: int = 10,
     hybrid: bool = True, sources: tuple[SourceRef, ...] = (),
@@ -255,7 +314,9 @@ def search_knowledge(
         )
         capacity = model.rerank_capacity(rerank_context)
         selected = (
-            select_rerank_indices(query, [item.text for item in evidence], capacity[1])
+            select_rerank_indices(
+                query, [item.index_text or item.text for item in evidence], capacity[1],
+            )
             if capacity is not None else []
         )
         if capacity is None:
@@ -273,27 +334,36 @@ def search_knowledge(
                     *context_sources, *(evidence[i].source for i in selected),
                 ))),
             )
-            documents = [evidence[i].text for i in selected]
+            documents = [evidence[i].index_text or evidence[i].text for i in selected]
             if before_model_call is not None:
                 before_model_call()
             try:
-                ranked = [selected[index] for index in model.rerank(
-                    query, documents, rerank_context,
-                )]
+                ordered = model.rerank(query, documents, rerank_context)
+                threshold = rerank_threshold(capacity[0])
+                kept, fallback = select_ranked_candidates(
+                    ordered, sent_count=len(documents), threshold=threshold,
+                )
+                if fallback is not None:
+                    logger.info("Rerank score qualification unavailable: %s", fallback)
+                ranked = [selected[index] for index in kept]
                 matched = set(ranked)
-                evidence = [evidence[i] for i in ranked] + [
-                    item for i, item in enumerate(evidence) if i not in matched
-                ]
+                if threshold is not None and fallback is None:
+                    # Only qualified evidence survives; unsent candidates were not scored.
+                    evidence = [evidence[i] for i in ranked]
+                else:
+                    evidence = [evidence[i] for i in ranked] + [
+                        item for i, item in enumerate(evidence) if i not in matched
+                    ]
             except ModelError as error:
                 if strict_model_errors and str(error) in _ASSISTANT_STOP_ERRORS:
                     raise
     with Session(engine()) as session:
         if not holds_role(session, actor):
             return []
-        return [
+        return deduplicate([
             item for item in evidence
             if can_read(session, actor, item.document_id, item.version_id)
-        ][:limit]
+        ])[:limit]
 
 
 def resolve_citation(

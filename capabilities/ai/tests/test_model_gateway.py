@@ -248,7 +248,7 @@ def test_local_purpose_allowed_without_flags(client, actors, monkeypatch, purpos
         if model.purpose == ModelPurpose.EMBEDDING:
             return ProviderResult(gateway.EmbeddingResult(model.revision, 2, [[0.0, 1.0]]), 1, 1)
         if model.purpose == ModelPurpose.RERANKER:
-            return ProviderResult([0])
+            return ProviderResult([gateway.RankedCandidate(0, None)])
         return ProviderResult(ChatResult("hello", [], 1, 1), 1, 1)
 
     monkeypatch.setattr(gateway, "invoke", confirmed_local)
@@ -547,7 +547,9 @@ def test_four_slots_through_sdk(client, actors, caplog):
             assert model.generate([{"role": "user", "content": "hello"}], context()).text
             assert model.embed(["document"], context()).vectors == [[0.3, 0.5]]
             assert model.vision(b"opaque test image", "caption", context()).text
-            assert model.rerank("query", ["document"], context()) == [0]
+            assert model.rerank("query", ["document"], context()) == [
+                gateway.RankedCandidate(0, 1.0)
+            ]
             probe = client.post(f"{PREFIX}/models/LLM/{revisions[ModelPurpose.LLM]}/probe",
                                 headers=auth)
             assert probe.json() == {"state": "UNCERTAIN"}
@@ -988,3 +990,35 @@ def test_malformed_embedding_response_stays_uncertain_without_resend(client, adm
         with pytest.raises(ModelError, match="MODEL_CALL_UNCERTAIN"):
             ModelGateway().embed(["query"], ctx)
         assert len(requests) == 1
+
+
+@pytest.mark.parametrize("results", [
+    [{"index": 0}, {"index": 0}],
+    [{"index": -1}],
+    [{"index": 2}],
+    [{"index": True}],
+    [{"index": 0}, {}],
+])
+def test_rerank_response_requires_unique_in_range_integer_indices(results):
+    from dxos_ai.models.gateway import validate_rerank_response
+
+    with pytest.raises(ModelError, match="MODEL_INVALID_RESPONSE"):
+        validate_rerank_response(results, count=2)
+
+
+@pytest.mark.parametrize(
+    "score", [float("nan"), float("inf"), float("-inf"), True, "0.5"],
+)
+def test_rerank_response_rejects_nonfinite_or_non_numeric_scores(score):
+    from dxos_ai.models.gateway import validate_rerank_response
+
+    with pytest.raises(ModelError, match="MODEL_INVALID_RESPONSE"):
+        validate_rerank_response([{"index": 0, "relevance_score": score}], count=1)
+
+
+def test_rerank_response_preserves_rank_order_and_missing_scores():
+    from dxos_ai.models.gateway import RankedCandidate, validate_rerank_response
+
+    assert validate_rerank_response(
+        [{"index": 1, "relevance_score": 0.9}, {"index": 0}], count=2,
+    ) == [RankedCandidate(1, 0.9), RankedCandidate(0, None)]

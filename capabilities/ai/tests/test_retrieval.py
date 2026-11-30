@@ -11,6 +11,7 @@ from sqlalchemy import text
 from test_embedding_readiness import bind_embedding
 from test_knowledge_access import register_file, seed_app, seed_file
 
+from dxos_ai.config import settings
 from dxos_ai.knowledge import retrieval
 from dxos_ai.knowledge.indexing import normalize_lexical
 from dxos_ai.knowledge.retrieval import Scope, search_knowledge, select_rerank_indices
@@ -333,7 +334,7 @@ def test_rerank_payload_is_bounded_and_remaps_selected_indices(
 
     def rerank(self, query, documents, context):
         sent.append((query, documents, context))
-        return [1, 0]
+        return [gateway.RankedCandidate(1, None), gateway.RankedCandidate(0, None)]
 
     monkeypatch.setattr(ModelGateway, "rerank", rerank)
     evidence = search_evidence(library)
@@ -392,7 +393,7 @@ def test_rerank_presend_hook_runs_after_selection_and_before_the_send(
 
     def rerank(self, query, documents, context):
         events.append(("rerank", documents))
-        return [0]
+        return [gateway.RankedCandidate(0, None)]
 
     monkeypatch.setattr(ModelGateway, "embed", embed)
     monkeypatch.setattr(ModelGateway, "rerank", rerank)
@@ -581,3 +582,158 @@ def test_legacy_profile_rows_stay_unsearchable(client, admin_db, actors):
             "UPDATE cap_ai.document_versions SET index_profile='legacy' WHERE id=:version"
         ), {"version": doc["version_id"]})
     assert query(client, library.owner) == []
+
+
+def test_select_ranked_candidates_applies_threshold_only_to_fully_scored_results():
+    from dxos_ai.knowledge.retrieval import select_ranked_candidates
+
+    candidate = gateway.RankedCandidate
+    assert select_ranked_candidates(
+        [candidate(0, 0.9), candidate(1, 0.1), candidate(2, 0.7)],
+        sent_count=3, threshold=0.5,
+    ) == ([0, 2], None)
+    # A partial or unscored response cannot qualify the candidates it did not score.
+    assert select_ranked_candidates(
+        [candidate(0, 0.9), candidate(1, None)], sent_count=2, threshold=0.5,
+    ) == ([0, 1], "SCORE_UNAVAILABLE")
+    assert select_ranked_candidates(
+        [candidate(0, 0.9)], sent_count=2, threshold=0.5,
+    ) == ([0], "SCORE_UNAVAILABLE")
+    # Without a calibrated threshold the provider rank order is preserved as-is.
+    assert select_ranked_candidates(
+        [candidate(2, 0.1), candidate(0, None)], sent_count=3, threshold=None,
+    ) == ([2, 0], None)
+
+
+def _bind_calibration(monkeypatch, revision, threshold):
+    monkeypatch.setenv("AI_RERANK_CALIBRATION", json.dumps({str(revision): threshold}))
+    settings.cache_clear()
+
+
+def test_calibrated_threshold_filters_unrelated_reranked_candidates(
+    fused_evidence, rerank_slot, monkeypatch,
+):
+    bodies = ("maintenance alpha", "maintenance bravo", "maintenance charlie")
+    library, fused = fused_evidence(bodies)
+    revision = rerank_slot(24000)
+    install_fused(monkeypatch, fused)
+    _bind_calibration(monkeypatch, revision, 0.5)
+    try:
+        def rerank(self, query, documents, context):
+            return [
+                gateway.RankedCandidate(0, 0.9),
+                gateway.RankedCandidate(1, 0.1),
+                gateway.RankedCandidate(2, 0.7),
+            ]
+
+        monkeypatch.setattr(ModelGateway, "rerank", rerank)
+        evidence = search_evidence(library)
+        assert [item.text for item in evidence] == [bodies[0], bodies[2]]
+    finally:
+        settings.cache_clear()
+
+
+def test_uncalibrated_reranker_keeps_rank_order(
+    fused_evidence, rerank_slot, monkeypatch,
+):
+    bodies = ("maintenance alpha", "maintenance bravo")
+    library, fused = fused_evidence(bodies)
+    rerank_slot(24000)
+    install_fused(monkeypatch, fused)
+    monkeypatch.setenv("AI_RERANK_CALIBRATION", "{}")
+    settings.cache_clear()
+    try:
+        def rerank(self, query, documents, context):
+            return [
+                gateway.RankedCandidate(1, 0.01),
+                gateway.RankedCandidate(0, 0.02),
+            ]
+
+        monkeypatch.setattr(ModelGateway, "rerank", rerank)
+        evidence = search_evidence(library)
+        assert [item.text for item in evidence] == [bodies[1], bodies[0]]
+    finally:
+        settings.cache_clear()
+
+
+def test_calibration_is_keyed_by_the_bound_model_revision(
+    fused_evidence, rerank_slot, monkeypatch,
+):
+    bodies = ("maintenance alpha", "maintenance bravo")
+    library, fused = fused_evidence(bodies)
+    rerank_slot(24000)
+    install_fused(monkeypatch, fused)
+    _bind_calibration(monkeypatch, uuid4(), 0.99)
+    try:
+        def rerank(self, query, documents, context):
+            return [
+                gateway.RankedCandidate(0, 0.1),
+                gateway.RankedCandidate(1, 0.2),
+            ]
+
+        monkeypatch.setattr(ModelGateway, "rerank", rerank)
+        evidence = search_evidence(library)
+        assert [item.text for item in evidence] == [bodies[0], bodies[1]]
+    finally:
+        settings.cache_clear()
+
+
+def test_rerank_sends_contextual_index_text_but_evidence_stays_body(
+    fused_evidence, rerank_slot, monkeypatch,
+):
+    bodies = ("maintenance alpha",)
+    library, fused = fused_evidence(bodies)
+    fused[0].meta["index_text"] = "Document: Handbook\n\nmaintenance alpha"
+    rerank_slot(24000)
+    install_fused(monkeypatch, fused)
+    sent = []
+
+    def rerank(self, query, documents, context):
+        sent.append(documents)
+        return [gateway.RankedCandidate(0, None)]
+
+    monkeypatch.setattr(ModelGateway, "rerank", rerank)
+    evidence = search_evidence(library)
+    assert sent == [["Document: Handbook\n\nmaintenance alpha"]]
+    assert [item.text for item in evidence] == ["maintenance alpha"]
+
+
+def _fused_meta(doc, citation, text, section, element="#/texts/1"):
+    return Document(id=str(citation), content=text, meta={
+        "citation_id": citation,
+        "document_id": UUID(doc["document_id"]),
+        "version_id": UUID(doc["version_id"]),
+        "title": "Safety",
+        "text": text,
+        "provenance": {
+            "pages": [1], "section_path": list(section), "element_ids": [element],
+        },
+    })
+
+
+def test_duplicate_evidence_collapses_only_within_the_same_span(
+    client, admin_db, actors, monkeypatch,
+):
+    library = personal_library(admin_db, actors)
+    doc = indexed_chunk(
+        client, admin_db, library.app, library.owner, body="maintenance safety",
+    )
+    other_doc = indexed_chunk(
+        client, admin_db, library.app, library.owner, body="maintenance safety",
+    )
+    base = _fused_meta(doc, uuid4(), "maintenance safety", ("Safety",))
+    duplicate = _fused_meta(doc, uuid4(), "maintenance   safety", ("Safety",))
+    other_section = _fused_meta(doc, uuid4(), "maintenance safety", ("Other",))
+    foreign = _fused_meta(other_doc, uuid4(), "maintenance safety", ("Safety",))
+    monkeypatch.setattr(
+        retrieval, "retrieval_pipeline",
+        lambda: FusedPipeline([base, duplicate, other_section, foreign]),
+    )
+    evidence = search_knowledge(
+        library.owner, "maintenance", Scope(kind="PERSONAL"),
+        operation_key=f"search:{uuid4()}", limit=10, hybrid=False,
+    )
+    assert [item.citation_id for item in evidence] == [
+        base.meta["citation_id"], other_section.meta["citation_id"],
+        foreign.meta["citation_id"],
+    ]

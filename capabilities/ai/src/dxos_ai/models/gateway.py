@@ -65,8 +65,14 @@ class EmbeddingResult:
 
 
 @dataclass(frozen=True)
+class RankedCandidate:
+    index: int
+    score: float | None
+
+
+@dataclass(frozen=True)
 class ProviderResult:
-    value: ChatResult | EmbeddingResult | list[int]
+    value: ChatResult | EmbeddingResult | list[RankedCandidate]
     input_tokens: int | None = None
     output_tokens: int | None = None
 
@@ -176,6 +182,45 @@ def validate_embedding_response(
     return [by_index[index] for index in range(count)]
 
 
+def validate_rerank_response(results, *, count: int) -> list[RankedCandidate]:
+    """Return the provider's ranked candidates after strict identity/score validation.
+
+    Each row must carry a unique integer index into the *sent* documents and, when a
+    score is present, a finite number. A provider may return only a prefix of the
+    documents; a missing score is preserved as ``None`` so selection stays rank-only.
+    """
+    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+        raise ModelError("MODEL_INVALID_RESPONSE")
+    if results is None:
+        raise ModelError("MODEL_INVALID_RESPONSE")
+    candidates: list[RankedCandidate] = []
+    seen: set[int] = set()
+    for item in results:
+        try:
+            index = item["index"]
+        except (KeyError, TypeError):
+            raise ModelError("MODEL_INVALID_RESPONSE") from None
+        try:
+            raw_score = item["relevance_score"]
+        except (KeyError, TypeError):
+            raw_score = None
+        if isinstance(index, bool) or not isinstance(index, int):
+            raise ModelError("MODEL_INVALID_RESPONSE")
+        if not 0 <= index < count or index in seen:
+            raise ModelError("MODEL_INVALID_RESPONSE")
+        if raw_score is not None:
+            if (
+                isinstance(raw_score, bool)
+                or not isinstance(raw_score, (int, float))
+                or not math.isfinite(raw_score)
+            ):
+                raise ModelError("MODEL_INVALID_RESPONSE")
+            raw_score = float(raw_score)
+        candidates.append(RankedCandidate(index, raw_score))
+        seen.add(index)
+    return candidates
+
+
 def invoke(
     model: ModelBinding, payload: dict, before_send: Callable[[], None],
 ) -> ProviderResult:
@@ -206,12 +251,9 @@ def invoke(
             response = litellm.rerank(
                 **options, **payload, client=HTTPHandler(client=http), return_documents=False,
             )
-        indexes = [item["index"] for item in response.results]
-        if len(set(indexes)) != len(indexes) or any(
-            not isinstance(i, int) or not 0 <= i < len(payload["documents"]) for i in indexes
-        ):
-            raise ModelError("MODEL_INVALID_RESPONSE")
-        return ProviderResult(indexes)
+        return ProviderResult(validate_rerank_response(
+            response.results, count=len(payload["documents"]),
+        ))
 
     with httpx2.Client(
         event_hooks={"request": [check_request]}, trust_env=False, follow_redirects=False,
@@ -261,7 +303,9 @@ class ModelGateway:
     def vision(self, image: bytes, prompt: str, context: ProcessingContext) -> ChatResult:
         return self.call(ModelPurpose.VLM, vision_payload(image, prompt), context)
 
-    def rerank(self, query: str, documents: list[str], context: ProcessingContext) -> list[int]:
+    def rerank(
+        self, query: str, documents: list[str], context: ProcessingContext,
+    ) -> list[RankedCandidate]:
         return self.call(
             ModelPurpose.RERANKER, {"query": query, "documents": documents}, context,
         )
@@ -280,7 +324,7 @@ class ModelGateway:
 
     def call(
         self, purpose: ModelPurpose, payload: dict, context: ProcessingContext,
-    ) -> ChatResult | EmbeddingResult | list[int]:
+    ) -> ChatResult | EmbeddingResult | list[RankedCandidate]:
         assistant_budget = purpose == ModelPurpose.LLM and context.assistant
         key = sha256(f"{purpose}:{context.operation_key}".encode()).hexdigest()
         with Session(engine()) as session, session.begin():

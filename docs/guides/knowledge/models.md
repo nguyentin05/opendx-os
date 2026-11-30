@@ -214,6 +214,23 @@ back to the existing fusion ranking. See [RAG
 authorization](../../reference/rag/authorization.md#model-processing-policy) and
 [Verification](../../contribute/verification.md).
 
+### Qualify rerank scores (optional, owner-calibrated)
+
+Reranking orders candidates; by default it never drops one, because a raw score
+is only meaningful for the model that produced it. To also exclude evidence
+that scores below a relevance floor, calibrate the exact reranker revision you
+bound. Set `AI_RERANK_CALIBRATION` to a JSON object that maps the immutable
+revision UUID to that floor, for example
+`AI_RERANK_CALIBRATION='{"<reranker-revision-uuid>": 0.42}'`, then recreate
+`cap-ai` (search and Assistant calls) and, when it reranks, `cap-ai-worker`.
+
+The floor applies only when the provider scores every candidate it was sent. A
+missing, partial or non-finite score set, or a revision without an entry,
+keeps rank-only order and is reported as a fallback in the operation log.
+There is no built-in threshold and no cross-model value: calibrate each model
+on your own data, review the effect before relying on it, and remove the entry
+to disable qualification.
+
 ## Configure a model in Workspace
 
 Sign in as a current Platform Admin. Open **Quản trị AI**, add a hosted or
