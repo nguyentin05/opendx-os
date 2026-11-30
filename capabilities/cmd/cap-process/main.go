@@ -226,5 +226,7 @@ func main() {
 func registerFileRoutes(mux *http.ServeMux, handler http.Handler) {
 	mux.Handle("POST /api/cap/process/files/upload", handler)
 	mux.Handle("POST /api/cap/process/files/private/upload", handler)
+	mux.Handle("POST /api/cap/process/files/knowledge/upload", handler)
+	mux.Handle("GET /api/cap/process/files/knowledge/{file_id}/status", handler)
 	mux.Handle("GET /api/cap/process/files/{file_id}", handler)
 }

@@ -1,15 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
 
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
-from pydantic import BaseModel, StrictBool
+from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import text
 
-from dxos_ai.knowledge.sources import enqueue, package_original
+from dxos_ai.knowledge.sources import enqueue
 from dxos_ai.models.registry import Input, model_lock
 from dxos_ai.security.identity import ActorDep, SessionDep, holds_role, require_admin
 
@@ -22,9 +22,37 @@ def refusal(status: int, code: str, message: str, **details: object) -> JSONResp
     return JSONResponse({"error": {"code": code, "message": message, **details}}, status)
 
 
+RoleName = Annotated[str, Field(pattern=r"^role_[a-z0-9_]{1,122}$")]
+
+
+class DocumentAccess(Input):
+    mode: Literal["ROLE", "RESTRICTED"]
+    allowed_roles: list[RoleName] = Field(alias="allowedRoles", min_length=1, max_length=64)
+
+
+class AccessRequest(Input):
+    access: DocumentAccess
+
+
+def lock_application_policy(session: SessionDep) -> None:
+    # The Operator publishes app policy and its generation under the same lock.
+    session.execute(text("SELECT pg_advisory_xact_lock(hashtext('dxos.operator.publication'))"))
+
+
+def validate_access(session: SessionDep, app: str, access: DocumentAccess) -> list[str]:
+    roles = sorted(set(access.allowed_roles))
+    ceiling = session.scalar(text(
+        "SELECT cap_ai.application_policy(:app)->'allowedRoles'"
+    ), {"app": app})
+    if len(roles) != len(access.allowed_roles) or not ceiling or not set(roles) <= set(ceiling):
+        raise HTTPException(422, "Document roles must be unique and within the app's allowed roles")
+    return roles
+
+
 class RegistrationRequest(Input):
     file_id: UUID
     parser_profile: Literal["standard-text-v1"] = "standard-text-v1"
+    access: DocumentAccess | None = None
 
 
 class Registration(BaseModel):
@@ -37,9 +65,16 @@ class Registration(BaseModel):
 
 @router.post("/documents", status_code=201)
 def register_document(actor: ActorDep, request: RegistrationRequest, session: SessionDep):
+    if request.access is not None:
+        lock_application_policy(session)
+    elif "access" in request.model_fields_set:
+        raise HTTPException(422, "Application document access is required")
     if not holds_role(session, actor, lock=True):
         raise HTTPException(404, NOT_FOUND)
-    source = session.execute(text("SELECT * FROM cap_ai.private_file(:actor,:role,:file)"), {
+    file_lookup = (
+        "cap_ai.app_knowledge_file" if request.access is not None else "cap_ai.private_file"
+    )
+    source = session.execute(text(f"SELECT * FROM {file_lookup}(:actor,:role,:file)"), {
         "actor": actor.user_id, "role": actor.role, "file": request.file_id,
     }).mappings().one_or_none()
     if not source:
@@ -53,20 +88,26 @@ def register_document(actor: ActorDep, request: RegistrationRequest, session: Se
             415, "UNSUPPORTED_FORMAT", "The library accepts PDF and Markdown files",
             accepted=list(ACCEPTED_FORMATS),
         )
-    args = dict(source) | {"owner": actor.user_id}
+    access = request.access
+    args = dict(source) | {
+        "owner": None if access else actor.user_id,
+        "mode": access.mode if access else None,
+        "roles": validate_access(session, source["app_id"], access) if access else None,
+    }
     doc_id = session.scalar(text("""
-        INSERT INTO cap_ai.documents(app_id,owner_id,file_id,title)
-        VALUES (:app_id,:owner,:id,:file_name)
-        ON CONFLICT (owner_id,file_id) DO NOTHING RETURNING id
+        INSERT INTO cap_ai.documents(app_id,owner_id,file_id,title,access_mode,allowed_roles)
+        VALUES (:app_id,:owner,:id,:file_name,:mode,:roles)
+        ON CONFLICT (file_id) DO NOTHING RETURNING id
     """), args)
     if doc_id is None:
         row = session.execute(text("""
             SELECT d.id AS document_id,d.desired_version AS version_id,j.id AS job_id,d.revision,
-                j.state AS status
+                j.state AS status, d.access_mode, d.allowed_roles
             FROM cap_ai.documents d JOIN cap_ai.ingestion_jobs j ON j.version_id=d.desired_version
-            WHERE d.owner_id=:owner AND d.file_id=:id AND d.deleted_at IS NULL
+            WHERE d.owner_id IS NOT DISTINCT FROM :owner AND d.file_id=:id AND d.deleted_at IS NULL
+            FOR UPDATE OF d
         """), args).mappings().one_or_none()
-        if row is None:
+        if row is None or (row["access_mode"], row["allowed_roles"]) != (args["mode"], args["roles"]):
             raise HTTPException(409, "File was already registered")
         return Registration.model_validate(row)
     version = session.scalar(text("""
@@ -155,14 +196,15 @@ def retry_document(
 ) -> Response:
     revision = if_match(request)
     model_lock(session, shared=True)
+    lock_application_policy(session)
     if not holds_role(session, actor, lock=True):
         raise HTTPException(404, NOT_FOUND)
     row = session.execute(text("""
-        SELECT d.revision,d.owner_id,d.source_id,j.id AS job,j.version_id,j.state,j.error_code
+        SELECT d.revision,d.owner_id,j.id AS job,j.version_id,j.state,j.error_code
         FROM cap_ai.documents d
         JOIN cap_ai.ingestion_jobs j ON j.version_id=d.desired_version
         WHERE d.id=:doc AND d.deleted_at IS NULL
-          AND (d.owner_id=:actor OR d.source_id IS NOT NULL)
+          AND (d.owner_id=:actor OR d.owner_id IS NULL)
         FOR UPDATE OF j,d
     """), {"doc": doc_id, "actor": actor.user_id}).one_or_none()
     if row is None or not session.scalar(text("""
@@ -175,7 +217,7 @@ def retry_document(
         )
     """), {
         "doc": doc_id, "ver": row.version_id, "operator": actor.role == "role_operator",
-        "application": row.source_id is not None, "actor": actor.user_id, "role": actor.role,
+        "application": row.owner_id is None, "actor": actor.user_id, "role": actor.role,
     }):
         raise HTTPException(404, NOT_FOUND)
     if row.revision != revision or row.state != "FAILED":
@@ -206,10 +248,10 @@ def retry_document(
 def app_indexing_failures(actor: ActorDep, session: SessionDep, cursor: UUID | None = None) -> dict:
     require_admin(actor, session)
     rows = session.execute(text(f"""
-        SELECT d.id AS document_id,d.revision,d.app_id,d.source_id,{INDEXING_ERROR} AS error_code
+        SELECT d.id AS document_id,d.revision,d.app_id,{INDEXING_ERROR} AS error_code
         FROM cap_ai.documents d
         JOIN cap_ai.ingestion_jobs j ON j.version_id=d.desired_version
-        WHERE d.source_id IS NOT NULL AND j.state='FAILED'
+        WHERE d.owner_id IS NULL AND j.state='FAILED'
           AND (CAST(:cursor AS uuid) IS NULL OR d.id>:cursor)
           AND cap_ai.source_current(d.id,j.version_id)
         ORDER BY d.id LIMIT 51
@@ -224,13 +266,19 @@ def app_indexing_failures(actor: ActorDep, session: SessionDep, cursor: UUID | N
 def delete_document(
     doc_id: UUID, request: Request, actor: ActorDep, session: SessionDep,
 ) -> Response:
+    lock_application_policy(session)
     if not holds_role(session, actor, lock=True):
         raise HTTPException(404, NOT_FOUND)
+    args = {"doc": doc_id, "actor": actor.user_id, "role": actor.role}
     row = session.execute(text("""
-        SELECT revision,deleted_at FROM cap_ai.documents
-        WHERE id=:doc AND owner_id=:actor FOR UPDATE
-    """), {"doc": doc_id, "actor": actor.user_id}).one_or_none()
+        SELECT revision,deleted_at,owner_id,desired_version FROM cap_ai.documents
+        WHERE id=:doc AND (owner_id=:actor OR owner_id IS NULL) FOR UPDATE
+    """), args).one_or_none()
     if row is None:
+        raise HTTPException(404, NOT_FOUND)
+    if row.owner_id is None and not session.scalar(text("""
+        SELECT cap_ai.source_access(:actor,:role,:doc,:ver,true)
+    """), args | {"ver": row.desired_version}):
         raise HTTPException(404, NOT_FOUND)
     if row.deleted_at is not None:
         return Response(status_code=204)
@@ -246,70 +294,78 @@ def delete_document(
 @router.get("/documents/{doc_id}/original")
 def original(doc_id: UUID, actor: ActorDep, session: SessionDep) -> Response:
     args = {"doc": doc_id, "actor": actor.user_id, "role": actor.role}
-    row = session.execute(text("""
-        SELECT d.title,d.file_id,v.id AS version_id,v.sha256,v.size_bytes,v.media_type,
-            v.artifact_ref FROM cap_ai.documents d
-        JOIN cap_ai.document_versions v ON v.id=COALESCE(d.active_version,d.desired_version)
-        WHERE d.id=:doc AND cap_ai.source_access(:actor,:role,d.id,v.id,false)
-    """), args).one_or_none()
-    if not row:
+    file_id = session.scalar(text("""
+        SELECT d.file_id FROM cap_ai.documents d
+        WHERE d.id=:doc AND cap_ai.source_access(
+            :actor,:role,d.id,COALESCE(d.active_version,d.desired_version),false
+        )
+    """), args)
+    if file_id is None:
         raise HTTPException(404, NOT_FOUND)
-    if row.file_id:
-        return RedirectResponse("/api/cap/process/files/" + str(row.file_id), headers={
-            "Cache-Control": "no-store",
-        })
-    try:
-        source = package_original(row)
-    except (OSError, ValueError):
-        raise HTTPException(503, "Original file unavailable") from None
-    if not session.scalar(text("SELECT cap_ai.source_access(:actor,:role,:doc,:ver,false)"), {
-        **args, "ver": row.version_id,
-    }):
-        raise HTTPException(404, NOT_FOUND)
-    return Response(source.data, media_type="application/octet-stream", headers={
+    return RedirectResponse(f"/api/cap/process/files/{file_id}", headers={
         "Cache-Control": "no-store",
-        "Content-Disposition": "attachment",
-        "X-Content-Type-Options": "nosniff",
     })
 
 
 @router.get("/app-knowledge")
-def app_knowledge(app_id: str, actor: ActorDep, session: SessionDep) -> dict:
+def app_knowledge(
+    app_id: str, actor: ActorDep, session: SessionDep, cursor: UUID | None = None,
+) -> dict:
+    args = {"app": app_id, "actor": actor.user_id, "role": actor.role, "cursor": cursor}
+    policy = session.execute(text("""
+        SELECT cap_ai.app_knowledge_role(:actor,:app,:role,true) AS manageable,
+               cap_ai.app_knowledge_role(:actor,:app,:role,false) AS readable,
+               cap_ai.application_policy(:app)->'allowedRoles' AS allowed_roles
+    """), args).one()
+    if not (policy.manageable or policy.readable):
+        raise HTTPException(404, "Application knowledge unavailable")
     rows = session.execute(text(f"""
-        SELECT d.id AS document_id,d.source_id,d.title,d.revision,{INDEXING_FIELDS},
-            cap_ai.source_access(:actor,:role,d.id,v.id,false) AS readable,
-            cap_ai.source_access(:actor,:role,d.id,v.id,true) AS manageable,
+        SELECT d.id AS document_id,d.title,d.revision,d.access_mode,d.allowed_roles,
+            {INDEXING_FIELDS}, authz.readable,authz.manageable,
             cap_ai.embedding_ready(d.active_version) AND
               cap_ai.source_access(:actor,:role,d.id,d.active_version,false)
               AS active_version_available
         FROM cap_ai.documents d JOIN cap_ai.document_versions v ON v.id=d.desired_version
         LEFT JOIN cap_ai.ingestion_jobs j ON j.version_id=v.id
-        WHERE d.app_id=:app AND d.source_id IS NOT NULL
-        ORDER BY d.source_id
-    """), {"app": app_id, "actor": actor.user_id, "role": actor.role}).mappings()
+        CROSS JOIN LATERAL (
+            SELECT cap_ai.source_access(:actor,:role,d.id,v.id,false) AS readable,
+                   cap_ai.source_access(:actor,:role,d.id,v.id,true) AS manageable
+        ) authz
+        WHERE d.app_id=:app AND d.owner_id IS NULL AND (authz.readable OR authz.manageable)
+          AND (CAST(:cursor AS uuid) IS NULL OR d.id>:cursor)
+        ORDER BY d.id LIMIT 51
+    """), args).mappings().all()
     sources = []
-    for row in rows:
-        if row["readable"]:
-            sources.append(dict(row) | {"can_retry": row["can_retry"] and row["manageable"]})
-        elif row["manageable"]:
-            sources.append(dict(row) | {
-                "title": None, "error_code": None, "total_chunks": None, "embedded_chunks": 0,
-                "can_retry": False,
-            })
-    return {"sources": sources}
+    for row in rows[:50]:
+        item = dict(row)
+        item["can_retry"] = row["can_retry"] and row["manageable"] and row["readable"]
+        if row["manageable"]:
+            item["access"] = {"mode": row["access_mode"], "allowedRoles": row["allowed_roles"]}
+        del item["access_mode"], item["allowed_roles"]
+        if not row["readable"]:
+            item.update(title=None, error_code=None, total_chunks=None, embedded_chunks=0)
+        sources.append(item)
+    return {
+        "sources": sources,
+        "can_upload": policy.manageable,
+        "allowed_roles": policy.allowed_roles if policy.manageable else [],
+        "next_cursor": rows[49]["document_id"] if len(rows) > 50 else None,
+    }
 
 
 def management_row(doc_id: UUID, actor: ActorDep, session: SessionDep, lock: bool = False):
-    if lock and not holds_role(session, actor, lock=True):
-        raise HTTPException(404, NOT_FOUND)
-    lock_clause = "FOR UPDATE OF d" if lock else ""
-    result = session.execute(text(f"""
-        SELECT d.revision,d.app_id,v.incarnation,v.authority_generation,
-            cap_ai.package_source(d.app_id,d.source_id)->'declaration'->'access' AS ceiling
+    if lock:
+        lock_application_policy(session)
+        if not holds_role(session, actor, lock=True):
+            raise HTTPException(404, NOT_FOUND)
+        session.execute(text(
+            "SELECT id FROM cap_ai.documents WHERE id=:doc AND owner_id IS NULL FOR UPDATE"
+        ), {"doc": doc_id})
+    result = session.execute(text("""
+        SELECT d.revision,d.app_id,d.access_epoch AS incarnation,d.access_mode,d.allowed_roles,
+            (cap_ai.application_policy(d.app_id)->>'generation')::bigint AS authority_generation
         FROM cap_ai.documents d
-        JOIN cap_ai.document_versions v ON v.id=d.desired_version
-        WHERE d.id=:doc AND cap_ai.source_access(:actor,:role,d.id,v.id,true)
-        {lock_clause}
+        WHERE d.id=:doc AND cap_ai.source_access(:actor,:role,d.id,d.desired_version,true)
     """), {"doc": doc_id, "actor": actor.user_id, "role": actor.role}).one_or_none()
     if result is None:
         raise HTTPException(404, NOT_FOUND)
@@ -333,11 +389,29 @@ def manage_grants(
         "cursor": cursor,
     }).mappings().all()
     return {
-        "document_id": doc_id, "revision": source.revision, "ceiling": source.ceiling,
+        "document_id": doc_id, "revision": source.revision,
+        "ceiling": {"mode": source.access_mode, "allowedRoles": source.allowed_roles},
         "authorization_generation": source.authority_generation,
-        "pending_publication": False, "grants": [dict(row) for row in rows[:50]],
+        "grants": [dict(row) for row in rows[:50]],
         "next_cursor": rows[49]["user_id"] if len(rows) > 50 else None,
     }
+
+
+@router.patch("/documents/{doc_id}/access", status_code=204)
+def update_access(
+    doc_id: UUID, body: AccessRequest, request: Request, actor: ActorDep, session: SessionDep,
+) -> Response:
+    source = management_row(doc_id, actor, session, lock=True)
+    if source.revision != if_match(request):
+        raise HTTPException(409, "Document revision changed")
+    roles = validate_access(session, source.app_id, body.access)
+    if source.access_mode != body.access.mode or source.allowed_roles != roles:
+        session.execute(text("""
+            UPDATE cap_ai.documents SET access_mode=:mode,allowed_roles=:roles,revision=revision+1
+            WHERE id=:doc
+        """), {"doc": doc_id, "mode": body.access.mode, "roles": roles})
+    session.commit()
+    return Response(status_code=204)
 
 
 class GrantRequest(Input):
@@ -348,7 +422,6 @@ def change_grant(
     doc_id: UUID, user_id: UUID, request: Request, actor: ActorDep, session: SessionDep,
     revoke: bool,
 ) -> Response:
-    session.execute(text("SELECT pg_advisory_xact_lock(hashtext('dxos.operator.publication'))"))
     source = management_row(doc_id, actor, session, lock=True)
     if source.revision != if_match(request):
         raise HTTPException(409, "Document revision changed")
