@@ -14,24 +14,46 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-set -eu
+# Loads the platform schema into an empty database and runs the SQL contract
+# assertions. TEST_DATABASE_URL names that database (a disposable PostgreSQL
+# 17); without it, the script creates a scratch database in the running Compose
+# stack of this directory and drops it at exit.
 
-if [ -z "${TEST_DATABASE_URL:-}" ]; then
-    echo "[test-platform] NOT_RUN: TEST_DATABASE_URL is required" >&2
-    exit 1
-fi
+set -eu
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
-psql -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -f "$ROOT_DIR/platform/postgres/init/01_core_schema.sql"
-psql -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -f "$ROOT_DIR/platform/postgres/init/02_capability_registry.sql"
-psql -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -f "$ROOT_DIR/platform/postgres/init/03_app_registry.sql"
-psql -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -f "$ROOT_DIR/platform/postgres/init/05_operator_deployments.sql"
-psql -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -f "$ROOT_DIR/platform/postgres/init/07_app_definitions.sql"
-psql -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -f "$ROOT_DIR/platform/postgres/capabilities/cap_process.sql"
-psql -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -f "$ROOT_DIR/platform/postgres/tests/core_contract.sql"
-psql -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -f "$ROOT_DIR/platform/postgres/capabilities/cap_hr.sql"
-psql -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -f "$ROOT_DIR/platform/postgres/capabilities/cap_work.sql"
-psql -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -f "$ROOT_DIR/platform/postgres/tests/capabilities_contract.sql"
+if [ -n "${TEST_DATABASE_URL:-}" ]; then
+    run_sql() { psql -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -f "$ROOT_DIR/$1"; }
+else
+    cd "$ROOT_DIR"
+    scratch="contract_test_$$"
+    # stack_psql <database> [psql arguments], as the stack's administrator.
+    stack_psql() {
+        docker compose exec -T postgres sh -c \
+            'db="$1"; shift; exec psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$db" "$@"' sh "$@"
+    }
+    if ! stack_psql postgres -qc "CREATE DATABASE $scratch" </dev/null; then
+        echo "[test-platform] NOT_RUN: set TEST_DATABASE_URL to a disposable PostgreSQL 17 database, or start the Compose stack" >&2
+        exit 1
+    fi
+    trap 'stack_psql postgres -qc "DROP DATABASE IF EXISTS $scratch WITH (FORCE)" </dev/null' EXIT
+    run_sql() { stack_psql "$scratch" -f - <"$ROOT_DIR/$1"; }
+fi
+
+for file in \
+    platform/postgres/init/01_core_schema.sql \
+    platform/postgres/init/02_capability_registry.sql \
+    platform/postgres/init/03_app_registry.sql \
+    platform/postgres/init/05_operator_deployments.sql \
+    platform/postgres/init/07_app_definitions.sql \
+    platform/postgres/capabilities/cap_process.sql \
+    platform/postgres/tests/core_contract.sql \
+    platform/postgres/capabilities/cap_hr.sql \
+    platform/postgres/capabilities/cap_work.sql \
+    platform/postgres/tests/capabilities_contract.sql
+do
+    run_sql "$file"
+done
 
 echo "[test-platform] PASS: core, cap-hr and cap-work behavioral SQL assertions verified."

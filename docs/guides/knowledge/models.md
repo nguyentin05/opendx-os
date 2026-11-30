@@ -15,7 +15,7 @@ last_reviewed: 2026-11-29
 Run `scripts/init-env.sh`, then `make ai-up` on a fresh named project.
 The helper defaults to `opendx-os-ai` and creates restricted database,
 broker and service-identity credentials in `.env`. Set
-`COMPOSE_PROJECT_NAME` to use another isolated project. Set
+`COMPOSE_PROJECT_NAME` in `.env` or the shell to use another isolated project. Set
 `AI_ENV_FILE` to another path to keep those credentials in a separate file;
 the helper fills its empty placeholders. Switching files after the database volume
 exists needs the same credential values or a fresh volume, because PostgreSQL

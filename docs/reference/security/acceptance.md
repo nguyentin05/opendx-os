@@ -46,6 +46,8 @@ Hasura, File Service, private S3 storage and scanner. Required environment:
 `TEST_DATABASE_URL`, `RAG_TEST_HASURA_URL`, `RAG_TEST_HASURA_ADMIN_SECRET`,
 `RAG_TEST_FILE_API_URL`, `RAG_TEST_S3_ENDPOINT`, `RAG_TEST_S3_BUCKET`, and
 `RAG_TEST_OIDC_TOKEN_A`, `RAG_TEST_OIDC_TOKEN_B`, `RAG_TEST_OIDC_TOKEN_ADMIN`.
+On a Compose stack, leave them unset and prepare the stack as in
+[stack test scripts](../../contribute/verification.md#stack-test-scripts).
 The installation must contain a Ready knowledge-v1 personal library, with its
 private-upload flag enabled only for qualification. Use disposable identities;
 the runner seeds memberships and revokes/restores A's membership. Tokens and DSNs

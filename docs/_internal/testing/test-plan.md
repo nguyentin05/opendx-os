@@ -50,7 +50,7 @@ in the [benchmark plan](benchmarks.md), using the
 | --- | --- | --- | --- |
 | Static and unit | Contracts, generators and handlers behave as written | The `ci.yml` jobs listed in [verification](../../contribute/verification.md#continuous-integration) | CI, on the candidate commit |
 | Database integration | Triggers, roles, migrations and services against real PostgreSQL 17 | `integration` and `parser` jobs | CI |
-| Archive installation | The release builds from source and runs outside the source tree | Download the archive, verify `SHA256SUMS` and the attestation, run `install.sh` into an empty directory, then `scripts/test-installation.sh` | Clean Linux VM |
+| Archive installation | The release builds from source and runs outside the source tree | Download the archive, verify `SHA256SUMS` and the attestation, run `install.sh` into an empty directory, then `scripts/test-installation.sh` from the extracted archive | Clean Linux VM |
 | Platform stack | The Compose stack starts and its services answer correctly | `scripts/test-compose.sh`, `test-identity.sh`, `test-platform.sh`, `test-supporting-services.sh`, `test-rag.sh` | Clean Linux VM |
 | Demo data | The procurement application works with realistic records | `scripts/seed-demo.py` and its refusal cases | Clean Linux VM |
 | Acceptance | S01 to S08 | See [acceptance matrix](#acceptance-matrix) | Clean Linux VM |

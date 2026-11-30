@@ -21,6 +21,7 @@ export ENABLED_CAPABILITIES=cap-process,cap-hr,cap-work,cap-data,cap-ai
 cleanup() {
     cd "$repo"
     compose down --volumes >/dev/null
+    docker image rm "$project-postgres:dev" >/dev/null 2>&1 || true
     rm -rf -- "$models"
 }
 repo="$PWD"

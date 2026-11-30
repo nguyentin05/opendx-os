@@ -46,6 +46,11 @@ The Compose files:
    tar -xzf dist/dxos-open-core-0.3.0.tar.gz -C /tmp
    /tmp/dxos-open-core-0.3.0/scripts/install.sh /opt/opendx-os
    ```
+   To test the archive, run `/tmp/dxos-open-core-0.3.0/scripts/test-installation.sh`
+   from the extracted archive. It packs and installs the source tree again in a
+   temporary directory, so it needs Go and the archive's `tests/`, which
+   `install.sh` does not copy: in the installed directory it stops with
+   `NOT_RUN`.
 
 3. Configure environment variables and start services:
    ```bash
@@ -119,8 +124,11 @@ The Compose files:
 
    The Workspace UI sends a `Content-Security-Policy` that lets the browser call
    only its own origin and the Keycloak origin in `DXOS_OIDC_ORIGIN` (default
-   `http://localhost:8085`), and signs in with the realm in `OIDC_ISSUER_URL`,
-   which it reads from `/config.js` at start-up. To serve the platform on other
+   `http://localhost:<KEYCLOAK_PORT>`), and signs in with the realm in
+   `OIDC_ISSUER_URL` (default `http://localhost:<KEYCLOAK_PORT>/realms/dxos`),
+   which it reads from `/config.js` at start-up. For other ports on `localhost`
+   only the `*_PORT` values change
+   ([other ports](../get-started/prerequisites.md#other-ports)). To serve the platform on other
    addresses, set these in the environment of `docker compose` (or as container
    environment variables when you run the images elsewhere), for example:
 
