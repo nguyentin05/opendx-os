@@ -26,6 +26,9 @@ multi-ecosystem-groups:
       time: "04:00"
     labels:
       - "dependencies"
+    # Members of a multi-ecosystem group may not set their own commit message.
+    commit-message:
+      prefix: "build(deps)"
 
 updates:
   - package-ecosystem: "github-actions"
@@ -166,8 +169,6 @@ updates:
     directory: "/"
     patterns: ["*"]
     multi-ecosystem-group: "third-party-images"
-    commit-message:
-      prefix: "build(deps)"
     # Upgrades past a patch release change behaviour; they are reviewed by hand.
     ignore:
       - dependency-name: "*"
@@ -179,8 +180,6 @@ updates:
       - "/deploy/k8s/components/*"
     patterns: ["*"]
     multi-ecosystem-group: "third-party-images"
-    commit-message:
-      prefix: "build(deps)"
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
