@@ -87,9 +87,9 @@ docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
 
 | Bước | Contract |
 | --- | --- |
-| Đăng nhập và chọn vai trò | [Danh tính, vai trò và phạm vi](../reference/data-contracts/identity-and-roles.vi.md) |
-| Ghi bản ghi và version | [Ghi, version và audit](../reference/data-contracts/writes-and-versions.vi.md) |
-| Command và chuyển trạng thái | [Schema của manifest](../reference/manifest/schema.vi.md) |
+| Đăng nhập và chọn vai trò | [Định danh, vai trò và phạm vi](../reference/data-contracts/identity-and-roles.vi.md) |
+| Ghi bản ghi và version | [Ghi dữ liệu, version và audit](../reference/data-contracts/writes-and-versions.vi.md) |
+| Command và chuyển trạng thái | [Lược đồ manifest](../reference/manifest/schema.vi.md) |
 | Sự kiện workflow | [Triển khai workflow và sự kiện](../reference/api/events.vi.md) |
 | Cách ly file | [File, OT và BI](../reference/data-contracts/files-ot-bi.vi.md) |
 

@@ -40,7 +40,7 @@ Nếu chưa cấu hình workflow engine, Operator vẫn cài đặt các ứng d
 
 Flow gửi yêu cầu gọi ngược (callback) với dữ liệu `{"event_id", "step_name"}`, sử dụng thông tin xác thực của workflow service thay vì token người dùng. Effect được xác định dựa trên sự kiện đã lưu trữ và manifest, đồng thời chỉ được thực thi tối đa một lần cho mỗi cặp sự kiện và bước xử lý.
 
-Các effect trên cùng một bản ghi được thực hiện theo thứ tự sự kiện, không phụ thuộc vào thứ tự worker gửi yêu cầu callback. Xem thêm [các quy tắc runtime](../reference/runtime-rules.vi.md#identity-roles-and-commands).
+Các effect trên cùng một bản ghi được thực hiện theo thứ tự sự kiện, không phụ thuộc vào thứ tự worker gửi yêu cầu callback. Xem thêm [các quy tắc runtime](../reference/runtime-rules.vi.md#định-danh-vai-trò-và-lệnh).
 
 ## Gỡ lỗi
 

@@ -31,7 +31,7 @@ Binary này là artifact được build cục bộ: không commit `bin/dxos-mode
 | Lệnh | Mục đích |
 | --- | --- |
 | `validate --catalog FILE [--adapter-config FILE] [--adapter-origin URL]` | Xác thực ngoại tuyến một danh mục, các digest khai báo của registry và liên kết route. Không sử dụng cơ sở dữ liệu, mạng hoặc secret |
-| `validate --adapter-config FILE` | Chế độ ngoại tuyến chỉ kiểm tra route. Không đọc danh mục; xem [Xác thực chỉ route](#route-only-validation) |
+| `validate --adapter-config FILE` | Chế độ ngoại tuyến chỉ kiểm tra route. Không đọc danh mục; xem [Xác thực chỉ route](#xác-thực-chỉ-route) |
 | `import --catalog FILE` | Khai báo các ứng viên đang bị vô hiệu hóa trong danh mục thông qua tài khoản đăng nhập catalog. Không bao giờ kích hoạt ứng viên |
 | `verify --catalog FILE --profile ID --revision N` | Thực hiện một lời gọi tổng hợp có giới hạn đến route adapter đã được đánh giá đối với ứng viên được chỉ định |
 | `list [--after-id ID --after-revision N] [--limit N]` | Lấy một trang metadata registry có giới hạn (1–100 bản ghi, mặc định 50) |
