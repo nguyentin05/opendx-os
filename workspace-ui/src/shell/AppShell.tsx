@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import type { Session } from '../auth';
 import { roleLabel } from '../core/labels';
+import { isKnowledgeOnlyApp } from '../features/knowledge/routes';
 import { canAdministerOrganization, canAdministerPeople } from '../core/routes';
 import type { WorkspaceRoute } from '../core/routes';
 import { resolveAppRole } from '../core/session-context';
@@ -20,7 +21,7 @@ export interface ShellProps {
   assistantDrawer?: ReactNode;
   onRefresh?: () => void;
   onSignOut?: () => void;
-  library?: { active: boolean; open: () => void };
+  knowledgeCenter?: boolean;
   auxiliaryViewActive?: boolean;
   pending?: boolean;
   error?: string | null;
@@ -52,7 +53,7 @@ export function WorkspaceLink({
 
 export function AppShell({
   session, route, context, onNavigate, onChangeRole, assistant, onRefresh, onSignOut,
-  library, auxiliaryViewActive, pending, error, children, assistantDrawer,
+  knowledgeCenter, auxiliaryViewActive, pending, error, children, assistantDrawer,
 }: ShellProps) {
   const [navOpen, setNavOpen] = useState(false);
   const navigationTrigger = useRef<HTMLButtonElement>(null);
@@ -61,8 +62,9 @@ export function AppShell({
   const main = useRef<HTMLElement>(null);
   const [roleMenuRoute, setRoleMenuRoute] = useState<WorkspaceRoute | null>(null);
   const roleMenuOpen = roleMenuRoute === route;
-  const apps = session?.apps.filter(app => resolveAppRole(session, app.app_id)) ?? [];
-  const activeApp = route.kind === 'app' ? apps.find(app => app.app_id === route.appID) : undefined;
+  const accessibleApps = session?.apps.filter(app => resolveAppRole(session, app.app_id)) ?? [];
+  const apps = accessibleApps.filter(app => !isKnowledgeOnlyApp(app));
+  const activeApp = route.kind === 'app' ? accessibleApps.find(app => app.app_id === route.appID) : undefined;
   const roles = session && activeApp
     ? activeApp.roles.filter(grant => resolveAppRole(session, activeApp.app_id, grant.name))
     : [];
@@ -131,6 +133,11 @@ export function AppShell({
         <WorkspaceLink href="/my-work" onNavigate={go} current={!auxiliaryViewActive && route.kind === 'work'}>
           Việc của tôi
         </WorkspaceLink>
+        {knowledgeCenter && (
+          <WorkspaceLink href="/knowledge" onNavigate={go} current={route.kind === 'knowledge'}>
+            Trung tâm tri thức
+          </WorkspaceLink>
+        )}
         {session && canAdministerPeople(session.user) && (
           <WorkspaceLink href="/people" onNavigate={go} current={!auxiliaryViewActive && route.kind === 'people'}>
             Người dùng & quyền
@@ -161,18 +168,7 @@ export function AppShell({
             ))}
           </>
         )}
-        {library && (
-          <button
-            aria-current={library.active ? 'page' : undefined}
-            onClick={() => {
-              closeNavigation();
-              setRoleMenuRoute(null);
-              library.open();
-            }}
-          >
-            Thư viện cá nhân
-          </button>
-        )}
+
       </nav>
 
       <main id="workspace-main" className="workspace-main" ref={main} tabIndex={-1}>

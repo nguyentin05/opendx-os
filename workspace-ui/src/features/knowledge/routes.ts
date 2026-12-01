@@ -3,6 +3,11 @@
 
 import type { InstalledApp } from '../../types/registry';
 
+export function isKnowledgeOnlyApp(app: InstalledApp): boolean {
+  return app.tables.length === 0 && Boolean(app.knowledge?.version === 1
+    && (app.knowledge.application || app.knowledge.personalLibrary?.enabled));
+}
+
 export function hasAppKnowledge(app: InstalledApp, role: string): boolean {
   const policy = app.knowledge?.application;
   return Boolean(app.knowledge?.version === 1 && policy
