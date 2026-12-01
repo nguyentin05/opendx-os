@@ -2,9 +2,7 @@
 title: Giới thiệu
 description: OpenDX-OS là gì, mang lại gì và bắt đầu từ đâu.
 diataxis: tutorial
-audience: [evaluator, operator, app-author]
 status: active
-owner: platform
 last_reviewed: 2026-11-30
 source_reviewed: 2026-11-30
 ---
@@ -29,7 +27,7 @@ Operator viết bằng Go nằm ngoài đường đi của request. Nó kiểm t
 hoạch cho một gói, sinh DDL và quyền Hasura, rồi cài, nâng cấp hoặc gỡ gói. Khi
 Operator dừng, các ứng dụng đã cài vẫn tiếp tục phục vụ.
 
-## Bạn có thể làm gì
+## Bạn có thể làm gì {#who-its-for}
 
 - Cài stack trên một máy và duyệt một đề nghị mua sắm trong tổ chức demo.
 - Thêm một ứng dụng bằng cách khai báo bảng, vai trò, lệnh và màn hình.
@@ -40,7 +38,7 @@ Dự án đang được phát triển. Một số contract đã triển khai, m�
 hoạch; mỗi trang nói rõ phần nào là phần nào. [Lộ trình](https://github.com/nguyentin05/opendx-os/blob/main/ROADMAP.md)
 theo dõi các phần còn trong kế hoạch.
 
-## Bắt đầu từ đây
+## Bắt đầu từ đây {#start-here}
 
 1. [Cài đặt OpenDX-OS](installation.md) trên một máy với Docker Compose.
 2. [Hoàn thành đề nghị đầu tiên](quickstart.md): tạo dữ liệu demo, đăng nhập, gửi
@@ -48,7 +46,7 @@ theo dõi các phần còn trong kế hoạch.
 
 Cả hai trang đều cần Docker và Docker Compose. Không cần biết trước về dự án.
 
-## Đi tiếp ở đâu
+## Đi tiếp ở đâu {#where-to-go-next}
 
 | Bạn muốn | Đọc |
 | --- | --- |

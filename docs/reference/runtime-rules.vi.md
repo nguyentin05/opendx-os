@@ -2,17 +2,16 @@
 title: Các quy tắc tại thời điểm thực thi
 description: Phần nội dung trong manifest và hợp đồng định danh mà các dịch vụ phải kiểm tra lại trước khi thực hiện hành động.
 diataxis: reference
-audience: [platform-developer, security-reviewer]
 status: active
-owner: platform
 last_reviewed: 2026-11-23
+source_reviewed: 2026-11-23
 ---
 
 # Các quy tắc tại thời điểm thực thi
 
 Operator xác thực toàn bộ manifest trước khi một ứng dụng chuyển sang trạng thái `Ready`. cap-process chỉ tải các ứng dụng ở trạng thái `Ready` có tất cả các chức năng được bật, đồng thời kiểm tra lại những dữ liệu được đưa vào SQL hoặc được sử dụng để quyết định quyền truy cập; nếu phát hiện một bản ghi bị hỏng, hệ thống sẽ từ chối xử lý theo nguyên tắc an toàn (fail closed).
 
-## Các quy tắc được dịch vụ thực thi
+## Các quy tắc được dịch vụ thực thi {#rules-the-services-enforce}
 
 - Mỗi bảng có tên theo định dạng `domain.<identifier>` và chỉ được khai báo một lần; các cột phải có tên định danh, sử dụng kiểu dữ liệu được hỗ trợ và không được định nghĩa lại các cột hệ thống (`id`, `created_by`, `org_unit_id` khi có cap-hr, `status` trên bảng quy trình, `version`, `created_at`, `updated_at`).
 - Một tên lệnh chỉ được khai báo bởi đúng một bảng và lệnh đó phải được thực thi trên chính bảng này.
@@ -27,11 +26,11 @@ Tệp đính kèm chỉ được phép tham chiếu đến tệp thuộc cùng �
 Một bản ghi con sẽ bị từ chối nếu bản ghi cha không còn ở trạng thái cho phép chỉnh sửa hoặc nếu thao tác khiến bản ghi con chuyển sang một bản ghi cha khác. Cả hai trường hợp từ chối đều sử dụng SQLSTATE `23514` với tiền tố thông báo ổn định: `the parent record can no longer be changed (status <status>)` và `a row cannot move to another parent record`. Các hệ thống đã cài đặt áp dụng hàm được định nghĩa lại bằng lệnh `scripts/migrate-rag.sh --database-url-env DATABASE_URL --scope core --through 0005` (cùng runner này cũng áp dụng `0004_attachment_refusal.sql`).
 
 
-## Định danh, vai trò và lệnh
+## Định danh, vai trò và lệnh {#identity-roles-and-commands}
 
-`contracts/fixtures/identity-claims.json` minh họa các claims đã giải mã từ access token của Keycloak. Đây không phải là token đã được ký. Token chỉ mang thông tin định danh (`sub`, email, name, audience `dxos-runtime`). Bên gọi chỉ định vai trò mà mình sử dụng để thực hiện thao tác thông qua `X-Hasura-Role`; vai trò này chỉ được chấp nhận khi `core.user_roles` hiện đang cấp vai trò đó. Bên gọi chỉ có đúng một vai trò có thể bỏ qua trường này. Các header `X-Hasura-User-Id` thô không bao giờ tạo ra quyền hạn. Các lệnh gọi tác động của workflow được gửi từ workflow engine. Thành phần này sử dụng thông tin xác thực của dịch vụ workflow thay cho token người dùng và hoạt động với tư cách tài khoản dịch vụ workflow của nền tảng ([triển khai workflow](api/events.vi.md)).
+`contracts/fixtures/identity-claims.json` minh họa các claims đã giải mã từ access token của Keycloak. Đây không phải là token đã được ký. Token chỉ mang thông tin định danh (`sub`, email, name, audience `dxos-runtime`). Bên gọi chỉ định vai trò mà mình sử dụng để thực hiện thao tác thông qua `X-Hasura-Role`; vai trò này chỉ được chấp nhận khi `core.user_roles` hiện đang cấp vai trò đó. Bên gọi chỉ có đúng một vai trò có thể bỏ qua trường này. Các header `X-Hasura-User-Id` thô không bao giờ tạo ra quyền hạn. Các lệnh gọi tác động của workflow được gửi từ workflow engine. Thành phần này sử dụng thông tin xác thực của dịch vụ workflow thay cho token người dùng và hoạt động với tư cách tài khoản dịch vụ workflow của nền tảng ([triển khai workflow](api/events.md)).
 
-`dxos-authz` cung cấp hai API chỉ đọc dành cho giao diện người dùng: `GET /api/auth/me` (thông tin định danh và các vai trò của bên gọi) và `GET /api/auth/apps` (các ứng dụng đã cài đặt mà bên gọi có vai trò, kèm theo những vai trò đó và các bảng của từng ứng dụng theo đúng nội dung manifest khai báo). Cả hai API đều không cấp bất kỳ quyền nào. Đối với các operator của nền tảng (`role_operator`), dịch vụ còn cung cấp chức năng liệt kê tài khoản và vai trò, cũng như cấp hoặc thu hồi vai trò; mỗi thay đổi đều được ghi vào chuỗi nhật ký kiểm toán `core`. Xem thêm [tích hợp giao diện người dùng](../guides/integrating-the-ui.vi.md).
+`dxos-authz` cung cấp hai API chỉ đọc dành cho giao diện người dùng: `GET /api/auth/me` (thông tin định danh và các vai trò của bên gọi) và `GET /api/auth/apps` (các ứng dụng đã cài đặt mà bên gọi có vai trò, kèm theo những vai trò đó và các bảng của từng ứng dụng theo đúng nội dung manifest khai báo). Cả hai API đều không cấp bất kỳ quyền nào. Đối với các operator của nền tảng (`role_operator`), dịch vụ còn cung cấp chức năng liệt kê tài khoản và vai trò, cũng như cấp hoặc thu hồi vai trò; mỗi thay đổi đều được ghi vào chuỗi nhật ký kiểm toán `core`. Xem thêm [tích hợp giao diện người dùng](../tasks/develop/integrate-the-ui.md).
 
 Một lệnh được chấp nhận khi đáp ứng các điều kiện sau:
 
@@ -56,7 +55,7 @@ Việc thay đổi trạng thái cùng các cột trong payload, bản ghi nhậ
 
 Các work item được tạo bởi một tác động sẽ ghi nhận `entity_version` của sự kiện. Các tác động trên cùng một bản ghi được tuần tự hóa: thao tác hoàn thành chỉ đóng những work item được tạo bởi các sự kiện trước đó; thao tác tạo sẽ bị bỏ qua nếu một sự kiện hoàn thành xảy ra sau đó đã được ghi nhận. Nhờ vậy, tập hợp các work item đang mở tuân theo thứ tự sự kiện thay vì thứ tự sự kiện đến. Các hệ thống đã cài đặt áp dụng `0007_work_item_source_version.sql` bằng lệnh `scripts/migrate-rag.sh --database-url-env DATABASE_URL --scope core --through 0007`.
 
-## Fixtures và kiểm tra
+## Fixtures và kiểm tra {#fixtures-and-checks}
 
 `contracts/fixtures/negative-cases.json` liệt kê các trường hợp bắt buộc phải bị từ chối. Những trường hợp được đánh dấu `TESTED` đã được bao phủ bởi các bài kiểm thử tích hợp của cap-process; những trường hợp còn lại ghi nhận các cơ sở đầu vào cho thiết kế. Các bài kiểm thử hợp đồng kiểm tra tính nhất quán của những ví dụ này:
 

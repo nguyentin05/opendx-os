@@ -2,9 +2,7 @@
 title: Cài đặt
 description: Cài OpenDX-OS trên một máy với Docker Compose.
 diataxis: tutorial
-audience: [evaluator, operator]
 status: active
-owner: platform
 last_reviewed: 2026-11-30
 source_reviewed: 2026-11-30
 ---

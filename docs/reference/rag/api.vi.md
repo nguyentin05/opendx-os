@@ -2,16 +2,15 @@
 title: API tri thức
 description: Đặc tả HTTP cho việc nhập dữ liệu tri thức và truy xuất dữ liệu theo phạm vi truy cập.
 diataxis: reference
-audience: [app-author, security-reviewer]
 status: active
-owner: platform
 last_reviewed: 2026-11-23
+source_reviewed: 2026-11-23
 ---
 
 
 # API Tri thức và Assistant
 
-## API Tri thức công khai
+## API Tri thức công khai {#public-knowledge-api}
 
 Tất cả các endpoint công khai đều sử dụng `/api/cap/ai`. Các lệnh liên quan đến tri thức và quản trị yêu cầu bearer token đã được xác minh và `X-Hasura-Role` được chọn hiện tại. Các lệnh của Assistant sử dụng subject đã được xác minh và phân giải từng vai trò ứng dụng ở phía máy chủ. `GET /health` kiểm tra trạng thái sẵn sàng của database đã triển khai mà không truy cập nội dung.
 
@@ -43,16 +42,16 @@ Thao tác thử lại yêu cầu revision hiện tại của tài liệu đượ
 
 Danh sách các công việc của ứng dụng đã thất bại chấp nhận cursor là UUID của tài liệu và trả về tối đa 50 hàng, bao gồm ID tài liệu, revision, ID ứng dụng, ID source và mã lỗi an toàn. Danh sách này không bao gồm các công việc riêng tư và các source đã bị thu hồi.
 
-## Các endpoint nội bộ về source và publication
+## Các endpoint nội bộ về source và publication {#internal-source-and-publication-endpoints}
 
 Chỉ subject của dispatcher đã được xác minh mới được phép gửi POST đến `/internal/v1/package-sources/reconcile`. Máy chủ xác thực ứng dụng Core hiện tại, generation và spec digest trước khi đăng ký. Môi trường triển khai chỉ định tuyến các đường dẫn công khai `/api/cap/ai/*` thông qua APISIX.
 
 Subject của File Service được phép gửi POST đến `/internal/v1/source-delegations/validate`. Quyền được cấp này được ràng buộc với ingestion lease hiện tại, subject chính xác của worker, chủ sở hữu, tệp gốc sạch và content hash. File Service kiểm tra quyền này trước khi đọc và trước khi trả về dữ liệu dạng byte.
 
-## Model Gateway
+## Model Gateway {#model-gateway}
 
 Bốn slot sử dụng chung một gateway dựa trên LiteLLM. Các lệnh của Platform Admin trong `/admin` quản lý provider, các revision model bất biến, liên kết slot và hai tùy chọn bật chức năng knowledge hosted. Các lệnh đọc registry trả về thông tin về sự hiện diện của thông tin xác thực cùng trạng thái kiểm toán và trạng thái operation ở mức an toàn. Các phép kiểm tra thử nghiệm (synthetic probe) sử dụng các đầu vào cố định.
 
 Gateway đánh giá vai trò, source và các thiết lập xử lý hiện tại trước khi dispatch, sau đó xác nhận một operation được lưu trữ bền vững và ghi nhận rằng yêu cầu có thể đã được gửi đi. Bước kiểm tra cuối cùng ở tầng transport lặp lại việc xác minh quyền hạn và đích nhận. Một operation có trạng thái không chắc chắn sẽ không bao giờ được gửi lại. Mặc định, chức năng knowledge hosted bị từ chối đối với từng classification nếu chưa được bật.
 
-[Chính sách xử lý](authorization.vi.md#chính-sách-xử-lý-mô-hình).
+[Chính sách xử lý](authorization.md#model-processing-policy).

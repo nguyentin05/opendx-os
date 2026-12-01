@@ -2,19 +2,18 @@
 title: Tệp, OT và BI
 description: Cách ly tệp, loại bỏ dữ liệu OT trùng lặp, đối soát dữ liệu xuất và truy xuất nguồn gốc.
 diataxis: reference
-audience: [platform-developer, security-reviewer]
 status: active
-owner: platform
 last_reviewed: 2026-11-23
+source_reviewed: 2026-11-23
 ---
 
 # Tệp, OT và BI
 
-## Tệp
+## Tệp {#files}
 
 Các tệp mới được tạo sẽ có trạng thái `QUARANTINED`; chỉ dịch vụ quét tệp mới được phép chuyển trạng thái của chúng thành `CLEAN` hoặc `INFECTED`. Các thao tác tải xuống, OCR và các lệnh sử dụng tệp phải kiểm tra quyền của người gọi (vai trò và phạm vi truy cập), đồng thời xác nhận tệp đang ở trạng thái `CLEAN`. Nội dung đã được quét không được phép ghi đè trên cùng một định danh tệp; việc thay thế tệp phải tạo ra một định danh mới và yêu cầu quét lại. Nếu dịch vụ quét gặp lỗi, tệp vẫn giữ trạng thái chưa được xác nhận là sạch.
 
-## OT và BI
+## OT và BI {#ot-and-bi}
 
 Các yêu cầu OT và BI dưới đây đã được chấp nhận nhưng chưa được triển khai: các trình xử lý của cap-data vẫn đang sử dụng những bảng core đã ngừng hoạt động và sẽ được chuyển sang schema `cap_data` trong phiên bản v1.1.0 (#111). Các bảng `cap_data.ot_events`, `export_batches` và `data_lineage` đã tồn tại, nhưng hiện chưa có dịch vụ nào ghi dữ liệu vào các bảng này.
 

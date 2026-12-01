@@ -2,10 +2,9 @@
 title: Các bảng dùng chung
 description: Các bảng core và vùng lưu trữ do các chức năng (capabilities) quản lý mà mọi bản cài đặt đều sử dụng chung.
 diataxis: reference
-audience: [app-author, platform-developer]
 status: active
-owner: platform
 last_reviewed: 2026-11-23
+source_reviewed: 2026-11-23
 ---
 
 
@@ -30,11 +29,11 @@ Tier 1 (`core`) không bao giờ tham chiếu đến các bảng thuộc Tier 2 
 
 Các bảng registry, audit và outbox được ghi bởi Operator hoặc dịch vụ được phân công; các vai trò người dùng chỉ được đọc những dữ liệu mà ứng dụng của họ cấp quyền thông qua `sharedAccess`.
 
-Theo [ADR 0002](../../adr/0002-semantic-schema-governance-and-cross-app-data-sync.vi.md), các thuộc tính thuộc miền nghiệp vụ như `skill_level` và `work_shift` phải được đặt trong các bảng của ứng dụng; việc dùng chung thông tin người dùng không đồng nghĩa với việc được phép truy cập xuyên ứng dụng.
+Theo [ADR 0002](../../adr/0002-semantic-schema-governance-and-cross-app-data-sync.md), các thuộc tính thuộc miền nghiệp vụ như `skill_level` và `work_shift` phải được đặt trong các bảng của ứng dụng; việc dùng chung thông tin người dùng không đồng nghĩa với việc được phép truy cập xuyên ứng dụng.
 
-### Lưu trữ của các chức năng (Capability storage)
+### Lưu trữ của các chức năng (Capability storage) {#capability-storage}
 
-[ADR 0003](../../adr/0003-modular-capability-schema-separation-for-iot-data.vi.md) tách kernel khỏi các câu lệnh SQL của từng chức năng trong `platform/postgres/capabilities/`. Các câu lệnh này được tải dựa trên danh sách chức năng trong `ENABLED_CAPABILITIES`. Mỗi chức năng sở hữu schema riêng và tự đăng ký trong `core.capabilities`.
+[ADR 0003](../../adr/0003-modular-capability-schema-separation-for-iot-data.md) tách kernel khỏi các câu lệnh SQL của từng chức năng trong `platform/postgres/capabilities/`. Các câu lệnh này được tải dựa trên danh sách chức năng trong `ENABLED_CAPABILITIES`. Mỗi chức năng sở hữu schema riêng và tự đăng ký trong `core.capabilities`.
 
 | Chức năng | Các bảng |
 | --- | --- |
@@ -42,6 +41,6 @@ Theo [ADR 0002](../../adr/0002-semantic-schema-governance-and-cross-app-data-syn
 | `cap-work` | `cap_work.work_items`: `app_id`, `title`, `description`, `priority`, `board_column`, `assignee_id`, bản ghi nguồn (`source_type`, `source_id`), `created_by`. |
 | `cap-process` | `cap_process.command_receipts` (lưu biên nhận để bảo đảm tính idempotency của lệnh), `cap_process.processed_workflow_steps` (loại bỏ việc thực thi trùng lặp các tác động). |
 | `cap-data` | `cap_data.devices`, `cap_data.ot_events`, `cap_data.export_batches`, `cap_data.data_lineage`. Các trình xử lý của dịch vụ cap-data vẫn đang hướng đến những bảng core đã ngừng sử dụng và dự kiến sẽ được cập nhật trong phiên bản v1.1.0 (#111). |
-| `cap-ai` | `cap_ai.*`: các collection tri thức, tài liệu, phiên bản, chunk và embedding; các tác vụ nhập dữ liệu; registry mô hình, các lượt đặt trước và thông tin sử dụng; các cuộc hội thoại của Assistant. Các bảng được tạo bởi những migration trong `platform/postgres/migrations/cap_ai/` ([tài liệu tham chiếu RAG](../rag/index.vi.md)). |
+| `cap-ai` | `cap_ai.*`: các collection tri thức, tài liệu, phiên bản, chunk và embedding; các tác vụ nhập dữ liệu; registry mô hình, các lượt đặt trước và thông tin sử dụng; các cuộc hội thoại của Assistant. Các bảng được tạo bởi những migration trong `platform/postgres/migrations/cap_ai/` ([tài liệu tham chiếu RAG](../rag/index.md)). |
 
 Các ứng dụng không khai báo một chức năng sẽ không được cấp quyền hoặc thiết lập mối quan hệ trên các bảng thuộc chức năng đó. Việc thu hồi quyền truy cập hoặc vô hiệu hóa một chức năng không đồng nghĩa với việc được phép xóa dữ liệu đã lưu trữ của chức năng đó.

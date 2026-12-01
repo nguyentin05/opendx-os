@@ -2,10 +2,9 @@
 title: Keycloak xác thực, nền tảng phân quyền
 description: Định danh từ Keycloak và quyền truy cập hiệu lực được xác định từ core.user_roles.
 diataxis: explanation
-audience: [platform-developer, security-reviewer]
 status: active
-owner: platform
 last_reviewed: 2026-11-13
+source_reviewed: 2026-11-13
 ---
 
 # ADR 0007: Keycloak xác thực, nền tảng phân quyền
@@ -13,13 +12,13 @@ last_reviewed: 2026-11-13
 - **Trạng thái:** Đã chấp thuận
 - **Ngày:** 2026-11-13
 
-## Bối cảnh
+## Bối cảnh {#context}
 
 Các ứng dụng và capability sở hữu các vai trò (`core.roles`, do operator ghi dữ liệu), còn thông tin người nào nắm giữ vai trò nào được ghi trong `core.user_roles` và được những người sử dụng nền tảng phân công trong phạm vi phòng ban. Tuy nhiên, Hasura và cap-process lại lấy vai trò của bên gọi từ access token (`x-hasura-allowed-roles`, được điền từ một thuộc tính người dùng Keycloak có định dạng tự do). Do đó, thông tin phân quyền tồn tại ở hai nơi mà không có cơ chế nào bảo đảm chúng luôn đồng nhất.
 
 Việc đồng bộ Keycloak có nghĩa là operator phải tạo mọi vai trò của ứng dụng trong Keycloak và đẩy mọi lượt phân công vai trò vào đó. Nếu thực hiện bằng cách nhập lại tệp realm, Keycloak sẽ phải khởi động lại (khoảng 20 giây không thể đăng nhập hoặc làm mới token). Khi ghi đè, thao tác này còn có thể làm mất người dùng và khóa ký. Thực hiện thông qua Keycloak Admin API sẽ tránh được việc khởi động lại, nhưng vẫn phải duy trì hai bản sao dữ liệu; ngoài ra, một vai trò đã bị thu hồi vẫn tiếp tục có hiệu lực cho đến khi token của bên gọi hết hạn.
 
-### Cách Hasura xác định vai trò của bên gọi
+### Cách Hasura xác định vai trò của bên gọi {#how-hasura-learns-the-callers-role}
 
 Hasura áp dụng quyền trên hàng và cột của một vai trò, nhưng không quyết định ai nắm giữ vai trò đó. Hasura xác định ID người dùng và vai trò của bên gọi theo một trong hai cách:
 
@@ -30,7 +29,7 @@ Hasura áp dụng quyền trên hàng và cột của một vai trò, nhưng kh�
 
 Nếu vai trò không nằm trong token thì không thể sử dụng chế độ JWT, và nền tảng phải cung cấp endpoint để webhook gọi đến.
 
-## Quyết định
+## Quyết định {#decision}
 
 1. **Keycloak chỉ thực hiện xác thực.** Keycloak quản lý tài khoản, mật khẩu, SSO, MFA và PKCE, đồng thời cấp access token chỉ chứa thông tin định danh: `sub`, email và name, với audience là `dxos-runtime`. Token không chứa vai trò ứng dụng. Tệp realm (`platform/keycloak/realm-export.json`) được sử dụng để khởi tạo realm và client public duy nhất của hệ thống; tệp này chỉ được nhập vào một kho dữ liệu trống. Tệp không liệt kê các vai trò ứng dụng và việc cài đặt một ứng dụng không bao giờ tác động đến Keycloak.
 
@@ -49,11 +48,11 @@ Nếu vai trò không nằm trong token thì không thể sử dụng chế đ�
 
 6. **Nguyên tắc đặc quyền tối thiểu.** `dxos-authz` kết nối bằng tài khoản `dxos_authz`, tài khoản này có thể đọc registry và các quyền được cấp, nhưng chỉ được phép ghi vào `core.users.email` và `display_name`. Đăng nhập bằng mật khẩu thông qua script bị vô hiệu hóa trên client được cung cấp (`directAccessGrantsEnabled: false`); các bài kiểm thử tự tạo client riêng thông qua Admin API.
 
-7. **Workflow engine là một service caller, không phải người dùng.** Workflow engine không có tài khoản đăng nhập Keycloak. cap-process chấp nhận các lời gọi tác động của nó thông qua thông tin xác thực của dịch vụ workflow (`WORKFLOW_SERVICE_TOKEN`) và cho phép dịch vụ hoạt động dưới danh nghĩa một tài khoản nền tảng nắm giữ `role_workflow`. Tài khoản này được khởi tạo bởi schema của nền tảng và là bản ghi duy nhất trong `core.users` không phải bản sao đồng bộ từ một danh tính Keycloak. Thông tin xác thực này chỉ được sử dụng tại các endpoint tác động, vốn không được gateway định tuyến đến; đồng thời, một tác động chỉ được phép thực hiện những gì các ứng dụng đã cài đặt khai báo ([triển khai workflow](../reference/api/events.vi.md#triển-khai-workflow)).
+7. **Workflow engine là một service caller, không phải người dùng.** Workflow engine không có tài khoản đăng nhập Keycloak. cap-process chấp nhận các lời gọi tác động của nó thông qua thông tin xác thực của dịch vụ workflow (`WORKFLOW_SERVICE_TOKEN`) và cho phép dịch vụ hoạt động dưới danh nghĩa một tài khoản nền tảng nắm giữ `role_workflow`. Tài khoản này được khởi tạo bởi schema của nền tảng và là bản ghi duy nhất trong `core.users` không phải bản sao đồng bộ từ một danh tính Keycloak. Thông tin xác thực này chỉ được sử dụng tại các endpoint tác động, vốn không được gateway định tuyến đến; đồng thời, một tác động chỉ được phép thực hiện những gì các ứng dụng đã cài đặt khai báo ([triển khai workflow](../reference/api/events.md#workflow-deployment)).
 
 8. **Operator phân công vai trò thông qua `dxos-authz`.** Người dùng nắm giữ vai trò nền tảng `role_operator` có thể liệt kê tài khoản, vai trò và cấp hoặc thu hồi một vai trò (`/api/auth/users`, `/api/auth/roles`, `/api/auth/users/{id}/roles/{role}`). `dxos-authz` vẫn không có quyền ghi trực tiếp vào `core.user_roles`: dịch vụ gọi `core.grant_role` và `core.revoke_role` để thực hiện thay đổi cùng với bản ghi kiểm toán tương ứng trong chuỗi `core` bằng một transaction duy nhất; các hàm này từ chối mọi kết nối khác. `role_workflow` không bao giờ được phân công cho một cá nhân, và operator không thể tự thu hồi `role_operator` của chính mình. Một bản cài đặt mới chưa có operator, vì vậy tài khoản có email được chỉ định bởi `BOOTSTRAP_OPERATOR_EMAIL` sẽ trở thành operator trong lần đăng nhập đầu tiên, đúng một lần, khi chưa có ai nắm giữ vai trò này. Token phải chứa `email_verified: true`, và người dùng không thể tự chỉnh sửa email hoặc tên của mình trong Keycloak.
 
-## Vị trí của `dxos-authz`
+## Vị trí của `dxos-authz` {#where-dxos-authz-sits}
 
 `dxos-authz` là hạ tầng nền tảng Tier 1, nằm cùng tầng với Keycloak, APISIX và Hasura. Đây không phải là một capability: dịch vụ không có hành vi nghiệp vụ thuộc miền cụ thể, mọi ứng dụng đều phụ thuộc vào dịch vụ này dù có sử dụng capability nào hay không, và dịch vụ phải luôn hoạt động ngay cả khi tất cả capability đều bị vô hiệu hóa.
 
@@ -69,7 +68,7 @@ Keycloak xác định bên gọi là ai; `dxos-authz` xác định vai trò nào
 
 Mã nguồn của dịch vụ hiện nằm trong Go module `capabilities/` (`cmd/dxos-authz`, `internal/authz`, cùng với phần xác minh token trong `internal/auth`), chỉ nhằm mục đích để cap-process và `dxos-authz` dùng chung một phần triển khai mà không cần tạo module mới. Đây chỉ là giải pháp đóng gói tạm thời, không phải là sự phân định tầng kiến trúc. Việc chuyển cả hai package sang một module của nền tảng để các dịch vụ capability có thể import là công việc tiếp theo và không làm thay đổi hành vi.
 
-## Hệ quả
+## Hệ quả {#consequences}
 
 - Việc cài đặt, nâng cấp hoặc gỡ bỏ một ứng dụng không bao giờ khiến Keycloak phải khởi động lại hoặc cấu hình lại.
 - Việc cấp hoặc thu hồi vai trò có hiệu lực trong vòng vài giây và được ghi nhận (`granted_by`) tại nơi lưu trữ các dữ liệu khác của tổ chức.
@@ -79,7 +78,7 @@ Mã nguồn của dịch vụ hiện nằm trong Go module `capabilities/` (`cmd
 - cap-process phải ngừng đọc vai trò từ các claims trong token như một phần của quá trình chuyển đổi sang mô hình theo phạm vi ứng dụng (issues #29 và #31). Cho đến khi hoàn tất, các endpoint đã xác thực của dịch vụ sẽ từ chối những token mới.
 - Người dùng sẽ tồn tại trong `core.users` kể từ yêu cầu đầu tiên. Với client Keycloak chỉ có quyền đọc `dxos-directory` (chỉ có quyền `view-users`), `dxos-authz` cũng đồng bộ danh sách người dùng trong realm vài phút một lần và mỗi khi operator liệt kê tài khoản. Nhờ đó, vai trò và phòng ban có thể được phân công trước lần đăng nhập đầu tiên (#23, #188). Tài khoản bị vô hiệu hóa hoặc xóa trong Keycloak sẽ chuyển thành `DISABLED` trong `core.users` (không bị xóa) và bị từ chối truy cập. Chỉ một lần đồng bộ đọc đầy đủ mới có thể vô hiệu hóa tài khoản; các service account của chính nền tảng không bao giờ bị thay đổi. Người dùng vẫn chỉ được tạo trong Keycloak hoặc trong hệ thống thư mục mà Keycloak liên kết; nền tảng không bao giờ ghi dữ liệu vào những nơi đó.
 
-## Các phương án đã cân nhắc
+## Các phương án đã cân nhắc {#alternatives-considered}
 
 - **Nhập lại tệp realm khi một ứng dụng được đăng ký.** Phương án này yêu cầu khởi động lại và làm mất trạng thái trong thời gian chạy. Bị từ chối.
 - **Operator đồng bộ vai trò và các lượt phân công vào Keycloak thông qua Admin API, đồng thời giữ Hasura ở chế độ JWT.** Phương án này không cần khởi động lại, nhưng phải duy trì hai bản sao cần được đối soát và việc thu hồi quyền phải chờ đến khi token hết hạn. Bị từ chối để ưu tiên một nguồn dữ liệu duy nhất.

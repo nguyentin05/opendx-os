@@ -2,14 +2,13 @@
 title: Các kịch bản nghiệm thu
 description: Tám nhóm kịch bản nghiệm thu bắt buộc và các trường hợp cần xem xét bổ sung.
 diataxis: reference
-audience: [security-reviewer, platform-developer]
 status: active
-owner: platform
 last_reviewed: 2026-11-23
+source_reviewed: 2026-11-23
 ---
 
 
-## Tám nhóm kịch bản nghiệm thu bắt buộc
+## Tám nhóm kịch bản nghiệm thu bắt buộc {#eight-mandatory-acceptance-groups}
 
 | ID | Kịch bản | Bằng chứng cần có khi triển khai |
 | --- | --- | --- |
@@ -22,15 +21,15 @@ last_reviewed: 2026-11-23
 | S07 | Đối soát dữ liệu xuất | Chạy lại một batch không làm tăng tổng số liệu; batch thất bại và chưa được công bố không được tham gia vào BI; cùng một UUID nhưng khác loại thực thể hoặc ứng dụng phải được phân biệt |
 | S08 | Truy vết nguồn gốc dữ liệu | Mỗi chỉ số phải truy xuất được đầy đủ và chính xác đến nguồn `(app_id, entity_type, entity_id, entity_version)`; kiểm thử cả trường hợp tổng hợp từ nhiều bản ghi và nhiều phiên bản |
 
-Chọn các bước kiểm tra phù hợp với phạm vi và ghi lại kết quả theo tài liệu [xác minh](../../contribute/verification.vi.md). Mỗi bản phát hành phải ghi nhận bằng chứng cho tất cả các nhóm trên, tương ứng với revision và artifact được phát hành. S02, S07 và S08 cần dịch vụ cap-data, dự kiến được triển khai trong phiên bản v1.1.0 (#111); cho đến thời điểm đó, bản phát hành phải ghi rõ các nhóm này chưa được triển khai thay vì đánh dấu là đã vượt qua kiểm thử; riêng S06 hiện chưa có luồng OCR để kiểm tra.
+Chọn các bước kiểm tra phù hợp với phạm vi và ghi lại kết quả theo tài liệu [xác minh](../../contribute/verification.md). Mỗi bản phát hành phải ghi nhận bằng chứng cho tất cả các nhóm trên, tương ứng với revision và artifact được phát hành. S02, S07 và S08 cần dịch vụ cap-data, dự kiến được triển khai trong phiên bản v1.1.0 (#111); cho đến thời điểm đó, bản phát hành phải ghi rõ các nhóm này chưa được triển khai thay vì đánh dấu là đã vượt qua kiểm thử; riêng S06 hiện chưa có luồng OCR để kiểm tra.
 
-## Các trường hợp cần xem xét bổ sung
+## Các trường hợp cần xem xét bổ sung {#additional-review-cases}
 
 Kiểm tra để bảo đảm việc lựa chọn vai trò luôn nằm trong phạm vi quyền đã được xác thực; các yêu cầu và cache UI cũ phải bị loại bỏ khi ngữ cảnh thay đổi; các capability đã bị vô hiệu hóa vẫn không khả dụng đối với những client cũ. OCR phải kiểm tra quyền truy cập tệp đính kèm của người gọi; RAG phải kiểm tra quyền truy cập nguồn dữ liệu và các trích dẫn. Đối với kiểm toán, hãy kiểm thử các thao tác ghi nối tiếp đồng thời và khả năng phát hiện những chỉnh sửa đối với lịch sử đã được neo checkpoint. Mỗi phát hiện cần mô tả vị trí, kịch bản có thể tái hiện, mức độ ảnh hưởng và hướng khắc phục.
 
 Các nguồn tham khảo về hành vi của Hasura: [quyền trên từng hàng (row permissions)](https://hasura.io/docs/2.0/auth/authorization/permissions/row-level-permissions/), [lỗi HTTP của GraphQL](https://hasura.io/docs/2.0/deployment/graphql-engine-flags/reference/#preserve-401-errors). Khi phiên bản được triển khai thay đổi, hãy kiểm tra tài liệu tương ứng với phiên bản đó.
 
-### Xác nhận điều kiện đối với nguồn riêng tư tích hợp sẵn
+### Xác nhận điều kiện đối với nguồn riêng tư tích hợp sẵn {#native-private-source-qualification}
 
 Các kiểm tra unit/SQL ở tầng nền tảng nguồn không đủ để xác nhận mức độ sẵn sàng phát hành của thư viện riêng tư. Chạy `scripts/test-rag.sh source` trên môi trường PostgreSQL 17, Hasura, File Service, bộ lưu trữ S3 riêng tư và dịch vụ quét tệp dùng riêng cho kiểm thử. Các biến môi trường bắt buộc:
 
@@ -38,9 +37,9 @@ Các kiểm tra unit/SQL ở tầng nền tảng nguồn không đủ để xác
 
 Bản cài đặt phải có một thư viện cá nhân knowledge-v1 ở trạng thái Ready, trong đó cờ tải lên riêng tư chỉ được bật trong quá trình xác nhận điều kiện. Sử dụng các định danh dùng riêng cho kiểm thử; runner sẽ khởi tạo tư cách thành viên và thực hiện thu hồi/khôi phục tư cách thành viên của A. Token và DSN phải được giữ trong biến môi trường và tuyệt đối không được in ra. Cần có Python websocket-client để kiểm tra subscription trên session cũ. Nếu thiếu điều kiện tiên quyết, kết quả phải là `NOT_RUN` và mã thoát khác 0, tuyệt đối không được đánh dấu `PASS`. Cổng kiểm tra này không bật các route knowledge hoặc hosted model.
 
-R01/R02/R04/R13 yêu cầu kiểm thử việc A/B tải lên cùng một nội dung byte nhưng nhận các file ID khác nhau; từ chối quyền truy cập tệp gốc và metadata đối với chủ sở hữu khác/quản trị viên; chính sách riêng tư không thể thay đổi; kiểm tra trạng thái CLEAN/hash; từ chối nguồn bị nhiễm; từ chối truy cập đối tượng trong bucket khi chưa xác thực; và thu hồi quyền trong khi vẫn sử dụng cùng JWT cùng một subscription metadata đã mở trước đó. Việc thu hồi quyền trước bước kiểm tra tệp cuối cùng sẽ chặn việc truy cập nội dung tệp, nhưng dữ liệu byte đã được gửi đi thì không thể thu hồi lại. Giữ tính năng tải lên riêng tư ở trạng thái tắt ngoài quá trình xác nhận điều kiện cho đến khi các kiểm thử âm trực tiếp này đều đạt yêu cầu. Chế độ cá nhân cũng yêu cầu xác nhận điều kiện đối với parser/worker và trình duyệt; xem [hướng dẫn thư viện cá nhân](../../guides/knowledge/personal-library.vi.md). Các chế độ package/model vẫn được dành riêng và phải trả về `NOT_RUN` cho đến khi được triển khai.
+R01/R02/R04/R13 yêu cầu kiểm thử việc A/B tải lên cùng một nội dung byte nhưng nhận các file ID khác nhau; từ chối quyền truy cập tệp gốc và metadata đối với chủ sở hữu khác/quản trị viên; chính sách riêng tư không thể thay đổi; kiểm tra trạng thái CLEAN/hash; từ chối nguồn bị nhiễm; từ chối truy cập đối tượng trong bucket khi chưa xác thực; và thu hồi quyền trong khi vẫn sử dụng cùng JWT cùng một subscription metadata đã mở trước đó. Việc thu hồi quyền trước bước kiểm tra tệp cuối cùng sẽ chặn việc truy cập nội dung tệp, nhưng dữ liệu byte đã được gửi đi thì không thể thu hồi lại. Giữ tính năng tải lên riêng tư ở trạng thái tắt ngoài quá trình xác nhận điều kiện cho đến khi các kiểm thử âm trực tiếp này đều đạt yêu cầu. Chế độ cá nhân cũng yêu cầu xác nhận điều kiện đối với parser/worker và trình duyệt; xem [hướng dẫn thư viện cá nhân](../../tasks/use/library-and-assistant.md). Các chế độ package/model vẫn được dành riêng và phải trả về `NOT_RUN` cho đến khi được triển khai.
 
-### Xác nhận điều kiện đối với metadata và dịch vụ nội bộ
+### Xác nhận điều kiện đối với metadata và dịch vụ nội bộ {#ai-runtime-evidence}
 
 Các route metadata mặc định bị đóng. `RAG_METADATA_ENABLED=true` và `RAG_SOURCE_QUALIFIED=true` là các xác nhận từ môi trường triển khai dành cho một bản cài đặt dùng riêng cho kiểm thử đã được xác nhận đủ điều kiện; không thiết lập các biến này trước khi cổng kiểm tra trực tiếp đối với nguồn dữ liệu vượt qua. cap-ai công khai sử dụng `DATABASE_URL` cho dxos_ai_api và xác minh danh tính OIDC một cách nghiêm ngặt. Các mật khẩu DB tùy chọn gồm `AI_DATABASE_PASSWORD`, `AI_WORKER_DATABASE_PASSWORD` và `AI_DISPATCHER_DATABASE_PASSWORD`; việc không thiết lập mật khẩu không đồng nghĩa với việc được cấp quyền đăng nhập.
 

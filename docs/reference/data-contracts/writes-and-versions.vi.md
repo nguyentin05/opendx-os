@@ -2,16 +2,15 @@
 title: Ghi dữ liệu, phiên bản và kiểm toán
 description: Quyền sở hữu trường dữ liệu, cơ chế kiểm soát đồng thời lạc quan, biên nhận lệnh và hoạt động kiểm toán.
 diataxis: reference
-audience: [app-author, platform-developer, security-reviewer]
 status: active
-owner: platform
 last_reviewed: 2026-11-23
+source_reviewed: 2026-11-23
 ---
 
 
 # Ghi dữ liệu, phiên bản và kiểm toán
 
-## Ma trận ghi dữ liệu và quyền sở hữu trường
+## Ma trận ghi dữ liệu và quyền sở hữu trường {#write-matrix-and-field-ownership}
 
 | Thao tác | Vai trò người dùng | Trách nhiệm của máy chủ |
 | --- | --- | --- |
@@ -27,7 +26,7 @@ Quyền đọc được khai báo theo từng bảng, vai trò và cột. Ví d�
 
 Hasura thực thi quyền theo từng bảng, thao tác, vai trò, hàng và cột; PostgreSQL `GRANT` không thể thay thế metadata của Hasura. Các bảng miền nghiệp vụ duy trì trạng thái và phiên bản độc lập, ngay cả khi chúng cùng tham chiếu đến một nhân viên hoặc một work item.
 
-## Phiên bản, lệnh, kiểm toán và thử lại
+## Phiên bản, lệnh, kiểm toán và thử lại {#version-command-audit-and-retry}
 
 **Cơ chế được lựa chọn:** một trigger `BEFORE UPDATE` trên bảng miền nghiệp vụ thiết lập `NEW.version = OLD.version + 1` và `updated_at` cho mỗi thao tác UPDATE thành công. Client và Command API không tự tăng phiên bản; Operator tạo trigger cùng với bảng. Một lần thử lại đã được nhận diện sẽ không thực hiện thêm thao tác UPDATE nào.
 
@@ -41,6 +40,6 @@ Mỗi lệnh phải có một khóa idempotency. Phạm vi khóa bao gồm actor
 
 Ghi thay đổi, thông tin kiểm toán và sự kiện bền vững trong cùng một transaction. cap-process ghi sự kiện vào `core.outbox_events` trong transaction của lệnh; sau đó, publisher chuyển sự kiện đến workflow mà operator đã triển khai cho ứng dụng (`core.app_workflows`). Một lời gọi HTTP đến Kestra sau khi commit không bao giờ được là cơ chế phân phối duy nhất. Workflow loại bỏ việc thực thi trùng lặp của từng tác động dựa trên định danh sự kiện và bước thực hiện (`cap_process.processed_workflow_steps`); việc thử lại sau sự cố không tạo ra các tác động nghiệp vụ trùng lặp.
 
-Các tác động của workflow trên cùng một bản ghi phải tuân theo thứ tự sự kiện, không phải thứ tự sự kiện đến; xem [các quy tắc tại thời điểm thực thi](../runtime-rules.vi.md#định-danh-vai-trò-và-lệnh).
+Các tác động của workflow trên cùng một bản ghi phải tuân theo thứ tự sự kiện, không phải thứ tự sự kiện đến; xem [các quy tắc tại thời điểm thực thi](../runtime-rules.md#identity-roles-and-commands).
 
 Hoạt động kiểm toán được tuần tự hóa theo từng chuỗi (mỗi ứng dụng có một chuỗi riêng, ngoài ra còn có chuỗi `core`) trước khi đọc giá trị đầu chuỗi và tính toán mã băm, bằng cách sử dụng `pg_advisory_xact_lock(hashtext('dxos.audit:' || chain))` bên trong transaction. Chuỗi này chỉ phát hiện được hàng đã bị thay đổi hoặc xóa khi đối chiếu với một giá trị đầu chuỗi đã biết: việc neo các checkpoint đã ký bên ngoài PostgreSQL là một yêu cầu hiện chưa được triển khai, do đó chuỗi này không thể chống lại hành vi viết lại lịch sử bởi người dùng có quyền superuser trên cơ sở dữ liệu.
