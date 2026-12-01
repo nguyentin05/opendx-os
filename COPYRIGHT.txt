@@ -33,12 +33,14 @@ License: Apache-2.0
 Comment:
  Third-party components retain their own copyright and license terms.
  No third-party source code is vendored or copied into this repository.
- Every license below is OSI-approved and compatible with distributing the
- project under Apache-2.0; none is copyleft except the LGPL-3.0 Psycopg
- extension and the LGPL native libraries recorded in section 6. The Python AI
- runtime loads them dynamically; none is linked into project code. Section 6
- records how each one ships. See https://opensource.org/licenses for approved
- licenses.
+ Every license of the third-party software below is on the OSI list of
+ approved licenses (https://opensource.org/licenses) and compatible with
+ distributing the project under Apache-2.0. Section 7 names the exceptions
+ and why each one is acceptable. The only copyleft code is the LGPL-3.0
+ Psycopg extension and the LGPL native libraries recorded in section 6, which
+ the Python AI runtime loads dynamically, and GPL programs that run as
+ separate processes (ClamAV, and BusyBox and apk-tools in the Alpine base).
+ None is linked into project code.
  .
  1. Go modules compiled into the project's binaries
  .
@@ -94,17 +96,17 @@ Comment:
   github.com/spf13/pflag                                             v1.0.10                               BSD-3-Clause                         operator
   github.com/x448/float16                                            v0.8.4                                MIT                                  operator
   go.opentelemetry.io/auto/sdk                                       v1.2.1                                Apache-2.0                           capabilities
-  go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp      v0.72.0                               Apache-2.0                           capabilities
-  go.opentelemetry.io/contrib/instrumentation/runtime                v0.72.0                               Apache-2.0                           capabilities
-  go.opentelemetry.io/otel                                           v1.47.0                               Apache-2.0                           capabilities
-  go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp  v1.47.0                               Apache-2.0                           capabilities
-  go.opentelemetry.io/otel/exporters/otlp/otlptrace                  v1.47.0                               Apache-2.0                           capabilities
-  go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp    v1.47.0                               Apache-2.0                           capabilities
-  go.opentelemetry.io/otel/log                                       v1.47.0                               Apache-2.0                           capabilities
-  go.opentelemetry.io/otel/metric                                    v1.47.0                               Apache-2.0                           capabilities
-  go.opentelemetry.io/otel/sdk                                       v1.47.0                               Apache-2.0                           capabilities
-  go.opentelemetry.io/otel/sdk/metric                                v1.47.0                               Apache-2.0                           capabilities
-  go.opentelemetry.io/otel/trace                                     v1.47.0                               Apache-2.0                           capabilities
+  go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp      v0.72.0                               Apache-2.0 AND BSD-3-Clause          capabilities
+  go.opentelemetry.io/contrib/instrumentation/runtime                v0.72.0                               Apache-2.0 AND BSD-3-Clause          capabilities
+  go.opentelemetry.io/otel                                           v1.47.0                               Apache-2.0 AND BSD-3-Clause          capabilities
+  go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp  v1.47.0                               Apache-2.0 AND BSD-3-Clause          capabilities
+  go.opentelemetry.io/otel/exporters/otlp/otlptrace                  v1.47.0                               Apache-2.0 AND BSD-3-Clause          capabilities
+  go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp    v1.47.0                               Apache-2.0 AND BSD-3-Clause          capabilities
+  go.opentelemetry.io/otel/log                                       v1.47.0                               Apache-2.0 AND BSD-3-Clause          capabilities
+  go.opentelemetry.io/otel/metric                                    v1.47.0                               Apache-2.0 AND BSD-3-Clause          capabilities
+  go.opentelemetry.io/otel/sdk                                       v1.47.0                               Apache-2.0 AND BSD-3-Clause          capabilities
+  go.opentelemetry.io/otel/sdk/metric                                v1.47.0                               Apache-2.0 AND BSD-3-Clause          capabilities
+  go.opentelemetry.io/otel/trace                                     v1.47.0                               Apache-2.0 AND BSD-3-Clause          capabilities
   go.opentelemetry.io/proto/otlp                                     v1.11.0                               Apache-2.0                           capabilities
   go.uber.org/multierr                                               v1.11.0                               MIT                                  operator
   go.uber.org/zap                                                    v1.27.1                               MIT                                  operator
@@ -125,29 +127,35 @@ Comment:
   gopkg.in/evanphx/json-patch.v4                                     v4.13.0                               BSD-3-Clause                         operator
   gopkg.in/inf.v0                                                    v0.9.1                                BSD-3-Clause                         operator
   gopkg.in/yaml.v3                                                   v3.0.1                                MIT AND Apache-2.0                   operator (direct)
-  k8s.io/api                                                         v0.37.2                               Apache-2.0                           operator (direct)
-  k8s.io/apiextensions-apiserver                                     v0.37.2                               Apache-2.0                           operator (direct)
-  k8s.io/apimachinery                                                v0.37.2                               Apache-2.0                           operator (direct)
-  k8s.io/client-go                                                   v0.37.2                               Apache-2.0                           operator (direct)
+  k8s.io/api                                                         v0.37.3                               Apache-2.0                           operator (direct)
+  k8s.io/apiextensions-apiserver                                     v0.37.3                               Apache-2.0                           operator (direct)
+  k8s.io/apimachinery                                                v0.37.3                               Apache-2.0                           operator (direct)
+  k8s.io/client-go                                                   v0.37.3                               Apache-2.0                           operator (direct)
   k8s.io/klog/v2                                                     v2.140.0                              Apache-2.0                           operator
   k8s.io/kube-openapi                                                v0.0.0-20260721132016-d427ff9ee9ad    Apache-2.0                           operator
   k8s.io/utils                                                       v0.0.0-20260626114624-be93311217bd    Apache-2.0                           operator
   sigs.k8s.io/controller-runtime                                     v0.25.3                               Apache-2.0                           operator (direct)
-  sigs.k8s.io/json                                                   v0.0.0-20250730193827-2d320260d730    Apache-2.0                           operator
+  sigs.k8s.io/json                                                   v0.0.0-20250730193827-2d320260d730    Apache-2.0 AND BSD-3-Clause          operator
   sigs.k8s.io/randfill                                               v1.0.0                                Apache-2.0                           operator
   sigs.k8s.io/structured-merge-diff/v6                               v6.4.2                                Apache-2.0                           operator
   sigs.k8s.io/yaml                                                   v1.6.0                                MIT AND BSD-3-Clause AND Apache-2.0  operator (direct)
  .
  2. JavaScript bundled into the Workspace UI
  .
-  react 18.3.1, react-dom 18.3.1, scheduler 0.23.2       MIT  (Meta Platforms, Inc.)
-  loose-envify 1.4.0, js-tokens 4.0.0                     MIT  (React's production dependencies)
+ 112 npm packages from package-lock.json, with their exact versions and
+ license texts in THIRD_PARTY_LICENSES.txt:
  .
- Their license texts are in THIRD_PARTY_LICENSES.txt, and
- the bundle keeps React's @license banners. Development and build dependencies
- (Vite, Vitest, TypeScript, Testing Library, jsdom and their transitive
- packages: 189 packages under MIT, ISC, Apache-2.0, BSD-2-Clause, BSD-3-Clause
- or MIT-0, plus the caniuse-lite browser data under CC-BY-4.0) are not shipped.
+  react 18.3.1, react-dom 18.3.1, scheduler 0.23.2, loose-envify 1.4.0,
+  js-tokens 4.0.0                                         MIT
+  react-markdown 10.1.0, remark-gfm 4.0.1, rehype-highlight 7.0.2 and their
+  unified, micromark, mdast, hast and vfile packages      MIT
+  highlight.js 11.11.2                                    BSD-3-Clause
+  @ungap/structured-clone 1.4.0                           ISC
+ .
+ The bundle keeps React's @license banners. Development and build
+ dependencies (Vite, Vitest, TypeScript, Testing Library, jsdom and their
+ transitive packages: 102 packages under MIT, MPL-2.0, Apache-2.0,
+ BSD-2-Clause, BSD-3-Clause, ISC or BlueOak-1.0.0) are not shipped.
  .
  3. Container images built and published by this project
  .
@@ -156,19 +164,30 @@ Comment:
  Each image carries LICENSE, NOTICE, this file and THIRD_PARTY_LICENSES.txt in
  /usr/share/licenses/opendx-os/.
  .
-  alpine:3.23                             Alpine Linux base packages: musl,
+  alpine:3.24                             Alpine Linux base packages: musl,
                                           zlib, OpenSSL (MIT, Zlib, Apache-2.0),
                                           ca-certificates-bundle (MPL-2.0 AND
                                           MIT), BusyBox, ssl_client, apk-tools,
                                           scanelf, alpine-baselayout
                                           (GPL-2.0-only)
-  python:3.12-slim-bookworm                Python PSF license and Debian packages
-  tesseract-ocr and English traineddata   Apache-2.0, separate OCR executable
+  python:3.12-slim-bookworm                CPython (Python-2.0) and Debian
+                                          bookworm packages, each with its
+                                          /usr/share/doc/<package>/copyright
+  tesseract-ocr 5.3.0 with the eng, vie   Apache-2.0 (Debian tesseract and
+  and osd data (tessdata_fast)            tesseract-lang copyright files);
+                                          separate OCR executable
+  Docling model weights in                docling-layout-heron (Apache-2.0) and
+  /opt/docling-models                     TableFormer from docling-models v2.3.0
+                                          (CDLA-Permissive-2.0, see section 7);
+                                          texts in THIRD_PARTY_LICENSES.txt
   postgres:17-alpine (opendx-postgres)    PostgreSQL License; adds pgvector 0.8.7
                                           and PGMQ 1.13.2 (PostgreSQL License)
-  nginxinc/nginx-unprivileged:1.27-alpine nginx (BSD-2-Clause), image packaging
-                                          Apache-2.0; Workspace UI image
-  golang:1.27.4-alpine, node:26-alpine    build stages only, not in the images
+  nginxinc/nginx-unprivileged:1.31-alpine nginx (BSD-2-Clause), image packaging
+                                          Apache-2.0, and the Alpine packages of
+                                          that image (see section 7); Workspace
+                                          UI image
+  golang:1.27.4-alpine, node:26-alpine,   build stages only, not in the images
+  ghcr.io/astral-sh/uv:0.13.3
  .
  The Alpine GPL packages are programs
  distributed unmodified inside the images and are not linked with project code. Their corresponding source is published
@@ -189,10 +208,22 @@ Comment:
   clamav/clamav:1.4.7                     GPL-2.0-only (scanner reached over its
                                           network protocol, not linked)
  .
+ Optional, started only when the operator chooses them (referenced by tag):
+ .
+  ollama/ollama:0.40.19                   MIT (deploy/examples/model-serving)
+  michaelf34/infinity:0.0.80              MIT (deploy/examples/model-serving)
+  KEDA and the KEDA HTTP add-on           Apache-2.0 (installed with Helm for the
+                                          deploy/k8s keda component)
+ .
+ Models that the operator registers or pulls into these services keep their
+ own licenses and are not distributed by this project.
+ .
  5. Development and documentation tools (not shipped)
  .
   Go tools: controller-gen v0.22.0, kustomize v5.8.1, setup-envtest v0.25.0,
   kind v0.33.0 (Apache-2.0); golangci-lint v2.15.0 (GPL-3.0-only, CI only).
+  uv 0.13.3 (MIT OR Apache-2.0) installs the AI image's Python packages; it
+  is mounted only during the build and is not in the image.
   Documentation (requirements-docs.txt): mkdocs 1.6.1 (BSD-2-Clause),
   mkdocs-material 9.7.7, mkdocs-git-revision-date-localized-plugin 1.4.7,
   mkdocs-minify-plugin 0.8.0, mkdocs-redirects 1.2.2, PyYAML 6.0.2 (MIT),
@@ -243,3 +274,31 @@ Comment:
  See https://www.gnu.org/licenses/lgpl-3.0.html,
  https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html and
  https://www.gnu.org/licenses/gcc-exception-3.1.html for the terms.
+ .
+ 7. Licenses outside the OSI list
+ .
+ These items do not carry a license from the OSI list. Each one is reviewed
+ here:
+ .
+  TableFormer weights (docling-project/docling-models v2.3.0) in the AI
+  image: CDLA-Permissive-2.0, a Linux Foundation license for data. It allows
+  use, modification and sharing; section 2.1 requires its text to accompany
+  shared data, so the text is in THIRD_PARTY_LICENSES.txt, which every image
+  carries. https://cdla.dev/permissive-2-0/
+ .
+  defusedxml 0.7.1 (required by docling-core): PSF-2.0, the "Python Software
+  Foundation License Version 2". It is the first part of the OSI-approved
+  Python License (Python-2.0), https://opensource.org/license/python-2-0.
+ .
+  numpy 2.5.5: one file of the bundled Highway library,
+  hwy/contrib/random/random-inl.h, is dedicated to the public domain under
+  CC0-1.0, which imposes no conditions. The rest of numpy is under OSI
+  licenses (BSD-3-Clause, 0BSD, MIT, Zlib).
+ .
+  Base operating system packages: the Alpine packages of the published images
+  and the Debian packages of the AI image keep their distributions' licenses.
+  Some are not on the OSI list (for example libgd, libtiff and libpng in the
+  Workspace UI image, and public-domain or X11 files in Debian packages). They
+  are unmodified distribution packages, not project dependencies. Their
+  licenses are listed by "apk list -I" and in /usr/share/doc/*/copyright
+  inside the images.
