@@ -29,6 +29,7 @@ decisions; this page lists and links every record.
 | [0012](0012-dynamic-provider-management.md) | Dynamic provider management | A platform operator (`role_operator`) registers providers in Workspace; the registry, not a deployment allowlist, is the destination authority. | Accepted; processing policy superseded by 0014 | 2026-11-28 |
 | [0013](0013-mandatory-embedding.md) | Mandatory embedding and resumable indexing | A version is searchable only with a complete index for the active embedding revision. | Accepted | 2026-11-28 |
 | [0014](0014-global-model-processing-policy.md) | Global model processing policy | Two installation-wide hosted knowledge switches replace per-purpose processing approvals. | Accepted | 2026-11-29 |
+| [0015](0015-runtime-application-knowledge-policy.md) | Runtime application knowledge policy | Application documents are uploaded at runtime under a manifest policy (`allowedRoles`, `manageRoles`); package knowledge sources are removed. | Accepted; package-source decisions of 0009 superseded | 2026-11-30 |
 
 ## Read the older decisions
 
@@ -37,6 +38,6 @@ core reasoning still applies, but their table names and examples can use the
 older model. ADR 0005 and the
 [data contracts](../reference/data-contracts/index.md) define the current model.
 
-ADR 0009, 0011, 0012, and 0014 supersede each other in parts. Check the status
+ADR 0009, 0011, 0012, 0014, and 0015 supersede each other in parts. Check the status
 column before you rely on a clause: the newer decision wins, and the older text
 stays as history.

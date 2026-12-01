@@ -26,7 +26,7 @@ The stack uses these Compose files:
 | File | Adds |
 | --- | --- |
 | `compose.yaml` | PostgreSQL, Hasura, `dxos-authz`, Keycloak, SeaweedFS, ClamAV, Kestra, the Operator, cap-process, cap-hr, APISIX, and the Workspace UI |
-| `compose.rag.yaml` | Python AI API and worker, one-shot Alembic, PostgreSQL with pgvector and PGMQ, and the Go publication dispatcher. Start with [the AI installation steps](../administer/ai-models.md#compose-installation). |
+| `compose.rag.yaml` | Python AI API and worker, one-shot Alembic, and PostgreSQL with pgvector and PGMQ. Start with [the AI installation steps](../administer/ai-models.md#compose-installation). |
 | `compose.integration.yaml` | Fixtures for the integration test suite only |
 
 ## Before you begin

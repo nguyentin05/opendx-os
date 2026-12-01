@@ -24,7 +24,7 @@ Kiểm tra một gói bằng lệnh `dxos-operator validate <manifest>` và xem 
 | `spec.sharedAccess` | Tùy chọn. Quyền đọc đối với các bảng dùng chung (xem [bên dưới](#shared-access)). Không có quyền ghi |
 | `spec.tables` | Các bảng dữ liệu nghiệp vụ (xem [bên dưới](#tables)). Bắt buộc có ít nhất một bảng, ngoại trừ ứng dụng chỉ phục vụ dữ liệu tri thức, có khai báo `spec.knowledge` và không có workflow |
 | `spec.workflows` | Tùy chọn. Các luồng mà operator triển khai lên workflow engine (xem [bên dưới](#workflows)) |
-| `spec.knowledge` | Tùy chọn; yêu cầu có `cap-ai`. Bao gồm các nguồn dữ liệu tri thức được đóng gói cùng ứng dụng (`version: 1`, `sources`, `grantPolicies`) và cấu hình bật/tắt thư viện cá nhân (`personalLibrary: {enabled, allowedRoles}`). Xem [đóng gói dữ liệu tri thức](../../tutorials/application-knowledge.md) và [thư viện cá nhân](../../tasks/use/library-and-assistant.md) |
+| `spec.knowledge` | Tùy chọn; yêu cầu có `cap-ai`. Bao gồm các nguồn dữ liệu tri thức được đóng gói cùng ứng dụng (`version: 1`, `sources`, `grantPolicies`) và cấu hình bật/tắt thư viện cá nhân (`personalLibrary: {enabled, allowedRoles}`). Xem [đóng gói dữ liệu tri thức](../../tasks/administer/application-knowledge.md) và [thư viện cá nhân](../../tasks/use/library-and-assistant.md) |
 
 ## Quyền truy cập dùng chung {#shared-access}
 

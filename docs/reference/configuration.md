@@ -76,8 +76,8 @@ only when the PostgreSQL volume is first initialized.
 | `KEYCLOAK_DIRECTORY_SECRET` | Empty: accounts appear at their first sign-in | authz, keycloak-directory | Yes |
 | `KEYCLOAK_DATABASE_PASSWORD` | Placeholder | Kubernetes only: Keycloak's own database login. Compose keeps Keycloak's file store and ignores it | Yes |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Placeholder | seaweedfs, cap-process | Yes |
-| `AI_DATABASE_PASSWORD`, `AI_WORKER_DATABASE_PASSWORD`, `AI_DISPATCHER_DATABASE_PASSWORD`, `AI_BROKER_DATABASE_PASSWORD` | Empty; the AI overlay refuses to start without them | postgres, ai-migrate, cap-ai, cap-ai-worker, knowledge-dispatcher | Yes |
-| `RAG_WORKER_CLIENT_SECRET`, `RAG_FILE_CLIENT_SECRET`, `RAG_DISPATCHER_CLIENT_SECRET` | Empty | cap-ai-worker, cap-process, knowledge-dispatcher (Keycloak service clients) | Yes |
+| `AI_DATABASE_PASSWORD`, `AI_WORKER_DATABASE_PASSWORD`, `AI_BROKER_DATABASE_PASSWORD` | Empty; the AI overlay refuses to start without them | postgres, ai-migrate, cap-ai, cap-ai-worker | Yes |
+| `RAG_WORKER_CLIENT_SECRET`, `RAG_FILE_CLIENT_SECRET` | Empty | cap-ai-worker, cap-process (Keycloak service clients) | Yes |
 | `AI_MODEL_MASTER_KEY` | Empty | cap-ai, cap-ai-worker: encrypts provider API keys | Yes |
 
 `scripts/ai-up.sh` fills the AI and knowledge-client values above (and the
@@ -91,7 +91,7 @@ non-secret service subjects and client IDs below) when they are empty, in
 | `OIDC_ISSUER_URL` | `http://localhost:<KEYCLOAK_PORT>/realms/dxos` | authz, cap-hr, cap-process, cap-ai; workspace-ui as `DXOS_OIDC_ISSUER` | No |
 | `OIDC_JWKS_URL` | `http://keycloak:8085/realms/dxos/protocol/openid-connect/certs` | authz, cap-hr, cap-process, cap-ai | No |
 | `OIDC_AUDIENCE` | `dxos-runtime` | authz, cap-hr, cap-process, cap-ai | No |
-| `OIDC_TOKEN_URL` | `http://keycloak:8085/realms/dxos/protocol/openid-connect/token` | AI overlay: cap-process, cap-ai, cap-ai-worker, knowledge-dispatcher | No |
+| `OIDC_TOKEN_URL` | `http://keycloak:8085/realms/dxos/protocol/openid-connect/token` | AI overlay: cap-process, cap-ai, cap-ai-worker | No |
 | `KEYCLOAK_HOSTNAME` | `http://localhost:<KEYCLOAK_PORT>` | keycloak (`KC_HOSTNAME`): the public origin in the token issuer; must match the origin of `OIDC_ISSUER_URL` | No |
 | `DXOS_OIDC_ORIGIN` | `http://localhost:<KEYCLOAK_PORT>` | workspace-ui: Keycloak origin allowed in the Content-Security-Policy | No |
 | `KEYCLOAK_ADMIN` | `admin` | keycloak, keycloak-directory, `seed-demo.py` | No |
@@ -150,7 +150,6 @@ them from the values above, and on Kubernetes `apply.sh` writes them into the
 | `HASURA_URL` | `http://hasura:8080` | operator, dxos-controller | No |
 | `HASURA_ADMIN_SECRET` | See secrets | operator, dxos-controller | Yes |
 | `KESTRA_URL`, `KESTRA_USER`, `KESTRA_PASSWORD` | See above | operator, dxos-controller | Password only |
-| `RAG_PACKAGE_ARTIFACT_ROOT` | `/var/lib/dxos/package-artifacts` in the AI overlay; unset otherwise | operator, cap-ai, cap-ai-worker: staged packaged knowledge | No |
 
 The [`dxos-operator` reference](cli/dxos-operator.md) lists the full
 environment and the controller flags.
@@ -166,13 +165,12 @@ These variables apply to the AI overlay (`compose.rag.yaml`, started by
 | `AI_MODEL_BACKGROUND_TIMEOUT_SECONDS` | `120` (over 0, at most `180`) | cap-ai, cap-ai-worker: worker model calls (indexing embeddings, picture captions, EMBEDDING and VLM probes) | No |
 | `AI_MODEL_MASTER_KEY` | Empty | cap-ai, cap-ai-worker: the Fernet key that encrypts provider API keys. Keep it with the backups: stored keys cannot be read without it | Yes |
 | `RAG_PRIVATE_UPLOAD_ENABLED` | `true` in the AI overlay; unset means off, and the base `compose.yaml` does not pass it | cap-process: personal library uploads; only the value `true` enables them | No |
+| `RAG_APP_KNOWLEDGE_UPLOAD_ENABLED` | `false` | cap-process: application knowledge uploads, refused with 503 unless the value is `true`; cap-ai: reports `can_upload` to managers only when uploads are on | No |
 | `RAG_WORKER_SERVICE_SUBJECT` | `33333333-3333-4333-8333-000000000001` | cap-process, cap-ai; required by the overlay | No |
 | `RAG_FILE_SERVICE_SUBJECT` | `33333333-3333-4333-8333-000000000002` | cap-process, cap-ai; required by the overlay | No |
-| `RAG_DISPATCHER_SERVICE_SUBJECT` | `33333333-3333-4333-8333-000000000003` | cap-ai; required by the overlay | No |
 | `RAG_WORKER_CLIENT_ID` | `dxos-rag-worker` | cap-ai-worker | No |
 | `RAG_FILE_CLIENT_ID` | `dxos-file-service` | cap-process | No |
-| `RAG_DISPATCHER_CLIENT_ID` | `dxos-rag-dispatcher` | knowledge-dispatcher | No |
-| `RAG_WORKER_BEARER_TOKEN`, `RAG_FILE_BEARER_TOKEN`, `RAG_DISPATCHER_BEARER_TOKEN` | Empty | Optional static tokens for the same services; a static token wins over the client secret, which renews automatically | Yes |
+| `RAG_WORKER_BEARER_TOKEN`, `RAG_FILE_BEARER_TOKEN` | Empty | Optional static tokens for the same services; a static token wins over the client secret, which renews automatically | Yes |
 | `RAG_INTERNAL_BEARER_TOKEN` | `RAG_FILE_BEARER_TOKEN` | cap-process | Yes |
 | `AI_ENV_FILE` | `.env` | `scripts/ai-up.sh`: where generated AI secrets are written | No |
 

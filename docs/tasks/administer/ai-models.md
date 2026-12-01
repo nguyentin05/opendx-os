@@ -522,21 +522,20 @@ never against a user installation.
 
 Prerequisites:
 
-1. Stop or fence every writer: `cap-ai`, `cap-ai-worker` and
-   `knowledge-dispatcher`. No claim, embedding write or dispatch may run while
-   the reset deletes rows.
+1. Stop or fence `cap-ai` and `cap-ai-worker` before the reset deletes rows.
+   Both job dispatch and worker writes must be quiescent.
 2. Take a database backup. The reset deletes derived chunks and ingestion jobs;
    it preserves documents, versions, originals, grants, roles, the model
    registry, the operation ledger, conversations, and replay protection.
 3. Use the migration database identity (the one `ai-migrate` uses), never the
-   API, worker, dispatcher, or broker login. The command refuses a runtime role
+   API, worker, or broker login. The command refuses a runtime role
    and refuses any database whose name does not end in `_test` unless
    `AI_ALLOW_DESTRUCTIVE_RESET=1` is set deliberately.
 
 ```bash
 # From the repository root, with the writers stopped.
 docker compose -p "${COMPOSE_PROJECT_NAME:-opendx-os-ai}" -f compose.yaml -f compose.rag.yaml \
-  stop cap-ai cap-ai-worker knowledge-dispatcher
+  stop cap-ai cap-ai-worker
 docker compose -p "${COMPOSE_PROJECT_NAME:-opendx-os-ai}" -f compose.yaml -f compose.rag.yaml \
   run --rm --no-deps ai-migrate \
   python -m dxos_ai.knowledge.rebuild --confirm "${POSTGRES_DB:-dxos_db}" --dry-run
@@ -617,7 +616,7 @@ private environment file and combine `compose.yaml` and `compose.rag.yaml`.
 The API and worker use separate application database logins, and the broker
 has its own restricted login. Only `ai-migrate` receives the deployment
 database identity. Configure distinct, verified Keycloak subjects for the
-worker, File Service, and dispatcher. To use renewing client credentials, leave
+worker and the File Service. To use renewing client credentials, leave
 static bearer tokens empty.
 
 Existing Go AI installations require a deliberate cutover. See [Installation and

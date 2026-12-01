@@ -45,30 +45,35 @@ Source-foundation unit/SQL checks do not establish private-library release
 readiness. Run `scripts/test-rag.sh source` against disposable PostgreSQL 17,
 Hasura, File Service, private S3 storage, and a scanner. Required environment:
 `TEST_DATABASE_URL`, `RAG_TEST_HASURA_URL`, `RAG_TEST_HASURA_ADMIN_SECRET`,
-`RAG_TEST_FILE_API_URL`, `RAG_TEST_S3_ENDPOINT`, `RAG_TEST_S3_BUCKET`, and
+`RAG_TEST_FILE_API_URL`, `RAG_TEST_AI_API_URL`, `RAG_TEST_S3_ENDPOINT`,
+`RAG_TEST_S3_BUCKET`, and
 `RAG_TEST_OIDC_TOKEN_A`, `RAG_TEST_OIDC_TOKEN_B`, `RAG_TEST_OIDC_TOKEN_ADMIN`.
 On a Compose stack, leave them unset and prepare the stack as in
 [stack test scripts](../../contribute/verification.md#stack-test-scripts).
 The installation must contain a Ready knowledge-v1 personal library, with its
 private-upload flag enabled only for qualification. Use disposable identities;
-the runner seeds memberships and revokes/restores A's membership. Tokens and DSNs
-stay in the environment and are never printed. The stale-session subscription
-probe needs the Python websocket-client package. A missing prerequisite is
-NOT_RUN with a nonzero exit, never PASS. This gate enables no knowledge routes or
-hosted models.
+the runner seeds memberships and revokes and restores acting roles. The app
+probe needs the Ready procurement library and runtime uploads enabled on the
+disposable stack. Tokens and DSNs stay in the environment and are never
+printed. The stale-session subscription probe needs the Python websocket-client
+package. A missing prerequisite is NOT_RUN with a nonzero exit, never PASS. This
+gate enables no hosted models.
 
 R01/R02/R04/R13 require same-byte uploads by A/B with distinct file IDs; other
 owner/admin original and metadata denial; immutable private policy; CLEAN/hash
 checks; infected-source denial; anonymous bucket-object denial; and revocation
 with the same JWT and an already-open metadata subscription. A revoke before the
 final file check blocks bytes, while bytes already emitted cannot be recalled.
-Verify the new runtime against current service identities and the Core file
-controls. See [Personal Library](../../tasks/use/library-and-assistant.md).
+The application probe exercises restricted grants, exact originals, uploader
+departure, app withdrawal, and soft deletion. It checks Hasura metadata and the
+ordinary attachment mutation under the uploader's requester role. Verify the
+current service identities and the Core file controls. See
+[Personal Library](../../tasks/use/library-and-assistant.md).
 
 ### AI runtime evidence
 
 Run `make test-ai` against the disposable PostgreSQL and PGMQ runner.
 Exercise current owner and role access, revoked and withdrawn sources,
 worker recovery, OCR, and hosted deny before any provider call. Record
-the real File Service and publication smoke separately from fixture-based
-tests. See [Verification](../../contribute/verification.md).
+the real File Service and application upload smoke separately from
+fixture-based tests. See [Verification](../../contribute/verification.md).

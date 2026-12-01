@@ -50,7 +50,7 @@ any application by name.
 | `spec.tables` | Domain tables, columns, foreign keys, access rules, state machines, attachments, and `ui` metadata |
 | `spec.sharedAccess` | Read-only access to a closed catalog of shared tables |
 | `spec.workflows` | Kestra flows, the events that trigger them, and the effects they may request |
-| `spec.knowledge` | Optional package knowledge and the personal-library switch |
+| `spec.knowledge` | Optional knowledge policy: the application library's read and manage roles, and the personal-library switch |
 
 The [manifest reference](../../reference/manifest/index.md) is the exact contract.
 The [first application tutorial](../../tutorials/first-application.md) builds one

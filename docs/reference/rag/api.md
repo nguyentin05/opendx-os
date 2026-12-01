@@ -17,21 +17,22 @@ server. `GET /api/cap/ai/health` checks deployed database readiness without cont
 
 | Method and path | Behavior |
 | --- | --- |
-| `POST /documents` | Register a clean private `file_id` with `standard-text-v1`; repeat requests return the existing registration |
+| `POST /documents` | Register a CLEAN `file_id` with `standard-text-v1`. Application requests include `access: {mode, allowedRoles}`. Identical repeats return the existing registration |
 | `GET /documents` | Paginated owner document metadata and ingestion status |
-| `DELETE /documents/{id}` | Owner removal with `If-Match` revision |
+| `DELETE /documents/{id}` | Personal owner or application MANAGE soft deletion with `If-Match` |
+| `PATCH /documents/{id}/access` | Application MANAGE changes `access` with `If-Match` |
 | `POST /documents/{id}/retry` | Reset the current failed ingestion job with `If-Match` |
-| `GET /app-indexing-failures` | Platform Admin page of current failed application jobs |
-| `GET /documents/{id}/original` | Reauthorize and return the bounded original or redirect to the protected File Service |
+| `GET /app-indexing-failures` | Platform operator page of current failed application jobs |
+| `GET /documents/{id}/original` | Check live READ and redirect to the protected File Service |
 | `POST /search` | Lexical or hybrid search with PERSONAL, APP, or ALL scope |
 | `GET /documents/{id}/citations/{chunk}` | Live preview and provenance; requires the current `version_id` |
-| `GET /app-knowledge` | Readable sources and separate grant management affordances |
+| `GET /app-knowledge` | Paginated application documents and separate MANAGE affordances, including `can_upload` and a role ceiling for managers |
 | `GET /documents/{id}/grant-management` | Grant list, current ceiling, and revision |
 | `POST /documents/{id}/grants` | Add a named user grant with `If-Match` |
 | `DELETE /documents/{id}/grants/{user}` | Revoke a named user grant with `If-Match` |
-| `POST /answers` | Evidence-grounded application answer, or lexical results if generation is unavailable |
-| `GET`, `POST /conversations` | List or create owner-only conversations |
-| `GET`, `DELETE /conversations/{id}` | Paginated history or owner removal |
+| `POST /answers` | Evidence-grounded application answer, lexical results if generation is unavailable |
+| `GET, POST /conversations` | List or create owner-only conversations |
+| `GET, DELETE /conversations/{id}` | Paginated history or owner removal |
 | `POST /conversations/{id}/messages` | Non-streaming turn with UUID `Idempotency-Key` |
 | `GET /conversations/{id}/citations/{chunk}` | Owner and live source validation against a persisted message citation |
 | `GET /admin/registry` | Providers, models, slots, processing settings, and `assistant_settings` |
@@ -57,8 +58,10 @@ is being scanned, and 415 `UNSUPPORTED_FORMAT` with `accepted`
 Unauthenticated, forbidden, concealed, conflict, and unavailable operations
 use HTTP 401, 403, 404, 409, and 503 as applicable. Assistant responses also
 report explicit unavailable and insufficient-evidence outcomes. No API
-returns raw tool transcripts. File upload and scan status continue through
-the existing Core File Service and Hasura.
+returns raw tool transcripts. Application upload uses
+`POST /api/cap/process/files/knowledge/upload`. Its uploader polls
+`GET /api/cap/process/files/knowledge/{file_id}/status` for `file_id` and
+`scan_status` under live MANAGE. Personal scan status stays in Hasura.
 
 Document and app source summaries expose `error_code`, `embedded_chunks`,
 `total_chunks`, and `can_retry` according to the caller's access.
@@ -79,20 +82,19 @@ model ledger. A stale revision, a non-failed job, or missing uncertainty
 confirmation returns 409. A concealed target returns 404.
 
 The failed-application list accepts a document UUID cursor and returns
-up to 50 rows with document ID, revision, application ID, source ID, and
+up to 50 rows with document ID, revision, application ID, and
 safe error code. It excludes private jobs and withdrawn sources.
 
-## Internal source and publication endpoints
+## Internal file authorization endpoints
 
-Only the verified dispatcher subject may POST
-`/internal/v1/package-sources/reconcile`. The server validates the current
-Core app, generation, and spec digest before registration. The deployment
-routes only public `/api/cap/ai/*` paths through APISIX.
-
-The File Service subject may POST `/internal/v1/source-delegations/validate`.
-The grant is bound to the current ingestion lease, exact worker subject,
-owner, clean original, and content hash. File Service checks it before
-reading and before returning bytes.
+The verified File Service subject alone may POST to
+`/internal/v1/source-delegations/validate` and
+`/internal/v1/knowledge-file-access/validate`. The worker proof binds
+the exact file policy, application, uploader, hash, document, version, worker,
+job, and lease. The original READ check binds the user and selected role to the
+current document and version of that exact file. File Service validates each
+proof against Core before reading and obtains a fresh proof before egress.
+APISIX routes public paths only.
 
 ## Model Gateway
 

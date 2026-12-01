@@ -40,7 +40,7 @@ sequenceDiagram
 | Client | Kind | Used by |
 | --- | --- | --- |
 | `dxos-portal` | Public, authorization code with PKCE (`S256`); password grants disabled | The Workspace UI, for people |
-| `dxos-rag-worker`, `dxos-file-service`, `dxos-rag-dispatcher` | Confidential, client credentials | Knowledge services; each acts as a fixed service identity that holds no business role |
+| `dxos-rag-worker`, `dxos-file-service` | Confidential, client credentials | Knowledge services; each acts as a fixed service identity that holds no business role |
 | `dxos-directory` | Confidential, read-only (`view-users`) | `dxos-authz`, to list the realm's people; created only when `KEYCLOAK_DIRECTORY_SECRET` is set |
 
 Every token the platform accepts carries the audience `dxos-runtime`. The realm

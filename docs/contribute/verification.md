@@ -72,10 +72,17 @@ it on a new Compose project and volumes:
 scripts/init-env.sh
 sed -i 's/^POSTGRES_DB=.*/POSTGRES_DB=dxos_test/' .env  # before the first start
 echo COMPOSE_PROJECT_NAME=dxos-rag-test >> .env
+sed -i 's/^RAG_APP_KNOWLEDGE_UPLOAD_ENABLED=.*/RAG_APP_KNOWLEDGE_UPLOAD_ENABLED=true/' .env
 make ai-up
 scripts/seed-demo.py seed
+# Apply the procurement policy from the application knowledge guide.
 scripts/test-rag.sh source
 ```
+
+For the app fixture, apply the
+[procurement application knowledge policy](../tasks/administer/application-knowledge.md)
+with its `cap-ai` dependency before the probe. Use fixture models or leave model
+slots unset. The source gate does not require model calls.
 
 Without `TEST_DATABASE_URL` the script signs in as `an.nguyen`, `binh.tran` and
 `quan.tri` through the temporary client that `seed-demo.py` uses, grants them
@@ -88,7 +95,7 @@ installs Python and `websocket-client` from the Alpine package mirror.
 | `scripts/test-identity.sh` | OIDC discovery; the gateway refuses spoofed identity headers | `KEYCLOAK_PORT` (or `OIDC_ISSUER_URL`) and `APISIX_GATEWAY_PORT` from `.env` | `OIDC_ISSUER_URL`, `APISIX_URL` |
 | `scripts/test-platform.sh` | Platform schema and SQL contract assertions on an empty database | None: it creates a scratch database `contract_test_<pid>` in the stack's PostgreSQL and drops it at exit | `TEST_DATABASE_URL`, an empty disposable PostgreSQL 17 database whose login may create schemas; needs `psql` |
 | `scripts/test-supporting-services.sh` | S3 answers `AccessDenied`, the Kestra API `401`, ClamAV `PONG` | None: it probes from a container on the stack network (S3 and ClamAV are not published), which installs Python from the Alpine package mirror | `S3_ENDPOINT`, `CLAMAV_ADDRESS` (`host:port`) and `KESTRA_URL` (a Kestra API URL); Python 3 |
-| `scripts/test-rag.sh source` | Private knowledge sources: owner-only originals and metadata, revoked subscriptions, private storage, scanner | A stack prepared as below; leave `TEST_DATABASE_URL` unset | `TEST_DATABASE_URL` (a name containing `test`) and the `RAG_TEST_*` variables in [acceptance](../reference/security/acceptance.md#native-private-source-qualification); Python 3 with `websocket-client`, `psql` 17 |
+| `scripts/test-rag.sh source` | Personal and app originals, attachment and metadata isolation, revoked grants and subscriptions, private storage, scanner | A stack prepared above. Leave `TEST_DATABASE_URL` unset | `TEST_DATABASE_URL` (a name containing `test`) and the `RAG_TEST_*` variables in [acceptance](../reference/security/acceptance.md#native-private-source-qualification); Python 3 with `websocket-client`, `psql` 17 |
 
 ## Continuous integration
 

@@ -30,7 +30,7 @@ Hasura operations it produces with `dxos-operator plan <manifest>`
 | `spec.sharedAccess` | Optional. Read access to shared tables (see [below](#shared-access)). No write access |
 | `spec.tables` | Domain tables (see [below](#tables)). At least one is required, except in a knowledge-only application that declares `spec.knowledge` and no workflows |
 | `spec.workflows` | Optional. Flows the Operator deploys to the workflow engine (see [below](#workflows)) |
-| `spec.knowledge` | Optional; requires `cap-ai`. Knowledge sources packaged with the app (`version: 1`, `sources`, `grantPolicies`) and the personal library switch (`personalLibrary: {enabled, allowedRoles}`). See [application knowledge](../../tutorials/application-knowledge.md) and [library and Assistant](../../tasks/use/library-and-assistant.md) |
+| `spec.knowledge` | Optional `version: 1` policy requiring `cap-ai`. `application: {allowedRoles, manageRoles}` enables an app library and also requires `cap-process`. `personalLibrary: {enabled, allowedRoles}` configures the Personal Library. See the [knowledge contract](../rag/knowledge-contract.md) |
 
 ## Shared access
 

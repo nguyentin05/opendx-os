@@ -18,7 +18,7 @@ serving until the new one is fully applied. The Operator refuses an upgrade that
 it can't apply without a data migration.
 
 The Operator compares whole definitions, not version numbers. It applies any
-change to the manifest, a workflow file, or a packaged knowledge source, and
+change to the manifest, a workflow file, or the knowledge policy, and
 `metadata.version` is free text that is never ordered. Raise it anyway, so that
 the registry, the deployment history, and `status.activeVersion` say which
 definition is serving.

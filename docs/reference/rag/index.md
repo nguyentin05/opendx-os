@@ -10,7 +10,7 @@ last_reviewed: 2026-11-20
 
 | Page | Status | Covers |
 | --- | --- | --- |
-| [Knowledge contract](knowledge-contract.md) | Active | Knowledge v1 manifest fields, publication envelope, and private files |
+| [Knowledge contract](knowledge-contract.md) | Active | Knowledge v1 manifest policy, file admission, and document access |
 | [Knowledge metadata and jobs](native-metadata.md) | Active | cap-ai metadata ownership, ingestion jobs, delegations, and migration |
 | [Model answers](answers.md) | Active | Optional answer gateway, citations, and hosted-processing limits |
 | [API](api.md) | Active | Knowledge HTTP API and the routes cap-ai serves |

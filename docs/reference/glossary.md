@@ -32,7 +32,7 @@ adds the longer explanation and the link to the canonical contract.
 | **Hosted knowledge switch** | One of the two installation-wide booleans of the processing policy, `allow_hosted_personal` (**Tri thức cá nhân**) and `allow_hosted_application` (**Tri thức ứng dụng**), that permit sending that knowledge class to a hosted model. A platform operator sets them in AI Management. Both default to false. |
 | **Idempotency key** | A caller-supplied key scoped to actor, app, entity, and command. Replaying it with the same payload returns the recorded result; a different payload returns `409`. |
 | **JWKS** | JSON Web Key Set: the public keys a service uses to verify tokens. |
-| **Knowledge source** | A versioned document published with an application, or a private document in a personal library. |
+| **Knowledge source** | A document uploaded to an application's library by a manager, or a private document in a personal library. |
 | **Model Gateway** | The only code path that dispatches a request to a model provider; it records a durable operation before egress. |
 | **Model slot** | One of `LLM`, `EMBEDDING`, `VLM`, or `RERANKER`. Each slot has at most one active immutable revision. |
 | **Operator** | `dxos-operator` (Compose) or `dxos-controller` (Kubernetes): the control plane that validates application packages, generates DDL and permissions, and publishes them. Not the platform operator, a person. |

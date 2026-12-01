@@ -101,7 +101,7 @@ before you change anything; a fix without evidence is a guess.
 | `MODEL_PROCESSING_DENIED` | The hosted knowledge class is disabled | Enable `allow_hosted_personal` or `allow_hosted_application` deliberately |
 | `MODEL_CALL_UNCERTAIN` | A call may have reached the provider | Don't resend; confirm and retry through the authorized path |
 | Indexing stays pending | No embedding model, or a denied class | Bind an `EMBEDDING` model and check the switch |
-| Search misses an indexed document | Its index for the active embedding revision is incomplete | Wait for the dispatcher, or retry from the library |
+| Search misses an indexed document | Its index for the active embedding revision is incomplete | Wait for the worker to finish indexing, or retry from the library |
 | Assistant answers `NO_EVIDENCE` | No internal evidence you may read | Check that the document is ready and that you can read it |
 | Assistant returns `UNAVAILABLE` with `MODEL_CALL_UNCERTAIN` | A model call, such as the query embedding, may have been sent and its outcome is unknown | Raise `AI_MODEL_TIMEOUT_SECONDS` if the model is slow ([slow providers](../administer/ai-models.md#slow-providers)) |
 | Assistant returns `UNAVAILABLE` with `MODEL_INPUT_TOO_LARGE` | The question and its required context don't fit the working context limit | Raise the limit in **Quản trị AI** ([working context](../administer/ai-models.md#assistant-working-context)) |

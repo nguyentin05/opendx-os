@@ -107,7 +107,9 @@ plugins:
         guides/adding-an-app.md: tutorials/first-application.md
         guides/integrating-the-ui.md: tasks/develop/integrate-the-ui.md
         guides/running-workflows.md: tasks/develop/run-workflows.md
-        guides/knowledge/package-knowledge.md: tutorials/application-knowledge.md
+        guides/knowledge/package-knowledge.md: tasks/administer/application-knowledge.md
+        guides/knowledge/application-knowledge.md: tasks/administer/application-knowledge.md
+        tutorials/application-knowledge.md: tasks/administer/application-knowledge.md
         guides/knowledge/personal-library.md: tasks/use/library-and-assistant.md
         guides/knowledge/models.md: tasks/administer/ai-models.md
         operations/index.md: tasks/index.md
@@ -126,7 +128,7 @@ plugins:
         reference/data-contracts/semantic-concepts.md: concepts/data/semantic-concepts.md
         development/adding-an-app.md: tutorials/first-application.md
         development/ui-integration.md: tasks/develop/integrate-the-ui.md
-        development/package-knowledge.md: tutorials/application-knowledge.md
+        development/package-knowledge.md: tasks/administer/application-knowledge.md
         development/personal-library.md: tasks/use/library-and-assistant.md
         development/model-knowledge.md: tasks/administer/ai-models.md
         development/verification.md: contribute/verification.md
@@ -295,6 +297,7 @@ not_in_nav: |
   adr/0012-dynamic-provider-management.md
   adr/0013-mandatory-embedding.md
   adr/0014-global-model-processing-policy.md
+  adr/0015-runtime-application-knowledge-policy.md
 
 nav:
   - Home: index.md
@@ -346,7 +349,6 @@ nav:
       - Overview: tutorials/index.md
       - Your first application: tutorials/first-application.md
       - Approval workflow: tutorials/approval-workflow.md
-      - Application knowledge: tutorials/application-knowledge.md
   - Tasks:
       - Overview: tasks/index.md
       - Use:
@@ -356,6 +358,7 @@ nav:
       - Administer:
           - Users and roles: tasks/administer/users-and-roles.md
           - AI models and providers: tasks/administer/ai-models.md
+          - Application knowledge: tasks/administer/application-knowledge.md
       - Develop:
           - Integrate the UI: tasks/develop/integrate-the-ui.md
           - Run workflows: tasks/develop/run-workflows.md

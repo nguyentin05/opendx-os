@@ -102,8 +102,8 @@ flowchart LR
     GW -.-> M["LOCAL or HOSTED<br/>model provider"]
 ```
 
-1. **A source arrives.** An application package ships knowledge, or a person
-   uploads a Markdown or PDF file to their personal library. The file is scanned
+1. **A source arrives.** A manager uploads an application document in
+   Workspace, or a person uploads a Markdown or PDF file to their personal library. The file is scanned
    and verified before anything parses it.
 2. **The worker indexes it.** The document parser Docling extracts text and its
    provenance (section, page, element); the worker splits the text into chunks,
@@ -189,8 +189,8 @@ so deploy the worker where the documents it parses are trusted at that level.
   search, and ask.
 - [AI models and providers](../../tasks/administer/ai-models.md): register a
   provider, bind a slot, and set the switches and timeouts.
-- [Application knowledge](../../tutorials/application-knowledge.md): publish
-  knowledge with an application.
+- [Application knowledge](../../tasks/administer/application-knowledge.md):
+  enable an application library and manage its documents.
 - [RAG reference](../../reference/rag/index.md): the exact contracts.
 - ADRs [0009](../../adr/0009-native-rag-identity-and-source-boundaries.md),
   [0010](../../adr/0010-model-operations-without-monetary-admission.md),

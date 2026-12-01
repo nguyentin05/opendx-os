@@ -76,7 +76,7 @@ the rules.
 | `spec.capabilities: [cap-process]` | Required by every application: commands, versions, files, and events |
 | `+ cap-hr` | Adds departments, the `department` scope, and `org_unit_id` |
 | `+ cap-work` | Lets a workflow open and close work items |
-| `+ cap-ai` | Enables package knowledge and the personal library |
+| `+ cap-ai` | Enables application knowledge and the personal library |
 | `spec.sharedAccess` | Read-only access to a closed catalog of shared tables, with the columns and roles that may read them |
 
 An application never reads another application's domain tables. It reads shared

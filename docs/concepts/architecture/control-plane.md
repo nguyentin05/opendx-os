@@ -97,9 +97,8 @@ The Operator does not manage AI providers and models. A current platform
 operator (`role_operator`) manages the installation's providers, immutable model revisions, active slots,
 and two hosted knowledge switches in Workspace AI Management, and the
 Tier 2 runtime applies those decisions at dispatch time. The Operator publishes
-application packages, including their knowledge sources, and
-`dxos-knowledge-dispatcher` delivers knowledge publication events from the Core
-outbox. See the [AI administration guide](../../tasks/administer/ai-models.md).
+each application's knowledge policy with its registry row; the documents
+themselves are uploaded at runtime, not shipped in the package. See the [AI administration guide](../../tasks/administer/ai-models.md).
 
 ## Install, upgrade, and uninstall
 

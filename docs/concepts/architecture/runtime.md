@@ -26,7 +26,7 @@ their state in PostgreSQL.
 | `dxos-controller` | The same lifecycle for `DXApplication` resources on Kubernetes | Implemented |
 | `cap-hr` | Departments and staff for the `department` scope | Implemented |
 | `cap-process` | Commands, validation, files, record history, and event delivery | Implemented |
-| `cap-ai`, `cap-ai-worker`, `dxos-knowledge-dispatcher` | Knowledge ingestion through Docling with English OCR, role-scoped search with citations, personal library, and Assistant | Implemented in the `compose.rag.yaml` overlay |
+| `cap-ai`, `cap-ai-worker` | Knowledge ingestion through Docling with English and Vietnamese OCR, role-scoped search with citations, personal library, and Assistant | Implemented in the `compose.rag.yaml` overlay |
 | `cap-data` | OT validation and deduplication, reconciled export, BI, and lineage | Planned for v1.1.0, the release after v1.0.0 (#111) |
 | `workspace-ui` | Registry-driven navigation, lists, forms, record detail, inbox, My Work, knowledge pages, and Assistant | Implemented; no Kanban, Calendar, or OT/BI views |
 | Audit checkpoint store | Signed audit checkpoints outside PostgreSQL | Not implemented |
@@ -69,7 +69,7 @@ and 1,200 requests per minute per client address, and rejects JSON-array
 bodies; [gateway limits](../../tasks/operate/install-compose.md#gateway-limits-and-timeouts)
 lists every route. Request-serving database roles have a 10-second statement
 timeout. Hasura, cap-process, authz, and cap-hr also have a 30-second
-idle-in-transaction timeout. Background ingestion, the knowledge dispatcher, the
+idle-in-transaction timeout. Background ingestion, the
 Model Gateway, Kestra, and migration and test roles keep no limit because they
 run longer operations. On an existing installation, apply
 `0006_runtime_statement_limits.sql` with

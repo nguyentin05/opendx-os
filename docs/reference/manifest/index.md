@@ -9,7 +9,7 @@ last_reviewed: 2026-11-30
 # Manifest reference
 
 A `DXApplication` manifest declares an application's capabilities, roles, shared
-access, domain tables, workflows, and optional knowledge sources. The Operator's
+access, domain tables, workflows, and an optional knowledge policy. The Operator's
 validator (`operator/internal/manifest`) is the reference implementation of this
 serialization; `apps/*/manifest.yaml` are validated samples.
 

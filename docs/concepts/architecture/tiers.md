@@ -45,7 +45,6 @@ flowchart TB
     subgraph CP["Out-of-band control plane (operator/)"]
         OP["dxos-operator CLI<br/>validate | plan | apply | reconcile | export-crd"]
         CTRL["dxos-controller<br/>Kubernetes DXApplication controller"]
-        DISP["dxos-knowledge-dispatcher<br/>package knowledge publication"]
     end
 
     T3 -. "manifest.yaml" .-> OP & CTRL
@@ -57,10 +56,10 @@ flowchart TB
     CPROC ==> PG & S3
     CPROC -. "work items" .-> CWORK
     CHR ==> PG
-    CAI ==> PG & S3
+    CAI ==> PG
+    CAI -. "verified original reads" .-> CPROC
     CPROC -. "outbox events" .-> KESTRA
     KESTRA -. "workflow effects" .-> CPROC
-    DISP -.-> CAI
 ```
 
 ## Tier 1: shared infrastructure
@@ -112,9 +111,8 @@ and parser trust boundary.
 A Tier 3 package declares:
 
 - `manifest.yaml`: capabilities, roles, shared access, domain tables, workflows,
-  and optional knowledge sources;
-- `workflows/*.yaml`: Kestra flows limited to declared, reviewable task types;
-- `knowledge/*`: optional versioned knowledge sources.
+  and an optional knowledge policy;
+- `workflows/*.yaml`: Kestra flows limited to declared, reviewable task types.
 
 The Operator installs packages out of band. Runtime services read published
 configuration and never call the Operator per request.

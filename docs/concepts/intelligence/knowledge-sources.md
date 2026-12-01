@@ -3,7 +3,7 @@ title: Knowledge sources
 description: "Where knowledge comes from, how a source is indexed and searched, and who may read it: application knowledge and the personal library."
 diataxis: explanation
 status: active
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-01
 ---
 
 # Knowledge sources
@@ -12,9 +12,11 @@ A knowledge source is one document the Assistant and application answers can
 draw on. There are two kinds, and they share one indexing and search service
 while keeping separate authority:
 
-- **Application knowledge** ships inside an application package. It belongs to
-  the application, is declared in `spec.knowledge`, and is readable by the
-  application roles the manifest names.
+- **Application knowledge** is uploaded at runtime, in Workspace, by a person
+  who holds one of the application's manage roles. It belongs to the
+  application, not to the uploader. The manifest's `spec.knowledge.application`
+  policy names who may manage documents and the ceiling of roles that may read
+  them ([ADR 0015](../../adr/0015-runtime-application-knowledge-policy.md)).
 - **Personal knowledge** is a private library owned by one person. An
   application can enable the library with its `personalLibrary` switch, but the
   application never reads the content: only the owner does.
@@ -27,10 +29,10 @@ access.
 
 ```mermaid
 flowchart LR
-    A["Package source or<br/>personal upload"] --> B["Admission<br/>ClamAV, size,<br/>media type, SHA-256"]
+    A["App upload or<br/>personal upload"] --> B["Admission<br/>ClamAV, size,<br/>media type, SHA-256"]
     B --> C["Register<br/>document, version, job"]
-    C --> D["Dispatcher<br/>waits for model and policy"]
-    D --> E["Worker parses<br/>Docling, English OCR"]
+    C --> D["Job queue<br/>waits for model and policy"]
+    D --> E["Worker parses<br/>Docling, OCR"]
     E --> F["Chunk<br/>text + provenance"]
     F --> G["Stage all chunks"]
     G --> H["Embed in batches of 8<br/>resumable"]
@@ -41,33 +43,35 @@ flowchart LR
 
 ### Registration
 
-An application source is declared in the package and checked when the Operator
-publishes the application: the bytes are bounded to 20 MiB, verified against
-the declared media type, scanned by ClamAV, and copied to immutable storage. The
-dispatcher then registers the published sources with `cap-ai`, which verifies
-the current Core declaration before staging a version. The
-[knowledge contract](../../reference/rag/knowledge-contract.md) defines the
-manifest fields and the publication envelope.
+Both kinds start as an upload of a PDF or Markdown file, up to 20 MiB, to the
+Core File Service, which quarantines it and has ClamAV scan it:
 
-A personal document starts as an owner-only file upload to the Core File
-Service. The upload requires a current role in a Ready application whose
-library is enabled. Once ClamAV reports the file clean, Workspace registers it
-with `cap-ai`. A file the scan rejected or has not finished scanning cannot be
-registered. [Files](../building-blocks/files.md) explains quarantine and
+- An application document is uploaded by a caller with a current manage role.
+  The file is stored as `APP_KNOWLEDGE`, never usable as a record attachment.
+  When it is clean, the manager registers it with its reading mode and roles.
+  Uploads are off until the installation sets
+  `RAG_APP_KNOWLEDGE_UPLOAD_ENABLED=true`.
+- A personal document is an owner-only upload. It requires a current role in a
+  Ready application whose library is enabled. Once the file is clean, Workspace
+  registers it with `cap-ai`.
+
+A file the scan rejected or has not finished scanning cannot be registered. The
+[knowledge contract](../../reference/rag/knowledge-contract.md) defines the
+manifest policy and file admission. [Files](../building-blocks/files.md) explains quarantine and
 scanning.
 
 Registration writes the document, its version, and an ingestion job in one
 transaction. Each document has one desired version and at most one active
-version. When an application publishes a new generation, the old version stops
-qualifying for search at once, and the new one qualifies when its index is
-complete.
+version. Deleting a document removes it from search at once. To replace a
+document, a manager deletes it and then uploads the new file.
 
 ### Parsing and chunking
 
 The worker reads the original through a delegation bound to its current job,
 checks size and SHA-256 again, and parses it with Docling. Markdown and PDF are
 the supported formats. PDFs go through layout analysis with pinned offline
-assets and English OCR with Tesseract, so scanned pages become text. Docling
+assets, table structure recognition, and English and Vietnamese OCR with
+Tesseract, so scanned pages become text. Docling
 never fetches remote images or services.
 
 Each text item or table becomes one or more chunks of at most 1,800
@@ -75,9 +79,9 @@ characters. A chunk keeps its provenance: the section headings above it, the
 Docling element it came from, and its page numbers. That provenance is what a
 citation later shows.
 
-When a `VLM` model is bound, the first indexing of a version also describes the
-first picture in the document and adds the description as one extra chunk. A
-failed description does not stop indexing.
+When a `VLM` model is bound, indexing also describes up to four figures of the
+document and adds each description as a figure chunk. A failed description
+does not stop indexing; the version stays searchable and records the warning.
 
 ### Mandatory, resumable embedding
 
@@ -128,12 +132,13 @@ Every source has an authorization mode:
 | --- | --- |
 | Personal | Only the owner, while they still qualify for the library |
 | `ROLE` | Callers whose current application role is among the source's allowed roles |
-| `RESTRICTED` | Callers with an allowed role **and** a named-user grant for the current source |
+| `RESTRICTED` | Callers with an allowed role **and** a named-user grant for the document's current access |
 
 Authority comes from Core at request time: the account must be active and hold the
 role, and the application must be Ready. A token claim never grants access, and
-the platform operator (`role_operator`) does not bypass personal ownership. Permission to manage grants
-does not include permission to read. Where the existence of a record is itself
+the platform operator (`role_operator`) does not bypass personal ownership.
+Permission to manage documents and grants does not include permission to read,
+and uploading a document gives the uploader no extra access. Where the existence of a record is itself
 sensitive, a denial looks like "not found". The
 [RAG authorization reference](../../reference/rag/authorization.md) lists the
 exact rules.
@@ -155,9 +160,10 @@ library, a 40-page scanned manual.
    not appear in the results, not even as a hidden count. Opening the owner's
    citation link directly answers "not found".
 
-If the maintenance application had shipped the manual as a `ROLE` source for
-its technician role instead, both colleagues would see it while they hold that
-role, and neither would once the role is removed.
+If a maintenance manager had uploaded the manual to the maintenance
+application's library as a `ROLE` document for its technician role instead,
+both colleagues would see it while they hold that role, and neither would once
+the role is removed.
 
 ## What guarantees you get
 
@@ -175,11 +181,11 @@ role, and neither would once the role is removed.
 
 ## Limits
 
-- The supported formats are Markdown and PDF. OCR recognizes English only, and PDF
-  table structure recognition is turned off.
+- The supported formats are Markdown and PDF. OCR recognizes English and
+  Vietnamese.
 - Each input is limited to 20 MiB, each PDF to 100 pages, and each document to
   512 chunks; a larger document fails to index.
-- The `VLM` describes at most one picture per document.
+- The `VLM` describes at most four figures per document.
 - Full-text search uses the language-neutral `simple` configuration: it matches
   words as written, without stemming.
 - Vector search compares the question with every compatible chunk of the
@@ -196,8 +202,8 @@ role, and neither would once the role is removed.
 - [Intelligence overview](index.md)
 - [Library and Assistant](../../tasks/use/library-and-assistant.md): upload,
   search, retry, and delete.
-- [Application knowledge](../../tutorials/application-knowledge.md): ship
-  sources with an application.
+- [Application knowledge](../../tasks/administer/application-knowledge.md):
+  declare the policy, upload documents, and upgrade from package knowledge.
 - [AI models and providers](../../tasks/administer/ai-models.md): bind the
   `EMBEDDING`, `VLM`, and `RERANKER` slots; retry failed application indexing.
 - [Knowledge contract](../../reference/rag/knowledge-contract.md),

@@ -147,7 +147,7 @@ files only while Keycloak is stopped:
     With AI:
 
     ```bash
-    docker compose stop cap-process cap-hr cap-ai cap-ai-worker knowledge-dispatcher kestra keycloak
+    docker compose stop cap-process cap-hr cap-ai cap-ai-worker kestra keycloak
     ```
 
 2. Copy the bucket into `OBJECTS_DIR`
@@ -184,7 +184,7 @@ files only while Keycloak is stopped:
     With AI:
 
     ```bash
-    docker compose start keycloak kestra cap-hr cap-process cap-ai cap-ai-worker knowledge-dispatcher
+    docker compose start keycloak kestra cap-hr cap-process cap-ai cap-ai-worker
     ```
 
 The services that write stay stopped from step 1 to step 3, so schedule the
@@ -304,11 +304,11 @@ legacy allow into a global allow. To cut over, follow these steps:
 2. Review legacy denies. If hosted prompts must stay blocked, disable or unbind
    every hosted model slot before the cutover, because QUERY prompts need no
    separate approval once a hosted model is bound.
-3. Stop the old AI API, worker, and dispatcher together. There is no rolling
+3. Stop the old AI API and worker together. There is no rolling
    compatibility or policy shim.
 4. Apply the migration with the current deployment mechanism (`ai-migrate`
    runs `alembic upgrade head`).
-5. Deploy a compatible API, worker, dispatcher, and Workspace UI together, and
+5. Deploy a compatible API, worker, and Workspace UI together, and
    verify that both switches read disabled.
 6. Deliberately enable only the required hosted knowledge classes after review.
 
