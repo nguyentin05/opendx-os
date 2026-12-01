@@ -65,6 +65,7 @@ services:
       OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-http://localhost:${KEYCLOAK_PORT:-8085}/realms/dxos}
       OIDC_JWKS_URL: ${OIDC_JWKS_URL:-http://keycloak:8085/realms/dxos/protocol/openid-connect/certs}
       OIDC_AUDIENCE: ${OIDC_AUDIENCE:-dxos-runtime}
+      RAG_APP_KNOWLEDGE_UPLOAD_ENABLED: ${RAG_APP_KNOWLEDGE_UPLOAD_ENABLED:-false}
     healthcheck:
       test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://localhost:8084/readyz', timeout=3)"]
       interval: 5s

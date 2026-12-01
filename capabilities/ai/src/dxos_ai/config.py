@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     # Optional rerank qualification, keyed by the immutable reranker revision. Empty
     # until the owner calibrates and enables a model; scores alone never filter.
     ai_rerank_calibration: dict[str, float] = Field(default_factory=dict)
+    # cap-process enforces the upload switch; cap-ai only reports it as can_upload.
+    rag_app_knowledge_upload_enabled: bool = False
 
     @field_validator("database_url")
     @classmethod

@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import text
 
+from dxos_ai.config import settings
 from dxos_ai.knowledge.sources import enqueue
 from dxos_ai.models.registry import Input, model_lock
 from dxos_ai.security.identity import ActorDep, SessionDep, holds_role, require_admin
@@ -349,7 +350,7 @@ def app_knowledge(
         sources.append(item)
     return {
         "sources": sources,
-        "can_upload": policy.manageable,
+        "can_upload": policy.manageable and settings().rag_app_knowledge_upload_enabled,
         "allowed_roles": policy.allowed_roles if policy.manageable else [],
         "next_cursor": rows[49]["document_id"] if len(rows) > 50 else None,
     }

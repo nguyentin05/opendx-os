@@ -5,6 +5,7 @@ import pytest
 from sqlalchemy import text
 from test_runtime_knowledge import seed_runtime
 
+from dxos_ai.config import settings
 from dxos_ai.security.identity import Actor
 
 PREFIX = "/api/cap/ai"
@@ -47,9 +48,13 @@ def test_app_registration_requires_clean_owned_upload_and_manage(client, admin_d
     assert client.post(f"{PREFIX}/documents", headers=manager, json=other_acl).status_code == 409
 
 
-def test_empty_app_and_manage_without_read(client, actors, runtime):
+def test_empty_app_and_manage_without_read(client, actors, runtime, monkeypatch):
     args, manager, reader, payload = runtime
     route = f"{PREFIX}/app-knowledge?app_id={args['app']}"
+    # A manager may upload only while the upload switch is on.
+    assert client.get(route, headers=manager).json()["can_upload"] is False
+    monkeypatch.setenv("RAG_APP_KNOWLEDGE_UPLOAD_ENABLED", "true")
+    settings.cache_clear()
     response = client.get(route, headers=manager)
     assert response.status_code == 200, response.text
     assert response.json()["can_upload"] is True

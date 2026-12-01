@@ -101,7 +101,7 @@ project the AI stack runs as (`opendx-os-ai` after `make ai-up`, unless
       no longer removes that volume because no service declares it.
 9. Complete the [live source checks](../../contribute/verification.md#stack-test-scripts),
    then set `RAG_APP_KNOWLEDGE_UPLOAD_ENABLED=true` in `.env` and recreate
-   cap-process with `$DC up -d cap-process`. To populate the new library,
+   cap-process and cap-ai with `$DC up -d cap-process cap-ai`. To populate the new library,
    upload the desired originals through Workspace.
 
 Existing Personal Library files, IDs, history and compatible derived indexes
