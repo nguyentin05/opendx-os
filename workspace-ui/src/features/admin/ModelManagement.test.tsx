@@ -340,12 +340,12 @@ it('shows only application indexing metadata and retries with the listed revisio
       return new Response(null, { status: 204 });
     }
     return Response.json({ failures: [{
-      app_id: 'hr', source_id: 'handbook', document_id: 'd', revision: 4,
+      app_id: 'hr', document_id: 'd', revision: 4,
       error_code: 'INGESTION_UNAVAILABLE', title: 'Private document text',
     }] });
   }));
   render(<ModelManagement token="tok" />);
-  const button = await screen.findByRole('button', { name: 'Thử lại hr / handbook' });
+  const button = await screen.findByRole('button', { name: 'Thử lại hr / d' });
   expect(screen.queryByText('Private document text')).toBeNull();
   fireEvent.click(button);
   await act(async () => {});

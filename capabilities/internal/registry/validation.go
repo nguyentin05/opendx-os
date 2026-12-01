@@ -52,7 +52,7 @@ func (a *AppDefinition) Validate() error {
 		}
 		roles[r.Name] = true
 	}
-	if err := validateKnowledge(s.Knowledge, roles, a.UsesCapability("cap-ai")); err != nil {
+	if err := validateKnowledge(s.Knowledge, roles, a.UsesCapability("cap-ai"), a.UsesCapability("cap-process")); err != nil {
 		return err
 	}
 	if len(s.Tables) == 0 && (!hasKnowledge(s.Knowledge) || len(s.Workflows) > 0) {

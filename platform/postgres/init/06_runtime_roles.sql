@@ -4,14 +4,14 @@
 DO $$
 DECLARE name text;
 BEGIN
-  FOREACH name IN ARRAY ARRAY['dxos_process','dxos_hasura','dxos_authz','dxos_hr','dxos_reader','dxos_caller','dxos_module_test','dxos_ai_api','dxos_ai_worker','dxos_ai_dispatcher'] LOOP
+  FOREACH name IN ARRAY ARRAY['dxos_process','dxos_hasura','dxos_authz','dxos_hr','dxos_reader','dxos_caller','dxos_module_test','dxos_ai_api','dxos_ai_worker'] LOOP
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname=name) THEN
       EXECUTE format('CREATE ROLE %I LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT',name);
     END IF;
     EXECUTE format('ALTER ROLE %I NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT',name);
   END LOOP;
 END $$;
--- Bound request-serving work. Background ingestion, the knowledge dispatcher,
+-- Bound request-serving work. Background ingestion,
 -- the model gateway and Kestra legitimately run longer operations and keep no
 -- limit. New settings apply when a service opens a new connection.
 DO $$

@@ -174,7 +174,7 @@ func (e *Engine) Execute(ctx context.Context, id *auth.Identity, app, command, k
 			return fail(422)
 		}
 		var scan string
-		err = tx.QueryRowContext(ctx, `SELECT scan_status FROM core.files WHERE app_id=$1 AND id=$2 FOR SHARE`, app, file).Scan(&scan)
+		err = tx.QueryRowContext(ctx, `SELECT scan_status FROM core.files WHERE app_id=$1 AND id=$2 AND read_policy<>'APP_KNOWLEDGE' FOR SHARE`, app, file).Scan(&scan)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fail(404)
 		}

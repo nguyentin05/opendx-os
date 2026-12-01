@@ -46,7 +46,7 @@ func TestParseValidManifest(t *testing.T) {
 	if app.Spec.Tables[0].Name != "domain.procurement_requests" {
 		t.Fatalf("unexpected domainTable: %s", app.Spec.Tables[0].Name)
 	}
-	if got := app.RoleNames(); len(got) != 3 || got[1] != "role_procurement_manager" {
+	if got := app.RoleNames(); len(got) != 4 || got[1] != "role_procurement_manager" || got[2] != "role_procurement_knowledge_manager" {
 		t.Fatalf("unexpected roles: %v", got)
 	}
 	if app.Spec.Tables[0].Access.Select[1].Scope != ScopeDepartment {

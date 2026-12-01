@@ -18,3 +18,20 @@ func TestPrivateUploadDispatchedToFileAuthority(t *testing.T) {
 		t.Fatalf("private route bypassed file authority: calls %d status %d", calls, w.Code)
 	}
 }
+
+func TestKnowledgeRoutesDispatchedToFileAuthority(t *testing.T) {
+	mux := http.NewServeMux()
+	registerFileRoutes(mux, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	for _, route := range []struct{ method, path string }{
+		{http.MethodPost, "/api/cap/process/files/knowledge/upload"},
+		{http.MethodGet, "/api/cap/process/files/knowledge/file/status"},
+	} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(route.method, route.path, nil))
+		if w.Code != http.StatusUnauthorized {
+			t.Errorf("%s %s returned %d", route.method, route.path, w.Code)
+		}
+	}
+}

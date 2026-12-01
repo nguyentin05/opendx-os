@@ -48,6 +48,7 @@ for file in \
     platform/postgres/init/05_operator_deployments.sql \
     platform/postgres/init/07_app_definitions.sql \
     platform/postgres/capabilities/cap_process.sql \
+    platform/postgres/migrations/core/0009_app_knowledge_policy.sql \
     platform/postgres/tests/core_contract.sql \
     platform/postgres/capabilities/cap_hr.sql \
     platform/postgres/capabilities/cap_work.sql \

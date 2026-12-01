@@ -4,7 +4,7 @@
 #
 #   scripts/test-rag.sh source
 #
-# The Core file gate for private knowledge sources. With TEST_DATABASE_URL set
+# The live File Service gate for personal and application knowledge sources. With TEST_DATABASE_URL set
 # it probes the installation that the RAG_TEST_* variables name; without it, the
 # running Compose stack of this directory (docs/contribute/verification.md).
 set -euo pipefail

@@ -4,7 +4,7 @@
 from sqlalchemy import text
 from test_embedding_dispatch import job_row
 from test_embedding_readiness import bind_embedding
-from test_knowledge_access import publish, register_file, seed_app, seed_file
+from test_knowledge_access import register_application, register_file, seed_app, seed_file
 
 PREFIX = "/api/cap/ai"
 
@@ -28,7 +28,7 @@ def failed(db, doc, code):
 
 
 def test_owner_retry_preserves_progress(client, admin_db, actors):
-    source = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    source = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = register_file(
         client, source.owner, seed_file(admin_db, source.app, source.owner),
     )
@@ -66,12 +66,12 @@ def test_admin_indexing_failures_exclude_private_and_withdrawn(
 ):
     source = seed_app(admin_db, actors["user"], actors["other"], mode="ROLE")
     doc = register_file(client, source.owner, seed_file(admin_db, source.app, source.owner))
-    assert publish(client, source.app, monkeypatch).status_code == 204
+    register_application(client, admin_db, source)
     with admin_db.begin() as db:
         failed(db, doc, "INGESTION_UNAVAILABLE")
         app_doc = db.execute(text("""
             SELECT id AS document_id,desired_version AS version_id,revision
-            FROM cap_ai.documents WHERE app_id=:app AND source_id IS NOT NULL
+            FROM cap_ai.documents WHERE app_id=:app AND owner_id IS NULL
         """), {"app": source.app}).mappings().one()
         failed(db, app_doc, "INGESTION_UNAVAILABLE")
 
@@ -81,7 +81,7 @@ def test_admin_indexing_failures_exclude_private_and_withdrawn(
     assert failures(source.owner).status_code == 403
     [item] = failures(actors["admin"]).json()["failures"]
     assert item == {
-        "app_id": source.app, "source_id": "handbook", "document_id": str(app_doc["document_id"]),
+        "app_id": source.app, "document_id": str(app_doc["document_id"]),
         "revision": app_doc["revision"], "error_code": "INGESTION_UNAVAILABLE",
     }
     assert retry(client, source.owner, app_doc).status_code == 404
@@ -96,7 +96,7 @@ def test_admin_indexing_failures_exclude_private_and_withdrawn(
 def test_legacy_failed_delivery_requires_uncertain_confirmation(client, admin_db, actors):
     from hashlib import sha256
 
-    source = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    source = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = register_file(
         client, source.owner, seed_file(admin_db, source.app, source.owner),
     )

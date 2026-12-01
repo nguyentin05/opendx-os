@@ -21,9 +21,8 @@ from sqlalchemy.engine import Connection
 
 # Roles the Core init scripts also create. `dxos_ai_owner` owns `cap_ai` and
 # has no login: the services connect as dxos_ai_api, dxos_ai_worker and
-# dxos_ai_dispatcher, which 06_runtime_roles.sql grants, and the broker has its
-# own login for PGMQ only.
-READER_ROLES = ("dxos_ai_owner", "dxos_ai_api", "dxos_ai_worker", "dxos_ai_dispatcher")
+# the broker has its own login for PGMQ only.
+READER_ROLES = ("dxos_ai_owner", "dxos_ai_api", "dxos_ai_worker")
 BROKER_ROLE = "dxos_ai_broker"
 QUEUE = "dxos_ai_ingest"
 
@@ -55,7 +54,6 @@ GRANTS = """
 LOGIN_PASSWORDS = {
     "dxos_ai_api": "AI_DATABASE_PASSWORD",
     "dxos_ai_worker": "AI_WORKER_DATABASE_PASSWORD",
-    "dxos_ai_dispatcher": "AI_DISPATCHER_DATABASE_PASSWORD",
 }
 
 

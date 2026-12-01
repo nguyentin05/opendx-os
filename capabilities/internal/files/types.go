@@ -64,12 +64,14 @@ type FileObject struct {
 	ScanStatus string `json:"scan_status"`
 }
 type Service struct {
-	db                    *sql.DB
-	apps                  *registry.Store
-	storage               Storage
-	scanner               Scanner
-	bucket                string
-	privateUploadsEnabled bool
+	db                      *sql.DB
+	apps                    *registry.Store
+	storage                 Storage
+	scanner                 Scanner
+	bucket                  string
+	privateUploadsEnabled   bool
+	knowledgeUploadsEnabled bool
+	knowledgeReader         *DelegationClient
 }
 
 func NewService(db *sql.DB, apps *registry.Store, storage Storage, scanner Scanner, bucket string) *Service {
@@ -78,3 +80,8 @@ func NewService(db *sql.DB, apps *registry.Store, storage Storage, scanner Scann
 
 // EnablePrivateUploads is deployment-owned; leave false until live source isolation is qualified.
 func (s *Service) EnablePrivateUploads(enabled bool) { s.privateUploadsEnabled = enabled }
+
+// EnableKnowledgeUploads is enabled at cutover once all file consumers support the policy.
+func (s *Service) EnableKnowledgeUploads(enabled bool) { s.knowledgeUploadsEnabled = enabled }
+
+func (s *Service) ConfigureKnowledgeReader(client *DelegationClient) { s.knowledgeReader = client }

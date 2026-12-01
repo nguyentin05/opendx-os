@@ -45,7 +45,7 @@ def test_bootstrap_is_idempotent(database, monkeypatch) -> None:
         # capability row. Grants must go before the roles that hold them.
         connection.execute(text("DROP EXTENSION IF EXISTS pgmq CASCADE"))
         connection.execute(text("DROP EXTENSION IF EXISTS vector CASCADE"))
-        for role in ("dxos_ai_api", "dxos_ai_worker", "dxos_ai_dispatcher", BROKER_ROLE):
+        for role in ("dxos_ai_api", "dxos_ai_worker", BROKER_ROLE):
             exists = connection.scalar(text(
                 "SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = :name)"), {"name": role})
             if exists:
@@ -65,8 +65,8 @@ def test_bootstrap_is_idempotent(database, monkeypatch) -> None:
         assert extensions == {"pgmq": "1.13.2", "vector": "0.8.7"}
         assert connection.scalar(text(
             "SELECT count(*) FROM pg_roles WHERE rolname IN ('dxos_ai_owner',"
-            "'dxos_ai_api','dxos_ai_worker','dxos_ai_dispatcher','dxos_ai_broker')"
-        )) == 5
+            "'dxos_ai_api','dxos_ai_worker','dxos_ai_broker')"
+        )) == 4
         assert connection.scalar(text(
             "SELECT enabled AND base_route = '/api/cap/ai' FROM core.capabilities "
             "WHERE cap_id = 'cap-ai'"

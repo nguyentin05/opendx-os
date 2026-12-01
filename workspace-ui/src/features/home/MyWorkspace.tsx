@@ -6,6 +6,7 @@ import type { Session } from '../../auth';
 import { useWorkspaceRoute } from '../../core/routes';
 import { resolveAppRole } from '../../core/session-context';
 import { WorkspaceLink } from '../../shell/AppShell';
+import { isKnowledgeOnlyApp } from '../knowledge/routes';
 import { InboxAvailability, InboxList, WorkAvailability, WorkItemList } from './MyWork';
 import { loadInbox } from './inbox';
 import type { InboxResult } from './inbox';
@@ -33,10 +34,11 @@ export function MyWorkspace({ session, onOpenApp, onOpenWorkItem, recent = [], o
   const [inboxRetry, setInboxRetry] = useState(0);
   const result = loaded?.session === session ? loaded.data : undefined;
   const inboxData = inbox?.session === session ? inbox.data : undefined;
-  const apps = session.apps.filter(app => resolveAppRole(session, app.app_id));
+  const accessibleApps = session.apps.filter(app => resolveAppRole(session, app.app_id));
+  const apps = accessibleApps.filter(app => !isKnowledgeOnlyApp(app));
   const entries = recent.flatMap(target => {
     const href = targetURL(session, target);
-    const app = apps.find(app => app.app_id === target.appID);
+    const app = accessibleApps.find(app => app.app_id === target.appID);
     return href && app ? [{ target, href, app }] : [];
   });
 

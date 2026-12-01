@@ -27,7 +27,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/opendx-os/opendx-os/operator/internal/knowledge"
 	"github.com/opendx-os/opendx-os/operator/internal/manifest"
 	"github.com/opendx-os/opendx-os/operator/internal/planner"
 	"github.com/opendx-os/opendx-os/operator/internal/workflows"
@@ -35,7 +34,6 @@ import (
 
 // Config holds endpoints and credentials for Operator apply operations.
 type Config struct {
-	Artifacts         *knowledge.ArtifactStore
 	HasuraURL         string
 	HasuraAdminSecret string
 }
@@ -84,25 +82,6 @@ func NewRunner(db *sql.DB, cfg Config, client *http.Client) *Runner {
 // and capabilities). A failure before that transaction leaves the registry on
 // the previous definitions.
 func (r *Runner) Run(ctx context.Context, plan planner.Plan, targets []string) error {
-	// Stage exact bounded bytes before any registry/DDL/metadata mutation. A plan
-	// is pure; an unconfigured scanner/storage fails closed on package apply.
-	plan.Apps = append([]manifest.DXApplication(nil), plan.Apps...)
-	for i, app := range plan.Apps {
-		if app.Spec.Knowledge == nil || len(app.Spec.Knowledge.Sources) == 0 {
-			continue
-		}
-		if app.PackageRoot == "" && app.Spec.Publication != nil {
-			continue
-		} // unchanged active definition
-		if r.cfg.Artifacts == nil {
-			return fmt.Errorf("package artifact safety storage is not configured")
-		}
-		staged, err := r.cfg.Artifacts.Stage(ctx, app)
-		if err != nil {
-			return err
-		}
-		plan.Apps[i] = staged
-	}
 	// Registry locking alone does not serialize PostgreSQL GRANT/catalog DDL or
 	// Hasura snapshot/rollback. Keep the entire apply ordered across Operators.
 	if r.db != nil {
@@ -193,7 +172,6 @@ func (r *Runner) Run(ctx context.Context, plan planner.Plan, targets []string) e
 		for _, name := range targets {
 			app := byName[name]
 			placeholder := app.Spec
-			placeholder.Publication = nil // staging is not authoritative history
 			specBytes, err := json.Marshal(placeholder)
 			if err != nil {
 				return err

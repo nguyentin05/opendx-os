@@ -82,27 +82,6 @@
           }
         }
       ]
-    },
-    {
-      "clientId": "dxos-rag-dispatcher",
-      "enabled": false,
-      "publicClient": false,
-      "serviceAccountsEnabled": true,
-      "standardFlowEnabled": false,
-      "directAccessGrantsEnabled": false,
-      "protocolMappers": [
-        {
-          "name": "dxos-runtime-audience",
-          "protocol": "openid-connect",
-          "protocolMapper": "oidc-audience-mapper",
-          "consentRequired": false,
-          "config": {
-            "included.custom.audience": "dxos-runtime",
-            "id.token.claim": "false",
-            "access.token.claim": "true"
-          }
-        }
-      ]
     }
   ],
   "users": [
@@ -119,13 +98,6 @@
       "enabled": true,
       "emailVerified": true,
       "serviceAccountClientId": "dxos-file-service"
-    },
-    {
-      "id": "33333333-3333-4333-8333-000000000003",
-      "username": "service-account-dxos-rag-dispatcher",
-      "enabled": true,
-      "emailVerified": true,
-      "serviceAccountClientId": "dxos-rag-dispatcher"
     }
   ],
   "loginWithEmailAllowed": true,

@@ -1,15 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
 
-import json
 import os
 import re
 import sys
 import time
 from dataclasses import replace
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
 from subprocess import Popen
+from threading import Thread
 from uuid import UUID
 
 import pytest
@@ -19,7 +20,7 @@ from sqlalchemy import text
 from test_embedding_dispatch import job_row
 from test_embedding_readiness import bind_embedding
 from test_embedding_resume import call, counts, indexing  # noqa: F401 - fixture
-from test_knowledge_access import PACKAGE, publish, seed_app
+from test_knowledge_access import PACKAGE, register_application, seed_app
 
 from dxos_ai.dispatch import publish_pending_jobs
 from dxos_ai.models import gateway
@@ -35,7 +36,8 @@ def invoke(model, payload, before_send):
     return gateway.ProviderResult(gateway.EmbeddingResult(model.revision, 2, vectors))
 
 gateway.invoke = invoke
-app.worker_main(["worker", "--loglevel=INFO", "--without-gossip", "--without-mingle",
+app.worker_main(["worker", "--loglevel=INFO", "--pool=solo", "--without-gossip",
+                 "--without-mingle",
                  "--without-heartbeat"])
 """
 
@@ -49,14 +51,35 @@ def worker(admin_db, tmp_path_factory):
     artifacts = os.environ.get("AI_PARSER_ARTIFACTS")
     if not broker or not dsn or not artifacts:
         pytest.skip("requires the disposable PGMQ, worker URL and Docling assets")
-    root = tmp_path_factory.mktemp("package-artifacts")
+    root = tmp_path_factory.mktemp("uploaded-files")
+    class FileService(BaseHTTPRequestHandler):
+        def do_GET(self):
+            try:
+                file = UUID(self.path.removeprefix("/internal/v1/files/"))
+                if (self.headers.get("Authorization") != "Bearer test-worker"
+                        or not self.headers.get("X-Source-Delegation")):
+                    self.send_error(403)
+                    return
+                data = (root / str(file)).read_bytes()
+            except (ValueError, FileNotFoundError):
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), FileService)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
     log = root / "celery.log"
     with log.open("w", encoding="utf-8") as file:
         process = Popen([
             sys.executable, "-c", WORKER,
         ], env={
             **os.environ, "AI_BROKER_URL": broker, "DATABASE_URL": dsn,
-            "RAG_PACKAGE_ARTIFACT_ROOT": str(root), "HF_HUB_OFFLINE": "1",
+            "RAG_INTERNAL_FILE_URL": f"http://127.0.0.1:{server.server_port}",
+            "RAG_WORKER_BEARER_TOKEN": "test-worker", "HF_HUB_OFFLINE": "1",
             "TRANSFORMERS_OFFLINE": "1", "HAYSTACK_TELEMETRY_ENABLED": "false",
         }, stdout=file, stderr=file)
     try:
@@ -71,6 +94,9 @@ def worker(admin_db, tmp_path_factory):
     finally:
         process.terminate()
         process.wait(timeout=15)
+        server.shutdown()
+        server.server_close()
+        thread.join()
 
 
 @pytest.fixture
@@ -88,29 +114,11 @@ def broker(client, worker, admin_db, monkeypatch):
     return app
 
 
-def source_job(client, admin_db, actors, monkeypatch, root, data, mime_type):
-    source = seed_app(
-        admin_db, actors["user"], actors["other"], mode="ROLE", data=data,
-    )
-    artifact = (root / source.artifact)
-    artifact.parent.mkdir(parents=True)
-    artifact.write_bytes(data)
-    if mime_type == "application/pdf":
-        old = source.spec["_publication"]["sources"][0]
-        old.update({"media_type": mime_type, "source_path": "knowledge/handbook.pdf"})
-        declaration = source.spec["knowledge"]["sources"][0]
-        declaration.update({"mediaType": mime_type, "path": "knowledge/handbook.pdf"})
-        with admin_db.begin() as db:
-            db.execute(text("UPDATE core.apps SET spec=CAST(:spec AS jsonb) WHERE app_id=:app"), {
-                "app": source.app, "spec": json.dumps(source.spec),
-            })
-    result = publish(client, source.app, monkeypatch)
-    assert result.status_code == 204, result.text
-    with admin_db.connect() as db:
-        return db.scalar(text("""
-            SELECT j.id FROM cap_ai.ingestion_jobs j
-            JOIN cap_ai.documents d ON d.desired_version=j.version_id WHERE d.app_id=:app
-        """), {"app": source.app})
+def source_job(client, admin_db, actors, root, data, mime_type):
+    source = seed_app(admin_db, actors["user"], actors["other"], mode="ROLE")
+    job = register_application(client, admin_db, source, data, mime_type)
+    (root / str(job["file_id"])).write_bytes(data)
+    return job["job_id"]
 
 
 def wait_for_job(admin_db, job, log):
@@ -130,8 +138,8 @@ def wait_for_job(admin_db, job, log):
 def test_ingest_pdf_and_markdown(client, admin_db, actors, monkeypatch, worker, broker):
     root, log = worker
     pdf = (FIXTURES / "text.pdf").read_bytes()
-    pdf_job = source_job(client, admin_db, actors, monkeypatch, root, pdf, "application/pdf")
-    md_job = source_job(client, admin_db, actors, monkeypatch, root, PACKAGE, "text/markdown")
+    pdf_job = source_job(client, admin_db, actors, root, pdf, "application/pdf")
+    md_job = source_job(client, admin_db, actors, root, PACKAGE, "text/markdown")
     assert publish_pending_jobs() == 2
     with admin_db.connect() as db:
         for job in (pdf_job, md_job):
@@ -157,7 +165,7 @@ def test_scanned_pdf_smoke(client, admin_db, actors, monkeypatch, worker, broker
     raw = BytesIO()
     image.save(raw, format="PDF", resolution=160)
     job = source_job(
-        client, admin_db, actors, monkeypatch, root, raw.getvalue(), "application/pdf",
+        client, admin_db, actors, root, raw.getvalue(), "application/pdf",
     )
     assert publish_pending_jobs() == 1
     row = wait_for_job(admin_db, job, log)
@@ -179,7 +187,7 @@ def test_vietnamese_table_pdf_ingests_values(
         caption="Bảo trì thiết bị: máy nén khí và bơm nước.",
         font_size=38,
     )
-    job = source_job(client, admin_db, actors, monkeypatch, root, pdf, "application/pdf")
+    job = source_job(client, admin_db, actors, root, pdf, "application/pdf")
     assert publish_pending_jobs() == 1
     row = wait_for_job(admin_db, job, log)
     with admin_db.connect() as db:
@@ -198,7 +206,7 @@ def test_vietnamese_table_pdf_ingests_values(
 
 def test_publish_failure_recovers(client, admin_db, actors, monkeypatch, worker, broker):
     root, log = worker
-    job = source_job(client, admin_db, actors, monkeypatch, root, PACKAGE, "text/markdown")
+    job = source_job(client, admin_db, actors, root, PACKAGE, "text/markdown")
     sends = broker.send_task
     with monkeypatch.context() as patch:
         def unavailable(*args, **kwargs):
@@ -222,7 +230,7 @@ def test_redelivery_or_interruption_is_idempotent(
     client, admin_db, actors, monkeypatch, worker, broker,
 ):
     root, log = worker
-    job = source_job(client, admin_db, actors, monkeypatch, root, PACKAGE, "text/markdown")
+    job = source_job(client, admin_db, actors, root, PACKAGE, "text/markdown")
     with admin_db.begin() as db:
         db.execute(text("""
             UPDATE cap_ai.ingestion_jobs SET state='INDEXING', attempts=1,
@@ -244,17 +252,17 @@ def test_embedding_wait_and_revision_switch_end_to_end(
     root, log = worker
     with admin_db.begin() as db:
         db.execute(text("UPDATE cap_ai.model_slots SET revision=NULL"))
-    job = source_job(client, admin_db, actors, monkeypatch, root, PACKAGE, "text/markdown")
+    job = source_job(client, admin_db, actors, root, PACKAGE, "text/markdown")
     assert publish_pending_jobs() == 0
     with admin_db.begin() as db:
         row = db.execute(text("""
-            SELECT j.state,j.error_code,j.attempts,j.publish_attempts,d.app_id,v.artifact_ref
+            SELECT j.state,j.error_code,j.attempts,j.publish_attempts,d.app_id,d.file_id
             FROM cap_ai.ingestion_jobs j
             JOIN cap_ai.document_versions v ON v.id=j.version_id
             JOIN cap_ai.documents d ON d.id=v.document_id WHERE j.id=:job
         """), {"job": job}).one()
         assert row[:4] == ("PENDING", "MODEL_UNAVAILABLE", 0, 0)
-        app_id, artifact = row.app_id, row.artifact_ref
+        app_id, file_id = row.app_id, row.file_id
         assert db.scalar(text("SELECT status FROM core.apps WHERE app_id=:app"),
                          {"app": app_id}) == "Ready"
         _, revision = bind_embedding(db, "HOSTED")
@@ -303,7 +311,7 @@ def test_embedding_wait_and_revision_switch_end_to_end(
     })
     assert answer.json()["status"] == "SEARCH_ONLY"
 
-    (root / artifact).unlink()
+    (root / str(file_id)).unlink()
     with admin_db.begin() as db:
         bind_embedding(db)
     assert not ready() and search() == []
