@@ -11,6 +11,16 @@ is published; see [Releasing](docs/contribute/releasing.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- Licensing: the AI image now carries the CDLA-Permissive-2.0 text for the
+  TableFormer model weights it bundles, and no longer ships the `uv` build
+  tool. `THIRD_PARTY_LICENSES.txt` lists the bundled model weights and matches
+  the current Go modules, and `COPYRIGHT.txt` names every bundled npm package
+  group, the current base images, the optional model-serving services, and
+  the few items whose license is not on the OSI list, with the reason each one
+  is acceptable.
+
 ## [0.4.0] - 2026-11-30
 
 Upgrading an existing 0.3.0 installation has not been tested, because 0.x
