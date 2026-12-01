@@ -12,7 +12,15 @@ from uuid import UUID
 from cryptography.fernet import Fernet
 from fastapi import APIRouter, HTTPException, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
+from pydantic_core import PydanticCustomError
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -149,8 +157,26 @@ def audit(session: Session, actor: Actor, action: str, target: str, **details: o
 router = APIRouter(prefix="/api/cap/ai/admin")
 
 
+def has_nul(value: object) -> bool:
+    # A nested object is an Input of its own and reports its own field path.
+    if isinstance(value, list | tuple):
+        return any(map(has_nul, value))
+    return isinstance(value, str) and "\x00" in value
+
+
 class Input(BaseModel):
+    """Base of every request body: unknown fields and NUL characters are refused."""
+
     model_config = ConfigDict(extra="forbid")
+
+    # PostgreSQL text cannot hold NUL; refuse it with the field instead of failing
+    # later. Before the field's own constraints, so a pattern cannot hide the reason.
+    @field_validator("*", mode="before")
+    @classmethod
+    def refuse_nul(cls, value: object) -> object:
+        if has_nul(value):
+            raise PydanticCustomError("nul_character", "Text must not contain the NUL character")
+        return value
 
 
 class ProviderInput(Input):
@@ -229,6 +255,35 @@ def processing_configuration_error(
     )
 
 
+class AssistantSettings(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    working_context_limit: int
+
+
+class AssistantSettingsPatch(Input):
+    working_context_limit: Annotated[int, Field(strict=True, ge=4096, le=131072)]
+
+
+class AssistantConfigurationError(RuntimeError):
+    pass
+
+
+def read_assistant_settings(session: Session) -> AssistantSettings:
+    limit = session.scalar(text("""
+        SELECT working_context_limit FROM cap_ai.assistant_settings WHERE singleton
+    """))
+    if limit is None:
+        raise AssistantConfigurationError("Assistant settings are not configured")
+    return AssistantSettings(working_context_limit=limit)
+
+
+def assistant_configuration_error() -> JSONResponse:
+    return JSONResponse(
+        {"error": {"code": "ASSISTANT_SETTINGS_MISSING"}}, status_code=503,
+    )
+
+
 def write_access(actor: Actor, session: Session) -> None:
     model_lock(session)
     require_admin(actor, session, lock=True)
@@ -241,8 +296,8 @@ def key_bytes(secret: SecretStr | None) -> bytes | None:
         raise HTTPException(503, "Model credential encryption unavailable") from None
 
 
-@router.get("/registry")
-def read_registry(actor: ActorDep, session: SessionDep) -> dict:
+@router.get("/registry", response_model=dict)
+def read_registry(actor: ActorDep, session: SessionDep) -> dict | JSONResponse:
     require_admin(actor, session)
     queries = {
         "providers": """
@@ -258,10 +313,18 @@ def read_registry(actor: ActorDep, session: SessionDep) -> dict:
             FROM cap_ai.model_operations ORDER BY created_at DESC LIMIT 50
         """,
     }
+    processing = read_processing_settings(session)
+    try:
+        assistant = read_assistant_settings(session)
+    except AssistantConfigurationError:
+        return assistant_configuration_error()
     return {
         key: [dict(row) for row in session.execute(text(query)).mappings()]
         for key, query in queries.items()
-    } | {"processing_settings": read_processing_settings(session).model_dump()}
+    } | {
+        "processing_settings": processing.model_dump(),
+        "assistant_settings": assistant.model_dump(),
+    }
 
 
 @router.post("/providers", status_code=201)
@@ -364,6 +427,29 @@ def update_processing_settings(
     )
     session.commit()
     return updated.model_dump()
+
+
+@router.patch("/assistant-settings", response_model=AssistantSettings)
+def update_assistant_settings(
+    body: AssistantSettingsPatch, actor: ActorDep, session: SessionDep,
+) -> AssistantSettings | JSONResponse:
+    write_access(actor, session)
+    try:
+        current = read_assistant_settings(session)
+    except AssistantConfigurationError:
+        return assistant_configuration_error()
+    updated = session.scalar(text("""
+        UPDATE cap_ai.assistant_settings SET working_context_limit=:working_context_limit
+        WHERE singleton RETURNING working_context_limit
+    """), body.model_dump())
+    if updated is None:
+        return assistant_configuration_error()
+    audit(
+        session, actor, "SET_ASSISTANT_SETTINGS", "assistant_settings",
+        old=current.working_context_limit, new=updated,
+    )
+    session.commit()
+    return AssistantSettings(working_context_limit=updated)
 
 
 @router.delete("/{kind}/{item}", status_code=204)

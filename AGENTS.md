@@ -36,4 +36,10 @@ Follow links as needed; there is no requirement to load the entire set.
 - Write project documentation in English, preserving technical names and API
   identifiers. English pages are the source; an optional Vietnamese translation
   (`page.vi.md`) never adds requirements, and English wins when they differ.
+- The root community files `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`,
+  `SECURITY.md` and `ROADMAP.md` are written in Vietnamese only; that version
+  is the official one, with no English counterpart. The README is bilingual:
+  `README.md` (Vietnamese, shown by GitHub) and `README.en.md` (English); change
+  both in the same pull request. `LICENSE`, `NOTICE`, `COPYRIGHT.txt`, `THIRD_PARTY_LICENSES.txt`,
+  `CHANGELOG.md` and the `.github/` templates stay English only.
   Keep the root README focused on the software project.

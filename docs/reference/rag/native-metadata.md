@@ -80,3 +80,48 @@ cursor and the `cap_ai.assistant_settings` singleton. The migration
 preserves original messages, their IDs and provenance, and the model
 operation ledger. Revision `0012` adds an API-only helper to lock and
 validate current reader roles when saving a checkpoint.
+
+## Contextual index profile
+
+Revision `0013` adds an internal index profile; revision `0014` publishes the
+figure-aware representation. A version's derived rows record what
+representation produced them: `document_versions.index_profile` is nullable,
+`document_versions.figure_status` holds a bounded optional-caption warning,
+and each `document_chunks` row stores `index_text` (the text an embedding
+model sees), `chunk_type` (`TEXT`, `TABLE` or `FIGURE`), the exact lexical
+fields (`lexical_title`, `lexical_headings`, `lexical_body`) and folded copies
+of them (`folded_title`, `folded_headings`, `folded_body`).
+Two generated weighted indexes cover the lexical and folded fields
+(`search_weighted`, `folded_search`, weights A/B/C for title, headings and
+body); the original `search_vector` column is unchanged.
+
+`cap_ai.current_index_profile()` returns the internal profile name
+(`contextual-v2-figures`). It is a database helper, not a registry table and
+not a second index: the external manifest profile stays `standard-text-v1`, so
+package declarations and their parser profile do not change. Staging writes
+`index_text` and the lexical fields, and publishes `chunk_count` with the
+current profile in one transaction. The worker embeds `index_text`, falling
+back to `body` for rows staged before this revision.
+
+An optional figure caption is a derived `FIGURE` chunk, never verbatim source
+text. It carries the figure's element id, section path and pages, and its
+captions are split under the same bounds as parser output. The parser collects
+at most four figures, each a bounded PNG. A figure call that is denied,
+uncertain or cut off before completion leaves the text and table chunks
+searchable and records one bounded `figure_status` value on the version; the
+job reports `FIGURE_PARTIAL` or `MODEL_CALL_UNCERTAIN`. A recorded figure
+operation is not replayed, and the profile in `figure_operation_key` keeps an
+older representation's keys distinct.
+
+Search, citations and Assistant memory reuse require the current profile in
+addition to every earlier readiness check (READY status, chunk count,
+complete compatible vectors, enabled provider and slot). Rows derived by an
+older profile keep their existing `index_profile` (or NULL) and are therefore
+not searchable. A partially staged version from an older profile keeps its
+staged chunks and is not re-staged automatically, so it stays unavailable too:
+staging a profile is all-or-nothing.
+The upgrade deletes nothing: it preserves originals, document, and version
+IDs, grants, chunk bodies and provenance, the model registry, the operation
+ledger, and conversations. An installation that is not explicitly rebuilt
+keeps those legacy indexes unavailable; the development-only procedure is
+[Rebuild the derived index](../../tasks/administer/ai-models.md#rebuild-the-derived-index-development-only).

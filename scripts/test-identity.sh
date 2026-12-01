@@ -14,15 +14,30 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# Checks OIDC discovery and that the gateway refuses spoofed identity headers.
+# For the Compose stack in this directory, the URLs come from the ports in .env;
+# for another installation set OIDC_ISSUER_URL and APISIX_URL.
+
 set -eu
 
-if [ -z "${OIDC_ISSUER_URL:-}" ] || [ -z "${APISIX_URL:-}" ]; then
-    echo "[test-identity] NOT_RUN: OIDC_ISSUER_URL and APISIX_URL are required" >&2
-    exit 1
-fi
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+# Like docker compose: the environment wins over .env, which wins over the default.
+setting() {
+    eval "value=\${$1:-}"
+    if [ -z "$value" ] && [ -f "$ROOT/.env" ]; then
+        value="$(sed -n "s/^$1=//p" "$ROOT/.env" | tail -n 1)"
+    fi
+    printf '%s' "${value:-$2}"
+}
+OIDC_ISSUER_URL="$(setting OIDC_ISSUER_URL "http://localhost:$(setting KEYCLOAK_PORT 8085)/realms/dxos")"
+APISIX_URL="${APISIX_URL:-http://localhost:$(setting APISIX_GATEWAY_PORT 9080)}"
 
 # 1. Verify OIDC discovery endpoint is reachable
-curl -fsS "${OIDC_ISSUER_URL}/.well-known/openid-configuration" >/dev/null
+if ! curl -fsS "${OIDC_ISSUER_URL}/.well-known/openid-configuration" >/dev/null; then
+    echo "[test-identity] FAIL: no OIDC discovery under ${OIDC_ISSUER_URL}; start the stack, or set OIDC_ISSUER_URL and APISIX_URL" >&2
+    exit 1
+fi
 
 # 2. Verify unauthenticated or spoofed-header request cannot read protected Hasura data
 RESP="$(curl -sS -X POST "${APISIX_URL}/v1/graphql" \

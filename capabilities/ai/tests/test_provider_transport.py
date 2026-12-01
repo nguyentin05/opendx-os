@@ -166,3 +166,56 @@ def test_pinned_transport_rejects_redirect_and_origin_change(monkeypatch):
         "messages": [{"role": "user", "content": "hello"}],
         "max_tokens": 1024,
     }
+
+
+def row(index, *embedding):
+    return {"index": index, "embedding": list(embedding)}
+
+
+@pytest.mark.parametrize(("rows", "count"), [
+    pytest.param([row(0, 1.0, 0.0), row(0, 0.0, 1.0)], 2, id="duplicate-index"),
+    pytest.param([row(0, 1.0, 0.0)], 2, id="missing-index"),
+    pytest.param([row(0, 1.0, 0.0), row(1, 0.0, 1.0), row(2, 1.0, 1.0)], 2, id="extra-index"),
+    pytest.param([row(-1, 1.0, 0.0), row(1, 0.0, 1.0)], 2, id="negative-index"),
+    pytest.param([row(0, 1.0, 0.0), row(2, 0.0, 1.0)], 2, id="out-of-range-index"),
+    pytest.param([row(True, 1.0, 0.0), row(1, 0.0, 1.0)], 2, id="true-index"),
+    pytest.param([row(False, 1.0, 0.0), row(1, 0.0, 1.0)], 2, id="false-index"),
+    pytest.param([row(0.0, 1.0, 0.0), row(1, 0.0, 1.0)], 2, id="float-index"),
+])
+def test_embedding_response_requires_exact_indices(rows, count):
+    with pytest.raises(ModelError, match="MODEL_INVALID_RESPONSE"):
+        gateway.validate_embedding_response(rows, count=count, dimension=2)
+
+
+def test_embedding_response_reorders_valid_out_of_order_indices():
+    rows = [row(2, 0.0, 3.0), row(0, 1.0, 0.0), row(1, -0.0, 2.0)]
+    assert gateway.validate_embedding_response(rows, count=3, dimension=2) == [
+        [1.0, 0.0], [0.0, 2.0], [0.0, 3.0],
+    ]
+
+
+@pytest.mark.parametrize(("rows", "count", "dimension"), [
+    pytest.param([row(0, 0.0, 0.0)], 1, 2, id="zero-vector"),
+    pytest.param([row(0, -0.0, 0.0)], 1, 2, id="negative-zero-vector"),
+    pytest.param([row(0, float("nan"), 1.0)], 1, 2, id="nan"),
+    pytest.param([row(0, float("inf"), 1.0)], 1, 2, id="inf"),
+    pytest.param([row(0, 1.0, float("-inf"))], 1, 2, id="negative-inf"),
+    pytest.param([row(0, 1.0)], 1, 2, id="short-vector"),
+    pytest.param([row(0, 1.0, 0.0, 0.0)], 1, 2, id="long-vector"),
+    pytest.param([row(0, "1.0", 0.0)], 1, 2, id="text-entry"),
+    pytest.param([row(0, True, 0.0)], 1, 2, id="boolean-entry"),
+    pytest.param([], 1, 2, id="missing-row"),
+    pytest.param([row(0, 1.0, 0.0), row(1, 0.0, 1.0)], 1, 2, id="too-many-rows"),
+    pytest.param([{"index": 0}], 1, 2, id="missing-embedding"),
+    pytest.param([{"embedding": [1.0, 0.0]}], 1, 2, id="missing-index"),
+])
+def test_embedding_response_rejects_zero_and_nonfinite(rows, count, dimension):
+    with pytest.raises(ModelError, match="MODEL_INVALID_RESPONSE"):
+        gateway.validate_embedding_response(rows, count=count, dimension=dimension)
+
+
+def test_embedding_response_accepts_single_nonzero_vector():
+    assert gateway.validate_embedding_response(
+        [row(0, -0.5, 0.25)], count=1, dimension=2,
+    ) == [[-0.5, 0.25]]
+    assert gateway.validate_embedding_response([], count=0, dimension=2) == []

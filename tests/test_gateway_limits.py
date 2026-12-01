@@ -34,6 +34,12 @@ class GatewayLimits(unittest.TestCase):
         functions = self.route['plugins']['serverless-pre-function']['functions']
         self.assertTrue(any('%b()' in f and 'sets > 100' in f for f in functions))
 
+    def test_nul_characters_are_refused_before_hasura(self):
+        # Hasura would store the text cut at the NUL character.
+        functions = self.route['plugins']['serverless-pre-function']['functions']
+        self.assertTrue(any('nul(req.variables' in f and '\\u0000' in f and 'return 422' in f
+                            for f in functions))
+
     def test_plugin_defaults_are_not_restricted(self):
         enabled = self.config.get('plugins')
         if enabled is not None:
@@ -67,8 +73,10 @@ class GatewayRoutes(unittest.TestCase):
             limit = route['plugins']['limit-count']
             self.assertEqual((limit.get('key_type'), limit.get('key')), ('var', 'remote_addr'), route['id'])
         http = self.config['nginx_config']['http']
-        self.assertEqual((http['real_ip_header'], http['real_ip_recursive']), ('X-Forwarded-For', 'on'))
-        self.assertNotIn('0.0.0.0/0', http['real_ip_from'])
+        # X-Forwarded-For counts only from the configured proxy, and only the
+        # address that proxy appended; by default no proxy is trusted.
+        self.assertEqual((http['real_ip_header'], http['real_ip_recursive']), ('X-Forwarded-For', 'off'))
+        self.assertEqual(http['real_ip_from'], ['${{APISIX_TRUSTED_PROXY:=127.0.0.1/32}}'])
 
     def test_only_the_platform_realm_is_forwarded(self):
         self.assertEqual(self.routes['keycloak-oidc']['uris'], ['/realms/dxos', '/realms/dxos/*'])

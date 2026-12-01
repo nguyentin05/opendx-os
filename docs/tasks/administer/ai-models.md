@@ -161,6 +161,23 @@ public-cloud route is selected automatically, and you don't need to bind every
 slot. Without a VLM, documents are indexed without picture captions. Without a
 reranker, search keeps its existing fusion ranking.
 
+### Qualify rerank scores (optional)
+
+Reranking orders candidates; by default it never drops one, because a raw score
+is only meaningful for the model that produced it. To also exclude evidence
+that scores below a relevance floor, calibrate the exact reranker revision you
+bound. Set `AI_RERANK_CALIBRATION` to a JSON object that maps the immutable
+revision UUID to that floor, for example
+`AI_RERANK_CALIBRATION='{"<reranker-revision-uuid>": 0.42}'`, then recreate
+`cap-ai` (search and Assistant calls) and, when it reranks, `cap-ai-worker`.
+
+The floor applies only when the provider scores every candidate it was sent. A
+missing, partial or non-finite score set, or a revision without an entry,
+keeps rank-only order and is reported as a fallback in the operation log.
+There is no built-in threshold and no cross-model value: calibrate each model
+on your own data, review the effect before relying on it, and remove the entry
+to disable qualification.
+
 ## What is sent to a hosted model
 
 !!! warning "Users' questions go to the provider as soon as you bind a hosted model"
@@ -490,6 +507,75 @@ revision. Run the probe for every model, then bind each slot independently.
 If the gateway rejects the protocol or base URL, capture the minimal request
 and review the contract for the locked gateway version.
 
+## Rebuild the derived index (development only)
+
+Revision `0013` publishes the internal search representation and revision
+`0014` publishes the figure-aware one, so indexes derived by an older profile
+stay unavailable instead of being misread
+([metadata contract](../../reference/rag/native-metadata.md#contextual-index-profile)).
+The reset also clears `figure_status` and installs a fresh job UUID, so figure
+caption operations recorded for the old representation are never reused.
+A normal upgrade never deletes derived data. Rebuilding is a separate,
+explicitly confirmed maintenance action; run it only on a disposable
+development or test installation, never as an ordinary deployment step and
+never against a user installation.
+
+Prerequisites:
+
+1. Stop or fence every writer: `cap-ai`, `cap-ai-worker` and
+   `knowledge-dispatcher`. No claim, embedding write or dispatch may run while
+   the reset deletes rows.
+2. Take a database backup. The reset deletes derived chunks and ingestion jobs;
+   it preserves documents, versions, originals, grants, roles, the model
+   registry, the operation ledger, conversations, and replay protection.
+3. Use the migration database identity (the one `ai-migrate` uses), never the
+   API, worker, dispatcher, or broker login. The command refuses a runtime role
+   and refuses any database whose name does not end in `_test` unless
+   `AI_ALLOW_DESTRUCTIVE_RESET=1` is set deliberately.
+
+```bash
+# From the repository root, with the writers stopped.
+docker compose -p "${COMPOSE_PROJECT_NAME:-opendx-os-ai}" -f compose.yaml -f compose.rag.yaml \
+  stop cap-ai cap-ai-worker knowledge-dispatcher
+docker compose -p "${COMPOSE_PROJECT_NAME:-opendx-os-ai}" -f compose.yaml -f compose.rag.yaml \
+  run --rm --no-deps ai-migrate \
+  python -m dxos_ai.knowledge.rebuild --confirm "${POSTGRES_DB:-dxos_db}" --dry-run
+```
+
+`ai-migrate` already carries the migration URL and identity. A disposable
+database whose name does not end in `_test` also needs
+`-e AI_ALLOW_DESTRUCTIVE_RESET=1` on that `run` command; do not set it anywhere
+else.
+
+The dry run reports the scope: how many current desired versions are eligible,
+which ones would be reset and which stay blocked, and how many chunks would be
+deleted. It changes nothing. Repeat the same command without `--dry-run` to
+perform the reset, which requires `--confirm` to equal the current database
+name.
+
+For each eligible version, one transaction first takes the exclusive
+model-metadata advisory lock (`pg_advisory_xact_lock(hashtext('dxos.ai.models'))`)
+that every worker write path holds shared, so an in-flight claim or embedding
+write finishes before anything is deleted and a later worker write waits for the
+reset to commit. That transaction deletes only the derived chunks,
+clears `chunk_count`, `indexed_embedding_revision` and `index_profile`, sets the
+version to `PENDING`, clears the document's active version (an original download
+still resolves through the desired version) and replaces the ingestion job with
+a new job with a fresh UUID, no lease, no dispatch, and no error. The fresh UUID
+means keys recorded in the model operation ledger cannot collide with the new
+attempt. Each version commits on its own connection, so the command never
+commits a transaction its caller still owns. Running the command again is safe:
+each version keeps exactly one job and nothing leaks between sources.
+
+A version whose previous embedding attempt is unresolved is left blocked, with
+its ledger untouched, and is listed in the report. Only add
+`--accept-uncertain` when that uncertainty was reviewed and a new attempt is
+authorized; the reset then proceeds with the fresh job UUID.
+
+After the reset, restart the writers and enable the EMBEDDING slot. The
+dispatcher stages and embeds each version again, and it returns to search when
+it is `READY`.
+
 ## More
 
 ### Compose installation
@@ -555,14 +641,18 @@ is open source.
 
 ### Verification and parser limits
 
-For developers: run `make test-ai` with Docker, uv, and English Tesseract
-installed. It provisions a disposable PostgreSQL instance and exercises API,
-authorization, broker recovery, real PDF and Markdown ingestion, OCR,
-retrieval, and deterministic model paths. Verify the deployed provider
-separately with a synthetic probe.
+For developers: run `make test-ai` with Docker, uv, Vietnamese Tesseract
+(`tesseract-ocr-vie`), and a Vietnamese-capable font (`fonts-noto-core` or
+equivalent) installed. It provisions a disposable PostgreSQL instance and
+exercises API, authorization, broker recovery, real PDF and Markdown ingestion,
+Vietnamese OCR, table structure, retrieval, and deterministic model paths.
+Verify the deployed provider separately with a synthetic probe.
 
-Docling uses pinned offline layout assets and Tesseract in the worker.
-The worker processes one task at a time and limits each input to 20 MiB,
-each PDF to 100 pages, and each document to 512 chunks. ClamAV admission
+Docling uses pinned offline layout and TableFormer assets and Tesseract in the
+worker; no model asset or parser service is fetched at runtime. The worker
+processes one task at a time and limits each input to 20 MiB, each PDF to 100
+pages, and each document to 512 chunks. Optional visual indexing is bounded to
+four figures per document, each a 1 MB, 512 px PNG; the VLM route is the only
+egress for an image. ClamAV admission
 and format, size, and checksum checks apply before parsing. A parser
 compromise can expose worker privileges. See [ADR 0011](../../adr/0011-python-intelligence-runtime.md).

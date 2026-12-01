@@ -11,8 +11,79 @@ is published; see [Releasing](docs/contribute/releasing.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- Licensing: the AI image now carries the CDLA-Permissive-2.0 text for the
+  TableFormer model weights it bundles, and no longer ships the `uv` build
+  tool. `THIRD_PARTY_LICENSES.txt` lists the bundled model weights and matches
+  the current Go modules, and `COPYRIGHT.txt` names every bundled npm package
+  group, the current base images, the optional model-serving services, and
+  the few items whose license is not on the OSI list, with the reason each one
+  is acceptable.
+
+## [0.4.0] - 2026-11-30
+
+Upgrading an existing 0.3.0 installation has not been tested, because 0.x
+releases are development releases. Back up before you upgrade, or install
+0.4.0 on new volumes. The `cap_ai` schema is now created and migrated by the AI
+runtime's own Alembic migrations.
+
+### Added
+
+- Kubernetes: the whole platform deploys to any conformant cluster from
+  `deploy/k8s`, with example overlays for Amazon EKS, Google GKE, Azure AKS and
+  a self-managed cluster. Public host names and the sign-in issuer are set at
+  deploy time (#173, #186).
+- Kubernetes: Keycloak runs in production mode on PostgreSQL, so accounts are
+  included in database backups (#197). Scripts seed the demo organization and
+  run the stack checks against a cluster (#196).
+- Kubernetes: with the opt-in KEDA overlay, cap-hr, cap-process and ClamAV
+  scale to zero while idle and start when a request or pending work arrives
+  (#192).
+- AI: `cap-ai` is a Python runtime with an API service and an indexing worker.
+  Platform operators register providers and models, run a synthetic probe, and
+  bind the `EMBEDDING`, `LLM`, `VLM` and `RERANKER` slots in Workspace AI
+  Management (#199, #213). Two hosted knowledge switches decide whether
+  personal and application documents may be sent to a hosted model; both are
+  off by default (#216).
+- AI: knowledge becomes searchable when every chunk has a vector from the
+  active embedding model, and indexing resumes after a model change (#212).
+  Model calls are recorded as durable operations, and an uncertain call is
+  never sent again (#136).
+- AI: the Assistant keeps conversation memory within an installation-wide
+  context limit, gives each conversation a title, and renders Markdown answers
+  (#239, #255).
+- AI: a second retrieval engine with Vietnamese and English OCR, PDF table
+  structure, figure captions, bilingual lexical search, and an optional rerank
+  relevance floor (#259).
+- AI: optional self-hosted model serving with Ollama and Infinity (#215, #238),
+  and `scripts/seed-models.py`, which repeats the AI Management setup from an
+  environment file (#258).
+- Workspace UI: people and roles administration for platform operators, and
+  the cap-hr organization screen (#191).
+- Workspace UI: open lists and records update when someone else changes them,
+  over GraphQL subscriptions (#200).
+- Identity: `dxos-authz` follows Keycloak accounts. Accounts appear before
+  their first sign-in, so roles can be granted in advance, and an account
+  disabled or deleted in Keycloak is refused after the next sync, even with a
+  token that has not expired (#194).
+- Observability: services export traces, metrics and logs to an OpenTelemetry
+  Collector when an endpoint is set (#204).
+- Manifest: an access rule may list `columns: "*"` to cover every column of the
+  table (#159).
+
 ### Changed
 
+- Compose: `OIDC_ISSUER_URL`, `KEYCLOAK_HOSTNAME` and `DXOS_OIDC_ORIGIN`
+  follow `KEYCLOAK_PORT`, and the Keycloak realm's `DXOS_APP_URL` follows
+  `WORKSPACE_UI_PORT`, so changing a port in `.env` is enough. A `.env` written
+  from an older `.env.example` still pins the first two to `8085`; see
+  [other ports](docs/get-started/prerequisites.md#other-ports).
+- Compose: the built PostgreSQL and AI images are tagged
+  `<project>-postgres:dev` and `<project>-ai:dev` instead of `dxos-postgres:dev`
+  and `dxos-ai:dev`, so building another Compose project no longer retags them.
+  The next `docker compose up --build` builds the new tag; the old one can be
+  removed.
 - AI: providers are registered in Workspace AI Management. The
   `AI_HOSTED_MODEL_ENDPOINTS` and `AI_LOCAL_MODEL_ENDPOINTS` deployment
   allowlists are removed with no replacement, and values left in an older
@@ -33,6 +104,72 @@ is published; see [Releasing](docs/contribute/releasing.md).
   forwarded. Cross-origin calls are allowed for `DXOS_APP_URL` only, and
   Hasura no longer sends CORS headers. The Keycloak start-up job turns on the
   wrong-password lockout of the `master` realm.
+- Gateway: the rate limits read the client address from `X-Forwarded-For`
+  only when the request comes from a trusted proxy, `APISIX_TRUSTED_PROXY`
+  in `dxos-public` (the `eks` overlay sets its VPC range). Compose trusts no
+  proxy, so requests through the Workspace UI share one allowance.
+- Deployment: Compose and Kubernetes pin every third-party image by digest,
+  with the same pins on both sides, and the drift check fails when one is
+  missing or they differ. Hasura moves to v2.45.12-ce and ClamAV to 1.4.7
+  (patch releases); Keycloak is pinned to 26.0.8, the release `26.0` already
+  pointed to. On Kubernetes, APISIX, Keycloak and ClamAV now run on a
+  read-only root filesystem, with init containers copying the files each one
+  rewrites at start into a volume.
+
+### Removed
+
+- The Go AI capability and its hosted-model adapter, replaced by the Python
+  runtime (#199).
+- Monetary admission for model calls, replaced by durable model operations
+  (#136).
+- Per-purpose model processing approvals, replaced by the two hosted knowledge
+  switches (#216).
+
+### Fixed
+
+- Workflows: a committed command no longer loses its workflow effect when
+  Kestra or cap-process fails during delivery. The operator deploys effect
+  requests with a retry policy, and cap-process delivers an event again when a
+  step its application declares has not run 5 minutes after delivery. After 10
+  attempts the event keeps a visible `last_error` and an error is logged (#219).
+- Operator: drift repair compares database grants and Hasura permissions with
+  the plan in both directions, and removes privileges the plan does not
+  declare (#237). The controller records Kubernetes events and closes a
+  deployment that was interrupted mid-apply (#231).
+- Backup and restore work end to end, including Keycloak, Kestra and object
+  storage, and a restore fails when the result does not work (#230).
+- The installation and stack test scripts work as documented (#236).
+- cap-process: refusals carry a code and the field to correct, and NUL
+  characters in user input are refused instead of stored cut short (#242).
+- AI: the model call timeout is configurable for slow providers (#232), and
+  internal retry options are no longer sent to providers (#214).
+- cap-process: workflow effects on one record apply in event order (#154), and
+  record history shows authors only to roles that may read `created_by`
+  (#155).
+- Operator: `NaN` is refused in numeric columns (#179), each refused manifest
+  column names its reason (#151), and `dxos-operator version` reports the build
+  version (#148).
+- A child row refused by its parent's rules reaches the client with a stable
+  message (#152).
+- Workspace UI: the session survives a reload and attachments keep their names
+  (#181), sign-out ends the Keycloak session (#156), names replace user, file
+  and device IDs (#177), the record detail page and Assistant drawer are laid
+  out properly (#178, #184), and an unreachable gateway fails within seconds
+  (#176).
+
+### Security
+
+- Installation generates every credential, including the object-store key
+  pair, and secrets stay out of logs (#233).
+- Gateway: bounded timeouts, a closed route list, per-client rate limits that
+  trust `X-Forwarded-For` only from a configured proxy, a GraphQL selection
+  limit, and security response headers (#153, #234, #252).
+- Every third-party image is pinned by digest, and APISIX, Keycloak and ClamAV
+  run on a read-only root filesystem on Kubernetes (#241).
+- The Workspace UI image is rebuilt with OS security fixes and serves security
+  headers (#157, #201). The EKS load balancer accepts only modern TLS (#187).
+- cap-data requires `DATABASE_URL`, and the test tar extraction filters its
+  members (#207).
 
 ## [0.3.0] - 2026-11-23
 
@@ -256,7 +393,8 @@ is published; see [Releasing](docs/contribute/releasing.md).
 - Apache-2.0 SPDX headers, LF line endings, tier boundary checks, and file
   quarantine for non-`CLEAN` uploads.
 
-[Unreleased]: https://github.com/nguyentin05/opendx-os/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/nguyentin05/opendx-os/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/nguyentin05/opendx-os/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/nguyentin05/opendx-os/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/nguyentin05/opendx-os/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/nguyentin05/opendx-os/releases/tag/v0.1.0

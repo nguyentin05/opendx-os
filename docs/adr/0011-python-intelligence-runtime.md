@@ -3,7 +3,7 @@ title: Python Intelligence runtime
 description: AI service topology, document parsing risk, model policy, and cutover authority.
 diataxis: explanation
 status: active
-last_reviewed: 2026-11-26
+last_reviewed: 2026-11-30
 ---
 
 # ADR 0011: Python Intelligence runtime
@@ -23,6 +23,13 @@ sandboxing is deferred for this increment. A parser compromise can expose
 the worker's DB privileges, broker login and model master key. Deploy this
 increment only where that document trust and deployment risk are acceptable.
 The previous separate parser and its sandbox qualification no longer apply.
+
+Amendment (2026-11-30): the same pinned offline Docling pipeline also parses
+Vietnamese scanned text (`eng` and `vie` Tesseract), PDF table structure
+(TableFormer) and up to four bounded figures whose optional captions use the
+VLM slot. These are bounded capabilities within the accepted parser risk, not
+a new trust boundary: the sandboxing deferral and every risk statement above
+still stand.
 
 Workspace AI Management replaces the deployment catalog CLI and external
 adapter. One active immutable model revision is allowed in each of LLM,

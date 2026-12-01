@@ -517,6 +517,6 @@ rollback of the Deployment. Back up `dxos_keycloak` with the other databases.
 - Keycloak runs `start-dev` with its file store, as in Compose (#170).
 - Demo data comes from `scripts/k8s/seed-demo.sh`, and `scripts/test-identity.sh`
   runs against the public hosts. The other `scripts/test-*.sh` probes still
-  assume Compose. Day-to-day operation: [Operate on Kubernetes](../docs/tasks/operate/deploy-kubernetes.md).
+  assume Compose. Day-to-day operation: [Deploy on Kubernetes](../docs/tasks/operate/deploy-kubernetes.md).
 - Only the EKS overlay has run on a cluster; GKE, AKS and on-premises are checked
   by `kubectl kustomize` and `tests/test_deploy.py`.
