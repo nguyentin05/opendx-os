@@ -89,6 +89,7 @@ func NewDatabase(t *testing.T) *sql.DB {
 		filepath.Join(repoRoot, "platform", "postgres", "init", "05_operator_deployments.sql"),
 		filepath.Join(repoRoot, "platform", "postgres", "capabilities", "cap_hr.sql"),
 		filepath.Join(repoRoot, "platform", "postgres", "capabilities", "cap_work.sql"),
+		filepath.Join(repoRoot, "platform", "postgres", "capabilities", "cap_ai.sql"),
 		filepath.Join(repoRoot, "platform", "postgres", "capabilities", "cap_process.sql"),
 		filepath.Join(repoRoot, "platform", "postgres", "capabilities", "cap_data.sql"),
 		filepath.Join(repoRoot, "platform", "postgres", "init", "07_app_definitions.sql"),
