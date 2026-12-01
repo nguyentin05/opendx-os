@@ -324,5 +324,9 @@ def test_malformed_installed_policy_denies_all_application_authority(admin_db, a
         db.execute(text("UPDATE core.apps SET spec=CAST(:malformed AS jsonb) WHERE app_id=:app"),
                    args | {"malformed": json.dumps(args["policy"])})
         assert not db.scalar(text("SELECT cap_ai.source_current(:doc,:ver)"), args)
-        assert not db.scalar(text("SELECT cap_ai.app_knowledge_role(:actor,:app,:manage,true)"), args)
-        assert not db.scalar(text("SELECT cap_ai.source_access(:reader,:read,:doc,:ver,false)"), args)
+        assert not db.scalar(text(
+            "SELECT cap_ai.app_knowledge_role(:actor,:app,:manage,true)"
+        ), args)
+        assert not db.scalar(text(
+            "SELECT cap_ai.source_access(:reader,:read,:doc,:ver,false)"
+        ), args)
