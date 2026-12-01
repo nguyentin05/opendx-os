@@ -3,6 +3,7 @@
 
 import hashlib
 import pathlib
+import re
 import tempfile
 import unittest
 from unittest import mock
@@ -79,3 +80,15 @@ class PythonNoticesTest(unittest.TestCase):
             self.assertIn("https://example.org/exact/LICENSE", first)
             self.assertNotIn("UNVERIFIED:", first)
             self.assertIn("locked distribution metadata unavailable", second)
+
+
+class AssetNoticesTest(unittest.TestCase):
+    def test_every_model_the_ai_image_downloads_is_inventoried(self):
+        dockerfile = (notices.ROOT / "capabilities/ai/Dockerfile").read_text()
+        downloads = re.findall(r"hf download (\S+).*?--revision (\S+)", dockerfile, re.S)
+        self.assertTrue(downloads)
+        recorded = [asset["title"] for asset in notices.ASSETS]
+        for repository, revision in downloads:
+            with self.subTest(repository=repository):
+                self.assertTrue(any(title.startswith(f"{repository} {revision} ") for title in recorded),
+                                f"{repository} at {revision} has no entry in ASSETS")
