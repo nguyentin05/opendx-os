@@ -2,14 +2,13 @@
 title: Đặc tả hợp đồng tri thức
 description: Manifest Knowledge v1, cấu trúc dữ liệu publication và các tệp riêng tư.
 diataxis: reference
-audience: [app-author, security-reviewer]
 status: active
-owner: platform
 last_reviewed: 2026-11-16
+source_reviewed: 2026-11-16
 ---
 
 
-### Knowledge v1
+### Knowledge v1 {#knowledge-v1}
 
 `spec.knowledge` là trường tùy chọn và được chỉ định phiên bản rõ ràng (`version: 1`). Trường này yêu cầu cap-ai. `personalLibrary` khai báo `enabled` và `allowedRoles` không được để trống, trong đó các vai trò phải thuộc quyền sở hữu của ứng dụng. Mỗi bản cài đặt chỉ được phép có một thư viện cá nhân được bật. Một thư viện đã được xác thực và bật hoặc `sources` không rỗng cho phép khai báo `tables: []`, không cần các lệnh/workflow dành cho bảng. Quy định này bổ sung và làm rõ ADR 0008; thư viện không sở hữu bảng giả.
 

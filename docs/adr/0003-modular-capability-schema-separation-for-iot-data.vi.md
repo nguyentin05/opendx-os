@@ -2,10 +2,9 @@
 title: Tách biệt schema của capability đối với dữ liệu IoT
 description: Tách biệt schema của nhân Core với các schema dữ liệu do capability quản lý.
 diataxis: explanation
-audience: [platform-developer]
 status: active
-owner: platform
 last_reviewed: 2026-11-05
+source_reviewed: 2026-11-05
 ---
 
 
@@ -14,9 +13,9 @@ last_reviewed: 2026-11-05
 - **Trạng thái:** Đã chấp thuận
 - **Ngày:** 2026-11-05
 
-> **Được thay thế một phần:** [ADR 0005](0005-department-and-application-data-model.vi.md) thay thế cơ chế cô lập theo workspace và cách bố trí các thực thể dùng chung bằng mô hình một tổ chức. Các nguyên tắc kiến trúc không bị ảnh hưởng vẫn tiếp tục có hiệu lực; những ví dụ bên dưới được xem là ví dụ lịch sử nếu có nội dung mâu thuẫn với ADR 0005.
+> **Được thay thế một phần:** [ADR 0005](0005-department-and-application-data-model.md) thay thế cơ chế cô lập theo workspace và cách bố trí các thực thể dùng chung bằng mô hình một tổ chức. Các nguyên tắc kiến trúc không bị ảnh hưởng vẫn tiếp tục có hiệu lực; những ví dụ bên dưới được xem là ví dụ lịch sử nếu có nội dung mâu thuẫn với ADR 0005.
 
-## Bối cảnh
+## Bối cảnh {#context}
 
 Trong OpenDX-OS, chúng tôi phân biệt hai nhóm:
 
@@ -25,11 +24,11 @@ Trong OpenDX-OS, chúng tôi phân biệt hai nhóm:
 
 Trong các môi trường triển khai không thuộc lĩnh vực sản xuất (chẳng hạn như quản trị văn phòng thuần túy, mua sắm, phê duyệt tài chính, chấm công), máy móc vật lý và luồng dữ liệu cảm biến không tồn tại. Việc đưa cố định `devices` và `ot_events` vào schema nhân hệ thống cơ sở sẽ vi phạm **Nguyên tắc Microkernel (Microkernel Principle)**, đồng thời buộc các môi trường triển khai chỉ phục vụ công tác hành chính phải gánh thêm những khái niệm về IoT công nghiệp.
 
-## Quyết định
+## Quyết định {#decision}
 
 Chúng tôi tách biệt về mặt vật lý quá trình khởi tạo cơ sở dữ liệu thành hai lớp riêng biệt:
 
-### 1. Schema nhân Core thuần túy (`01_core_schema.sql`)
+### 1. Schema nhân Core thuần túy (`01_core_schema.sql`) {#1-pure-core-kernel-schema-01_core_schemasql}
 
 Chỉ chứa các thành phần nền tảng phổ quát của hệ thống:
 
@@ -41,7 +40,7 @@ Chỉ chứa các thành phần nền tảng phổ quát của hệ thống:
 - `core.outbox_events`: Bus sự kiện giao dịch phổ quát phục vụ các workflow bất đồng bộ và hoạt động tích hợp.
 - `core.bump_domain_record_version()`: Trigger OCC tăng phiên bản ở phía máy chủ.
 
-### 2. Các registry của nhân Core và phần mở rộng được đánh số (`platform/postgres/init/`)
+### 2. Các registry của nhân Core và phần mở rộng được đánh số (`platform/postgres/init/`) {#2-numbered-core-kernel-extension-registries-platformpostgresinit}
 
 Được tổ chức thành các tệp khởi tạo theo thứ tự tuần tự, do Docker PostgreSQL thực thi nguyên bản:
 
@@ -50,7 +49,7 @@ Chỉ chứa các thành phần nền tảng phổ quát của hệ thống:
 - `03_app_registry.sql`: Danh mục manifest ứng dụng Tier 3 động (`core.app_registry`).
 - `04_capabilities.sh`: Bộ nạp capability động, thực thi các capability đã được bật.
 
-### 3. Các module capability có thể tích hợp linh hoạt (`platform/postgres/capabilities/`)
+### 3. Các module capability có thể tích hợp linh hoạt (`platform/postgres/capabilities/`) {#3-pluggable-capability-modules-platformpostgrescapabilities}
 
 Được tách thành các schema capability độc lập và chỉ được nạp có điều kiện khi khởi động thông qua `04_capabilities.sh` (được lọc theo `ENABLED_CAPABILITIES`):
 
@@ -58,7 +57,7 @@ Chỉ chứa các thành phần nền tảng phổ quát của hệ thống:
 - `cap_data.sql` ([D]): Danh mục máy móc vật lý (`core.devices`), liên kết tác vụ IoT (`core.device_work_items`), tiếp nhận dữ liệu đo từ xa (`core.ot_events`) và xuất dữ liệu sang lakehouse/truy vết nguồn gốc dữ liệu (`core.export_batches`, `core.data_lineage`).
 - `cap_ai.sql` ([I]): Đăng ký capability OCR bằng AI và RAG theo chính sách workspace.
 
-### 4. Quyền truy cập ứng dụng được kiểm soát theo capability
+### 4. Quyền truy cập ứng dụng được kiểm soát theo capability {#4-capability-gated-application-access}
 
 Các ứng dụng miền nghiệp vụ (Tier 3) khai báo những capability cần thiết trong `manifest.yaml`:
 
@@ -70,7 +69,7 @@ capabilities:
 
 Các ứng dụng không khai báo `cap-data` (ví dụ: `procurement`, `timesheet`) sẽ không được cấp bất kỳ quyền Hasura nào hoặc khả năng truy vấn thông qua relationship đối với các bảng thiết bị hay dữ liệu đo từ xa.
 
-## Hệ quả
+## Hệ quả {#consequences}
 
 - **Nhân hệ thống thuần túy:** Schema cơ sở dữ liệu Core luôn rõ ràng, gọn nhẹ và có thể áp dụng phổ quát cho mọi miền nghiệp vụ.
 - **Khởi tạo Docker nguyên bản:** Schema Core ban đầu và các registry được thực thi tuần tự (`01`, `02`, `03`) trực tiếp thông qua `/docker-entrypoint-initdb.d/`, không cần các script runner phức tạp trong thư mục con.

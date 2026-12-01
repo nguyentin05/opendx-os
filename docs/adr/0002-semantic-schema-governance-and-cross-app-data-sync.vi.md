@@ -2,31 +2,30 @@
 title: Quản trị schema theo ngữ nghĩa
 description: Đảm bảo tính thuần khiết của schema Core và đồng bộ dữ liệu liên ứng dụng theo ngữ nghĩa.
 diataxis: explanation
-audience: [platform-developer]
 status: active
-owner: platform
 last_reviewed: 2026-11-20
+source_reviewed: 2026-11-20
 ---
 
 # ADR 0002: Tính thuần khiết của schema Core và đồng bộ dữ liệu liên ứng dụng theo ngữ nghĩa
 
-- **Trạng thái:** Đã chấp thuận; chưa triển khai. Manifest hiện chưa có trường `semanticType`; xem [các khái niệm ngữ nghĩa](../reference/data-contracts/semantic-concepts.vi.md).
+- **Trạng thái:** Đã chấp thuận; chưa triển khai. Manifest hiện chưa có trường `semanticType`; xem [các khái niệm ngữ nghĩa](../concepts/data/semantic-concepts.md).
 - **Ngày:** 2026-11-05
 
-> **Đã được thay thế một phần:** [ADR 0005](0005-department-and-application-data-model.vi.md) thay thế cơ chế cô lập theo workspace và cách bố trí các thực thể dùng chung bằng mô hình một tổ chức. Các nguyên tắc kiến trúc không bị ảnh hưởng vẫn tiếp tục có hiệu lực; những ví dụ bên dưới chỉ mang tính lịch sử nếu có nội dung mâu thuẫn với ADR 0005.
+> **Đã được thay thế một phần:** [ADR 0005](0005-department-and-application-data-model.md) thay thế cơ chế cô lập theo workspace và cách bố trí các thực thể dùng chung bằng mô hình một tổ chức. Các nguyên tắc kiến trúc không bị ảnh hưởng vẫn tiếp tục có hiệu lực; những ví dụ bên dưới chỉ mang tính lịch sử nếu có nội dung mâu thuẫn với ADR 0005.
 
-## Bối cảnh
+## Bối cảnh {#context}
 
 Trong kiến trúc open-core kết hợp dành cho doanh nghiệp, các thực thể dữ liệu gốc (chẳng hạn như `core.employees`) có nguy cơ bị suy thoái về mặt kiến trúc khi các thuộc tính đặc thù của miền nghiệp vụ bị đưa vào Tier 1 quá sớm:
 
 1. **Phình to số lượng cột và mô hình phản mẫu bảng rộng, thưa dữ liệu (Column Bloat & Wide Sparse Table Anti-Pattern):** Việc thêm trực tiếp các trường đặc thù của miền nghiệp vụ (ví dụ: `skill_level` cho bảo trì hoặc `work_shift` cho chấm công) vào `core.employees` khiến schema Core nhanh chóng phình to với nhiều cột thưa dữ liệu khi các ứng dụng mới (đào tạo, y tế, tuyển dụng) được bổ sung.
 2. **Xung đột ngữ nghĩa do đối chiếu tên chuỗi (Semantic Collision via String-Matching):** Việc cố gắng suy luận các trường dùng chung chỉ bằng cách đối chiếu tên cột (`col_name == 'skill_level'`) có thể gây ra những sai lệch nghiêm trọng về ngữ nghĩa (ví dụ: chứng chỉ kỹ thuật về máy móc của kỹ thuật viên bị nhầm lẫn với thứ hạng thể thao giải trí của nhân viên).
 
-## Quyết định
+## Quyết định {#decision}
 
 Chúng tôi thiết lập nguyên tắc nghiêm ngặt về tính thuần khiết của schema Core, đồng thời áp dụng mô hình quản trị schema theo ngữ nghĩa với 3 kịch bản:
 
-### 1. Đảm bảo tính thuần khiết nghiêm ngặt của dữ liệu gốc Core (Tier 1)
+### 1. Đảm bảo tính thuần khiết nghiêm ngặt của dữ liệu gốc Core (Tier 1) {#1-strict-core-master-purity-tier-1}
 
 `core.employees` chỉ lưu trữ dữ liệu gốc định danh tổ chức mang tính phổ quát:
 
@@ -45,7 +44,7 @@ CREATE TABLE core.employees (
 
 Không cho phép đưa các thuộc tính đặc thù của miền nghiệp vụ vào các thực thể dữ liệu gốc thuộc Tier 1.
 
-### 2. Cô lập theo ngữ cảnh thông qua việc duyệt các mối quan hệ
+### 2. Cô lập theo ngữ cảnh thông qua việc duyệt các mối quan hệ {#2-contextual-isolation-via-relationship-traversal}
 
 Các ứng dụng truy cập những thực thể Core dùng chung với cơ chế cô lập mối quan hệ theo ngữ cảnh:
 
@@ -54,7 +53,7 @@ Các ứng dụng truy cập những thực thể Core dùng chung với cơ ch�
 
 Nghiêm cấm việc duyệt các mối quan hệ xuyên miền nghiệp vụ trong metadata phân quyền của Hasura.
 
-### 3. Quản trị theo ba kịch bản đối với các thuộc tính miền nghiệp vụ (Tier 3)
+### 3. Quản trị theo ba kịch bản đối với các thuộc tính miền nghiệp vụ (Tier 3) {#3-three-scenario-governance-for-domain-attributes-tier-3}
 
 Khi các ứng dụng Tier 3 định nghĩa những thuộc tính đặc thù của miền nghiệp vụ, `dxos-operator` sẽ đánh giá theo ba kịch bản:
 
@@ -70,7 +69,7 @@ Khi các ứng dụng Tier 3 định nghĩa những thuộc tính đặc thù c�
 - **Kịch bản 3 (Dừng ngay khi phát hiện xung đột schema):**
   Nếu hai ứng dụng khai báo cùng một `semanticType` nhưng có kiểu dữ liệu không tương thích, hoặc nếu cả hai ứng dụng cùng cố gắng nhận quyền **Write Owner** đối với một khái niệm ngữ nghĩa, `dxos-operator` sẽ dừng ngay trong quá trình `plan` / `reconcile` (**Fail-Fast**). Không có schema xung đột nào được phép đưa vào môi trường thực thi.
 
-## Hệ quả
+## Hệ quả {#consequences}
 
 - `core.employees` luôn duy trì trạng thái thuần khiết, tối giản và không bị ảnh hưởng khi có thêm các ứng dụng mới trong tương lai.
 - Các ứng dụng có thể phát triển schema miền nghiệp vụ một cách độc lập mà không có nguy cơ xảy ra lỗi hỏng dữ liệu do xung đột ghi.

@@ -2,20 +2,19 @@
 title: CRD Kubernetes dành cho Operator
 description:  Định nghĩa DXApplication có phạm vi toàn cụm (cluster-scoped), được dxos-operator đồng bộ và điều chỉnh trạng thái.
 diataxis: explanation
-audience: [platform-developer, operator]
 status: active
-owner: platform
 last_reviewed: 2026-11-20
+source_reviewed: 2026-11-20
 ---
 
 # ADR 0004: Operator CRD Kubernetes với định nghĩa ứng dụng có phạm vi toàn cụm
 
-- **Trạng thái:** Đã chấp thuận và triển khai trong phiên bản v0.2.0; các điều khoản liên quan đến workspace đã được thay thế bởi [ADR 0005](0005-department-and-application-data-model.vi.md)
+- **Trạng thái:** Đã chấp thuận và triển khai trong phiên bản v0.2.0; các điều khoản liên quan đến workspace đã được thay thế bởi [ADR 0005](0005-department-and-application-data-model.md)
 - **Ngày:** 2026-11-11
 
-> **Được thay thế một phần:** ADR 0005 đã loại bỏ workspace, vì vậy `spec.workspaces`, cơ chế công bố theo từng workspace và `core.app_registry` được đề cập bên dưới chỉ còn mang tính lịch sử. Tài nguyên hiện công bố vào `core.apps`, và các điều kiện trạng thái là `Valid`, `SchemaInSync`, `PermissionsInSync`, `Published` và `Ready`. Kể từ #106, controller được đóng gói thành binary và image riêng có tên `dxos-controller`, thay vì là một subcommand của `dxos-operator`. [Mặt phẳng điều khiển](../architecture/control-plane.vi.md) mô tả hành vi hiện tại.
+> **Được thay thế một phần:** ADR 0005 đã loại bỏ workspace, vì vậy `spec.workspaces`, cơ chế công bố theo từng workspace và `core.app_registry` được đề cập bên dưới chỉ còn mang tính lịch sử. Tài nguyên hiện công bố vào `core.apps`, và các điều kiện trạng thái là `Valid`, `SchemaInSync`, `PermissionsInSync`, `Published` và `Ready`. Kể từ #106, controller được đóng gói thành binary và image riêng có tên `dxos-controller`, thay vì là một subcommand của `dxos-operator`. [Mặt phẳng điều khiển](../concepts/architecture/control-plane.md) mô tả hành vi hiện tại.
 
-## Bối cảnh
+## Bối cảnh {#context}
 
 `dxos-operator` là một CLI (`validate`, `plan`, `apply`, `reconcile`). Công cụ này ghi DDL miền nghiệp vụ, metadata Hasura và `core.app_registry` theo từng workspace dựa trên tệp manifest và cờ `-workspace`. Hai đặc điểm trong cách triển khai hiện tại cản trở việc xây dựng một mặt phẳng điều khiển liên tục đáng tin cậy:
 
@@ -24,7 +23,7 @@ last_reviewed: 2026-11-20
 
 Dự án cũng cần một mặt phẳng điều khiển GitOps có khả năng tự phục hồi (nguyên tắc 4 trong tuyên bố vấn đề; Argo CD xuất hiện trong stack tham chiếu). Manifest hiện đã sử dụng `apiVersion: dxos.io/v1alpha1` và `kind: DXApplication`.
 
-## Quyết định
+## Quyết định {#decision}
 
 1. **Một CRD duy nhất có phạm vi toàn cụm.** Bổ sung `DXApplication` (`dxos.io/v1alpha1`, phạm vi cấp cụm), được triển khai bằng kubebuilder/controller-runtime trong `operator/`. Mỗi custom resource là chủ thể sở hữu duy nhất các tài nguyên toàn cục của một ứng dụng. Trường `spec.workspaces` liệt kê các workspace nơi ứng dụng được công bố. Mọi workspace đều chạy cùng một phiên bản ứng dụng. Tài nguyên cài đặt riêng theo từng workspace được hoãn triển khai.
 2. **Manifest dạng tệp vẫn là định dạng dùng để khai báo.** Kubernetes `ObjectMeta` không thể chứa `displayName` hoặc `version`, và các tệp workflow không thể được đọc từ bên trong cụm. Vì vậy, CR chuyển `displayName`/`version` vào `spec` và nhúng trực tiếp định nghĩa của từng workflow. Một converter và lệnh CLI `export-crd` tạo CR từ gói ứng dụng. Trong quá trình reconcile, hệ thống chuyển CR trở lại mô hình manifest hiện có và tái sử dụng `manifest.Validate`, planner và applier. CLI vẫn tiếp tục hoạt động với Docker Compose.
@@ -33,7 +32,7 @@ Dự án cũng cần một mặt phẳng điều khiển GitOps có khả năng 
 5. **Trạng thái và vòng đời.** CR báo cáo `observedGeneration` và các điều kiện `Valid`, `SchemaInSync`, `PermissionsInSync`, `Published`, `Ready`, cùng kết quả công bố theo từng workspace. Finalizer thu hồi các quyền của ứng dụng, các bản ghi registry và định nghĩa ứng dụng khi tài nguyên bị xóa. Dữ liệu miền nghiệp vụ vẫn được giữ lại. Cơ chế requeue định kỳ khắc phục trạng thái sai lệch mà không ghi lại metadata không thay đổi.
 6. **Phân lớp xác thực.** Schema OpenAPI của CRD (được tạo từ các kiểu dữ liệu Go) từ chối những đối tượng không hợp lệ về cấu trúc ngay tại bước admission. Việc xác thực ngữ nghĩa (`manifest.Validate`) được thực hiện trong quá trình reconcile và báo cáo `Valid=False` mà không gây ra tác động phụ. Không sử dụng admission webhook, do đó không yêu cầu cert-manager.
 
-## Hệ quả
+## Hệ quả {#consequences}
 
 - Khắc phục tình trạng mất quyền Hasura giữa các workspace đối với cả luồng xử lý CLI và controller.
 - Bổ sung các dependency Kubernetes client (Apache-2.0) vào module operator; danh mục thành phần bên thứ ba trong `NOTICE`/`COPYRIGHT.txt` phải được cập nhật.

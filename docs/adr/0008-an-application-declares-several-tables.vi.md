@@ -2,19 +2,18 @@
 title: Một ứng dụng khai báo nhiều bảng
 description: Các bảng quy trình, bảng thông thường và bảng con thay thế quy tắc chỉ sử dụng một bảng duy nhất.
 diataxis: explanation
-audience: [platform-developer, app-author]
 status: active
-owner: platform
 last_reviewed: 2026-11-14
+source_reviewed: 2026-11-14
 ---
 
 # ADR 0008: Một ứng dụng khai báo nhiều bảng
 
 - **Trạng thái:** Đã chấp thuận
 - **Ngày:** 2026-11-14
-- **Thay thế:** Quy tắc "mỗi ứng dụng chỉ có một bảng được cô lập" trong [ADR 0001](0001-three-tier-composable-architecture.vi.md), quyết định 2. Các nội dung còn lại của ADR 0001 vẫn được giữ nguyên.
+- **Thay thế:** Quy tắc "mỗi ứng dụng chỉ có một bảng được cô lập" trong [ADR 0001](0001-three-tier-composable-architecture.md), quyết định 2. Các nội dung còn lại của ADR 0001 vẫn được giữ nguyên.
 
-## Bối cảnh
+## Bối cảnh {#context}
 
 ADR 0001 quy định mỗi ứng dụng Tier 3 có một bảng miền nghiệp vụ được cô lập. Manifest cũng tuân theo quy định này: `spec.domainTable` chỉ là một bảng duy nhất, với một `domainAccess`, một `stateMachine` và một `uiSchema`.
 
@@ -26,7 +25,7 @@ Một bảng duy nhất không thể mô tả các chứng từ nghiệp vụ th
 
 Hiện nay, những trường hợp này được xử lý bằng các cột văn bản tự do, mỗi yêu cầu chỉ có một mặt hàng hoặc bằng cách tách thành nhiều ứng dụng không thể tham chiếu đến dữ liệu của nhau. Trong khi đó, các bảng dùng chung chưa bao giờ giả định mỗi ứng dụng chỉ có một bảng: `core.audit_logs`, `core.outbox_events`, `cap_work.work_items` và các khóa xuất dữ liệu đều xác định một bản ghi bằng `(app_id, entity_type, entity_id)`, đồng thời cap-process đã ghi tên bảng vào `entity_type`.
 
-## Quyết định
+## Quyết định {#decision}
 
 1. **`spec.tables` thay thế các trường chỉ dành cho một bảng.** `domainTable`, `domainAccess`, `stateMachine`, `attachments` và `uiSchema` được chuyển vào một danh sách các bảng. Mỗi bảng khai báo `name` (`domain.\<identifier>`), `columns`, `foreignKeys`, `access` và có thể khai báo thêm `stateMachine`, `attachments`, `belongsTo` và `ui`. `capabilities`, `roles`, `sharedAccess` và `workflows` vẫn được khai báo ở cấp ứng dụng. Mỗi ứng dụng phải khai báo ít nhất một bảng.
 
@@ -56,9 +55,9 @@ Hiện nay, những trường hợp này được xử lý bằng các cột vă
 
 8. **Không duy trì thêm một cấu trúc manifest thứ hai.** Các trường chỉ dành cho một bảng sẽ bị loại bỏ, không được giữ lại dưới dạng bí danh. Các gói ứng dụng sẽ được chuyển đổi và operator sẽ cài đặt lại chúng. Một hàng `core.apps` được lưu theo cấu trúc cũ sẽ bị các dịch vụ capability từ chối (fail closed) cho đến khi được cài đặt lại.
 
-Không thay đổi: Keycloak và `dxos-authz` ([ADR 0007](0007-keycloak-authenticates-platform-authorizes.vi.md)), các phạm vi `own`, `department` và `organization`, bộ lọc bản ghi, chuỗi kiểm toán, outbox và quy tắc yêu cầu mọi thay đổi trạng thái phải thông qua các lệnh có kiểm tra phiên bản.
+Không thay đổi: Keycloak và `dxos-authz` ([ADR 0007](0007-keycloak-authenticates-platform-authorizes.md)), các phạm vi `own`, `department` và `organization`, bộ lọc bản ghi, chuỗi kiểm toán, outbox và quy tắc yêu cầu mọi thay đổi trạng thái phải thông qua các lệnh có kiểm tra phiên bản.
 
-### Ví dụ
+### Ví dụ {#example}
 
 ```yaml
 spec:
@@ -94,12 +93,12 @@ spec:
       - {role: role_procurement_requester}
 ```
 
-## Hệ quả
+## Hệ quả {#consequences}
 
 - Đặc tả hợp đồng manifest, CRD, `contracts/manifest-v1.schema.json`, bộ kiểm tra xác thực và planner của operator, cùng registry, commands, effects và quyền truy cập tệp của cap-process sẽ được thay đổi đồng bộ; các gói ứng dụng và fixtures cũng được chuyển đổi. Đặc tả HTTP của commands và event envelope không thay đổi.
 - Hành vi của bảng quy trình được giữ nguyên: một ứng dụng có một bảng quy trình sẽ hoạt động như trước.
 - Giao diện người dùng tạo một danh sách và biểu mẫu cho mỗi bảng dựa trên khối `ui` của bảng đó, đồng thời hiển thị các bảng con bên trong bản ghi cha tương ứng.
-- Đặc tả hợp đồng dữ liệu ([mục 3](../reference/data-contracts/domain-tables.vi.md) và [mục 7](../reference/manifest/schema.vi.md)) sẽ được viết lại cùng với quá trình triển khai.
+- Đặc tả hợp đồng dữ liệu ([mục 3](../reference/data-contracts/domain-tables.md) và [mục 7](../reference/manifest/schema.md)) sẽ được viết lại cùng với quá trình triển khai.
 
 Những nội dung chưa được quyết định trong ADR này và chưa được hỗ trợ cho đến khi có quyết định chính thức:
 
@@ -107,16 +106,16 @@ Những nội dung chưa được quyết định trong ADR này và chưa đư�
 - Các cột được tính toán, chẳng hạn như tổng giá trị yêu cầu được tính từ các dòng mặt hàng;
 - Điều kiện tiên quyết của lệnh trên các hàng con, chẳng hạn như "phải có ít nhất một dòng mặt hàng";
 - Tệp đính kèm trên bảng thông thường hoặc bảng con;
-- Tham chiếu giữa các ứng dụng ([ADR 0002](0002-semantic-schema-governance-and-cross-app-data-sync.vi.md) vẫn là quy tắc áp dụng cho các khái niệm dùng chung).
+- Tham chiếu giữa các ứng dụng ([ADR 0002](0002-semantic-schema-governance-and-cross-app-data-sync.md) vẫn là quy tắc áp dụng cho các khái niệm dùng chung).
 
-## Các phương án được xem xét
+## Các phương án được xem xét {#alternatives-considered}
 
 - **Ứng dụng tự cung cấp SQL.** Operator áp dụng DDL bằng một kết nối có quyền đặc biệt. Vì vậy, SQL của ứng dụng sẽ có toàn quyền đối với cơ sở dữ liệu, đồng thời nền tảng không còn có thể suy ra quyền truy cập, hoạt động kiểm toán, kiểm tra phiên bản và giao diện người dùng từ các khai báo. Phương án này bị từ chối.
 - **Tách một ứng dụng thành nhiều ứng dụng, mỗi ứng dụng chỉ có một bảng.** Các ứng dụng không thể tham chiếu đến bảng của nhau. Một dòng mặt hàng phải tuân theo quyền truy cập, trạng thái và phiên bản của chứng từ chứa nó, nhưng các ứng dụng tách biệt không thể biểu đạt được điều này. Phương án này bị từ chối.
 - **Giữ một bảng và lưu các dòng mặt hàng trong một cột JSON.** Các dòng mặt hàng sẽ không có quyền truy cập ở cấp cột, ràng buộc hoặc khóa ngoại; đồng thời không có dữ liệu để BI tổng hợp. Phương án này bị từ chối.
 - **Thêm tên bảng vào đường dẫn của command.** Cách này cho phép sử dụng cùng một tên lệnh trên hai bảng, nhưng làm thay đổi đặc tả HTTP đối với mọi client. Việc sử dụng tên lệnh duy nhất chỉ cần tuân theo một quy ước đặt tên. Hiện tại, phương án này bị từ chối.
 
-## Điều chỉnh được chấp thuận: Các ứng dụng tri thức chỉ sử dụng capability (2026-11-15)
+## Điều chỉnh được chấp thuận: Các ứng dụng tri thức chỉ sử dụng capability (2026-11-15) {#accepted-refinement-capability-only-knowledge-applications-2026-11-15}
 
 Một gói có thể khai báo `tables: []` khi `knowledge.version: 1` đã được xác thực và khai báo một thư viện cá nhân hoặc các nguồn package đang được bật. Gói đó phải khai báo các vai trò riêng và các dependency cap-process/cap-ai, đồng thời không được khai báo commands hoặc workflows của bảng khi không có bảng nào. Không cần tạo một bảng miền nghiệp vụ giả.
 
@@ -124,4 +123,4 @@ Chỉ được phép có một thư viện cá nhân đang bật trong mỗi b�
 
 Các ứng dụng hiện có bảng vẫn giữ nguyên các quy tắc truy cập của chúng.
 
-[Đặc tả hợp đồng tri thức](../reference/rag/knowledge-contract.vi.md) định nghĩa cấu trúc tuần tự hóa lồng nhau duy nhất được manifest, CRD, registry và UI sử dụng.
+[Đặc tả hợp đồng tri thức](../reference/rag/knowledge-contract.md) định nghĩa cấu trúc tuần tự hóa lồng nhau duy nhất được manifest, CRD, registry và UI sử dụng.

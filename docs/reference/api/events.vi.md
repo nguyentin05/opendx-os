@@ -2,13 +2,12 @@
 title: Triển khai workflow và sự kiện
 description: Cách triển khai các flow, định tuyến sự kiện và xử lý các callback tác động của workflow.
 diataxis: reference
-audience: [platform-developer, operator]
 status: active
-owner: platform
 last_reviewed: 2026-11-16
+source_reviewed: 2026-11-16
 ---
 
-### Triển khai workflow
+### Triển khai workflow {#workflow-deployment}
 
 Các flow của ứng dụng là các Kestra flow nằm trong package của ứng dụng (`workflows/*.yaml`). Operator triển khai các flow này; không cần tải lên thủ công và cũng không cần khởi động lại bất kỳ dịch vụ nào.
 

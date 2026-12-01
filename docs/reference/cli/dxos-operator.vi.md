@@ -2,10 +2,9 @@
 title: CLI dxos-operator
 description: Các lệnh dùng để xác thực, lập kế hoạch, cài đặt và đồng bộ, điều chỉnh trạng thái ứng dụng.
 diataxis: reference
-audience: [operator, platform-developer]
 status: active
-owner: platform
 last_reviewed: 2026-11-23
+source_reviewed: 2026-11-23
 ---
 
 # CLI dxos-operator
@@ -23,9 +22,9 @@ dxos-operator <command> [options]
 | `export-crd <app-dir>` | In tài nguyên `DXApplication` cho một gói ứng dụng |
 | `version` | In phiên bản của operator |
 
-Dịch vụ `operator` trong Compose chạy lệnh `reconcile` trên thư mục `apps/` mỗi 30 giây; xem [cài đặt](../../operations/installation.vi.md).
+Dịch vụ `operator` trong Compose chạy lệnh `reconcile` trên thư mục `apps/` mỗi 30 giây; xem [cài đặt](../../tasks/operate/install-compose.md).
 
-## Biến môi trường
+## Biến môi trường {#environment}
 
 `apply`, `reconcile` và `dxos-controller` đọc các biến sau:
 
@@ -38,9 +37,9 @@ Dịch vụ `operator` trong Compose chạy lệnh `reconcile` trên thư mục 
 
 Lệnh `version` in ra một chuỗi cố định; lệnh này không cung cấp thông tin về phiên bản phát hành.
 
-Controller `DXApplication` trên Kubernetes là một binary riêng biệt có tên `dxos-controller`; xem [cài đặt](../../operations/installation.vi.md#kubernetes-operator-cụm-phát-triển).
+Controller `DXApplication` trên Kubernetes là một binary riêng biệt có tên `dxos-controller`; xem [cài đặt](../../tasks/operate/install-compose.md#kubernetes-operator-development-cluster).
 
-## Các tham số của `dxos-controller`
+## Các tham số của `dxos-controller` {#dxos-controller-flags}
 
 | Tham số | Giá trị mặc định | Mục đích |
 | --- | --- | --- |
@@ -55,4 +54,4 @@ Controller thực hiện reconcile các tài nguyên `DXApplication` ở phạm 
 
 Khi một lần reconcile thất bại, hệ thống sẽ thử lại sau vài giây trong một vài lần, sau đó tăng dần khoảng thời gian chờ và chỉ thử lại một lần mỗi phút trong khi lỗi vẫn được ghi nhận trong các điều kiện trạng thái.
 
-Xem [cài đặt](../../operations/installation.vi.md#kubernetes-operator-cụm-phát-triển).
+Xem [cài đặt](../../tasks/operate/install-compose.md#kubernetes-operator-development-cluster).

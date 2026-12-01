@@ -2,21 +2,20 @@
 title: Các thao tác mô hình không cần phê duyệt ngân sách
 description: Trạng thái điều phối được lưu trữ bền vững theo từng thao tác thay thế cơ chế giữ chỗ và quyết toán ngân sách; các migration mô hình tùy chọn được điều chỉnh lại dựa trên một baseline thống nhất.
 diataxis: explanation
-audience: [platform-developer, security-reviewer]
 status: active
-owner: platform
 last_reviewed: 2026-11-23
+source_reviewed: 2026-11-23
 ---
 
 # ADR 0010: Thao tác mô hình không cần phê duyệt ngân sách
 
-[ADR 0011](0011-python-intelligence-runtime.vi.md) cập nhật các quyết định bên dưới liên quan đến runtime, quản trị mô hình, parser và triển khai.
+[ADR 0011](0011-python-intelligence-runtime.md) cập nhật các quyết định bên dưới liên quan đến runtime, quản trị mô hình, parser và triển khai.
 
-- **Trạng thái:** Đã chấp thuận. Thay thế một phần các nội dung trong [ADR 0009](0009-native-rag-identity-and-source-boundaries.vi.md) được liệt kê tại mục [Các nội dung của ADR 0009 bị thay thế](#các-nội-dung-của-adr-0009-bị-thay-thế); tất cả các quyết định khác của ADR 0009 vẫn được giữ nguyên.
+- **Trạng thái:** Đã chấp thuận. Thay thế một phần các nội dung trong [ADR 0009](0009-native-rag-identity-and-source-boundaries.md) được liệt kê tại mục [Các nội dung của ADR 0009 bị thay thế](#supersession-of-adr-0009); tất cả các quyết định khác của ADR 0009 vẫn được giữ nguyên.
 - **Ngày:** 2026-11-23
 - **Chủ sở hữu quyết định:** Chủ sở hữu repository/sản phẩm.
 
-## Bối cảnh
+## Bối cảnh {#context}
 
 ADR 0009 D10 lựa chọn phương án hạch toán thực tiễn cho MVP đối với các lệnh gọi mô hình của Agent giữa các ứng dụng: một ứng dụng `Ready` thực sự, được cấu hình bằng `AI_AGENT_BILLING_APP_ID`, sẽ sử dụng một tài khoản ngân sách APP do quản trị viên cấp, bên cạnh các tài khoản INSTALLATION và USER. Khi đó, việc cho phép thực hiện thao tác phụ thuộc vào các bảng `cap_ai.budget_accounts`, `model_reservations`, `reservation_allocations`, `usage_ledger` và các profile có định giá (`pricing_revision`, `input_unit_price`, `output_unit_price`); kết quả của thao tác được mô tả là một lần quyết toán (settlement).
 
@@ -24,7 +23,7 @@ Mô hình này có ba vấn đề. Nền tảng không tính phí sử dụng m�
 
 Đề xuất thiết kế đã được xem xét vào ngày 2026-11-20 thay thế cơ chế phê duyệt chi tiêu bằng trạng thái thao tác được lưu trữ bền vững. Các tác vụ 1–3 trong kế hoạch triển khai lại từ đầu ngày 2026-11-22 đã thực hiện thay đổi này. Quyết định này ghi nhận kết quả đó cùng quy tắc triển khai được áp dụng sau đó.
 
-## Quyết định
+## Quyết định {#decision}
 
 1. **Một bản ghi thao tác được lưu trữ bền vững là ranh giới kiểm soát việc tiếp nhận và tính idempotency.** Gateway ghi chính xác một hàng `cap_ai.model_operations` cho mỗi khóa thao tác hiện có, thông qua ba giao diện `SECURITY DEFINER` có phạm vi hẹp, thuộc quyền sở hữu của `dxos_ai_owner` và chỉ cho phép `dxos_ai_gateway` thực thi:
    `claim_model_operation`, `begin_model_operation` và `finish_model_operation`.
@@ -44,9 +43,9 @@ Mô hình này có ba vấn đề. Nền tảng không tính phí sử dụng m�
 
 8. **Không khôi phục toàn bộ dữ liệu ứng dụng cũ lên schema đã được điều chỉnh lại.** Việc dump/restore toàn bộ `cap_ai` sẽ đưa các quan hệ và hàng dữ liệu liên quan đến tiền tệ đã bị loại bỏ trở lại, đồng thời mang theo các hàng thao tác không còn tương thích với schema. Sau khi dựng lại, cần tái tạo trạng thái của capability mô hình: công bố lại các gói ứng dụng, đăng ký lại các nguồn tri thức, nhập lại các ứng viên danh mục v2, phê duyệt lại các chính sách xử lý và cấp lại quyền truy cập tài liệu. Dữ liệu trong các schema capability khác chỉ có thể được bảo toàn theo quyết định riêng của chủ sở hữu và sau khi xem xét migration đối với từng schema đó; đây không bao giờ là lý do để khôi phục toàn bộ `cap_ai`.
 
-## Các nội dung của ADR 0009 bị thay thế
+## Các nội dung của ADR 0009 bị thay thế {#supersession-of-adr-0009}
 
-[ADR 0009](0009-native-rag-identity-and-source-boundaries.vi.md) vẫn là quyết định về định danh, nguồn dữ liệu và chính sách xử lý. ADR này chỉ thay thế các nội dung sau:
+[ADR 0009](0009-native-rag-identity-and-source-boundaries.md) vẫn là quyết định về định danh, nguồn dữ liệu và chính sách xử lý. ADR này chỉ thay thế các nội dung sau:
 
 - **D10** (các lệnh gọi mô hình của Agent giữa các ứng dụng được tính phí vào tài khoản ngân sách APP, cấu hình bằng `AI_AGENT_BILLING_APP_ID`). Nội dung này được thay thế bằng các quyết định 1, 4 và 5 tại đây: trạng thái thao tác được lưu trữ bền vững, thiết lập ứng dụng xử lý và mã trạng thái không chắc chắn được công khai. Yêu cầu ứng dụng tiêu thụ phải là một ứng dụng `Ready` thực sự và mọi nguồn dữ liệu thực tế phải được phân quyền độc lập vẫn được giữ nguyên.
 - **Các yêu cầu về reservation/settlement** trong bảng sửa đổi đặc tả hợp đồng của ADR 0009 ("Model operation/accounting producers", "Keep Gateway reservations/settlement") và trong các đặc tả hợp đồng chuẩn về phân quyền, API và câu trả lời. Cơ chế giữ chỗ INSTALLATION/APP/USER mang tính nguyên tử, quyết toán idempotent, các bất biến về số tiền được giữ lại và sổ ghi nhận mức sử dụng không còn được áp dụng. Thay vào đó, ma trận chuyển trạng thái của thao tác được lưu trữ bền vững và thông tin quan sát về token được ghi nhận sẽ thay thế các cơ chế này.
@@ -56,7 +55,7 @@ Các quyết định bảo mật của ADR 0009 được giữ nguyên: định 
 
 Ứng dụng vận hành chỉ được sử dụng để quy kết và xác định phạm vi xem xét. Ứng dụng này không bao giờ cấp quyền truy cập hoặc thay thế việc phân loại của bất kỳ nguồn dữ liệu nào bằng phân loại của chính nó, và không bao giờ được lựa chọn từ JSON của request.
 
-## Hệ quả
+## Hệ quả {#consequences}
 
 - Nền tảng không còn thực thi giới hạn chi tiêu bằng tiền tệ. Giới hạn chi tiêu thuộc phạm vi hợp đồng với nhà cung cấp. Các giới hạn tài nguyên (token đầu vào/đầu ra, byte, timeout), trạng thái bật của profile, quyền hạn của slot, phê duyệt xử lý và kill switch vẫn không thay đổi, tiếp tục là các cơ chế kiểm soát của nền tảng.
 - Thuộc tính an toàn có thể quan sát được thay đổi từ "chi tiêu được quyết toán tối đa một lần" thành "một thao tác có thể đã được gửi đi sẽ không bao giờ được gửi lại". Số lượng token là bằng chứng dành cho người vận hành, không phải một bút toán tính phí.
@@ -65,8 +64,8 @@ Các quyết định bảo mật của ADR 0009 được giữ nguyên: định 
 - Một adapter LOCAL giả lập được sử dụng để kiểm thử ranh giới điều phối dùng chung. Việc cung cấp adapter phục vụ mô hình LOCAL vẫn nằm ngoài phạm vi, do đó một trường hợp kiểm thử LOCAL giả lập thành công không phải bằng chứng cho thấy khả năng phục vụ mô hình cục bộ đã tồn tại.
 - Một môi trường triển khai đang sử dụng checksum mô hình cũ đã được áp dụng không thể khởi chạy các binary mới trên cơ sở dữ liệu cũ. Chủ sở hữu môi trường đó phải dựng lại một cơ sở dữ liệu có tên cụ thể.
 
-## Hệ quả đối với tài liệu
+## Hệ quả đối với tài liệu {#consequences-for-documentation}
 
-- [Phân quyền](../reference/rag/authorization.vi.md#chính-sách-xử-lý-mô-hình), [câu trả lời](../reference/rag/answers.md) và [đặc tả hợp đồng API](../reference/rag/api.vi.md#model-gateway) mô tả trạng thái thao tác được lưu trữ bền vững và thông tin quan sát về token thay cho ngân sách và quyết toán.
-- [Hướng dẫn về mô hình](../guides/knowledge/models.vi.md) mô tả danh mục v2, thiết lập ứng dụng xử lý, mã trạng thái không chắc chắn được công khai trên giao diện nhập dữ liệu và điều kiện xác nhận đủ tiêu chuẩn.
-- [Cài đặt](../operations/installation.vi.md) và [xác minh](../contribute/verification.vi.md) mô tả quy trình dựng lại cơ sở dữ liệu có tên cụ thể và các bằng chứng cần có cho quy trình này.
+- [Phân quyền](../reference/rag/authorization.md#model-processing-policy), [câu trả lời](../reference/rag/answers.md) và [đặc tả hợp đồng API](../reference/rag/api.md#model-gateway) mô tả trạng thái thao tác được lưu trữ bền vững và thông tin quan sát về token thay cho ngân sách và quyết toán.
+- [Hướng dẫn về mô hình](../tasks/administer/ai-models.md) mô tả danh mục v2, thiết lập ứng dụng xử lý, mã trạng thái không chắc chắn được công khai trên giao diện nhập dữ liệu và điều kiện xác nhận đủ tiêu chuẩn.
+- [Cài đặt](../tasks/operate/install-compose.md) và [xác minh](../contribute/verification.md) mô tả quy trình dựng lại cơ sở dữ liệu có tên cụ thể và các bằng chứng cần có cho quy trình này.

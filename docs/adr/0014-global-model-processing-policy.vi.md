@@ -2,10 +2,9 @@
 title: Chính sách xử lý mô hình trên toàn hệ thống
 description: Hai tùy chọn bật/tắt xử lý tri thức hosted áp dụng trên toàn bộ bản cài đặt, thay thế các phê duyệt xử lý có phạm vi cụ thể.
 diataxis: explanation
-audience: [platform-developer, security-reviewer]
 status: active
-owner: platform
 last_reviewed: 2026-11-29
+source_reviewed: 2026-11-29
 ---
 
 # ADR 0014: Chính sách xử lý mô hình trên toàn hệ thống
@@ -35,4 +34,4 @@ Các thiết lập được lưu trong một bản ghi singleton có ràng buộ
 
 Việc tạo embedding hosted cho một lớp dữ liệu không được phép sẽ phải chờ với mã `MODEL_PROCESSING_DENIED` theo hợp đồng lập chỉ mục có thể tiếp tục hiện có; khi bật cờ tương ứng, các tác vụ đủ điều kiện sẽ được tiếp tục thông qua dispatcher. Việc vô hiệu hóa xử lý tri thức hosted không xóa tài liệu, vector hoặc lịch sử; các tài liệu đã được lập chỉ mục vẫn phải tuân thủ những bước kiểm tra READ nội bộ và trạng thái sẵn sàng hiện hành. Những dữ liệu đã được gửi ra bên ngoài và hoàn tất trước đó không thể bị thu hồi.
 
-Quyết định này thay thế các điều khoản về chính sách xử lý dữ liệu trong [ADR 0009](0009-native-rag-identity-and-source-boundaries.vi.md), [ADR 0011](0011-python-intelligence-runtime.vi.md) và [ADR 0012](0012-dynamic-provider-management.vi.md). Các quyết định trong những ADR đó về phân quyền nguồn dữ liệu, topology runtime, các biện pháp bảo vệ tầng truyền tải, mã hóa thông tin xác thực và sổ ghi nhận thao tác không thay đổi và vẫn tiếp tục được áp dụng. Xem [Phân quyền RAG](../reference/rag/authorization.vi.md) để biết các điều kiện kiểm tra hiện hành và [Quản trị mô hình](../guides/knowledge/models.vi.md) để biết quy trình dành cho người vận hành.
+Quyết định này thay thế các điều khoản về chính sách xử lý dữ liệu trong [ADR 0009](0009-native-rag-identity-and-source-boundaries.md), [ADR 0011](0011-python-intelligence-runtime.md) và [ADR 0012](0012-dynamic-provider-management.md). Các quyết định trong những ADR đó về phân quyền nguồn dữ liệu, topology runtime, các biện pháp bảo vệ tầng truyền tải, mã hóa thông tin xác thực và sổ ghi nhận thao tác không thay đổi và vẫn tiếp tục được áp dụng. Xem [Phân quyền RAG](../reference/rag/authorization.md) để biết các điều kiện kiểm tra hiện hành và [Quản trị mô hình](../tasks/administer/ai-models.md) để biết quy trình dành cho người vận hành.

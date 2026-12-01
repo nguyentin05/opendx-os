@@ -2,16 +2,15 @@
 title: Các bất biến bảo mật
 description: Các thuộc tính bảo mật bắt buộc và đặc tả hợp đồng phản hồi giao thức.
 diataxis: reference
-audience: [security-reviewer, platform-developer]
 status: active
-owner: platform
 last_reviewed: 2026-11-23
+source_reviewed: 2026-11-23
 ---
 
 ## Các bất biến bảo mật
 
 - Backend chịu trách nhiệm xác thực danh tính và các quyền hiệu lực; giao diện người dùng (UI) hoặc vai trò được chỉ định trong yêu cầu không tự cấp quyền. Áp dụng nguyên tắc đặc quyền tối thiểu cho người dùng và các định danh dịch vụ.
-- Token Keycloak chỉ mang thông tin định danh. Các vai trò mà người gọi được phép sử dụng được truy vấn từ `core.user_roles` trong mỗi yêu cầu ([ADR 0007](../../adr/0007-keycloak-authenticates-platform-authorizes.vi.md)); một vai trò được chỉ định trong header hoặc claim của token chỉ là yêu cầu, không phải quyền được cấp.
+- Token Keycloak chỉ mang thông tin định danh. Các vai trò mà người gọi được phép sử dụng được truy vấn từ `core.user_roles` trong mỗi yêu cầu ([ADR 0007](../../adr/0007-keycloak-authenticates-platform-authorizes.md)); một vai trò được chỉ định trong header hoặc claim của token chỉ là yêu cầu, không phải quyền được cấp.
 - Các kết nối cơ sở dữ liệu tại thời điểm thực thi sử dụng các vai trò có đặc quyền tối thiểu, không sử dụng `superuser` hoặc `BYPASSRLS`. Operator là ngoại lệ duy nhất thuộc control plane: thành phần này tạo schema, bảng, trigger và cấp quyền, vì vậy trong môi trường Compose, Operator kết nối bằng tài khoản `POSTGRES_USER`. Không có dịch vụ xử lý yêu cầu nào hoặc Hasura được phép sử dụng tài khoản này (#116).
 - Các vai trò cơ sở dữ liệu phục vụ xử lý yêu cầu có thời gian chờ thực thi câu lệnh là 10 giây. Hasura, cap-process, authz và cap-hr cũng có thời gian chờ 30 giây đối với transaction ở trạng thái idle; riêng API của cap-ai chỉ áp dụng giới hạn thời gian thực thi câu lệnh. Các thành phần nhập dữ liệu tri thức chạy nền, knowledge dispatcher, model gateway, Kestra và các vai trò migration/test không áp dụng giới hạn vì chúng thực hiện các tác vụ kéo dài. Các bản cài đặt hiện có áp dụng `0006_runtime_statement_limits.sql` bằng lệnh `scripts/migrate-rag.sh --database-url-env DATABASE_URL --scope core --through 0006`, sau đó khởi động lại các dịch vụ để những kết nối mới nhận được các thiết lập này.
 - Thực thi phạm vi truy cập theo ứng dụng, chủ sở hữu bản ghi và phòng ban trên cả các bản ghi lẫn mối liên kết, thông qua cả các thao tác CRUD và các luồng xử lý của dịch vụ. Tư cách thành viên hiện tại trong cơ sở dữ liệu là nguồn xác thực có thẩm quyền; Keycloak xác minh danh tính và các claim về vai trò trong JWT không thể ghi đè thao tác thu hồi quyền trong cơ sở dữ liệu.
