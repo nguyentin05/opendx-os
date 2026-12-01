@@ -55,25 +55,31 @@
         },
         "knowledge": {
           "properties": {
-            "grantPolicies": {
-              "additionalProperties": {
-                "properties": {
-                  "allowedRoles": {
-                    "items": {
-                      "pattern": "^role_[a-z0-9_]+$",
-                      "type": "string"
-                    },
-                    "minItems": 1,
-                    "type": "array"
-                  }
+            "application": {
+              "properties": {
+                "allowedRoles": {
+                  "items": {
+                    "pattern": "^role_[a-z0-9_]+$",
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "type": "array"
                 },
-                "required": [
-                  "allowedRoles"
-                ],
-                "type": "object",
-                "additionalProperties": false
+                "manageRoles": {
+                  "items": {
+                    "pattern": "^role_[a-z0-9_]+$",
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
               },
-              "type": "object"
+              "required": [
+                "allowedRoles",
+                "manageRoles"
+              ],
+              "type": "object",
+              "additionalProperties": false
             },
             "personalLibrary": {
               "properties": {
@@ -95,69 +101,6 @@
               ],
               "type": "object",
               "additionalProperties": false
-            },
-            "sources": {
-              "items": {
-                "properties": {
-                  "access": {
-                    "properties": {
-                      "allowedRoles": {
-                        "items": {
-                          "pattern": "^role_[a-z0-9_]+$",
-                          "type": "string"
-                        },
-                        "minItems": 1,
-                        "type": "array"
-                      },
-                      "grantsManagedBy": {
-                        "type": "string"
-                      },
-                      "mode": {
-                        "enum": [
-                          "ROLE",
-                          "RESTRICTED"
-                        ],
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "allowedRoles",
-                      "mode"
-                    ],
-                    "type": "object",
-                    "additionalProperties": false
-                  },
-                  "id": {
-                    "type": "string"
-                  },
-                  "indexingProfile": {
-                    "enum": [
-                      "standard-text-v1"
-                    ],
-                    "type": "string"
-                  },
-                  "mediaType": {
-                    "enum": [
-                      "text/markdown",
-                      "application/pdf"
-                    ],
-                    "type": "string"
-                  },
-                  "path": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "access",
-                  "id",
-                  "indexingProfile",
-                  "mediaType",
-                  "path"
-                ],
-                "type": "object",
-                "additionalProperties": false
-              },
-              "type": "array"
             },
             "version": {
               "enum": [

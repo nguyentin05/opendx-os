@@ -281,26 +281,19 @@ func Changed(apps []manifest.DXApplication, live ManagedState) []string {
 // Canonical renders a value as JSON with sorted keys and normalized numbers, so
 // a manifest parsed from YAML compares equal to one decoded from the database.
 func Canonical(v any) (string, bool) {
-	// Compare declarations plus bounded source-byte fingerprints, excluding
-	// server-only publication state. The planning operation itself does no I/O.
-	switch app := v.(type) {
-	case manifest.DXApplication:
-		var hashes map[string]string
-		if len(app.SourceDigests) > 0 {
-			hashes = app.SourceDigests
-		} else if app.Spec.Publication != nil && len(app.Spec.Publication.Sources) > 0 {
-			hashes = map[string]string{}
-			for _, s := range app.Spec.Publication.Sources {
-				hashes[s.SourceID] = s.SHA256
+	if app, ok := v.(manifest.DXApplication); ok {
+		app = *app.Clone()
+		if k := app.Spec.Knowledge; k != nil {
+			if a := k.Application; a != nil {
+				sort.Strings(a.AllowedRoles)
+				sort.Strings(a.ManageRoles)
+			}
+			if l := k.PersonalLibrary; l != nil {
+				sort.Strings(l.AllowedRoles)
 			}
 		}
-		app.Spec.Publication = nil
-		v = struct {
-			App     manifest.DXApplication `json:"app"`
-			Sources map[string]string      `json:"source_hashes,omitempty"`
-		}{app, hashes}
+		v = app
 	}
-
 	raw, err := json.Marshal(v)
 	if err != nil {
 		return "", false

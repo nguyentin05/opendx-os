@@ -108,7 +108,6 @@ if has cap_ai.alembic_version; then
     checks+=(
         "dxos_ai_api|SELECT 1 FROM cap_ai.alembic_version, cap_ai.documents LIMIT 1"
         "dxos_ai_worker|SELECT 1 FROM cap_ai.alembic_version, cap_ai.document_chunks LIMIT 1"
-        "dxos_ai_dispatcher|DO \$\$ BEGIN IF NOT has_function_privilege('core.claim_knowledge_publication(uuid)', 'EXECUTE') THEN RAISE EXCEPTION 'permission denied for function core.claim_knowledge_publication'; END IF; END \$\$"
     )
 fi
 for check in "${checks[@]}"; do

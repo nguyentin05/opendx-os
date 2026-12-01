@@ -155,8 +155,10 @@ func TestReconcileRefusedPackageDoesNotBlockOthersIntegration(t *testing.T) {
 	dir := t.TempDir()
 	copyPackage(t, dir, "procurement")
 	copyPackage(t, dir, "process-fixture")
-	// cap-ai is not enabled in the test database, so the registry refuses it.
-	editManifest(t, dir, "process-fixture", "  - cap-work\n", "  - cap-work\n  - cap-ai\n")
+	if _, err := db.Exec(`UPDATE core.capabilities SET enabled = false WHERE cap_id = 'cap-data'`); err != nil {
+		t.Fatal(err)
+	}
+	editManifest(t, dir, "process-fixture", "  - cap-work\n", "  - cap-work\n  - cap-data\n")
 
 	res, err := rec.Pass(ctx, dir)
 	if err == nil || !strings.Contains(err.Error(), "install process_fixture") {
@@ -179,7 +181,7 @@ func TestReconcileRefusedPackageDoesNotBlockOthersIntegration(t *testing.T) {
 	}
 
 	// Fixing the package installs it on the next pass.
-	editManifest(t, dir, "process-fixture", "  - cap-ai\n", "")
+	editManifest(t, dir, "process-fixture", "  - cap-data\n", "")
 	if _, err := rec.Pass(ctx, dir); err != nil {
 		t.Fatalf("pass after fixing the package: %v", err)
 	}

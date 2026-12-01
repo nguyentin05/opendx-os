@@ -17,7 +17,7 @@ Use these guides when you already know what you want to change.
 | [Add an application](adding-an-app.md) | You are creating a Tier 3 package under `apps/` |
 | [Integrate the UI](integrating-the-ui.md) | You are connecting a screen to the runtime API |
 | [Run application workflows](running-workflows.md) | You are declaring or debugging a Kestra flow |
-| [Package knowledge](knowledge/package-knowledge.md) | You are publishing knowledge sources with an app |
+| [Application knowledge](knowledge/application-knowledge.md) | You are enabling an app library or managing its uploads |
 | [Personal library](knowledge/personal-library.md) | You are enabling owner-only document ingestion |
 | [Model answers](knowledge/models.md) | You are enabling the optional model gateway |
 

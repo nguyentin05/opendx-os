@@ -1,79 +1,54 @@
 ---
 title: Knowledge contract
-description: The knowledge v1 manifest, publication envelope, and private files.
+description: Versioned application policy, document ACLs, and file admission.
 diataxis: reference
 audience: [app-author, security-reviewer]
 status: active
 owner: platform
-last_reviewed: 2026-11-16
+last_reviewed: 2026-11-30
 ---
 
-### Knowledge v1
+# Knowledge v1
 
-`spec.knowledge` is optional and explicitly versioned (`version: 1`). It requires
-cap-ai. `personalLibrary` declares `enabled` and nonempty `allowedRoles` drawn
-from the app-owned roles. A single enabled library is permitted per installation.
-A validated enabled library or nonempty `sources` permits `tables: []`, with no
-table commands/workflows. This refines ADR 0008; a library owns no dummy table.
+`spec.knowledge` is optional and requires `version: 1` and `cap-ai`.
+The optional `application` block enables a runtime application library and
+requires `cap-process`. Its `allowedRoles` defines the ceiling for READ and
+`manageRoles` defines MANAGE. Both lists are nonempty, unique, and use app-owned
+roles. The optional `personalLibrary` block declares `enabled` and an app-owned
+`allowedRoles` list. An installation permits one enabled Personal Library.
+Either enabled policy permits `tables: []` without table commands or workflows.
 
-`sources` entries declare `id`, safe relative `path` under `knowledge/`,
-`mediaType` (`text/markdown` or `application/pdf`), `indexingProfile`
-(`standard-text-v1`), and nested `access`. Paths may not traverse or resolve
-symlinks outside the package root. `access.mode` is ROLE or RESTRICTED;
-`access.allowedRoles` is nonempty and app-owned. RESTRICTED requires
-`access.grantsManagedBy` naming a `grantPolicies` map entry whose nonempty
-`allowedRoles` lists app-owned manager roles. Management does not grant READ.
-ROLE has no manager policy. Flat aliases, unknown fields/versions and cross-app
-roles are invalid. Publication and indexing are separate. The Python API verifies the current
-Core declaration before serving content or staging a version.
+The Operator publishes policy with the app registry transaction.
+`core.apps.publication_generation` advances on an effective application policy
+change, removal or reintroduction. An identical or role-reordered policy keeps
+the fence. Failed application updates keep the live policy. [ADR 0015](../../adr/0015-runtime-application-knowledge-policy.md)
 
-The Operator stores a server-only `spec._publication` envelope, never accepted in
-user manifests or CRDs. It contains `generation`, `spec_digest`, `package_digest`
-and `sources`, each binding `source_id`, `incarnation`,
-`authorization_generation`, `declaration_hash`, `artifact_ref`, `sha256`,
-`source_path`, `media_type`, `size_bytes`, `parser_profile` and `safety_state`.
-`core.apps.publication_generation` matches the envelope. Stored-spec decoders
-retain it across unrelated application changes; public declaration schemas do not
-expose artifact references or permit generation selection.
+A registered application document specifies `ROLE` or `RESTRICTED` and a
+nonempty set of app-owned roles within the app ceiling. READ requires a
+current role in both sets. RESTRICTED also requires a named grant for the
+document's current access epoch and the app's current policy generation.
+An effective document ACL change rotates the epoch. MANAGE authorizes upload,
+registration, and document administration. READ uses the same rule regardless
+of the uploader, manager, or platform role. [Authorization](authorization.md)
 
-A successful changed publication increments its generation in the registry
-transaction; an identical reconcile keeps it. Continuously declared sources keep
-incarnation. Removal/reintroduction replaces incarnation. Changes to mode, sorted
-allowed-role set, manager-policy ID or resolved manager-role set increment source
-authorization generation, including A → B → A. Content-only changes preserve that
-generation. Failed staging/publication preserves the previously active definition.
-The full apply is serialized across Operators, including DDL and Hasura snapshot
-handling; this does not place the Operator on user request paths.
+## Core file admission
 
-Before publication, package bytes are opened relative to a confined package root,
-bounded to 20 MiB, verified against declared MIME and scanned locally by ClamAV.
-The Operator requires deployment-owned `RAG_PACKAGE_ARTIFACT_ROOT` (private local
-storage) and `CLAMAV_ADDRESS`; absent configuration denies package publication.
-Approved bytes are copied to immutable app/source/hash references and verified;
-mutable package files and Operator uptime are no longer source-read dependencies.
-This admission does not establish parser support for arbitrary PDFs. Unreferenced
-staged artifacts remain retained pending an approved cleanup policy.
+`core.files.read_policy` is immutable and accepts `APP_ATTACHMENT` (default),
+`OWNER_ONLY`, and `APP_KNOWLEDGE`. Core retains the original app, uploader,
+content hash, and object identity. App documents remain associated with their
+application after the uploader leaves.
 
-The registry transaction writes a `knowledge.publication` durable outbox event
-containing only `(app_id, generation, spec_digest)`. The workflow publisher does
-not claim these events. A dedicated knowledge dispatcher must validate current
-Core authority; the notification and delayed cap_ai state never authorize a source.
+The personal and application upload endpoints accept multipart fields
+`app_id` and `file`, with PDF or Markdown up to 20 MiB. The service stamps
+`OWNER_ONLY` after checking the caller's active Personal Library eligibility,
+or `APP_KNOWLEDGE` after checking current app MANAGE. Both use quarantine,
+malware scanning, and CLEAN admission. Only an application's verified uploader
+with current MANAGE can poll the application file's scan status. Hasura
+continues to serve eligible personal scan state. Its file branches admit only
+the two existing policies. Commands and attachment relationships exclude
+APP_KNOWLEDGE files. The File Service checks current document READ independently
+of upload and scan status before emitting APP_KNOWLEDGE originals.
 
-`core.files.read_policy` is immutable: APP_ATTACHMENT (default, including legacy
-rows) or OWNER_ONLY. Original identity, owner, app, content hash and policy cannot
-be relabelled. `POST /api/cap/process/files/private/upload` accepts only `app_id`
-and `file` multipart fields; the server stamps OWNER_ONLY and verified owner.
-It requires current DB membership in a Ready library's declared allowedRoles and
-enabled dependencies, with no admin bypass. Ordinary upload keeps APP_ATTACHMENT.
-Downloads independently enforce policy, CLEAN status and hash, and repeat current
-private authorization after bounded object retrieval before emitting bytes.
-Protected file routes use strict JWT verification and uncached shared authz;
-identity mirroring remains a sign-in responsibility. Tokens require platform email
-claims; legacy identity-only tokens are incompatible with these protected routes.
-
-Hasura file permission branches constrain OWNER_ONLY to the owner, current ACTIVE
-user, current role membership, Ready app and enabled dependencies. Attachment
-relationships cannot widen the private branch. No cap_ai table is tracked.
-The AI Compose overlay enables private upload. Installations can disable it
-with `RAG_PRIVATE_UPLOAD_ENABLED=false`. Verify the live Core source gate.
-Disablement preserves originals and private guards; no destructive rollback.
+Protected file routes use strict token verification and current database grants.
+The AI Compose overlay can gate personal and app uploads independently.
+[Knowledge API](api.md) · [Application knowledge cutover](../../guides/knowledge/application-knowledge.md)

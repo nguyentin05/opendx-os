@@ -14,10 +14,8 @@ class Settings(BaseSettings):
     oidc_issuer_url: str = ""
     oidc_jwks_url: AnyHttpUrl | None = None
     oidc_audience: str = "dxos-runtime"
-    rag_dispatcher_service_subject: UUID | None = None
     rag_worker_service_subject: UUID | None = None
     rag_file_service_subject: UUID | None = None
-    rag_package_artifact_root: str = ""
     rag_internal_file_url: AnyHttpUrl | None = None
     oidc_token_url: AnyHttpUrl | None = None
     rag_worker_client_id: str = "dxos-rag-worker"
@@ -32,6 +30,8 @@ class Settings(BaseSettings):
     # Optional rerank qualification, keyed by the immutable reranker revision. Empty
     # until the owner calibrates and enables a model; scores alone never filter.
     ai_rerank_calibration: dict[str, float] = Field(default_factory=dict)
+    # cap-process enforces the upload switch; cap-ai only reports it as can_upload.
+    rag_app_knowledge_upload_enabled: bool = False
 
     @field_validator("database_url")
     @classmethod

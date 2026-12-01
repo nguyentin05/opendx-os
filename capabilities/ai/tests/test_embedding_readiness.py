@@ -21,7 +21,7 @@ def bind_embedding(db, execution="LOCAL"):
 
 def test_readiness_requires_complete_current_revision(client, admin_db, actors):
     user = actors["user"]
-    library = seed_app(admin_db, user, actors["other"], with_package=False)
+    library = seed_app(admin_db, user, actors["other"], with_application=False)
     doc = register_file(
         client, library.owner, seed_file(admin_db, library.app, library.owner, b"test"),
     )
@@ -112,7 +112,7 @@ def test_legacy_ready_migration_preserves_content(client, admin_db, actors):
     with admin_db.connect() as db:
         if db.scalar(text("SELECT version_num FROM cap_ai.alembic_version")) != "0007":
             pytest.skip("requires a separate disposable database migrated to revision 0007")
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     complete, partial, failed = [
         register_file(client, library.owner, seed_file(admin_db, library.app, library.owner, body))
         for body in (b"complete", b"partial", b"failed")

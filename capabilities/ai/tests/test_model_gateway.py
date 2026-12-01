@@ -14,7 +14,7 @@ import pytest
 from cryptography.fernet import Fernet
 from sqlalchemy import text
 from sqlalchemy.orm import Session
-from test_knowledge_access import publish, seed_app
+from test_knowledge_access import register_application, seed_app
 from test_retrieval import active_chunk
 
 from dxos_ai.config import settings
@@ -566,7 +566,7 @@ def test_four_slots_through_sdk(client, actors, caplog):
 
 def test_source_provenance_blocks_hosted_personal_gateway(client, admin_db, actors, monkeypatch):
     auth = client.actor_headers(actors["admin"])
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance")
     register(client, auth, ModelPurpose.LLM)
     flags(admin_db, personal=False, application=True)
@@ -582,7 +582,7 @@ def test_source_provenance_blocks_hosted_personal_gateway(client, admin_db, acto
 
 def test_source_revocation_blocks_with_both_flags_true(client, admin_db, actors, monkeypatch):
     auth = client.actor_headers(actors["admin"])
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance")
     register(client, auth, ModelPurpose.LLM)
     flags(admin_db, personal=True, application=True)
@@ -602,7 +602,7 @@ def test_source_revocation_blocks_with_both_flags_true(client, admin_db, actors,
 
 def test_final_send_fence_rechecks_flags(client, admin_db, actors, monkeypatch):
     auth = client.actor_headers(actors["admin"])
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance")
     register(client, auth, ModelPurpose.LLM)
     flags(admin_db, personal=True, application=False)
@@ -656,7 +656,7 @@ def test_assistant_send_rechecks_live_admission(
     auth = client.actor_headers(admin)
     provider, revision = register(client, auth, ModelPurpose.LLM)
     next_revision = add_model(client, auth, provider, ModelPurpose.LLM)
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance")
     flags(admin_db, personal=True)
     ctx = ProcessingContext(
@@ -801,7 +801,7 @@ def test_application_answer_keeps_model_character_limit(
     register(client, auth, ModelPurpose.EMBEDDING, endpoint="http://127.0.0.1:8000/v1",
              execution="LOCAL")
     app = seed_app(admin_db, actors["user"], actors["other"], mode="ROLE")
-    assert publish(client, app.app, monkeypatch).status_code == 204
+    register_application(client, admin_db, app)
     evidence = "maintenance " * 450
     with admin_db.begin() as db:
         document, version = db.execute(text("""

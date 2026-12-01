@@ -33,6 +33,7 @@ def main():
     secrets['RAG_TEST_HASURA_ADMIN_SECRET'] = demo.ENV.get('HASURA_ADMIN_SECRET', 'dxos_admin_secret')
     settings = {'RAG_TEST_HASURA_URL': 'http://hasura:8080',
                 'RAG_TEST_FILE_API_URL': 'http://cap-process:8081',
+                'RAG_TEST_AI_API_URL': 'http://cap-ai:8084',
                 'RAG_TEST_S3_ENDPOINT': 'http://seaweedfs:8333',
                 'RAG_TEST_S3_BUCKET': demo.ENV.get('S3_BUCKET', 'dxos-attachments')}
     command = ['docker', 'compose', 'run', '--rm', '--no-deps', '-T', '-u', 'root',

@@ -13,9 +13,9 @@ from sqlalchemy.orm import Session
 from test_agent import CONVERSATIONS, ask, create, final, tool
 from test_agent import llm as llm
 from test_agent import set_context_limit as set_context_limit
-from test_knowledge_access import seed_app
+from test_knowledge_access import register_application, seed_app
 from test_model_gateway import bind, flags, register
-from test_retrieval import active_chunk
+from test_retrieval import active_chunk, ready_chunk
 
 from dxos_ai.agent.compaction import SummaryUpdate, compact
 from dxos_ai.agent.context import budget_for, fits, load_capabilities
@@ -292,7 +292,7 @@ def history(client, admin_db, actors):
 
 @pytest.fixture
 def sources(client, admin_db, actors):
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     refs = []
     with admin_db.connect() as db:
         revision = db.scalar(text(
@@ -732,3 +732,28 @@ def test_compaction_skips_newest_window_and_prompt_that_exceeds_budget(history, 
     assert compact(actor, str(uuid4()), snapshot, snapshot.pairs[1:2], capabilities) is None
     small = replace(capabilities, budget=replace(capabilities.budget, input_chars=600))
     assert compact(actor, str(uuid4()), snapshot, snapshot.pairs[:1], small) is None
+
+def test_application_grant_revocation_excludes_retained_memory(client, admin_db, actors):
+    library = seed_app(admin_db, actors["user"], actors["other"])
+    doc = register_application(client, admin_db, library)
+    doc = ready_chunk(admin_db, doc, "Protected application evidence")
+    ref = SourceRef(UUID(doc["document_id"]), UUID(doc["version_id"]))
+    manager = client.actor_headers(library.manager)
+    grants = f"/api/cap/ai/documents/{doc['document_id']}/grants"
+    assert client.post(grants, headers=manager | {"If-Match": '"1"'}, json={
+        "user_id": str(library.owner.user_id),
+    }).status_code == 204
+
+    conversation = UUID(create(client, library.owner))
+    with admin_db.begin() as db:
+        active = add_history(db, conversation, 1)
+        set_pair_sources(db, conversation, 2, pack_sources([ref]))
+        set_summary(db, conversation, sources=pack_sources([ref]))
+    with Session(engine()) as session:
+        assert load_memory(session, library.owner, conversation, active).summary
+    assert client.delete(
+        grants + f"/{library.owner.user_id}", headers=manager | {"If-Match": '"2"'},
+    ).status_code == 204
+    with Session(engine()) as session:
+        snapshot = load_memory(session, library.owner, conversation, active)
+        assert not snapshot.summary and not snapshot.pairs

@@ -6,8 +6,22 @@
     "capabilities": [
       "cap-process",
       "cap-hr",
-      "cap-work"
+      "cap-work",
+      "cap-ai"
     ],
+    "knowledge": {
+      "version": 1,
+      "application": {
+        "allowedRoles": [
+          "role_procurement_requester",
+          "role_procurement_manager",
+          "role_procurement_finance"
+        ],
+        "manageRoles": [
+          "role_procurement_knowledge_manager"
+        ]
+      }
+    },
     "roles": [
       {
         "name": "role_procurement_requester",
@@ -16,6 +30,10 @@
       {
         "name": "role_procurement_manager",
         "description": "Duyệt yêu cầu mua sắm của phòng ban mình"
+      },
+      {
+        "name": "role_procurement_knowledge_manager",
+        "description": "Quản lý tài liệu tri thức của ứng dụng mua sắm"
       },
       {
         "name": "role_procurement_finance",

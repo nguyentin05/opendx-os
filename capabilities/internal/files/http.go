@@ -68,6 +68,14 @@ func (s *Service) AuthenticatedHandler(v auth.Authorizer) http.Handler {
 		}
 		s.uploadHTTP(w, r)
 	})
+	mux.HandleFunc("POST /api/cap/process/files/knowledge/upload", func(w http.ResponseWriter, r *http.Request) {
+		if !s.knowledgeUploadsEnabled {
+			fileError(w, 503)
+			return
+		}
+		s.uploadHTTP(w, r)
+	})
+	mux.HandleFunc("GET /api/cap/process/files/knowledge/{file_id}/status", s.knowledgeStatusHTTP)
 	mux.HandleFunc("GET /api/cap/process/files/{file_id}", s.downloadHTTP)
 	return auth.Middleware(v, mux)
 }
@@ -84,7 +92,8 @@ func (s *Service) uploadHTTP(w http.ResponseWriter, r *http.Request) {
 		fileError(w, 400)
 		return
 	}
-	private := r.URL.Path == "/api/cap/process/files/private/upload"
+	knowledge := r.URL.Path == "/api/cap/process/files/knowledge/upload"
+	private := knowledge || r.URL.Path == "/api/cap/process/files/private/upload"
 	var app, name string
 	var content []byte
 	seen := map[string]bool{}
@@ -133,7 +142,9 @@ func (s *Service) uploadHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var f *FileObject
-	if private {
+	if knowledge {
+		f, e = s.UploadKnowledge(r.Context(), id, app, name, bytes.NewReader(content))
+	} else if private {
 		f, e = s.UploadPrivate(r.Context(), id, app, name, bytes.NewReader(content))
 	} else {
 		f, e = s.Upload(r.Context(), id, app, name, bytes.NewReader(content))
@@ -151,6 +162,26 @@ func (s *Service) uploadHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(f) // Best-effort response; the client may have disconnected.
+}
+
+func (s *Service) knowledgeStatusHTTP(w http.ResponseWriter, r *http.Request) {
+	actor, err := auth.ExtractIdentity(r)
+	if err != nil {
+		fileError(w, http.StatusUnauthorized)
+		return
+	}
+	status, err := s.knowledgeStatus(r.Context(), actor, r.PathValue("file_id"))
+	if err != nil {
+		code := http.StatusServiceUnavailable
+		if errors.Is(err, ErrDenied) {
+			code = http.StatusNotFound
+		}
+		fileError(w, code)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(status)
 }
 
 func (s *Service) downloadHTTP(w http.ResponseWriter, r *http.Request) {

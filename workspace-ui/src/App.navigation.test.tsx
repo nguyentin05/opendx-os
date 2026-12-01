@@ -26,6 +26,10 @@ function openApplication(name: string) {
  fireEvent.click(within(screen.getByRole('navigation', { name: 'Không gian làm việc' })).getByRole('link', { name }));
 }
 
+function openKnowledgeCenter() {
+ fireEvent.click(screen.getByRole('link', { name: 'Trung tâm tri thức' }));
+}
+
 afterEach(()=>{
  cleanup();
  vi.unstubAllGlobals();
@@ -38,7 +42,7 @@ it('navigates a real registry table and capability-only library using the indepe
  render(<App initialSession={session}/>);
  openApplication('Sample app');
  await screen.findByText('A declared record');
- fireEvent.click(screen.getByRole('button',{name:'Thư viện cá nhân'}));
+ openKnowledgeCenter();
  expect(screen.getByLabelText('Tải tài liệu lên')).toBeTruthy();
  fireEvent.change(screen.getByLabelText('Tìm trong tài liệu của bạn'),{target:{value:'policy'}});
  fireEvent.click(screen.getByRole('button',{name:'Tìm'}));
@@ -47,21 +51,45 @@ it('navigates a real registry table and capability-only library using the indepe
  openApplication('Sample app');
  await screen.findByText('A declared record');
  expect(screen.queryByLabelText('Tải tài liệu lên')).toBeNull();
- fireEvent.click(screen.getByRole('button',{name:'Thư viện cá nhân'}));
+ openKnowledgeCenter();
  expect(screen.getByLabelText('Tải tài liệu lên')).toBeTruthy();
  expect(screen.queryByLabelText(/API key/i)).toBeNull();
 });
 
 it('opens shared sources and manager controls in an app that also owns the personal library',async()=>{
- vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL)=>new Response(JSON.stringify(String(input)==='/v1/graphql'?{data:{domain_records:[{title:'Declared shared record'}]}}:String(input).includes('/app-knowledge')?{sources:[{source_id:'policy',document_id:'d',status:'READY',readable:false,manageable:true,active_version_available:false}]}:{documents:[]}),{status:200})));
- const session:Session={token:'combined-token',user:{id:'A',email:'a@test.invalid',display_name:'Alice',roles:[]},apps:[{app_id:'combined',display_name:'Combined app',version:'1',capabilities:['cap-ai'],roles:[{name:'role_combined'}],tables:[recordsTable('role_combined')],knowledge:{version:1,personalLibrary:{enabled:true,allowedRoles:['role_combined']},sources:[{id:'policy',path:'knowledge/policy.md',mediaType:'text/markdown',indexingProfile:'standard-text-v1',access:{mode:'RESTRICTED',allowedRoles:['role_combined'],grantsManagedBy:'manager'}}],grantPolicies:{manager:{allowedRoles:['role_combined']}}}}]};
- render(<App initialSession={session}/>);openApplication('Combined app');
- await screen.findByRole('heading',{name:'Tri thức của ứng dụng'});await screen.findByText('Declared shared record');await screen.findByRole('button',{name:'Quản lý quyền đọc policy'});
- fireEvent.click(screen.getByRole('button',{name:'Thư viện cá nhân'}));expect(screen.getByLabelText('Tải tài liệu lên')).toBeTruthy();expect(screen.queryByRole('heading',{name:'Tri thức của ứng dụng'})).toBeNull();
- openApplication('Combined app');await screen.findByRole('heading',{name:'Tri thức của ứng dụng'});expect(screen.queryByLabelText('Tải tài liệu lên')).toBeNull();
+ const role = 'role_combined';
+ const user = {id: 'A', email: 'a@test.invalid', display_name: 'Alice',
+  roles: [{name: role, app_id: 'combined'}]};
+ const session: Session = {
+  token: 'combined-token', user,
+  apps: [{app_id: 'combined', display_name: 'Combined app', version: '1', capabilities: ['cap-ai'],
+   roles: [{name: role}], tables: [recordsTable(role)],
+   knowledge: {version: 1, personalLibrary: {enabled: true, allowedRoles: [role]},
+    application: {allowedRoles: [role], manageRoles: [role]}}}],
+ };
+ vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+  const url = String(input);
+  if (url === '/api/auth/me') return Response.json(user);
+  if (url === '/api/auth/apps') return Response.json({apps: session.apps});
+  if (url === '/v1/graphql') return Response.json({data: {domain_records: [{title: 'Declared shared record'}]}});
+  if (url.includes('/app-knowledge')) return Response.json({sources: [{
+   title: null, document_id: 'd', revision: 1, access: {mode: 'RESTRICTED', allowedRoles: [role]},
+   status: 'READY', readable: false, manageable: true, active_version_available: false,
+  }]});
+  return Response.json({documents: []});
+ }));
+ render(<App initialSession={session}/>);
+ openApplication('Combined app');
+ await screen.findByText('Declared shared record');
+ openKnowledgeCenter();
+ expect(screen.getByLabelText('Tải tài liệu lên')).toBeTruthy();
+ fireEvent.click(screen.getByRole('button', { name: 'Tri thức ứng dụng' }));
+ await screen.findByRole('button', { name: 'Quản lý quyền đọc Tài liệu d' });
+ expect(screen.queryByLabelText('Tải tài liệu lên')).toBeNull();
 });
 
 it('keeps the open record and acting role usable while the drawer reports an AI outage', async () => {
+ await import('./features/agent/AgentChat');
  const role = 'role_sample';
  const id = '3451ed47-6023-416a-afad-883b14403613';
  const table = recordsTable(role);
@@ -182,7 +210,7 @@ it('aborts protected chat requests and discards drawer state when verification i
  expect(screen.queryByRole('button', {name: 'Alice chat'})).toBeNull();
 });
 
-it('returns to Home when a permission refresh revokes the open personal library', async () => {
+it('removes access to the open personal library when a permission refresh revokes it', async () => {
  const user = { id: 'A', email: 'a@test.invalid', display_name: 'Alice', roles: [] };
  const session: Session = {
   token: 'token', user,
@@ -199,13 +227,13 @@ it('returns to Home when a permission refresh revokes the open personal library'
  });
 
  render(<App initialSession={session} />);
- fireEvent.click(screen.getByRole('button', { name: 'Thư viện cá nhân' }));
+ openKnowledgeCenter();
  expect(screen.getByLabelText('Tải tài liệu lên')).toBeTruthy();
  fireEvent.click(screen.getByRole('button', { name: 'Làm mới quyền' }));
 
  expect(screen.queryByLabelText('Tải tài liệu lên')).toBeNull();
- await screen.findByRole('heading', { name: 'Không gian của tôi' });
- expect(screen.queryByRole('button', { name: 'Thư viện cá nhân' })).toBeNull();
+ await screen.findByText('Chưa có ứng dụng khả dụng');
+ expect(screen.queryByRole('link', { name: 'Trung tâm tri thức' })).toBeNull();
 });
 
 it('opens the canonical detail and creation routes from the generic table outlet', async () => {
@@ -243,10 +271,7 @@ it('opens a knowledge-only app with its verified acting role and records its app
   token: 'token', user,
   apps: [{
    app_id: 'handbook', display_name: 'Handbook', version: '1', capabilities: ['cap-ai'], roles: [{name: role}], tables: [],
-   knowledge: {version: 1, sources: [{
-    id: 'policy', path: 'knowledge/policy.md', mediaType: 'text/markdown', indexingProfile: 'standard-text-v1',
-    access: {mode: 'ROLE', allowedRoles: [role]},
-   }]},
+   knowledge: {version: 1, application: {allowedRoles: [role], manageRoles: ['role_manager']}},
   }],
  };
  const requests: { url: string; role: string | null }[] = [];
@@ -256,13 +281,12 @@ it('opens a knowledge-only app with its verified acting role and records its app
   if (url === '/api/auth/me') return Response.json(user);
   if (url === '/api/auth/apps') return Response.json({apps: granted ? session.apps : []});
   requests.push({url, role: new Headers(init?.headers).get('X-Hasura-Role')});
-  return Response.json({sources: [{source_id: 'policy', status: 'READY', readable: true,
+  return Response.json({sources: [{title: 'policy', document_id:'d', revision:1, status: 'READY', readable: true,
    manageable: false, active_version_available: true}]});
  }));
 
+ window.history.replaceState(null, '', '/apps/handbook?role=role_reader');
  render(<App initialSession={session} />);
- const shortcuts = within(screen.getByRole('region', {name: 'Ứng dụng của bạn'}));
- fireEvent.click(shortcuts.getByRole('link', {name: 'Handbook'}));
  await screen.findByText('policy');
  expect(screen.queryByRole('navigation', {name: 'Các màn hình của ứng dụng'})).toBeNull();
  expect(requests).toEqual([{url: '/api/cap/ai/app-knowledge?app_id=handbook', role}]);
@@ -304,7 +328,10 @@ it('honors a personal-library app URL only for its permitted acting role', async
  expect(screen.queryByLabelText('Tải tài liệu lên')).toBeNull();
  expect(fetcher).toHaveBeenCalledTimes(0);
 
- openApplication('Library app');
+ act(() => {
+  window.history.pushState(null, '', '/apps/library?role=' + role);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+ });
  expect(screen.getByLabelText('Tải tài liệu lên')).toBeTruthy();
  expect(screen.getByRole('button', {name: /Vai trò đang dùng.*Role library user/})).toBeTruthy();
  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));

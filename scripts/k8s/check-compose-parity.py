@@ -31,7 +31,6 @@ ALLOWED = {
     ('postgres', 'PGDATA'): 'k8s only: a fresh volume has lost+found at its root, so the data lives in a subdirectory',
     ('postgres', 'AI_DATABASE_PASSWORD'): 'compose only: cap-ai is not deployed on Kubernetes yet',
     ('postgres', 'AI_WORKER_DATABASE_PASSWORD'): 'compose only: cap-ai is not deployed on Kubernetes yet',
-    ('postgres', 'AI_DISPATCHER_DATABASE_PASSWORD'): 'compose only: cap-ai is not deployed on Kubernetes yet',
     ('hasura', 'DB_PASSWORD'): 'k8s only: the connection URL is built from the Secret with $(DB_PASSWORD)',
     ('authz', 'DB_PASSWORD'): 'k8s only: the connection URL is built from the Secret with $(DB_PASSWORD)',
     ('cap-hr', 'DB_PASSWORD'): 'k8s only: the connection URL is built from the Secret with $(DB_PASSWORD)',

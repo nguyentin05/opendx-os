@@ -58,7 +58,6 @@ export interface AppIndexingFailure {
   document_id: string;
   revision: number;
   app_id: string;
-  source_id: string;
   error_code: string | null;
 }
 

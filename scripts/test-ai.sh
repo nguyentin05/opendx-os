@@ -12,10 +12,9 @@ compose() {
 export POSTGRES_DB=dxos_ai_test POSTGRES_PORT=0 BIND_ADDRESS=127.0.0.1
 export POSTGRES_USER=dxos_admin POSTGRES_PASSWORD=local-ai-test
 export AI_DATABASE_PASSWORD=local-api-test AI_WORKER_DATABASE_PASSWORD=local-worker-test
-export AI_BROKER_DATABASE_PASSWORD=local-broker-test AI_DISPATCHER_DATABASE_PASSWORD=local-dispatcher-test
+export AI_BROKER_DATABASE_PASSWORD=local-broker-test
 export RAG_WORKER_SERVICE_SUBJECT=33333333-3333-4333-8333-000000000001
 export RAG_FILE_SERVICE_SUBJECT=33333333-3333-4333-8333-000000000002
-export RAG_DISPATCHER_SERVICE_SUBJECT=33333333-3333-4333-8333-000000000003
 export ENABLED_CAPABILITIES=cap-process,cap-hr,cap-work,cap-data,cap-ai
 
 # The parser quality tests assert real Vietnamese OCR values. Without the `vie`

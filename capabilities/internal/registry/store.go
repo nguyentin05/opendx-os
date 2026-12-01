@@ -33,6 +33,26 @@ func NewStore(db *sql.DB) *Store { return &Store{db: db} }
 // Load returns the Ready definition of appID when every capability it uses is
 // enabled. The definition is validated before any of its identifiers reach SQL.
 func (s *Store) Load(ctx context.Context, appID string) (*AppDefinition, error) {
+	return s.load(ctx, appID, "")
+}
+
+// LoadApplicationKnowledge requires the selected role and both live capability
+// bindings before checking the published manager policy.
+func (s *Store) LoadApplicationKnowledge(ctx context.Context, appID, role string) (*AppDefinition, error) {
+	if role == "" {
+		return nil, ErrUnavailable
+	}
+	a, err := s.load(ctx, appID, role)
+	if err != nil {
+		return nil, err
+	}
+	if !a.ManagesApplicationKnowledge(role) {
+		return nil, ErrUnavailable
+	}
+	return a, nil
+}
+
+func (s *Store) load(ctx context.Context, appID, knowledgeRole string) (*AppDefinition, error) {
 	if s == nil || s.db == nil || !identifier.MatchString(appID) {
 		return nil, ErrUnavailable
 	}
@@ -45,7 +65,15 @@ func (s *Store) Load(ctx context.Context, appID string) (*AppDefinition, error) 
 		   AND NOT EXISTS (
 		       SELECT 1 FROM core.app_capabilities ac
 		         JOIN core.capabilities c ON c.cap_id = ac.cap_id
-		        WHERE ac.app_id = a.app_id AND NOT c.enabled)`, appID).
+		        WHERE ac.app_id = a.app_id AND NOT c.enabled)
+		   AND ($2 = '' OR (
+		       EXISTS (SELECT FROM core.roles r WHERE r.app_id = a.app_id AND r.name = $2)
+		       AND 2 = (
+		           SELECT count(*) FROM core.app_capabilities ac
+		            JOIN core.capabilities c ON c.cap_id = ac.cap_id AND c.enabled
+		           WHERE ac.app_id = a.app_id AND ac.cap_id IN ('cap-process', 'cap-ai')
+		       )
+		   ))`, appID, knowledgeRole).
 		Scan(&a.AppID, &a.DisplayName, &a.Version, &spec, &a.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrUnavailable

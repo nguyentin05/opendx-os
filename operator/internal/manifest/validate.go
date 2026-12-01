@@ -213,7 +213,7 @@ func Validate(app *DXApplication) error {
 		}
 	}
 
-	if err := validateKnowledge(s.Knowledge, roles, app.UsesCapability(CapAI)); err != nil {
+	if err := validateKnowledge(s.Knowledge, roles, app.UsesCapability(CapAI), app.UsesCapability(CapProcess)); err != nil {
 		return err
 	}
 

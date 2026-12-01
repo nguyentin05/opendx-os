@@ -177,6 +177,5 @@ ON CONFLICT DO NOTHING;
 -- business roles and act only through the internal service listeners.
 INSERT INTO core.users (id, email, display_name) VALUES
     ('33333333-3333-4333-8333-000000000001', 'rag-worker@dxos.internal', 'RAG worker service'),
-    ('33333333-3333-4333-8333-000000000002', 'file-service@dxos.internal', 'File service delegation'),
-    ('33333333-3333-4333-8333-000000000003', 'rag-dispatcher@dxos.internal', 'RAG package dispatcher')
+    ('33333333-3333-4333-8333-000000000002', 'file-service@dxos.internal', 'File service delegation')
 ON CONFLICT (id) DO NOTHING;

@@ -18,10 +18,12 @@ package files
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/opendx-os/opendx-os/capabilities/internal/auth"
 	"github.com/opendx-os/opendx-os/capabilities/internal/registry"
@@ -42,48 +44,56 @@ func (s *Service) application(ctx context.Context, id *auth.Identity, app string
 	return a, nil
 }
 
+type readAccess struct {
+	key, hash, status, name string
+	knowledge               knowledgeReadGrant
+}
+
 // readable returns where a file is stored when the caller may read it: they
 // uploaded it, or it is attached to a record their role can read with the
 // attachment column visible (scope and record filter included).
-func (s *Service) readable(ctx context.Context, id *auth.Identity, file string) (string, string, string, string, error) {
+func (s *Service) readable(ctx context.Context, id *auth.Identity, file string) (readAccess, error) {
 	if id == nil || !uuid.MatchString(file) {
-		return "", "", "", "", ErrDenied
+		return readAccess{}, ErrDenied
 	}
-	var app, owner, policy, name string
+	var app, owner, policy string
 	e := s.db.QueryRowContext(ctx, `SELECT app_id,uploaded_by::text,read_policy FROM core.files WHERE id=$1 AND bucket=$2`, file, s.bucket).Scan(&app, &owner, &policy)
 	if e != nil {
-		return "", "", "", "", ErrDenied
+		return readAccess{}, ErrDenied
+	}
+	if policy == "APP_KNOWLEDGE" {
+		return s.knowledgeReadable(ctx, id, strings.ToLower(file), app)
 	}
 	if policy == "OWNER_ONLY" {
 		if !strings.EqualFold(owner, id.UserID) {
-			return "", "", "", "", ErrDenied
+			return readAccess{}, ErrDenied
 		}
 		if err := CheckIdentity(ctx, s.db, id); err != nil {
-			return "", "", "", "", privateAuthorityError(err)
+			return readAccess{}, privateAuthorityError(err)
 		}
 	}
 	a, e := s.application(ctx, id, app)
 	if e != nil {
-		return "", "", "", "", ErrDenied
+		return readAccess{}, ErrDenied
 	}
 	if policy == "OWNER_ONLY" && !a.AllowsPersonalLibrary(id.Role) {
-		return "", "", "", "", ErrDenied
+		return readAccess{}, ErrDenied
 	}
 	if policy != "OWNER_ONLY" && policy != "APP_ATTACHMENT" {
-		return "", "", "", "", ErrDenied
+		return readAccess{}, ErrDenied
 	}
 	allowed := strings.EqualFold(owner, id.UserID)
 	if !allowed {
 		viewer, e := a.Viewer(ctx, s.db, strings.ToLower(id.UserID), id.Role)
 		if e != nil {
-			return "", "", "", "", ErrDenied
+			return readAccess{}, ErrDenied
 		}
 		for i := range a.Spec.Tables {
 			table := &a.Spec.Tables[i]
 			for _, attachment := range table.Attachments {
 				rows, e := s.db.QueryContext(ctx, `SELECT to_jsonb(d) FROM `+table.Name+` d WHERE `+attachment.Column+`=$1`, file)
 				if e != nil {
-					return "", "", "", "", ErrDenied
+					return readAccess{}, ErrDenied
 				}
 				for rows.Next() && !allowed {
 					var raw []byte
@@ -102,17 +112,37 @@ func (s *Service) readable(ctx context.Context, id *auth.Identity, file string) 
 				e = rows.Err()
 				_ = rows.Close()
 				if e != nil {
-					return "", "", "", "", ErrDenied
+					return readAccess{}, ErrDenied
 				}
 			}
 		}
 	}
 	if !allowed {
-		return "", "", "", "", ErrDenied
+		return readAccess{}, ErrDenied
 	}
-	var key, hash, status string
-	e = s.db.QueryRowContext(ctx, `SELECT object_key,sha256_hash,scan_status,file_name FROM core.files WHERE id=$1 AND app_id=$2 AND bucket=$3`, file, app, s.bucket).Scan(&key, &hash, &status, &name)
-	return key, hash, status, name, e
+	var access readAccess
+	e = s.db.QueryRowContext(ctx, `SELECT object_key,sha256_hash,scan_status,file_name FROM core.files WHERE id=$1 AND app_id=$2 AND bucket=$3`, file, app, s.bucket).Scan(&access.key, &access.hash, &access.status, &access.name)
+	return access, e
+}
+
+func (s *Service) knowledgeReadable(ctx context.Context, id *auth.Identity, file, app string) (readAccess, error) {
+	if s.knowledgeReader == nil || id.Role == "" || !uuid.MatchString(id.UserID) {
+		return readAccess{}, ErrDenied
+	}
+	proof, err := s.knowledgeReader.validateKnowledgeRead(ctx, id, file)
+	if err != nil || proof.FileID != file || proof.AppID != app || proof.ReadPolicy != "APP_KNOWLEDGE" ||
+		!uuid.MatchString(proof.DocumentID) || !uuid.MatchString(proof.VersionID) {
+		return readAccess{}, ErrDenied
+	}
+	access := readAccess{hash: proof.SHA256, status: "CLEAN", knowledge: proof}
+	err = s.db.QueryRowContext(ctx, `SELECT object_key,file_name FROM core.files
+		WHERE id=$1 AND app_id=$2 AND bucket=$3 AND sha256_hash=$4
+		  AND scan_status='CLEAN' AND read_policy='APP_KNOWLEDGE'`,
+		file, app, s.bucket, proof.SHA256).Scan(&access.key, &access.name)
+	if err != nil {
+		return readAccess{}, ErrDenied
+	}
+	return access, nil
 }
 
 func privateAuthorityError(err error) error {
@@ -120,4 +150,40 @@ func privateAuthorityError(err error) error {
 		return ErrDenied
 	}
 	return ErrAuthorityUnavailable
+}
+
+func (s *Service) manageKnowledge(ctx context.Context, actor *auth.Identity, appID string) error {
+	if actor == nil || actor.Role == "" || !uuid.MatchString(actor.UserID) {
+		return ErrDenied
+	}
+	if err := CheckIdentity(ctx, s.db, actor); err != nil {
+		return privateAuthorityError(err)
+	}
+	if _, err := s.apps.LoadApplicationKnowledge(ctx, appID, actor.Role); err != nil {
+		return ErrDenied
+	}
+	return nil
+}
+
+func (s *Service) knowledgeStatus(ctx context.Context, actor *auth.Identity, fileID string) (*FileObject, error) {
+	if actor == nil || !uuid.MatchString(actor.UserID) || !uuid.MatchString(fileID) {
+		return nil, ErrDenied
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	status := FileObject{ID: strings.ToLower(fileID)}
+	var app string
+	err := s.db.QueryRowContext(ctx, `SELECT app_id,scan_status FROM core.files
+		WHERE id=$1 AND bucket=$2 AND uploaded_by=$3 AND read_policy='APP_KNOWLEDGE'`,
+		fileID, s.bucket, actor.UserID).Scan(&app, &status.ScanStatus)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrDenied
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := s.manageKnowledge(ctx, actor, app); err != nil {
+		return nil, err
+	}
+	return &status, nil
 }

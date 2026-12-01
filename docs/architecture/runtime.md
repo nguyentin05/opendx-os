@@ -26,7 +26,7 @@ stopped.
 | `dxos-controller` | The same lifecycle for `DXApplication` resources on Kubernetes | Implemented |
 | `cap-hr` | Departments and staff for the `department` scope | Implemented |
 | `cap-process` | Commands, validation, files, record history and event delivery | Implemented |
-| `cap-ai`, `cap-ai-worker`, `dxos-knowledge-dispatcher` | Knowledge ingestion through Docling with English OCR, role-scoped search with citations, personal library, Assistant | Implemented in the `compose.rag.yaml` overlay |
+| `cap-ai`, `cap-ai-worker` | Knowledge ingestion through Docling with English OCR, role-scoped search with citations, personal library, Assistant | Implemented in the `compose.rag.yaml` overlay |
 | `cap-data` | OT validation and deduplication, reconciled export, BI and lineage | Planned for v1.1.0 (#111) |
 | `workspace-ui` | Registry-driven navigation, lists, forms, record detail, inbox, My Work, knowledge pages, Assistant | Implemented; no Kanban, Calendar or OT/BI views |
 | Audit checkpoint store | Signed audit checkpoints outside PostgreSQL | Not implemented |
@@ -40,7 +40,7 @@ bodies; [gateway limits](../operations/installation.md#gateway-limits-and-timeou
 lists every route. Request-serving
 database roles have a 10-second statement timeout; Hasura, cap-process, authz and
 cap-hr also have a 30-second idle-in-transaction timeout, while background ingestion,
-the knowledge dispatcher, the model gateway, Kestra and migration/test roles
+the model gateway, Kestra and migration/test roles
 keep no limit because they run longer operations. Existing installations apply
 `0006_runtime_statement_limits.sql` with
 `scripts/migrate-core.sh --database-url-env DATABASE_URL --through 0006`

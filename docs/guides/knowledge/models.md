@@ -301,9 +301,8 @@ never against a user installation.
 
 Prerequisites:
 
-1. Stop or fence every writer: `cap-ai`, `cap-ai-worker` and
-   `knowledge-dispatcher`. No claim, embedding write or dispatch may run while
-   the reset deletes rows.
+1. Stop or fence `cap-ai` and `cap-ai-worker` before the reset deletes rows.
+   Both job dispatch and worker writes must be quiescent.
 2. Take a database backup. The reset deletes derived chunks and ingestion jobs;
    it preserves documents, versions, originals, grants, roles, the model
    registry, the operation ledger, conversations and replay protection.
@@ -315,7 +314,7 @@ Prerequisites:
 ```bash
 # From the repository root, with the writers stopped.
 docker compose -p "${COMPOSE_PROJECT_NAME:-opendx-os-ai}" -f compose.yaml -f compose.rag.yaml \
-  stop cap-ai cap-ai-worker knowledge-dispatcher
+  stop cap-ai cap-ai-worker
 docker compose -p "${COMPOSE_PROJECT_NAME:-opendx-os-ai}" -f compose.yaml -f compose.rag.yaml \
   run --rm --no-deps ai-migrate \
   python -m dxos_ai.knowledge.rebuild --confirm "${POSTGRES_DB:-dxos_db}" --dry-run

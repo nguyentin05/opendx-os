@@ -103,6 +103,7 @@ func main() {
 	}
 	fileService := files.NewService(db, registry.NewStore(db), storage, scanner, os.Getenv("S3_BUCKET"))
 	fileService.EnablePrivateUploads(os.Getenv("RAG_PRIVATE_UPLOAD_ENABLED") == "true")
+	fileService.EnableKnowledgeUploads(os.Getenv("RAG_APP_KNOWLEDGE_UPLOAD_ENABLED") == "true")
 	strictAuthn, err := auth.NewStrictAuthenticator(ctx, auth.VerifierConfig{IssuerURL: os.Getenv("OIDC_ISSUER_URL"), JWKSURL: os.Getenv("OIDC_JWKS_URL"), Audience: os.Getenv("OIDC_AUDIENCE")})
 	if err != nil {
 		log.Fatal("strict identity unavailable")
@@ -117,6 +118,7 @@ func main() {
 		if err != nil {
 			log.Fatal("invalid internal source validator configuration")
 		}
+		fileService.ConfigureKnowledgeReader(validator)
 		serviceVerifier, err := auth.NewSubjectVerifier(ctx, auth.VerifierConfig{IssuerURL: os.Getenv("OIDC_ISSUER_URL"), JWKSURL: os.Getenv("OIDC_JWKS_URL"), Audience: os.Getenv("OIDC_AUDIENCE")})
 		if err != nil {
 			log.Fatal("service verification unavailable")
@@ -225,5 +227,7 @@ func main() {
 func registerFileRoutes(mux *http.ServeMux, handler http.Handler) {
 	mux.Handle("POST /api/cap/process/files/upload", handler)
 	mux.Handle("POST /api/cap/process/files/private/upload", handler)
+	mux.Handle("POST /api/cap/process/files/knowledge/upload", handler)
+	mux.Handle("GET /api/cap/process/files/knowledge/{file_id}/status", handler)
 	mux.Handle("GET /api/cap/process/files/{file_id}", handler)
 }

@@ -45,7 +45,6 @@ flowchart TB
     subgraph CP["Out-of-band control plane (operator/)"]
         OP["dxos-operator CLI<br/>validate | plan | apply | reconcile | export-crd"]
         CTRL["dxos-controller<br/>Kubernetes DXApplication controller"]
-        DISP["dxos-knowledge-dispatcher<br/>package knowledge publication"]
     end
 
     T3 -. "manifest.yaml" .-> OP & CTRL
@@ -56,10 +55,10 @@ flowchart TB
     HASURA ==> PG
     CPROC ==> PG & S3
     CHR ==> PG
-    CAI ==> PG & S3
+    CAI ==> PG
+    CAI -. "verified original reads" .-> CPROC
     CPROC -. "outbox events" .-> KESTRA
     KESTRA -. "workflow effects" .-> CPROC
-    DISP -.-> CAI
 ```
 
 ## Tier 1: shared infrastructure

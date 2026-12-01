@@ -72,7 +72,7 @@ def test_other_invalid_input_names_its_field(api):
     ("CLEAN", "image/png", "UNSUPPORTED_FORMAT", 415),
 ])
 def test_registration_refusals_name_the_reason(client, actors, admin_db, status, mime, code, http):
-    library = seed_app(admin_db, actors["user"], actors["other"], with_package=False)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     file_id = seed_file(admin_db, library.app, library.owner, mime_type=mime)
     with admin_db.begin() as db:
         db.execute(text("UPDATE core.files SET scan_status=:s WHERE id=:id"), {

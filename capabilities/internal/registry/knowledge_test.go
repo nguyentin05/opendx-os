@@ -7,18 +7,22 @@ import (
 	"testing"
 )
 
-func TestKnowledgeLibraryAdmission(t *testing.T) {
-	raw := `{"capabilities":["cap-process","cap-ai"],"roles":[{"name":"role_library_user"}],"tables":[],"knowledge":{"version":1,"personalLibrary":{"enabled":true,"allowedRoles":["role_library_user"]}}}`
-	a, e := Decode("personal_library", "Library", "1", []byte(raw))
-	if e != nil {
-		t.Fatal(e)
+const runtimeKnowledgeSpec = `{"capabilities":["cap-process","cap-ai"],"roles":[{"name":"role_procurement_manager"},{"name":"role_procurement_reader"}],"tables":[],"knowledge":{"version":1,"application":{"allowedRoles":["role_procurement_reader"],"manageRoles":["role_procurement_manager"]}}}`
+
+func TestRuntimeKnowledgePolicyValidation(t *testing.T) {
+	if _, err := Decode("procurement", "Procurement", "1", []byte(runtimeKnowledgeSpec)); err != nil {
+		t.Fatalf("valid runtime knowledge rejected: %v", err)
 	}
-	if !a.AllowsPersonalLibrary("role_library_user") || a.AllowsPersonalLibrary("role_operator") {
-		t.Fatal("library admission mismatch")
+	invalid := map[string]string{
+		"missing cap-process": strings.Replace(runtimeKnowledgeSpec, `"cap-process",`, "", 1),
+		"missing cap-ai":      strings.Replace(runtimeKnowledgeSpec, `,"cap-ai"`, "", 1),
+		"empty allowed":       strings.Replace(runtimeKnowledgeSpec, `"allowedRoles":["role_procurement_reader"]`, `"allowedRoles":[]`, 1),
+		"duplicate allowed":   strings.Replace(runtimeKnowledgeSpec, `"allowedRoles":["role_procurement_reader"]`, `"allowedRoles":["role_procurement_reader","role_procurement_reader"]`, 1),
+		"foreign manage":      strings.Replace(runtimeKnowledgeSpec, `"manageRoles":["role_procurement_manager"]`, `"manageRoles":["role_other"]`, 1),
 	}
-	for _, bad := range []string{strings.Replace(raw, `"version":1`, `"version":2`, 1), strings.Replace(raw, `"allowedRoles":["role_library_user"]`, `"allowedRoles":["role_other"]`, 1)} {
-		if _, e = Decode("personal_library", "Library", "1", []byte(bad)); e == nil {
-			t.Fatal("invalid library accepted")
+	for name, spec := range invalid {
+		if _, err := Decode("procurement", "Procurement", "1", []byte(spec)); err == nil {
+			t.Errorf("%s: invalid runtime knowledge accepted", name)
 		}
 	}
 }

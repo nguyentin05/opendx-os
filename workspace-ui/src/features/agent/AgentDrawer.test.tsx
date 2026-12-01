@@ -12,6 +12,7 @@ afterEach(() => {
 });
 
 it('loads on first open and retains the transcript, draft and exact retry across close and reopen', async () => {
+  await import('./AgentChat');
   const attempts: { key: string | null; body: BodyInit | null | undefined }[] = [];
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     if (init?.method === 'POST') {

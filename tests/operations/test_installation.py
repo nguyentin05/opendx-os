@@ -154,6 +154,7 @@ PLATFORM_SQL = (
     "platform/postgres/capabilities/cap_data.sql",
     "platform/postgres/init/06_runtime_roles.sql",
     "platform/postgres/migrations/core/0008_account_status.sql",
+    "platform/postgres/migrations/core/0009_app_knowledge_policy.sql",
 )
 
 
