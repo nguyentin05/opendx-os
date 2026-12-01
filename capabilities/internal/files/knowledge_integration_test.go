@@ -27,15 +27,7 @@ func knowledgeFixture(t *testing.T) (*Service, *testutil.Platform, *auth.Identit
 	t.Helper()
 	s, db, requester, _, _ := fileFixture(t)
 	p := platforms[requester]
-	if _, err := db.Exec(`INSERT INTO core.capabilities (cap_id,display_name,category_hpdi,base_route,enabled)
-VALUES ('cap-ai','AI','I','/api/cap/ai',true) ON CONFLICT DO NOTHING`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`INSERT INTO core.app_capabilities (app_id,cap_id) VALUES ('procurement','cap-ai')`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`UPDATE core.apps SET spec=jsonb_set(
-		jsonb_set(spec,'{capabilities}',(spec->'capabilities')||'"cap-ai"'::jsonb),'{knowledge}',$1::jsonb)
+	if _, err := db.Exec(`UPDATE core.apps SET spec=jsonb_set(spec,'{knowledge}',$1::jsonb)
 		WHERE app_id='procurement'`, knowledgePolicy); err != nil {
 		t.Fatal(err)
 	}

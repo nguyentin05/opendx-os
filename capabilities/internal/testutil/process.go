@@ -93,7 +93,7 @@ func NewPlatform(t *testing.T) *Platform {
 	for _, f := range []string{
 		"init/01_core_schema.sql", "init/02_capability_registry.sql", "init/03_app_registry.sql",
 		"init/05_operator_deployments.sql", "capabilities/cap_hr.sql", "capabilities/cap_work.sql",
-		"capabilities/cap_process.sql", "init/07_app_definitions.sql",
+		"capabilities/cap_process.sql", "capabilities/cap_ai.sql", "init/07_app_definitions.sql",
 	} {
 		exec(f, readRepo(t, "platform", "postgres", f))
 	}
