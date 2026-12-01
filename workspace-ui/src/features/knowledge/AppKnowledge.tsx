@@ -335,11 +335,13 @@ function ScopedAppKnowledge({token, appID, role}: Pick<Props, 'token' | 'appID' 
   });
  }
 
- return <section aria-label="Tri thức của ứng dụng">
+ return <section className="application-knowledge" aria-label="Tri thức của ứng dụng">
   <h2>Tri thức của ứng dụng</h2>
   {pollMessage&&<p role="status">{pollMessage}</p>}
   {message&&<p role="status">{message}</p>}
-  {uploadAllowed && <form onSubmit={event => void upload(event)}>
+  {uploadAllowed && <form className="knowledge-upload" onSubmit={event => void upload(event)}>
+   <h3>Tải tài liệu lên</h3>
+   <p>PDF hoặc Markdown, tối đa 20 MiB.</p>
    <label>Tệp tài liệu <input key={fileInputKey} type="file" accept=".pdf,.md" disabled={busy}
     onChange={event => setFile(event.target.files?.[0] ?? null)} /></label>
    <AccessFields value={access} roles={roles} disabled={busy} change={setAccess} />
@@ -347,26 +349,57 @@ function ScopedAppKnowledge({token, appID, role}: Pick<Props, 'token' | 'appID' 
     Tải tài liệu lên
    </button>
   </form>}
+  <h3>Danh sách tài liệu</h3>
   {!pollMessage && !sources.length && <p>Chưa có tài liệu nào bạn được xem hoặc quản lý.</p>}
-  <ul>{sources.map(source=><li key={source.document_id}>
-   <strong>{labelFor(source)}</strong> <span>{indexingStatus(source.status,source.readable ? source.error_code : null)}</span>
-   {source.readable && source.total_chunks!=null&&<p>{source.embedded_chunks??0} / {source.total_chunks} đoạn đã có vector</p>}
-   {source.readable && source.manageable && source.can_retry && <button disabled={!client || busy}
-    onClick={()=>void retry(source)}>Thử lại {labelFor(source)}</button>}
-   {source.readable && source.active_version_available && source.status!=='READY' &&
-    <p>Đang hiển thị phiên bản đã duyệt trước đó trong khi tài liệu được đánh chỉ mục lại.</p>}
-   {source.readable && <button disabled={!client || busy} onClick={() => download(source)}>
-    Tải tệp gốc {labelFor(source)}
-   </button>}
-   {source.manageable && source.access && <>
-    <button disabled={!client || busy} onClick={() => setEdit({source, access: source.access!})}>
-     Sửa quyền đọc {labelFor(source)}
-    </button>
-    {source.access.mode === 'RESTRICTED' &&
-     <button disabled={!client || busy} onClick={()=>setManage(source)}>Quản lý quyền đọc {labelFor(source)}</button>}
-    <button disabled={!client || busy} onClick={() => remove(source)}>Xóa {labelFor(source)}</button>
-   </>}
-  </li>)}</ul>
+  {sources.length > 0 && (
+   <div className="knowledge-table-container">
+    <table className="knowledge-table">
+     <thead><tr>
+      <th scope="col">Tài liệu</th>
+      <th scope="col">Trạng thái</th>
+      <th scope="col">Quyền đọc</th>
+      <th scope="col">Thao tác</th>
+     </tr></thead>
+     <tbody>
+      {sources.map(source => <tr key={source.document_id}>
+       <td>
+        <strong>{labelFor(source)}</strong>
+        {source.readable && source.total_chunks != null && (
+         <small>{source.embedded_chunks ?? 0} / {source.total_chunks} đoạn đã có vector</small>
+        )}
+        {source.readable && source.active_version_available && source.status !== 'READY' && (
+         <small>Đang hiển thị phiên bản đã duyệt trước đó trong khi tài liệu được đánh chỉ mục lại.</small>
+        )}
+       </td>
+       <td><span className="knowledge-status" data-status={source.status}>
+        {indexingStatus(source.status, source.readable ? source.error_code : null)}
+       </span></td>
+       <td>{source.access ? (source.access.mode === 'ROLE' ? 'Theo vai trò' : 'Hạn chế') : '—'}</td>
+       <td><div className="knowledge-actions">
+        {source.readable && (
+         <button disabled={!client || busy} onClick={() => download(source)}
+          aria-label={'Tải tệp gốc ' + labelFor(source)}>Tải tệp gốc</button>
+        )}
+        {source.readable && source.manageable && source.can_retry && (
+         <button disabled={!client || busy} onClick={() => void retry(source)}
+          aria-label={'Thử lại ' + labelFor(source)}>Thử lại</button>
+        )}
+        {source.manageable && source.access && <>
+         <button disabled={!client || busy} onClick={() => setEdit({source, access: source.access!})}
+          aria-label={'Sửa quyền đọc ' + labelFor(source)}>Sửa quyền đọc</button>
+         {source.access.mode === 'RESTRICTED' && (
+          <button disabled={!client || busy} onClick={() => setManage(source)}
+           aria-label={'Quản lý quyền đọc ' + labelFor(source)}>Quản lý quyền đọc</button>
+         )}
+         <button className="knowledge-danger" disabled={!client || busy} onClick={() => remove(source)}
+          aria-label={'Xóa ' + labelFor(source)}>Xóa</button>
+        </>}
+       </div></td>
+      </tr>)}
+     </tbody>
+    </table>
+   </div>
+  )}
   {cursors.length > 1 && <button disabled={busy} onClick={() => changePage(cursors.slice(0, -1))}>Trang trước</button>}
   {nextCursor && <button disabled={busy} onClick={() => changePage([...cursors, nextCursor])}>Trang tiếp theo</button>}
   {edit && <div role="dialog" aria-label={'Sửa quyền đọc ' + labelFor(edit.source)}>

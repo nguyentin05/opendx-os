@@ -5,7 +5,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { endKeycloakSession, endSession, finishSignIn, registerSession, signIn, signedInMarker, watchSession } from './auth';
 import type { Session } from './auth';
 import { canAdministerOrganization, canAdministerPeople, toTableURL, useWorkspaceRoute } from './core/routes';
-import type { WorkspaceRoute } from './core/routes';
 import { resolveAppRole, useSessionContext } from './core/session-context';
 import { listAccounts } from './features/admin/client';
 import { ModelManagement } from './features/admin/ModelManagement';
@@ -24,6 +23,7 @@ import type { RecentTarget } from './features/home/recent';
 import type { WorkItem } from './features/home/work-items';
 import { Organization } from './features/hr/Organization';
 import { AppKnowledge } from './features/knowledge/AppKnowledge';
+import { KnowledgeCenter, applicationKnowledgeChoices } from './features/knowledge/KnowledgeCenter';
 import { PersonalLibrary } from './features/knowledge/PersonalLibrary';
 import { allowsPersonalLibrary, hasAppKnowledge, knowledgeOnlyView } from './features/knowledge/routes';
 import { AppShell, WorkspaceLink } from './shell/AppShell';
@@ -148,7 +148,6 @@ function SignedInWorkspace({ token, initialSession, onSignOut }: {
   const { session, context, refresh, pending, error } = useSessionContext(token, route, initialSession);
   const [recent, setRecent] = useState<{ userID: string; entries: RecentTarget[] }>();
   const [destination, setDestination] = useState<{ target: RecentTarget; work: boolean; href: string }>();
-  const [libraryRoute, setLibraryRoute] = useState<WorkspaceRoute | null>(null);
   const [assistantSession, setAssistantSession] = useState<AssistantSession>();
   const assistantTrigger = useRef<HTMLButtonElement>(null);
   const commandAttempts = useRef<{ userID: string; attempts: CommandAttempts }>({ userID: '', attempts: new Map() });
@@ -170,10 +169,10 @@ function SignedInWorkspace({ token, initialSession, onSignOut }: {
     assistantTrigger.current?.focus();
   }
 
-  const librarySelected = libraryRoute === route;
   const library = session && libraryFor(session);
   const app = context?.app;
-  const showAppKnowledge = Boolean(context && hasAppKnowledge(context.app, context.role));
+  const showAppKnowledge = Boolean(context && !context.app.tables.length
+    && hasAppKnowledge(context.app, context.role));
   const tables = context ? topLevelTables(context.app, context.role) : [];
   const requestedTable = route.kind === 'app' ? route.tableName : undefined;
   const table = requestedTable === undefined ? tables[0] : tables.find(entry => entry.name === requestedTable);
@@ -185,9 +184,8 @@ function SignedInWorkspace({ token, initialSession, onSignOut }: {
 
   const knowledgeView = context && requestedTable === undefined && !targetDenied
     ? knowledgeOnlyView(context.app, context.role) : undefined;
-  const standaloneLibrary = librarySelected && library;
   const routeLibrary = knowledgeView === 'library' ? context : null;
-  const libraryView = standaloneLibrary || routeLibrary;
+  const libraryView = routeLibrary;
 
   const updateRecent = useCallback((target: RecentTarget, visible: boolean) => {
     if (!session || !targetURL(session, target)) return;
@@ -200,9 +198,9 @@ function SignedInWorkspace({ token, initialSession, onSignOut }: {
 
   useEffect(() => {
     if (route.kind !== 'app' || route.mode || route.recordID !== undefined
-      || !context || standaloneLibrary || targetDenied || (!table && !knowledgeView)) return;
+      || !context || targetDenied || (!table && !knowledgeView)) return;
     updateRecent({ appID: route.appID, role: context.role, tableName: table?.name }, true);
-  }, [route, table, context, standaloneLibrary, targetDenied, knowledgeView, updateRecent]);
+  }, [route, table, context, targetDenied, knowledgeView, updateRecent]);
 
   const onRecordAccess = useCallback((visible: boolean) => {
     if (route.kind !== 'app' || !table || !route.recordID || !context || targetDenied) return;
@@ -211,7 +209,6 @@ function SignedInWorkspace({ token, initialSession, onSignOut }: {
 
   function go(href: string, target?: { target: RecentTarget; work: boolean }) {
     setDestination(target ? { ...target, href } : undefined);
-    setLibraryRoute(null);
     navigate(href);
   }
 
@@ -245,6 +242,10 @@ function SignedInWorkspace({ token, initialSession, onSignOut }: {
 
   function renderView() {
     if (!session) return null;
+    if (route.kind === 'knowledge') {
+      return <KnowledgeCenter session={session} library={library} route={route}
+        onNavigate={href => { go(href); refresh(); }} />;
+    }
     if (libraryView) {
       return (
         <PersonalLibrary
@@ -359,7 +360,15 @@ function SignedInWorkspace({ token, initialSession, onSignOut }: {
             contextKey={scope}
           />
         )}
-        {!table && !showAppKnowledge && <p>Vai trò này chưa có màn hình nào. Hãy chọn vai trò khác.</p>}
+        {!table && !showAppKnowledge && (
+          <p>Vai trò này chưa có màn hình nghiệp vụ.{' '}
+            {hasAppKnowledge(context.app, context.role) ? (
+              <WorkspaceLink href={'/knowledge?' + new URLSearchParams({
+                tab: 'application', app: context.app.app_id, role: context.role,
+              })} onNavigate={go}>Mở tri thức của ứng dụng</WorkspaceLink>
+            ) : 'Hãy chọn vai trò khác.'}
+          </p>
+        )}
       </>
     );
   }
@@ -373,7 +382,6 @@ function SignedInWorkspace({ token, initialSession, onSignOut }: {
       onChangeRole={changeRole}
       onRefresh={refresh}
       onSignOut={onSignOut}
-      auxiliaryViewActive={Boolean(standaloneLibrary)}
       pending={pending}
       error={error}
       assistant={session && assistant && (
@@ -398,11 +406,7 @@ function SignedInWorkspace({ token, initialSession, onSignOut }: {
           pendingTurns={assistant.turns}
         />
       )}
-      library={library ? {
-        active: Boolean(standaloneLibrary || (routeLibrary?.app.app_id === library.app.app_id
-          && routeLibrary.role === library.role)),
-        open: () => setLibraryRoute(route),
-      } : undefined}
+      knowledgeCenter={Boolean(session && (library || applicationKnowledgeChoices(session).length))}
     >
       {renderView()}
     </AppShell>

@@ -5,6 +5,12 @@ import { useMemo, useSyncExternalStore } from 'react';
 import type { CurrentUser } from '../types/registry';
 
 export type WorkspaceRoute =
+  | {
+    kind: 'knowledge';
+    tab?: 'personal' | 'application';
+    appID?: string;
+    requestedRole?: string;
+  }
   | { kind: 'home' }
   | { kind: 'work' }
   | { kind: 'people' }
@@ -22,6 +28,18 @@ export type WorkspaceRoute =
 const appPath = /^\/apps\/([^/]+)(?:\/tables\/([^/]+)(?:\/([^/]+)(\/edit)?)?)?$/;
 
 export function parseRoute(pathname: string, search: string): WorkspaceRoute {
+  if (pathname === '/knowledge') {
+    const params = new URLSearchParams(search);
+    const tab = params.get('tab');
+    const roles = params.getAll('role');
+    const apps = params.getAll('app');
+    return {
+      kind: 'knowledge',
+      tab: tab === 'personal' || tab === 'application' ? tab : undefined,
+      appID: apps.length === 1 ? apps[0] : apps.length ? '' : undefined,
+      requestedRole: roles.length === 1 ? roles[0] : roles.length ? '' : undefined,
+    };
+  }
   if (pathname === '/my-work') return { kind: 'work' };
   if (pathname === '/people') return { kind: 'people' };
   if (pathname === '/ai-management') return { kind: 'ai-management' };
