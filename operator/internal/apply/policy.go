@@ -19,7 +19,7 @@ import (
 // registry transaction, so the first install compares equal while generation 0.
 func nextApplicationGeneration(previous int64, old, desired *manifest.KnowledgeDef) (int64, bool, error) {
 	enabled := desired != nil && desired.Application != nil
-	if equalApplicationPolicy(old, desired) && !(enabled && previous == 0) {
+	if equalApplicationPolicy(old, desired) && (!enabled || previous != 0) {
 		return previous, false, nil
 	}
 	if previous == math.MaxInt64 {
