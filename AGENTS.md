@@ -13,11 +13,11 @@ Follow links as needed; there is no requirement to load the entire set.
 
 | Task involves | Project sources | Practical skill |
 | --- | --- | --- |
-| Architecture, infrastructure, tier boundaries | [Architecture](docs/architecture/index.md), [ADRs](docs/adr/index.md) | Use the relevant component skill below |
+| Architecture, infrastructure, tier boundaries | [Architecture](docs/concepts/architecture/index.md), [ADRs](docs/adr/index.md) | Use the relevant component skill below |
 | Operator, DDL, Hasura, reconcile | [Manifest](docs/reference/manifest/index.md), [data contracts](docs/reference/data-contracts/index.md) | [go-operator](.agents/skills/go-operator/SKILL.md) |
 | Commands, files, OT, BI, knowledge/RAG | [Data contracts](docs/reference/data-contracts/index.md), [security/acceptance](docs/reference/security/index.md) | [hpdi-capability](.agents/skills/hpdi-capability/SKILL.md) |
-| App Shell, schema rendering, context changes | [UI integration](docs/guides/integrating-the-ui.md), [architecture](docs/architecture/index.md), [data](docs/reference/data-contracts/index.md), [security](docs/reference/security/index.md) | [dynamic-ui-shell](.agents/skills/dynamic-ui-shell/SKILL.md) |
-| App packages, manifests, workflows | [Adding an app](docs/guides/adding-an-app.md) | Validate with `dxos-operator validate` and `plan` |
+| App Shell, schema rendering, context changes | [UI integration](docs/tasks/develop/integrate-the-ui.md), [architecture](docs/concepts/architecture/index.md), [data](docs/reference/data-contracts/index.md), [security](docs/reference/security/index.md) | [dynamic-ui-shell](.agents/skills/dynamic-ui-shell/SKILL.md) |
+| App packages, manifests, workflows | [Adding an app](docs/tutorials/first-application.md) | Validate with `dxos-operator validate` and `plan` |
 | License metadata, hygiene, release artifacts | [Source hygiene](docs/contribute/source-hygiene.md), [releasing](docs/contribute/releasing.md) | Run `make check-hygiene` |
 | Verification or hand-off | [Verification](docs/contribute/verification.md) | Select checks for the affected behavior |
 | Documentation site, front matter, navigation | [Writing docs](docs/contribute/writing-docs.md) | Run `tests.test_docs` and a strict MkDocs build |
@@ -27,7 +27,7 @@ Follow links as needed; there is no requirement to load the entire set.
 - Project requirements live in `docs/`; skills explain how to apply them. Define
   each detailed requirement once and link to it.
 - For shared contract changes, identify affected producers/consumers and follow
-  [decision and contract changes](docs/architecture/index.md#decisions-and-contract-changes).
+  [decision and contract changes](docs/concepts/architecture/index.md#decisions-and-contract-changes).
   Distinguish intended behavior from partial implementation.
 - Verify the requested output and report evidence, limits, and open decisions.
   A design review is not a runtime test result; use actual module runners.

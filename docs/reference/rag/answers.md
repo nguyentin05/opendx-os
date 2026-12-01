@@ -2,30 +2,48 @@
 title: Model answers
 description: The optional answer gateway, citations, and hosted-processing rules.
 diataxis: reference
-audience: [platform-developer, security-reviewer]
 status: active
-owner: platform
-last_reviewed: 2026-11-28
+last_reviewed: 2026-11-30
 ---
 
 # Model answers and Assistant
 
 Application answers use the requested fixed scope and current evidence.
 When generation is unavailable, Workspace can still show authorized
-retrieval results. The general Assistant can answer a general question
-directly or search current knowledge for internal claims. It abstains when
-internal evidence is missing and returns only citation IDs issued by its
-retrieval tool in that turn.
+retrieval results. The Assistant can answer general questions, ask for
+clarification, or use its sole tool, `search_knowledge`. Internal claims
+require evidence supplied to the current generation, and only citations
+from that evidence can appear in the answer.
 
-The Assistant uses a bounded LangGraph loop, a recent message window, and
-a compact conversation summary. Derived material carries source
-provenance and is checked before use. Each conversation belongs to one
-owner. A message can retain its historical snapshot, and opening its
-citation always checks live access.
+The Assistant runs one bounded LangGraph loop per turn. A local LLM can
+use knowledge. A hosted LLM can use it when either hosted knowledge
+switch is enabled, subject to the [processing policy](authorization.md#model-processing-policy)
+for every payload. With both switches off or the policy row missing, the
+Assistant sends only a trusted instruction and the original question.
+
+A known processing denial or a valid empty search with a valid final
+model response can lead to one isolated generation under a separate
+operation key. It receives a trusted instruction and the original
+question. It has no tools, conversation history, rewritten query, or
+retrieved evidence. Malformed tool calls and invalid citations lead to
+abstention. A possibly sent model call with an uncertain outcome ends
+the turn without further model sends.
+
+Within the [working context limit](../../tasks/administer/ai-models.md#assistant-working-context),
+the Assistant reuses an authorized rolling summary and recent complete
+turns. It can compact an oldest prefix of eligible completed turns at
+most once per turn. Compaction begins at 80% of either input limit and
+targets 50% when feasible. History and evidence are packed in complete
+units. The current question and trusted instructions stay intact. If
+the required payload cannot fit, the turn returns `UNAVAILABLE` with
+`MODEL_INPUT_TOO_LARGE`. The lossy summary supports follow-ups and
+carries its input provenance. The Assistant has no tool to recall turns
+outside its working context. See [conversation memory](native-metadata.md#assistant-conversation-memory).
 
 The runtime sends model data only through the audited Model Gateway.
-Generation, embedding, vision and reranking each have an independent
+Generation, embedding, vision, and reranking each have an independent
 slot and processing decision. Both lexical and hybrid retrieval require
-a complete current embedding index. If generation is unavailable,
-`SEARCH_ONLY` can return authorized ready evidence.
-[Gateway and API](api.md#model-gateway).
+a complete current embedding index. Fixed-scope application answers can
+return `SEARCH_ONLY` with authorized ready evidence. See the
+[Assistant turn response](../api/capability-routes.md#owner-conversations)
+and [Model Gateway](api.md#model-gateway).

@@ -2,7 +2,7 @@
 
 | Target | Files | Status |
 | --- | --- | --- |
-| Docker Compose, one host | `compose.yaml` (+ `compose.rag.yaml`) at the repository root | Supported; see `docs/operations/installation.md` |
+| Docker Compose, one host | `compose.yaml` (+ `compose.rag.yaml`) at the repository root | Supported; see `docs/tasks/operate/install-compose.md` |
 | Local Kubernetes for controller development (kind) | `platform/k8s/dev`, `scripts/k8s/dev-cluster.sh` | PostgreSQL, Hasura and the controller only |
 | Kubernetes, whole platform, any cluster | `deploy/k8s/base` plus an overlay for your cluster | Being tested (#166) |
 | Example overlay: Amazon EKS | `deploy/k8s/overlays/eks` | Reference; the cluster used to test the Kubernetes deployment (#166, #169) |
@@ -29,7 +29,7 @@ these cloud providers is needed.
 ## Layout
 
 Kubernetes manifests live under `deploy/k8s`, grouped by the platform's tiers
-(see `docs/architecture/index.md`):
+(see `docs/concepts/architecture/index.md`):
 
 ```
 deploy/k8s/
@@ -59,7 +59,7 @@ Keycloak, Kestra and APISIX, and points them at an OpenTelemetry Collector you
 operate. It is off unless an overlay lists it under `components:`; the base
 renders exactly as before. The Collector itself is not deployed by the platform:
 copy and adapt `components/otel/collector-example.yaml`. See
-[docs/operations/observability.md](../docs/operations/observability.md) for the
+[docs/tasks/operate/observability.md](../docs/tasks/operate/observability.md) for the
 variables, what each component emits and the Hasura CE limits.
 
 Each service folder holds one object per file: `service.yaml`,
@@ -87,9 +87,9 @@ out of date. In `postgres-seed`, a key's `__` stands for `/`
 ### Pod security
 
 Every workload runs with the `RuntimeDefault` seccomp profile, without
-privilege escalation and with all Linux capabilities dropped. Where the image
-allows it, it also runs as a fixed non-root user on a read-only root filesystem,
-with `emptyDir` volumes only for the paths it must write:
+privilege escalation, with all Linux capabilities dropped and on a read-only
+root filesystem, with `emptyDir` volumes only for the paths it must write.
+Where the image allows it, it also runs as a fixed non-root user:
 
 | Service | User | Read-only root | Writable |
 | --- | --- | --- | --- |
@@ -100,13 +100,13 @@ with `emptyDir` volumes only for the paths it must write:
 | kestra | 1000 | yes | `/tmp`, the data volume |
 | seaweedfs | 1000 | yes | `/tmp`, the data volume |
 | dxos-controller | 10001 (image) | yes | none |
-| keycloak | 1000 | no: `start-dev` rebuilds the server into `/opt/keycloak/lib` | the data volume |
-| apisix | 636 | no: writes its generated `nginx.conf`, logs and temp files under `/usr/local/apisix` | |
-| clamav | starts as root | no: prepares its directories, then runs as `clamav`; keeps only CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID | the signature volume |
+| keycloak | 1000 | yes | `/opt/keycloak/lib/quarkus` (rebuilt at start; an init container copies the image's build there), `/tmp`, the data volume |
+| apisix | 636 | yes | `/usr/local/apisix/conf` and `logs` (an init container copies the image's files there), nginx's `*_temp` directories, `/tmp` |
+| clamav | starts as root | yes | `/etc/clamav` (an init container copies it there for the `CLAMD_CONF_*` settings), `/var/log/clamav`, `/run`, `/tmp`, the signature volume |
 
-The three exceptions are recorded with their reasons in `.trivyignore.yaml` and
-tracked in #170; `tests/test_deploy.py` fails if a workload loses any of these
-settings.
+ClamAV starts as root to prepare its directories, then runs as `clamav`; it
+keeps only CHOWN, DAC_OVERRIDE, FOWNER, SETGID and SETUID.
+`tests/test_deploy.py` fails if a workload loses any of these settings.
 
 ### Keeping Compose and Kubernetes in step
 
@@ -121,7 +121,11 @@ configuration, and checks that:
   image built from the same source), the same container port and the same
   environment variable names (`scripts/k8s/check-compose-parity.py`). Values are
   not compared. An intended difference goes in `ALLOWED` in that script, with its
-  reason; an entry that is no longer needed fails too.
+  reason; an entry that is no longer needed fails too;
+- every third-party image, in both files and in init containers and components,
+  is pinned as `name:tag@sha256:<digest>`, with the same pin everywhere. The
+  PostgreSQL image Kubernetes runs is the base Compose builds `opendx-postgres`
+  from (`platform/postgres/image/Dockerfile`).
 
 Run both locally with `make k8s-config` and
 `python3 scripts/k8s/check-compose-parity.py`.
@@ -196,6 +200,10 @@ configMapGenerator:
   - DXOS_OIDC_ORIGIN=https://auth.example.org
   - DXOS_APP_URL=https://app.example.org
 ```
+
+Also set `APISIX_TRUSTED_PROXY` there to the address range your load balancer
+connects from, so the gateway's rate limits count per client
+([Gateway client address](../docs/tasks/operate/deploy-kubernetes.md#gateway-client-address)).
 
 ### Secrets
 
@@ -509,6 +517,6 @@ rollback of the Deployment. Back up `dxos_keycloak` with the other databases.
 - Keycloak runs `start-dev` with its file store, as in Compose (#170).
 - Demo data comes from `scripts/k8s/seed-demo.sh`, and `scripts/test-identity.sh`
   runs against the public hosts. The other `scripts/test-*.sh` probes still
-  assume Compose. Day-to-day operation: [Operate on Kubernetes](../docs/operations/kubernetes.md).
+  assume Compose. Day-to-day operation: [Operate on Kubernetes](../docs/tasks/operate/deploy-kubernetes.md).
 - Only the EKS overlay has run on a cluster; GKE, AKS and on-premises are checked
   by `kubectl kustomize` and `tests/test_deploy.py`.

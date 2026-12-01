@@ -1,38 +1,42 @@
 ---
 title: Architecture decision records
-description: Accepted and proposed decisions, with status and date.
+description: Every accepted decision, with a one-line summary and its current status.
 diataxis: explanation
-audience: [platform-developer, security-reviewer]
 status: active
-owner: platform
-last_reviewed: 2026-11-28
+last_reviewed: 2026-11-30
 ---
 
 # Architecture decision records
 
-An ADR records why a decision was made. When a decision changes, add a new ADR
-with explicit supersession instead of rewriting the old one.
+An architecture decision record (ADR) explains why the project made a decision.
+When a decision changes, add a new ADR that explicitly supersedes the old one
+instead of rewriting it. The site navigation shows the seven foundation
+decisions; this page lists and links every record.
 
-| ADR | Title | Status | Date |
-| --- | --- | --- | --- |
-| [0001](0001-three-tier-composable-architecture.md) | Three-tier composable architecture | Accepted; one-table rule superseded in part by ADR 0008 | 2026-11-05 |
-| [0002](0002-semantic-schema-governance-and-cross-app-data-sync.md) | Core schema purity and semantic cross-app data synchronization | Accepted; workspace examples superseded by ADR 0005; not implemented | 2026-11-05 |
-| [0003](0003-modular-capability-schema-separation-for-iot-data.md) | Separation of core kernel schema and capability data schemas | Accepted; workspace examples superseded by ADR 0005 | 2026-11-05 |
-| [0004](0004-kubernetes-crd-operator.md) | Kubernetes CRD operator with a cluster-scoped application definition | Accepted; workspace clauses superseded by ADR 0005 | 2026-11-11 |
-| [0005](0005-department-and-application-data-model.md) | Department and application data model | Accepted | 2026-11-13 |
-| [0006](0006-where-application-business-logic-lives.md) | Where application business logic lives | Accepted | 2026-11-15 |
-| [0007](0007-keycloak-authenticates-platform-authorizes.md) | Keycloak authenticates, the platform authorizes | Accepted | 2026-11-13 |
-| [0008](0008-an-application-declares-several-tables.md) | An application declares several tables | Accepted | 2026-11-14 |
-| [0009](0009-native-rag-identity-and-source-boundaries.md) | Native RAG identity and source boundaries | Accepted; implemented in part; D10, reservation/settlement and the applied-migration rule superseded by ADR 0010; processing-policy clauses superseded by ADR 0014 | 2026-11-13 |
-| [0010](0010-model-operations-without-monetary-admission.md) | Model operations without monetary admission | Accepted | 2026-11-23 |
-| [0011](0011-python-intelligence-runtime.md) | Python Intelligence runtime | Accepted; endpoint approval clauses superseded by ADR 0012; full-text-only readiness superseded by ADR 0013; processing-policy clauses superseded by ADR 0014 | 2026-11-26 |
-| [0012](0012-dynamic-provider-management.md) | Dynamic provider management | Accepted; endpoint approval clauses of ADR 0011 superseded; processing-policy clauses superseded by ADR 0014 | 2026-11-28 |
-| [0013](0013-mandatory-embedding.md) | Mandatory embedding and resumable indexing | Accepted | 2026-11-28 |
-| [0014](0014-global-model-processing-policy.md) | Global model processing policy | Accepted | 2026-11-29 |
+| ADR | Title | Summary | Status | Date |
+| --- | --- | --- | --- | --- |
+| [0001](0001-three-tier-composable-architecture.md) | Three-tier composable architecture | Shared infrastructure, reusable capabilities, and declared applications, with versioned state commands. | Accepted; one-table rule partly superseded by 0008 | 2026-11-05 |
+| [0002](0002-semantic-schema-governance-and-cross-app-data-sync.md) | Semantic schema governance | A shared concept has one write owner and replicas, with fail-fast conflict handling. | Accepted; workspace examples superseded by 0005; not implemented | 2026-11-05 |
+| [0003](0003-modular-capability-schema-separation-for-iot-data.md) | Capability schema separation | Capability storage is separate from the core kernel and enabled per installation. | Accepted; workspace examples superseded by 0005 | 2026-11-05 |
+| [0004](0004-kubernetes-crd-operator.md) | Kubernetes CRD operator | A cluster-scoped `DXApplication` resource is reconciled by a controller using the same planner and applier. | Accepted; workspace clauses superseded by 0005 | 2026-11-11 |
+| [0005](0005-department-and-application-data-model.md) | Department and application data model | One organization per installation; application and department are independent labels. | Accepted | 2026-11-13 |
+| [0006](0006-where-application-business-logic-lives.md) | Where application business logic lives | Logic lives in declared commands and reviewed workflows, never in an application service. | Accepted | 2026-11-15 |
+| [0007](0007-keycloak-authenticates-platform-authorizes.md) | Keycloak authenticates, the platform authorizes | Tokens carry identity; `core.user_roles` and `dxos-authz` decide the acting role. | Accepted | 2026-11-13 |
+| [0008](0008-an-application-declares-several-tables.md) | An application declares several tables | An application may declare process, plain and child tables, including none for a knowledge-only app. | Accepted | 2026-11-14 |
+| [0009](0009-native-rag-identity-and-source-boundaries.md) | Native RAG identity and source boundaries | Knowledge keeps Core source identity, owner-only transcripts and current-read authorization. | Accepted; partly implemented; operation and processing clauses superseded by 0010 and 0014 | 2026-11-13 |
+| [0010](0010-model-operations-without-monetary-admission.md) | Model operations without monetary admission | A durable per-operation state replaces budgets, reservations and a usage ledger. | Accepted | 2026-11-23 |
+| [0011](0011-python-intelligence-runtime.md) | Python Intelligence runtime | FastAPI, Celery, and Docling run in one Python image; the gateway is the only model call site. | Accepted; endpoint approval superseded by 0012, readiness by 0013, and processing policy by 0014 | 2026-11-26 |
+| [0012](0012-dynamic-provider-management.md) | Dynamic provider management | A platform operator (`role_operator`) registers providers in Workspace; the registry, not a deployment allowlist, is the destination authority. | Accepted; processing policy superseded by 0014 | 2026-11-28 |
+| [0013](0013-mandatory-embedding.md) | Mandatory embedding and resumable indexing | A version is searchable only with a complete index for the active embedding revision. | Accepted | 2026-11-28 |
+| [0014](0014-global-model-processing-policy.md) | Global model processing policy | Two installation-wide hosted knowledge switches replace per-purpose processing approvals. | Accepted | 2026-11-29 |
 
-## Reading the old decisions
+## Read the older decisions
 
-ADR 0001–0004 were written while the platform still used workspace tenancy.
-Their core reasoning still applies, but table names and examples may use the
-older model. The current model is defined by ADR 0005 and the
-[data contracts](../reference/data-contracts/index.md).
+ADR 0001–0004 date from when the platform still used workspace tenancy. Their
+core reasoning still applies, but their table names and examples can use the
+older model. ADR 0005 and the
+[data contracts](../reference/data-contracts/index.md) define the current model.
+
+ADR 0009, 0011, 0012, and 0014 supersede each other in parts. Check the status
+column before you rely on a clause: the newer decision wins, and the older text
+stays as history.

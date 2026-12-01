@@ -2,9 +2,7 @@
 title: Where application business logic lives
 description: Declarative commands, payloads, and workflows instead of per-application code.
 diataxis: explanation
-audience: [platform-developer, app-author]
 status: active
-owner: platform
 last_reviewed: 2026-11-15
 ---
 

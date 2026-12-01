@@ -2,21 +2,22 @@
 title: Contribute
 description: Verification, source hygiene, releases, and documentation conventions.
 diataxis: how-to
-audience: [platform-developer]
 status: active
-owner: platform
-last_reviewed: 2026-11-16
+last_reviewed: 2026-11-30
 ---
 
 # Contribute
 
+These guides cover how to verify a change, keep source metadata correct, prepare
+a release, and write documentation.
+
 | Guide | Covers |
 | --- | --- |
 | [Verification](verification.md) | Available runners, evidence, and status vocabulary |
-| [Source hygiene](source-hygiene.md) | SPDX headers, line endings, required metadata |
+| [Source hygiene](source-hygiene.md) | SPDX headers, line endings, and required metadata |
 | [Releasing](releasing.md) | Release gates, artifacts, and acceptance evidence |
-| [Writing docs](writing-docs.md) | Diataxis types, front matter, nav, and docs checks |
+| [Writing docs](writing-docs.md) | Diataxis types, front matter, navigation, and docs checks |
 
-Before changing shared behavior, read the relevant
+Before you change shared behavior, read the relevant
 [architecture decision](../adr/index.md) and
 [data contract](../reference/data-contracts/index.md).

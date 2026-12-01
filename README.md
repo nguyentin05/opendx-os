@@ -12,7 +12,7 @@ workflows, and UI configuration while sharing infrastructure and capabilities.
 | `capabilities/`, `workspace-ui/` | Reusable H-P-D-I services and a React/TypeScript App Shell |
 | `apps/` | Maintenance, procurement, and timesheet example packages |
 
-See the [architecture](docs/architecture/index.md) for tier boundaries, planned
+See the [architecture](docs/concepts/architecture/index.md) for tier boundaries, planned
 components, and accepted design decisions.
 
 ## Development status
@@ -70,17 +70,18 @@ that before setting `BIND_ADDRESS` to expose the stack. Database roles and
 passwords are set when the data volume is first initialised, so after changing
 them run `docker compose down -v`. The `operator` service installs every application package in `apps/`; copy a
 package in or remove it and the next pass (every 30 seconds) installs or
-uninstalls it (see the [installation guide](docs/operations/installation.md)).
+uninstalls it (see the [installation guide](docs/tasks/operate/install-compose.md)).
 
 ## Documentation
 
-The published site is built from `docs/`; the repository map is
-[docs/README.md](docs/README.md).
+The documentation is published at <https://nguyentin05.github.io/opendx-os/docs/>
+(English: <https://nguyentin05.github.io/opendx-os/docs/en/>), built from
+`docs/`; the repository map is [docs/README.md](docs/README.md).
 
-- [Architecture](docs/architecture/index.md) and [ADRs](docs/adr/index.md)
+- [Architecture](docs/concepts/architecture/index.md) and [ADRs](docs/adr/index.md)
 - [Data and manifest contract](docs/reference/data-contracts/index.md)
 - [Security and acceptance](docs/reference/security/index.md)
-- [Adding an application](docs/guides/adding-an-app.md)
+- [Adding an application](docs/tutorials/first-application.md)
 - [Release requirements](docs/contribute/releasing.md)
 - [Contributing](CONTRIBUTING.md) and [security reporting](SECURITY.md)
 

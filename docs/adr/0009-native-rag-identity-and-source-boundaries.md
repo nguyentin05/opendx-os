@@ -2,9 +2,7 @@
 title: Native RAG identity and source boundaries
 description: RAG identity, source authorization, and model boundaries.
 diataxis: explanation
-audience: [platform-developer, security-reviewer]
 status: active
-owner: platform
 last_reviewed: 2026-11-20
 ---
 
@@ -73,7 +71,7 @@ D07 explicitly replaces D06 and the previous blanket hosted-PERSONAL clauses in 
 
 Required migrations are additive, versioned **after 0005**, under `cap_ai`; never rewrite applied 0001/0004/0005 checksums. A base chat migration must support the FTS-only deployment without assuming optional model tables exist. It must add conversation/message ownership, immutable historical snapshots and source provenance plus narrowly granted multi-role retrieval/read helpers. A separate model-dependent migration must explicitly require 0004/0005 and replace conflicting guards/functions, add reviewed approval metadata/constraints and narrow grants for PERSONAL/AGENT operations. Existing local-only policy rows remain local-only: do not silently reclassify them, auto-approve providers or seed enabled approvals. Apply migrations through the existing checksummed runner with explicit optional prerequisites. The API/worker/Gateway/UI and migration/runtime-role tests must converge on these contracts in later implementation work.
 
-The harness uses in-process cap-ai modules, no separate agent service, MCP, tool execution, autonomous actions, streaming or per-app backend. The table above records the implementation delta at amendment time. Migrations 0006–0010 and the [optional Compose deployment](../guides/knowledge/models.md#compose-installation) now implement the harness. Installation qualification remains a separate operational gate.
+The harness uses in-process cap-ai modules, no separate agent service, MCP, tool execution, autonomous actions, streaming or per-app backend. The table above records the implementation delta at amendment time. Migrations 0006–0010 and the [optional Compose deployment](../tasks/administer/ai-models.md#compose-installation) now implement the harness. Installation qualification remains a separate operational gate.
 
 ## Consequences and canonical sources
 

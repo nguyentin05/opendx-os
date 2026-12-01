@@ -2,9 +2,7 @@
 title: Dynamic provider management
 description: Workspace-registered endpoints as the destination authority, without deployment allowlists.
 diataxis: explanation
-audience: [platform-developer, security-reviewer]
 status: active
-owner: platform
 last_reviewed: 2026-11-28
 ---
 

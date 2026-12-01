@@ -1,13 +1,13 @@
 # Contributing to OpenDX-OS
 
-Contributions should follow the [architecture and accepted decisions](docs/architecture/index.md)
+Contributions should follow the [architecture and accepted decisions](docs/concepts/architecture/index.md)
 and the contracts relevant to the change:
 
 - [Data and manifests](docs/reference/data-contracts/index.md)
 - [Security and acceptance criteria](docs/reference/security/index.md)
 - [Licensing and source hygiene](docs/contribute/source-hygiene.md)
 - [Verification and evidence](docs/contribute/verification.md)
-- [Adding an app](docs/guides/adding-an-app.md) and [releasing](docs/contribute/releasing.md)
+- [Adding an app](docs/tutorials/first-application.md) and [releasing](docs/contribute/releasing.md)
 
 For a shared interface change, identify affected producers and consumers, update
 the canonical contract and examples, and describe compatibility or migration
