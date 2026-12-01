@@ -4,6 +4,7 @@
 import contextlib
 import importlib.util
 import io
+import ipaddress
 import os
 from pathlib import Path
 import re
@@ -186,6 +187,11 @@ class ComposeParity(unittest.TestCase):
             'not in deploy/k8s/base': lambda s, p: s.update(mailer={'image': 'mailhog', 'built': False,
                                                                     'env': set(), 'ports': set()}),
             'no longer needed': lambda s, p: s['keycloak']['env'].add('KC_PROXY_HEADERS'),
+            'clamav/clamav:1.4 is not pinned by digest': lambda s, p: s['clamav'].update(image='clamav/clamav:1.4'),
+            'postgres is pinned differently': lambda s, p: setattr(
+                p, 'base_images', lambda: {'platform/postgres/image/Dockerfile': 'postgres:17-alpine@sha256:' + '0' * 64}),
+            'kestra/kestra is pinned differently': lambda s, p: s['kestra'].update(
+                image=s['kestra']['image'].split('@')[0] + '@sha256:' + '1' * 64),
         }
         for expected, change in cases.items():
             with self.subTest(expected):
@@ -234,8 +240,7 @@ class RenderedManifests(unittest.TestCase):
                     self.assertEqual(volume['secret']['secretName'], 'seaweedfs-s3')
 
     def test_workloads_are_hardened(self):
-        # Accepted exceptions, each recorded with its reason in .trivyignore.yaml.
-        writable_root = {'apisix', 'keycloak', 'clamav'}
+        # The image's start script prepares its directories as root (clamav/deployment.yaml).
         starts_as_root = {'clamav'}
         for workload in self.kinds('Deployment') + self.kinds('StatefulSet') + self.kinds('Job'):
             name = workload['metadata']['name']
@@ -253,8 +258,7 @@ class RenderedManifests(unittest.TestCase):
                     c = container.get('securityContext', {})
                     self.assertIs(c.get('allowPrivilegeEscalation'), False)
                     self.assertEqual(c.get('capabilities', {}).get('drop'), ['ALL'])
-                    if name not in writable_root:
-                        self.assertIs(c.get('readOnlyRootFilesystem'), True)
+                    self.assertIs(c.get('readOnlyRootFilesystem'), True)
                     if name not in starts_as_root:
                         self.assertNotIn('add', c.get('capabilities', {}))
 
@@ -383,6 +387,8 @@ class EveryOverlay(unittest.TestCase):
                 self.assertEqual((public['KEYCLOAK_HOSTNAME'], public['DXOS_OIDC_ORIGIN'],
                                   public['OIDC_ISSUER_URL'], public['DXOS_APP_URL']),
                                  (auth, auth, auth + '/realms/dxos', 'https://' + public['APP_HOST']))
+                # The gateway trusts X-Forwarded-For from one range, never from everyone.
+                self.assertGreater(ipaddress.ip_network(public['APISIX_TRUSTED_PROXY']).prefixlen, 0)
                 # An overlay may define the default StorageClass or use the cluster's.
                 defaults = [d for d in docs if d['kind'] == 'StorageClass' and d['metadata'].get(
                     'annotations', {}).get('storageclass.kubernetes.io/is-default-class') == 'true']

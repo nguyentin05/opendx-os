@@ -8,7 +8,9 @@
 For every service: it exists on both sides, runs the same image (third-party
 images) or the image built from the same source (ghcr.io/<owner>/opendx-<name>),
 listens on the same container port, and gets the same environment variable
-names. Values are not compared: they differ by design (localhost against a real
+names. Every third-party image (also in init containers, the opt-in components
+and the base of the PostgreSQL image Compose builds) is pinned as
+name:tag@sha256:<digest>, and each one is pinned to the same digest everywhere. Values are not compared: they differ by design (localhost against a real
 domain, secrets). Every intended difference is listed in ALLOWED with its reason;
 anything else fails. Needs kubectl (for `kubectl kustomize`) and PyYAML.
 """
@@ -34,6 +36,7 @@ ALLOWED = {
     ('authz', 'DB_PASSWORD'): 'k8s only: the connection URL is built from the Secret with $(DB_PASSWORD)',
     ('cap-hr', 'DB_PASSWORD'): 'k8s only: the connection URL is built from the Secret with $(DB_PASSWORD)',
     ('cap-process', 'DB_PASSWORD'): 'k8s only: the connection URL is built from the Secret with $(DB_PASSWORD)',
+    ('apisix', 'APISIX_TRUSTED_PROXY'): 'k8s only: the load balancer appends the client address; on Compose no proxy is trusted and the connecting address counts',
     ('keycloak', 'KC_PROXY_HEADERS'): 'k8s only: Keycloak runs behind the Ingress, which sets X-Forwarded-*',
     ('keycloak', 'KC_DB'): 'k8s only: production mode on PostgreSQL (#170); Compose keeps start-dev with a file store',
     ('keycloak', 'KC_DB_URL'): 'k8s only: production mode on PostgreSQL (#170); Compose keeps start-dev with a file store',
@@ -76,11 +79,17 @@ ALLOWED = {
 SKIP_ENV = {'operator'}
 
 # Compose builds an image; Kubernetes runs the upstream one. Services in this
-# set compare ports and variables as usual but not the image.
+# set compare ports and variables as usual but not the image; the upstream
+# image must still be the base the Compose build starts from (BUILT_FROM).
 BUILT_VS_UPSTREAM = {
     'postgres': 'Kubernetes keeps postgres:17-alpine without pgvector and PGMQ; '
                 'the AI database image follows in a separate issue',
 }
+BUILT_FROM = {'postgres': 'platform/postgres/image/Dockerfile'}
+
+PINNED = re.compile(r'[^@\s]+:[^@\s]+@sha256:[0-9a-f]{64}')
+# The project's own images; the overlays pin them by digest at release (docs/tasks/operate/deploy-kubernetes.md).
+OWN_IMAGE = re.compile(r'ghcr\.io/[^/]+/opendx-')
 
 
 def default(value):
@@ -103,6 +112,39 @@ def compose_services():
     return services
 
 
+def base_images():
+    """Dockerfile -> the image its first stage starts FROM."""
+    return {path: re.search(r'^FROM\s+(\S+)', (ROOT / path).read_text(), re.M).group(1)
+            for path in BUILT_FROM.values()}
+
+
+def component_images():
+    """(file, image) for every image in the opt-in components, which the base does not render."""
+    return [(str(path.relative_to(ROOT)), image)
+            for path in sorted((ROOT / 'deploy/k8s/components').rglob('*.yaml'))
+            for image in re.findall(r'^\s*image:\s*(\S+)', path.read_text(), re.M)]
+
+
+def image_pins(compose, k8s):
+    """Third-party images carry a digest, and one image has one pin everywhere."""
+    found = [(f'compose.yaml {name}', c['image']) for name, c in compose.items() if not c['built']]
+    found += list(base_images().items())
+    found += [(f'deploy/k8s/base {name}', image) for name, w in k8s.items() for image in w['images']]
+    found += component_images()
+    problems, pins = [], {}
+    for where, image in found:
+        if OWN_IMAGE.match(image):
+            continue
+        if not PINNED.fullmatch(image):
+            problems.append(f'{where}: {image} is not pinned by digest; use name:tag@sha256:<digest>')
+        pins.setdefault(image.split('@')[0].rsplit(':', 1)[0], {}).setdefault(image, []).append(where)
+    for repository, refs in sorted(pins.items()):
+        if len(refs) > 1:
+            problems.append(f'{repository} is pinned differently: ' +
+                            '; '.join(f'{ref} in {", ".join(wheres)}' for ref, wheres in sorted(refs.items())))
+    return problems
+
+
 def kubernetes_workloads():
     out = subprocess.run(['kubectl', 'kustomize', str(ROOT / 'deploy/k8s/base')],
                          capture_output=True, text=True, check=True).stdout
@@ -116,9 +158,11 @@ def kubernetes_workloads():
     for d in docs:
         if d['kind'] not in ('Deployment', 'StatefulSet', 'Job'):
             continue
-        container = d['spec']['template']['spec']['containers'][0]
+        pod = d['spec']['template']['spec']
+        container = pod['containers'][0]
         name = d['metadata']['name']
         workloads[name] = {'image': container['image'],
+                           'images': [c['image'] for c in pod.get('initContainers', []) + pod['containers']],
                            'env': {e['name'] for e in container.get('env', [])},
                            'ports': target_ports.get(name, set())}
     return workloads
@@ -126,7 +170,7 @@ def kubernetes_workloads():
 
 def main():
     compose, k8s = compose_services(), kubernetes_workloads()
-    problems = []
+    problems = image_pins(compose, k8s)
     unused = set(ALLOWED)
     for name, c in compose.items():
         kname = RENAMED.get(name, name)

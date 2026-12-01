@@ -13,11 +13,16 @@ type Purpose = typeof purposes[number];
 type Provider = { id: string; name: string; endpoint: string; enabled: boolean; has_api_key: boolean; execution: 'HOSTED' | 'LOCAL' };
 type Model = { revision: string; name: string; provider_id: string; purpose: Purpose };
 type ProcessingSettings = { allow_hosted_personal: boolean; allow_hosted_application: boolean };
+type AssistantSettings = { working_context_limit: number };
+const assistantSettingsPath = '/assistant-settings';
+const minContextLimit = 4096;
+const maxContextLimit = 131072;
 type Registry = {
   providers: Provider[];
   models: Model[];
   slots: Array<{ purpose: Purpose; revision: string | null }>;
   processing_settings: ProcessingSettings;
+  assistant_settings: AssistantSettings;
   operations: Array<{ created_at: string; purpose: Purpose; state: string; input_tokens: number | null; output_tokens: number | null }>;
 };
 
@@ -186,6 +191,7 @@ function AppIndexingPanel({ token }: { token: string }) {
 
 export function ModelManagement({ token }: { token: string }) {
   const [registry, setRegistry] = useState<Registry>();
+  const [contextLimitDraft, setContextLimitDraft] = useState<string | null>(null);
   const [purpose, setPurpose] = useState<Purpose>('LLM');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -206,6 +212,7 @@ export function ModelManagement({ token }: { token: string }) {
     const controller = new AbortController();
     active.current = controller;
     setRegistry(undefined);
+    setContextLimitDraft(null);
     setStale(false);
     setBusy(false);
     setStatus('');
@@ -224,8 +231,13 @@ export function ModelManagement({ token }: { token: string }) {
     setStatus('');
     let written = false;
     try {
-      const result = await request<{ state?: string } | undefined>(token, signal, path, method, body);
+      const result = await request<Partial<AssistantSettings & { state: string }> | undefined>(token, signal, path, method, body);
+      if (signal.aborted) return;
       written = true;
+      const limit = result?.working_context_limit;
+      if (path === assistantSettingsPath && limit !== undefined) {
+        setRegistry(current => current && { ...current, assistant_settings: { working_context_limit: limit } });
+      }
       await reload(signal);
       if (!signal.aborted) setStatus(probe ? 'Kết quả kiểm tra: ' + result?.state : 'Đã lưu thay đổi.');
     } catch (reason) {
@@ -238,7 +250,10 @@ export function ModelManagement({ token }: { token: string }) {
         }
       }
     } finally {
-      setBusy(false);
+      if (!signal.aborted) {
+        if (path === assistantSettingsPath) setContextLimitDraft(null);
+        setBusy(false);
+      }
     }
   }
 
@@ -353,6 +368,27 @@ export function ModelManagement({ token }: { token: string }) {
         <legend>Chính sách xử lý dữ liệu</legend>
         <KnowledgeSettings registry={registry} locked={busy || stale} onToggle={toggleSetting} />
         <ModelWarnings registry={registry} />
+      </fieldset>
+
+      <fieldset disabled={busy || stale}>
+        <legend>Cấu hình trợ lý</legend>
+        <form onSubmit={event => {
+          event.preventDefault();
+          const limit = Number(contextLimitDraft ?? registry.assistant_settings.working_context_limit);
+          if (!Number.isInteger(limit) || limit < minContextLimit || limit > maxContextLimit) return;
+          void change(assistantSettingsPath, 'PATCH', { working_context_limit: limit });
+        }}>
+          <label>Giới hạn ngữ cảnh làm việc (token) <input
+            type="number"
+            min={minContextLimit}
+            max={maxContextLimit}
+            step={1}
+            required
+            value={contextLimitDraft ?? registry.assistant_settings.working_context_limit}
+            onChange={event => setContextLimitDraft(event.target.value)}
+          /></label>
+          <button type="submit">Lưu giới hạn ngữ cảnh</button>
+        </form>
       </fieldset>
 
       <section aria-labelledby="ai-operations">

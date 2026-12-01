@@ -2,10 +2,8 @@
 title: API reference
 description: Capability routes, workflow deployment, and durable events.
 diataxis: reference
-audience: [app-author, platform-developer]
 status: active
-owner: platform
-last_reviewed: 2026-11-23
+last_reviewed: 2026-11-30
 ---
 
 # API reference
@@ -15,7 +13,8 @@ last_reviewed: 2026-11-23
 | [Capability routes](capability-routes.md) | HTTP routes of `dxos-authz`, cap-hr, cap-process, cap-data and cap-ai, and which are in service |
 | [Workflow deployment and events](events.md) | Kestra flow admission, event routing, and effect callbacks |
 
-The routes page says which routes are in service; cap-data routes are not yet.
+The routes page marks which routes are in service; the cap-data routes are not
+in service yet.
 
 The machine-readable boundary remains `contracts/runtime-v1.openapi.yaml` and
 `contracts/events-v1.schema.json`.

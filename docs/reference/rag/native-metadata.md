@@ -2,32 +2,30 @@
 title: Native knowledge metadata and jobs
 description: cap-ai metadata ownership, jobs, leases, delegations, and migration.
 diataxis: reference
-audience: [platform-developer, security-reviewer]
 status: active
-owner: platform
-last_reviewed: 2026-11-28
+last_reviewed: 2026-11-30
 ---
 
 # Knowledge metadata and jobs
 
 Alembic owns the `cap_ai` schema. Core owns users, roles, applications,
-file originals and its own migration ledger. An AI document records a
-private file identity and owner or an app and a declared source identity.
+file originals, and its own migration ledger. An AI document records either a
+private file identity and owner, or an app and a declared source identity.
 Versions identify verified bytes and current publication provenance.
 Grants bind a named user to the app source's incarnation and authority
 generation. A document has one desired version and at most one active
 version.
 
-Registration writes the document, version and job in one transaction. The
+Registration writes the document, version, and job in one transaction. The
 dispatcher queues eligible current sources and polls every two seconds. A
 missing or disabled model or a processing denial keeps a job pending
-without consuming a broker or processing attempt. Expired leases and
-undispatched jobs are recovered with bounded retries.
+without consuming a broker or processing attempt. The dispatcher recovers
+expired leases and undispatched jobs with bounded retries.
 
 The worker stages every text chunk and its provenance in one transaction,
 then persists embeddings in stable batches of eight. It yields after a
 45-second embedding slice and resumes from committed vectors. Each write
-checks the lease, desired version, live source and target revision. A
+checks the lease, desired version, live source, and target revision. A
 known-unsent failure backs off and uses a new attempt. When the ledger
 records a possible send or a success and the batch is missing, indexing
 fails with `MODEL_CALL_UNCERTAIN` until an authorized user explicitly
@@ -44,7 +42,7 @@ their staged text. Disabling the slot pauses dispatch. Reenabling the same
 revision can restore compatible published versions immediately.
 
 Alembic revision `0008` preserves the originals, document/version IDs,
-grants, messages, chunks and model ledger. It keeps complete compatible
+grants, messages, chunks, and model ledger. It keeps complete compatible
 legacy indexes published, and queues current desired legacy READY
 versions with missing or incompatible vectors. Existing failed jobs
 require an authorized retry. Protected originals remain in Core File
@@ -57,5 +55,73 @@ missing singleton denies hosted knowledge. The dispatcher treats a disabled
 class the same way it treats a missing model: the job waits with
 `MODEL_PROCESSING_DENIED`, keeps its staged text and ledger, and resumes
 when the class is enabled. Disabling hosted knowledge never deletes
-documents, vectors or history and does not bypass the current READ and
+documents, vectors, or history and does not bypass the current READ and
 readiness checks. See [ADR 0014](../../adr/0014-global-model-processing-policy.md).
+
+## Assistant conversation memory
+
+`cap_ai.messages` keeps the original transcript. A rolling checkpoint in
+`cap_ai.conversations` stores `summary`, the union of input provenance
+in `summary_sources`, and `summarized_through_seq`. This cursor starts
+at zero and ends on a completed assistant message when compaction
+succeeds. It marks prefix coverage. Ineligible pairs within that prefix
+may have been omitted. The runtime scans a bounded number of pairs
+after the cursor and can omit older history from the working context.
+
+The runtime saves a validated, space-saving summary and its provenance
+and cursor in one transaction. The write checks current owner and
+actor authority, source readiness and READ, the active turn's lease, and
+the expected previous cursor. The model call runs outside that write
+transaction. A failed checkpoint keeps the prior memory, and deleting
+a conversation clears all three memory fields.
+
+Revision `0011` clears legacy excerpt summaries and initializes the
+cursor and the `cap_ai.assistant_settings` singleton. The migration
+preserves original messages, their IDs and provenance, and the model
+operation ledger. Revision `0012` adds an API-only helper to lock and
+validate current reader roles when saving a checkpoint.
+
+## Contextual index profile
+
+Revision `0013` adds an internal index profile; revision `0014` publishes the
+figure-aware representation. A version's derived rows record what
+representation produced them: `document_versions.index_profile` is nullable,
+`document_versions.figure_status` holds a bounded optional-caption warning,
+and each `document_chunks` row stores `index_text` (the text an embedding
+model sees), `chunk_type` (`TEXT`, `TABLE` or `FIGURE`), the exact lexical
+fields (`lexical_title`, `lexical_headings`, `lexical_body`) and folded copies
+of them (`folded_title`, `folded_headings`, `folded_body`).
+Two generated weighted indexes cover the lexical and folded fields
+(`search_weighted`, `folded_search`, weights A/B/C for title, headings and
+body); the original `search_vector` column is unchanged.
+
+`cap_ai.current_index_profile()` returns the internal profile name
+(`contextual-v2-figures`). It is a database helper, not a registry table and
+not a second index: the external manifest profile stays `standard-text-v1`, so
+package declarations and their parser profile do not change. Staging writes
+`index_text` and the lexical fields, and publishes `chunk_count` with the
+current profile in one transaction. The worker embeds `index_text`, falling
+back to `body` for rows staged before this revision.
+
+An optional figure caption is a derived `FIGURE` chunk, never verbatim source
+text. It carries the figure's element id, section path and pages, and its
+captions are split under the same bounds as parser output. The parser collects
+at most four figures, each a bounded PNG. A figure call that is denied,
+uncertain or cut off before completion leaves the text and table chunks
+searchable and records one bounded `figure_status` value on the version; the
+job reports `FIGURE_PARTIAL` or `MODEL_CALL_UNCERTAIN`. A recorded figure
+operation is not replayed, and the profile in `figure_operation_key` keeps an
+older representation's keys distinct.
+
+Search, citations and Assistant memory reuse require the current profile in
+addition to every earlier readiness check (READY status, chunk count,
+complete compatible vectors, enabled provider and slot). Rows derived by an
+older profile keep their existing `index_profile` (or NULL) and are therefore
+not searchable. A partially staged version from an older profile keeps its
+staged chunks and is not re-staged automatically, so it stays unavailable too:
+staging a profile is all-or-nothing.
+The upgrade deletes nothing: it preserves originals, document, and version
+IDs, grants, chunk bodies and provenance, the model registry, the operation
+ledger, and conversations. An installation that is not explicitly rebuilt
+keeps those legacy indexes unavailable; the development-only procedure is
+[Rebuild the derived index](../../tasks/administer/ai-models.md#rebuild-the-derived-index-development-only).

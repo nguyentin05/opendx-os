@@ -17,6 +17,7 @@ package files
 
 import (
 	"bytes"
+	"errors"
 	"testing"
 )
 
@@ -33,5 +34,27 @@ func TestContentAllowlist(t *testing.T) {
 	}
 	if _, m, e := readContent(bytes.NewBufferString("%PDF-1.7\n")); e != nil || m != "application/pdf" {
 		t.Fatalf("PDF: %s %v", m, e)
+	}
+}
+
+func TestUnsupportedFormatsAreNamed(t *testing.T) {
+	docx := []byte("PK\x03\x04\x14\x00\x06\x00word/document.xml")
+	if _, _, e := readContent(bytes.NewReader(docx)); !errors.Is(e, ErrFormat) || !errors.Is(e, ErrContent) {
+		t.Fatalf("DOCX attachment: %v", e)
+	}
+	if _, _, e := readPrivateContent("notes.docx", bytes.NewReader(docx)); !errors.Is(e, ErrFormat) {
+		t.Fatalf("DOCX library file: %v", e)
+	}
+	// The library parses PDF and Markdown only, so an image is refused there.
+	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+	if _, _, e := readPrivateContent("scan.png", bytes.NewReader(png)); !errors.Is(e, ErrFormat) {
+		t.Fatalf("PNG library file: %v", e)
+	}
+	if _, m, e := readPrivateContent("notes.md", bytes.NewBufferString("# Notes\n")); e != nil || m != "text/markdown" {
+		t.Fatalf("Markdown: %s %v", m, e)
+	}
+	// Invalid Markdown text is a content refusal, not a format one.
+	if _, _, e := readPrivateContent("notes.md", bytes.NewBufferString("a\x00b")); !errors.Is(e, ErrContent) || errors.Is(e, ErrFormat) {
+		t.Fatalf("Markdown with NUL: %v", e)
 	}
 }

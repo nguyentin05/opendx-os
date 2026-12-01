@@ -155,6 +155,7 @@ func main() {
 		defer close(workerDone)
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
+		ticks := 0
 		for {
 			select {
 			case <-ctx.Done():
@@ -162,6 +163,12 @@ func main() {
 			case <-ticker.C:
 				if err := publisher.PublishPending(ctx, 50); err != nil && ctx.Err() == nil {
 					log.Print("outbox delivery cycle failed")
+				}
+				// Every 30 s, delivered events whose workflow effect did not run go out again.
+				if ticks++; ticks%30 == 0 {
+					if err := publisher.RedeliverMissingEffects(ctx, 50); err != nil && ctx.Err() == nil {
+						log.Print("workflow effect check failed")
+					}
 				}
 			}
 		}

@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+!.env.models.example
 
 # Private local planning and per-user agent guidance
 /AGENTS.local.md
@@ -43,5 +44,6 @@ Thumbs.db
 .vscode/
 
 # Vale style packages downloaded by `vale sync`.
-/.vale/
+/.vale/*
+!/.vale/config/
 /.cache/

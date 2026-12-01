@@ -35,17 +35,20 @@ def test_readiness_requires_complete_current_revision(client, admin_db, actors):
         assert not ready()
         db.execute(text("""
             UPDATE cap_ai.document_versions SET status='READY',chunk_count=2,
-                indexed_embedding_revision=:rev WHERE id=:version
+                indexed_embedding_revision=:rev,
+                index_profile=cap_ai.current_index_profile() WHERE id=:version
         """), args)
         db.execute(text("""
             INSERT INTO cap_ai.document_chunks(
-                version_id,ordinal,body,provenance,embedding,dimension,model_revision
-            ) VALUES (:version,0,'first','{}','[1,0]',2,:rev)
+                version_id,ordinal,body,provenance,index_text,lexical_body,
+                embedding,dimension,model_revision
+            ) VALUES (:version,0,'first','{}','first','first','[1,0]',2,:rev)
         """), args)
         assert not ready()
         db.execute(text("""
-            INSERT INTO cap_ai.document_chunks(version_id,ordinal,body,provenance)
-            VALUES (:version,1,'second','{}')
+            INSERT INTO cap_ai.document_chunks(
+                version_id,ordinal,body,provenance,index_text,lexical_body
+            ) VALUES (:version,1,'second','{}','second','second')
         """), args)
         assert not ready()
         db.execute(text("""
@@ -62,9 +65,23 @@ def test_readiness_requires_complete_current_revision(client, admin_db, actors):
             WHERE version_id=:version AND ordinal=1
         """), args)
         assert ready()
+        db.execute(text(
+            "UPDATE cap_ai.document_versions SET index_profile='legacy' WHERE id=:version"
+        ), args)
+        assert not ready()
+        db.execute(text("""
+            UPDATE cap_ai.document_versions SET index_profile=cap_ai.current_index_profile()
+            WHERE id=:version
+        """), args)
+        assert ready()
         db.execute(text("UPDATE cap_ai.model_providers SET enabled=false WHERE id=:id"),
                    {"id": provider})
         assert not ready()
+        # This provider is the shared EMBEDDING slot's binding, so leaving it disabled
+        # would make every later test in this database unready.
+        db.execute(text("UPDATE cap_ai.model_providers SET enabled=true WHERE id=:id"),
+                   {"id": provider})
+        assert ready()
 
 
 def test_worker_grants_are_narrow(admin_db):
@@ -76,6 +93,11 @@ def test_worker_grants_are_narrow(admin_db):
             AND NOT has_table_privilege('dxos_ai_worker','cap_ai.model_operations','SELECT,UPDATE')
             AND has_function_privilege('dxos_ai_worker',
                 'cap_ai.model_operation_state(text)','EXECUTE')
+            AND has_function_privilege('dxos_ai_worker','cap_ai.current_index_profile()','EXECUTE')
+            AND has_column_privilege('dxos_ai_worker','cap_ai.document_versions','index_profile',
+                'UPDATE')
+            AND NOT has_table_privilege('dxos_ai_worker','cap_ai.document_chunks','DELETE')
+            AND NOT has_table_privilege('dxos_ai_worker','cap_ai.document_versions','DELETE')
             AND NOT has_function_privilege('dxos_ai_broker',
                 'cap_ai.model_operation_state(text)','EXECUTE')
         """))
@@ -135,7 +157,9 @@ def test_legacy_ready_migration_preserves_content(client, admin_db, actors):
 
     with admin_db.connect() as db:
         for doc, expected in (
-            (complete, ("READY", 2, 1, True)), (partial, ("PENDING", 0, 1, False)),
+            # Revision 0013 requires the current index profile, so a legacy index is
+            # preserved but is no longer searchable until an explicit rebuild.
+            (complete, ("READY", 2, 1, False)), (partial, ("PENDING", 0, 1, False)),
             (failed, ("FAILED", 2, None, False)),
         ):
             assert db.execute(text("""

@@ -356,6 +356,10 @@ func TestRejectStoresItsReasonWithTheStateChange(t *testing.T) {
 			t.Errorf("reject with %s: %d, want 400", name, s)
 		}
 	}
+	// A NUL character is refused with the field, never stored shortened.
+	if _, s := o.runWith(o.carol, "role_procurement_manager", "reject", request, "bad-nul", 2, map[string]any{"rejection_reason": "before\x00after"}); s != 422 {
+		t.Errorf("reject with a NUL character: %d, want 422", s)
+	}
 	// A command that declares no payload takes none.
 	if _, s := o.runWith(o.carol, "role_procurement_manager", "approve", request, "approve-extra", 2, map[string]any{"rejection_reason": "x"}); s != 400 {
 		t.Fatalf("approve with a payload: %d, want 400", s)

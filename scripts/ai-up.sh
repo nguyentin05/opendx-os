@@ -121,7 +121,7 @@ if [ "$multiple_env_files" -eq 0 ]; then
 fi
 
 compose() {
-    docker compose -p "${COMPOSE_PROJECT_NAME:-opendx-os-ai}" "${env_args[@]}" -f compose.yaml -f compose.rag.yaml "$@"
+    docker compose -p "$project" "${env_args[@]}" -f compose.yaml -f compose.rag.yaml "$@"
 }
 
 psql_value() {
@@ -138,6 +138,9 @@ env_value() {
     done
     printf '%s' "${value:-$default}"
 }
+
+# The project named in the shell or .env, as docker compose would pick it.
+project="$(env_value COMPOSE_PROJECT_NAME opendx-os-ai)"
 
 # Use the list this installation was created with so cap-ai is not silently
 # absent when the caller's shell exports a different set. .env wins over the
@@ -208,7 +211,7 @@ print("[ai-up] knowledge service clients enabled")
 PY
 }
 
-printf '[ai-up] starting the stack with the knowledge overlay\n'
+printf '[ai-up] starting project %s with the knowledge overlay\n' "$project"
 compose up -d --build keycloak
 configure_service_clients
 compose up -d --build
@@ -241,6 +244,6 @@ while :; do
 done
 
 cat <<EOF
-[ai-up] UI: http://localhost:5173
+[ai-up] UI: $(env_value DXOS_APP_URL "http://localhost:$(env_value WORKSPACE_UI_PORT 5173)")
 [ai-up] Personal Library is available. Configure the Assistant's LLM from Workspace AI Management.
 EOF

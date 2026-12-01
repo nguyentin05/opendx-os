@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
 
-"""Bilingual site: Vietnamese at the site root, English under /en/.
+"""Bilingual docs: Vietnamese at the docs root, English under its en/ folder.
 
 English pages (``page.md``) are the source of truth. A Vietnamese translation
 sits next to its source as ``page.vi.md``. ``mkdocs.yml`` builds the Vietnamese
@@ -43,7 +43,7 @@ def _vietnamese(config) -> bool:
 
 
 def _roots(config) -> tuple[str, str]:
-    """Absolute paths of the Vietnamese and English site roots, e.g. /opendx-os/."""
+    """Absolute paths of the Vietnamese and English docs roots, e.g. /opendx-os/docs/."""
     base = urlsplit(config.site_url or "/").path
     vi = base if _vietnamese(config) else base[: -len("en/")]
     return vi, vi + "en/"
@@ -134,9 +134,3 @@ def on_post_build(config):
         build(english)
     finally:
         english.plugins.on_shutdown()
-    # The landing page is Vietnamese only; send /en/ to it.
-    Path(english.site_dir, "index.html").write_text(
-        '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=../">'
-        '<link rel="canonical" href="../"><a href="../">OpenDX-OS</a>\n',
-        encoding="utf-8",
-    )

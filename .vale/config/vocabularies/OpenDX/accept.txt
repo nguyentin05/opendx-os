@@ -1,0 +1,23 @@
+OpenDX-OS
+App Shell
+Workspace UI
+My Work
+Model Gateway
+Knowledge API
+Personal Library
+AI Management
+Platform Admin
+Assistant
+Keycloak
+Hasura
+Kestra
+APISIX
+SeaweedFS
+ClamAV
+PostgreSQL
+Ollama
+Infinity
+OpenRouter
+OpenTelemetry
+Kubernetes
+Compose

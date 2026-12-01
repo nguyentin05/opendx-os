@@ -14,10 +14,16 @@ from sqlalchemy.orm import Session
 
 from dxos_ai.database import engine
 from dxos_ai.knowledge.access import ingestion_eligibility
-from dxos_ai.knowledge.parser import Chunk
+from dxos_ai.knowledge.indexing import (
+    INDEX_PROFILE,
+    build_index_text,
+    build_lexical_fields,
+    normalize_lexical,
+)
+from dxos_ai.knowledge.parser import MAX_CHUNKS, Chunk, Figure, split_text
 from dxos_ai.knowledge.readiness import defer_ingestion, operation_state
 from dxos_ai.knowledge.sources import package_original, private_original
-from dxos_ai.models.gateway import EmbeddingResult, ModelError, ModelGateway
+from dxos_ai.models.gateway import EmbeddingResult, ModelError, ModelGateway, payload_size
 from dxos_ai.models.registry import ModelPurpose, binding, model_lock
 from dxos_ai.security.processing import ProcessingContext
 
@@ -25,7 +31,12 @@ LEASE_SECONDS = 300
 MAX_ATTEMPTS = 3
 BATCH_SIZE = 8
 SLICE_SECONDS = 45
+# Optional figure captioning shares the worker task budget but may never threaten text
+# readiness; it stops after this slice or as soon as the lease/source is gone.
+VISION_SECONDS = 45
+VISION_PROMPT = "Describe only the visible content for document indexing."
 AMBIGUOUS = {"MAY_HAVE_SENT", "UNCERTAIN", "SUCCEEDED"}
+UNCERTAIN_STATES = {"MAY_HAVE_SENT", "UNCERTAIN"}
 
 
 @dataclass(frozen=True)
@@ -54,6 +65,31 @@ class TargetChanged(Exception):
 
 def embedding_key(job: UUID, target: UUID, attempt: int, ordinal: int) -> str:
     return f"ingest:{job}:embedding:{target}:{attempt}:{ordinal}"
+
+
+def figure_operation_key(job: UUID, element_id: str) -> str:
+    """Stable per-figure key; the profile keeps an old representation's keys distinct."""
+    stable = sha256(f"{INDEX_PROFILE}:{element_id}".encode()).hexdigest()
+    return f"ingest:{job}:vision:{stable}"
+
+
+def _figure_warning(current: str | None, state: str | None) -> str | None:
+    if state in UNCERTAIN_STATES or state == "MODEL_CALL_UNCERTAIN":
+        return "MODEL_CALL_UNCERTAIN"
+    return current or "FIGURE_PARTIAL"
+
+
+def _claim_live(claim: Claim) -> None:
+    with Session(engine()) as session:
+        live = session.scalar(text("""
+            SELECT clock_timestamp()<j.lease_until AND j.state='INDEXING'
+              AND j.lease_token=:token AND cap_ai.source_current(v.document_id,v.id)
+            FROM cap_ai.ingestion_jobs j
+            JOIN cap_ai.document_versions v ON v.id=j.version_id
+            WHERE j.id=:job
+        """), {"job": claim.job_id, "token": claim.token})
+    if not live:
+        raise ClaimLost
 
 
 def claim_job(job_id: UUID) -> Claim | None:
@@ -126,39 +162,69 @@ def ingestion_pipeline():
 
     @component
     class Parse:
-        @component.output_types(chunks=list[Chunk], picture=bytes | None)
+        @component.output_types(chunks=list[Chunk], figures=list[Figure])
         def run(self, claim: Claim, pictures: bool) -> dict:
             source = parse_document(read_original(claim), pictures=pictures)
-            return {"chunks": source.chunks, "picture": source.picture}
+            return {"chunks": source.chunks, "figures": source.figures}
 
     @component
     class Caption:
-        @component.output_types(chunks=list[Chunk])
-        def run(self, chunks: list[Chunk], picture: bytes | None, claim: Claim) -> dict:
-            if picture:
+        @component.output_types(chunks=list[Chunk], figure_status=str | None)
+        def run(self, chunks: list[Chunk], figures: list[Figure], claim: Claim) -> dict:
+            status = None
+            # Do not consume the worker clock when the source has no figures.
+            deadline = time.monotonic() + VISION_SECONDS if figures else 0
+            result = list(chunks)
+            for figure in figures:
+                remaining = deadline - time.monotonic()
+                if len(result) >= MAX_CHUNKS or remaining <= 0:
+                    status = _figure_warning(status, None)
+                    break
+                key = figure_operation_key(claim.job_id, figure.element_id)
+                with Session(engine()) as session:
+                    state = operation_state(session, key, ModelPurpose.VLM)
+                # Any recorded attempt, including one that may have sent, is skipped
+                # rather than replayed: a derived caption is optional, not idempotent.
+                if state is not None:
+                    status = _figure_warning(status, state)
+                    continue
+                _claim_live(claim)
                 try:
                     caption = ModelGateway().vision(
-                        picture, "Describe only the visible content for document indexing.",
-                        claim.context(f"ingest:{claim.job_id}:vision"),
+                        figure.image, VISION_PROMPT, claim.context(key),
+                        timeout=remaining,
                     ).text
-                    if caption:
-                        chunks = [*chunks, Chunk(caption[:1800], (), ("vlm-picture",), ())]
-                except ModelError:
-                    pass
-            return {"chunks": chunks}
+                except ModelError as error:
+                    status = _figure_warning(status, str(error))
+                    continue
+                if not caption:
+                    status = _figure_warning(status, None)
+                    continue
+                # A derived caption is split at the same bounds as parser output, so
+                # staging can always represent it instead of truncating it.
+                for piece in split_text(caption):
+                    if len(result) >= MAX_CHUNKS:
+                        status = _figure_warning(status, None)
+                        break
+                    result.append(Chunk(
+                        piece, figure.section_path, (figure.element_id,),
+                        figure.pages, "FIGURE",
+                    ))
+            return {"chunks": result, "figure_status": status}
 
     pipeline = Pipeline()
     pipeline.add_component("parse", Parse())
     pipeline.add_component("caption", Caption())
     pipeline.connect("parse.chunks", "caption.chunks")
-    pipeline.connect("parse.picture", "caption.picture")
+    pipeline.connect("parse.figures", "caption.figures")
     return pipeline
 
 
 def locked_claim(session: Session, claim: Claim, *, require_target: bool = True):
     model_lock(session, shared=True)
     row = session.execute(text("""
-        SELECT j.id,j.version_id,j.attempts,j.lease_until,v.chunk_count,d.id AS doc
+        SELECT j.id,j.version_id,j.attempts,j.lease_until,v.chunk_count,
+            v.figure_status,d.id AS doc,d.title
         FROM cap_ai.ingestion_jobs j
         JOIN cap_ai.document_versions v ON v.id=j.version_id
         JOIN cap_ai.documents d ON d.id=v.document_id AND d.desired_version=v.id
@@ -182,27 +248,67 @@ def locked_claim(session: Session, claim: Claim, *, require_target: bool = True)
     return row
 
 
-def stage_chunks(claim: Claim, chunks: list[Chunk]) -> None:
+def index_columns(title: str, chunk: Chunk) -> dict:
+    """Stored search representation of one chunk: embedding input and lexical fields.
+
+    The evidence body and the provenance are written unchanged; only this search
+    representation depends on the document title and the section path.
+    """
+    lexical_title, lexical_headings, lexical_body = build_lexical_fields(title, chunk)
+    return {
+        "index_text": build_index_text(title, chunk),
+        "chunk_type": chunk.kind,
+        "lexical_title": lexical_title,
+        "lexical_headings": lexical_headings,
+        "lexical_body": lexical_body,
+        "folded_title": normalize_lexical(lexical_title),
+        "folded_headings": normalize_lexical(lexical_headings),
+        "folded_body": normalize_lexical(lexical_body),
+    }
+
+
+def stage_chunks(
+    claim: Claim, chunks: list[Chunk], figure_status: str | None = None,
+) -> None:
     if not chunks:
         raise ValueError("No chunks to stage")
+    if len(chunks) > MAX_CHUNKS:
+        raise ValueError("PARSER_CHUNK_LIMIT")
     with Session(engine()) as session, session.begin():
         row = locked_claim(session, claim)
         if row.chunk_count is not None:
             return
         session.execute(text("""
-            INSERT INTO cap_ai.document_chunks(version_id,ordinal,body,provenance)
-            VALUES (:version,:ordinal,:body,CAST(:provenance AS jsonb))
+            INSERT INTO cap_ai.document_chunks(
+                version_id,ordinal,body,provenance,index_text,chunk_type,
+                lexical_title,lexical_headings,lexical_body,
+                folded_title,folded_headings,folded_body
+            ) VALUES (
+                :version,:ordinal,:body,CAST(:provenance AS jsonb),:index_text,:chunk_type,
+                :lexical_title,:lexical_headings,:lexical_body,
+                :folded_title,:folded_headings,:folded_body
+            )
         """), [
-            {"version": row.version_id, "ordinal": ordinal, "body": chunk.text,
-             "provenance": json.dumps({
-                 "section_path": chunk.section_path, "element_ids": chunk.element_ids,
-                 "pages": chunk.pages,
-             })}
+            {
+                "version": row.version_id, "ordinal": ordinal, "body": chunk.text,
+                "provenance": json.dumps({
+                    "section_path": chunk.section_path, "element_ids": chunk.element_ids,
+                    "pages": chunk.pages,
+                }),
+                **index_columns(row.title, chunk),
+            }
             for ordinal, chunk in enumerate(chunks)
         ])
+        # The current profile is published with the chunk count in the same transaction,
+        # so a partially staged version is never eligible for search.
         session.execute(text("""
-            UPDATE cap_ai.document_versions SET chunk_count=:count WHERE id=:ver
-        """), {"ver": row.version_id, "count": len(chunks)})
+            UPDATE cap_ai.document_versions SET chunk_count=:count,index_profile=:profile,
+                figure_status=:figure_status
+            WHERE id=:ver
+        """), {
+            "ver": row.version_id, "count": len(chunks), "profile": INDEX_PROFILE,
+            "figure_status": figure_status,
+        })
 
 
 def persist_embedding_batch(claim: Claim, ordinals: list[int], result: EmbeddingResult) -> None:
@@ -251,8 +357,7 @@ def finalize_embedding(claim: Claim) -> None:
         """), args)
         if activated.rowcount != 1:
             raise ClaimLost
-        vision_state = operation_state(session, f"ingest:{row.id}:vision", ModelPurpose.VLM)
-        warning = "MODEL_CALL_UNCERTAIN" if vision_state in {"MAY_HAVE_SENT", "UNCERTAIN"} else None
+        warning = row.figure_status
         session.execute(text("""
             UPDATE cap_ai.ingestion_jobs SET state='READY',error_code=:warning,
                 lease_token=NULL,lease_until=NULL,delegation_hash=NULL WHERE id=:job
@@ -306,10 +411,10 @@ def process_ingestion(job_id: UUID) -> None:
             row = locked_claim(session, claim)
             pictures = row.chunk_count is None and binding(session, ModelPurpose.VLM) is not None
         if row.chunk_count is None:
-            chunks = ingestion_pipeline().run({
+            captioned = ingestion_pipeline().run({
                 "parse": {"claim": claim, "pictures": pictures}, "caption": {"claim": claim},
-            })["caption"]["chunks"]
-            stage_chunks(claim, chunks)
+            })["caption"]
+            stage_chunks(claim, captioned["chunks"], captioned["figure_status"])
         embed_staged(claim)
     except ClaimLost:
         return
@@ -325,7 +430,8 @@ def embed_staged(claim: Claim) -> None:
     with Session(engine()) as session, session.begin():
         row = locked_claim(session, claim)
         chunks = session.execute(text("""
-            SELECT ordinal,body,embedding IS NOT NULL AND public.vector_norm(embedding)>0
+            SELECT ordinal,COALESCE(index_text,body) AS embed_text,
+                embedding IS NOT NULL AND public.vector_norm(embedding)>0
                 AND model_revision=:rev AND dimension=:dim AS compatible
             FROM cap_ai.document_chunks WHERE version_id=:ver ORDER BY ordinal
         """), {"ver": row.version_id, "rev": claim.target_revision, "dim": claim.dimension}).all()
@@ -341,10 +447,18 @@ def embed_staged(claim: Claim) -> None:
         with Session(engine()) as session, session.begin():
             locked_claim(session, claim)
             state = operation_state(session, key)
+            # The batch is measured against the pinned target revision's own bound.
+            model = binding(session, ModelPurpose.EMBEDDING)
+            limit = model.input_chars if model is not None else 0
+        payload = {"input": [chunk.embed_text for chunk in batch]}
+        if state is None and payload_size(payload) > limit:
+            # A batch this revision cannot accept is terminal and never sent.
+            release_claim(claim, "EMBEDDING_INPUT_TOO_LARGE", failure=True, retry=False)
+            return
         if state is None:
             try:
                 result = ModelGateway().embed(
-                    [chunk.body for chunk in batch], claim.context(key, embedding=True),
+                    payload["input"], claim.context(key, embedding=True),
                 )
                 persist_embedding_batch(claim, [chunk.ordinal for chunk in batch], result)
                 continue

@@ -2,9 +2,7 @@
 title: Three-tier composable architecture
 description: Shared core with isolated domain tables, the original three-tier decision.
 diataxis: explanation
-audience: [platform-developer, security-reviewer]
 status: active
-owner: platform
 last_reviewed: 2026-11-05
 ---
 

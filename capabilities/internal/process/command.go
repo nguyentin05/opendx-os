@@ -134,9 +134,9 @@ func (e *Engine) Execute(ctx context.Context, id *auth.Identity, app, command, k
 	}
 	// Checked after access, so a record the caller cannot see answers 404
 	// whatever the payload holds.
-	writes, err := payloadWrites(table, cmd, request.Payload)
-	if err != nil {
-		return fail(400)
+	writes, refusal := payloadWrites(table, cmd, request.Payload)
+	if refusal != nil {
+		return nil, refusal.Status, refusal
 	}
 	var oldHash string
 	var body []byte
@@ -234,31 +234,50 @@ type payloadWrite struct {
 // maxPayloadText bounds a text value of a command payload.
 const maxPayloadText = 10000
 
+// FieldError is a refused command payload value. Its field names the payload
+// key, so a client can say what to correct.
+type FieldError struct {
+	Status  int    `json:"-"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Field   string `json:"field"`
+}
+
+func (e *FieldError) Error() string { return e.Field + ": " + e.Message }
+
+func refused(column string) *FieldError {
+	return &FieldError{400, "INVALID_PAYLOAD", "The value does not fit this field", "payload." + column}
+}
+
+func required(column string) *FieldError {
+	return &FieldError{400, "FIELD_REQUIRED", "A value is required", "payload." + column}
+}
+
 // payloadWrites checks a command's payload against its declaration and returns
 // the columns to set. Only declared columns may appear; a required one must be
 // present and not empty; each value must fit its column's type. A column that
-// is absent from the payload is left as it is.
-func payloadWrites(table *registry.Table, cmd *registry.Command, payload map[string]any) ([]payloadWrite, error) {
-	invalid := errors.New("invalid command payload")
+// is absent from the payload is left as it is. Text with a NUL character is
+// refused rather than stored shortened.
+func payloadWrites(table *registry.Table, cmd *registry.Command, payload map[string]any) ([]payloadWrite, *FieldError) {
 	declared := map[string]bool{}
 	for _, f := range cmd.Payload {
 		declared[f.Column] = true
 	}
 	for key := range payload {
 		if !declared[key] {
-			return nil, invalid
+			return nil, &FieldError{400, "INVALID_PAYLOAD", "This command does not accept the field", "payload." + key}
 		}
 	}
 	var writes []payloadWrite
 	for _, f := range cmd.Payload {
 		col := table.Column(f.Column)
 		if col == nil {
-			return nil, invalid
+			return nil, refused(f.Column)
 		}
 		raw, present := payload[f.Column]
 		if !present {
 			if f.Required {
-				return nil, invalid
+				return nil, required(f.Column)
 			}
 			continue
 		}
@@ -266,27 +285,33 @@ func payloadWrites(table *registry.Table, cmd *registry.Command, payload map[str
 		switch {
 		case raw == nil:
 			if f.Required || !col.Nullable {
-				return nil, invalid
+				return nil, required(f.Column)
 			}
 		case col.Type == "text":
 			text, ok := raw.(string)
-			if !ok || len(text) > maxPayloadText || (f.Required && strings.TrimSpace(text) == "") {
-				return nil, invalid
+			if !ok || len(text) > maxPayloadText {
+				return nil, refused(f.Column)
+			}
+			if strings.ContainsRune(text, 0) {
+				return nil, &FieldError{422, "INVALID_CHARACTER", "Text must not contain the NUL character", "payload." + f.Column}
+			}
+			if f.Required && strings.TrimSpace(text) == "" {
+				return nil, required(f.Column)
 			}
 			w.value = text
 		case col.Type == "uuid":
 			text, ok := raw.(string)
 			if !ok || !uuidPattern.MatchString(text) {
-				return nil, invalid
+				return nil, refused(f.Column)
 			}
 			w.value = text
 		case col.Type == "date":
 			text, ok := raw.(string)
 			if !ok {
-				return nil, invalid
+				return nil, refused(f.Column)
 			}
 			if _, err := time.Parse("2006-01-02", text); err != nil {
-				return nil, invalid
+				return nil, refused(f.Column)
 			}
 			w.value = text
 		case strings.HasPrefix(col.Type, "numeric("):
@@ -297,14 +322,14 @@ func payloadWrites(table *registry.Table, cmd *registry.Command, payload map[str
 			case float64:
 				text = strconv.FormatFloat(n, 'f', -1, 64)
 			default:
-				return nil, invalid
+				return nil, refused(f.Column)
 			}
 			if _, err := strconv.ParseFloat(text, 64); err != nil {
-				return nil, invalid
+				return nil, refused(f.Column)
 			}
 			w.value = text
 		default:
-			return nil, invalid
+			return nil, refused(f.Column)
 		}
 		writes = append(writes, w)
 	}

@@ -47,7 +47,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/CommandResponse'
         '400':
-          description: Malformed or unsupported request
+          description: Malformed or unsupported request. A refused payload value
+            names its key in `field` (`payload.<column>`) with the code
+            FIELD_REQUIRED or INVALID_PAYLOAD
           content:
             application/json:
               schema:
@@ -77,7 +79,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: Unclean attachment
+          description: Unclean attachment, or payload text with a NUL character
+            (code INVALID_CHARACTER, with `field`)
           content:
             application/json:
               schema:
@@ -180,7 +183,15 @@ paths:
               schema:
                 $ref: '#/components/schemas/UploadResponse'
         '400':
-          description: Malformed or unsupported request
+          description: Malformed or unsupported request. An empty, overlong or
+            control-character file name answers INVALID_FILE_NAME with `field`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Unsupported file format (code UNSUPPORTED_FORMAT); `accepted`
+            lists the accepted media types
           content:
             application/json:
               schema:
@@ -455,6 +466,14 @@ components:
           properties:
             code: *id003
             message: *id003
+            field:
+              type: string
+              description: The refused request field, as a dotted path
+            accepted:
+              type: array
+              items:
+                type: string
+              description: The accepted media types of an unsupported upload
           required:
           - code
           - message
