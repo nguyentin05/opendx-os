@@ -3,7 +3,7 @@ title: Security model
 description: How identity, authorization, data integrity and audit fit together, and which layer enforces each.
 diataxis: explanation
 status: active
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-02
 ---
 
 # Security model

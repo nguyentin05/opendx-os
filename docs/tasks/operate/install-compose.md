@@ -3,7 +3,7 @@ title: Install with Compose
 description: Install from a release archive on one host, or on a development cluster.
 diataxis: how-to
 status: active
-last_reviewed: 2026-12-01
+last_reviewed: 2026-12-02
 ---
 
 # Install with Compose

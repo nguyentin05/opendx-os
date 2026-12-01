@@ -3,7 +3,7 @@ title: Capabilities
 description: What a Tier 2 capability owns, which capabilities exist, and how an application uses them.
 diataxis: explanation
 status: active
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-02
 ---
 
 # Capabilities

@@ -3,7 +3,7 @@ title: Integrate the UI
 description: Connect a screen to the runtime API and respect role and version rules.
 diataxis: how-to
 status: active
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-02
 ---
 
 # Integrate the UI

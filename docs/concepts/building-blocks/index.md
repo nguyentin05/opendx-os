@@ -3,7 +3,7 @@ title: Building blocks
 description: "The parts an application is made of: capabilities, commands and states, workflows and events, and files."
 diataxis: explanation
 status: active
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-02
 ---
 
 # Building blocks

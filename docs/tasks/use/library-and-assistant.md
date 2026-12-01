@@ -3,7 +3,7 @@ title: Library and Assistant
 description: Upload and search your private documents, and ask the Assistant about them.
 diataxis: how-to
 status: active
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-02
 ---
 
 # Library and Assistant

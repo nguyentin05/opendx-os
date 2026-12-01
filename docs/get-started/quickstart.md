@@ -3,7 +3,7 @@ title: Quickstart
 description: Seed the demo organization, run a purchase request through its approval chain, and inspect it in the Workspace UI.
 diataxis: tutorial
 status: active
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-02
 ---
 
 # Quickstart: approve a purchase request

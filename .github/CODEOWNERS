@@ -24,6 +24,6 @@
 /scripts/ai-up.sh @ximofam
 /docs/tasks/administer/ai-models.md @ximofam
 /docs/tasks/use/library-and-assistant.md @ximofam
-/docs/tutorials/application-knowledge.md @ximofam
+/docs/tasks/administer/application-knowledge.md @ximofam
 /docs/concepts/intelligence/ @ximofam
 /docs/reference/rag/ @ximofam

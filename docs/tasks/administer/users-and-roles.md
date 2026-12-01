@@ -3,7 +3,7 @@ title: Users and roles
 description: Create accounts in Keycloak, grant roles, and place people in departments.
 diataxis: how-to
 status: active
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-02
 ---
 
 # Users and roles
