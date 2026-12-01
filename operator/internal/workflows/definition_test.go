@@ -20,6 +20,8 @@ import (
 	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/opendx-os/opendx-os/operator/internal/testutil"
 	"github.com/opendx-os/opendx-os/operator/internal/workflows"
 )
@@ -97,5 +99,63 @@ tasks:
 	}
 	if _, err := workflows.LoadPackage(t.TempDir(), app); err == nil || !strings.Contains(err.Error(), "missing workflow file") {
 		t.Fatalf("a package without its workflow file must be refused, got %v", err)
+	}
+}
+
+// The operator gives every effect request a retry policy, so a short
+// cap-process outage does not fail the execution; a policy the flow sets is
+// kept.
+func TestDeployedFlowsRetryEffectRequests(t *testing.T) {
+	app := testutil.LoadApp(t, "procurement")
+	defs, err := workflows.LoadPackage(packageDir("procurement"), app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var flow struct {
+		Tasks []struct {
+			Then []struct {
+				ID    string         `yaml:"id"`
+				Retry map[string]any `yaml:"retry"`
+			} `yaml:"then"`
+		} `yaml:"tasks"`
+	}
+	if err := yaml.Unmarshal([]byte(defs[0].Source), &flow); err != nil {
+		t.Fatal(err)
+	}
+	requests := 0
+	for _, task := range flow.Tasks {
+		for _, request := range task.Then {
+			requests++
+			if request.Retry["type"] != "exponential" || request.Retry["maxAttempt"] != 6 || request.Retry["maxDuration"] != "PT3M" {
+				t.Fatalf("%s: retry %v", request.ID, request.Retry)
+			}
+		}
+	}
+	if requests != 2 {
+		t.Fatalf("%d effect requests, want 2", requests)
+	}
+
+	const own = `id: procurement_approval_flow
+namespace: dxos.apps.procurement
+triggers:
+  - id: command_webhook
+    type: io.kestra.plugin.core.trigger.Webhook
+    key: "{{ secret('DXOS_WEBHOOK_KEY') }}"
+tasks:
+  - id: create_review
+    type: io.kestra.plugin.core.http.Request
+    uri: "{{ secret('DXOS_PROCESS_URL') }}/api/cap/process/effects/work-item"
+    method: POST
+    retry:
+      type: constant
+      interval: PT1S
+      maxAttempt: 2
+  - id: note
+    type: io.kestra.plugin.core.log.Log
+    message: done
+`
+	def, err := workflows.Parse(app, app.Spec.Workflows[0], []byte(own))
+	if err != nil || def.Source != own {
+		t.Fatalf("a flow whose requests set their own retry must be deployed as written: %v\n%s", err, def.Source)
 	}
 }

@@ -2,8 +2,9 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 # Fresh installation: docker compose -f compose.yaml -f compose.rag.yaml up --build
 # AI migrations run in ai-migrate after PostgreSQL initialization.
+# One image for every AI service, tagged per Compose project.
 x-ai-image: &ai-image
-  image: dxos-ai:dev
+  image: ${COMPOSE_PROJECT_NAME:-opendx-os}-ai:dev
 
 x-subjects: &subjects
   RAG_WORKER_SERVICE_SUBJECT: ${RAG_WORKER_SERVICE_SUBJECT:?set the worker OIDC subject}
@@ -69,7 +70,7 @@ services:
       AI_MODEL_TIMEOUT_SECONDS: &model-timeout ${AI_MODEL_TIMEOUT_SECONDS:-18}
       AI_MODEL_BACKGROUND_TIMEOUT_SECONDS: &model-background-timeout ${AI_MODEL_BACKGROUND_TIMEOUT_SECONDS:-120}
       AI_BROKER_URL: &broker-db pgmq://dxos_ai_broker:${AI_BROKER_DATABASE_PASSWORD}@postgres:5432/${POSTGRES_DB:-dxos_db}
-      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-http://localhost:8085/realms/dxos}
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-http://localhost:${KEYCLOAK_PORT:-8085}/realms/dxos}
       OIDC_JWKS_URL: ${OIDC_JWKS_URL:-http://keycloak:8085/realms/dxos/protocol/openid-connect/certs}
       OIDC_AUDIENCE: ${OIDC_AUDIENCE:-dxos-runtime}
       RAG_DISPATCHER_SERVICE_SUBJECT: ${RAG_DISPATCHER_SERVICE_SUBJECT:?set the dispatcher OIDC subject}

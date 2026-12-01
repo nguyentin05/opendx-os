@@ -2,23 +2,44 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 
 import json
+import logging
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.encoders import jsonable_encoder
 from pydantic import Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from dxos_ai.agent.graph import Turn, run_agent
-from dxos_ai.agent.memory import build_context, pack_sources, unpack_sources, usable
+from dxos_ai.agent.compaction import SummaryUpdate, compact, select_compaction_prefix
+from dxos_ai.agent.context import (
+    TOOLS,
+    RuntimeCapabilities,
+    fits,
+    generation_messages,
+    load_capabilities,
+    needs_compaction,
+)
+from dxos_ai.agent.graph import Turn, recover_turn, run_agent
+from dxos_ai.agent.memory import (
+    Context,
+    assemble_context,
+    load_memory,
+    memory_messages,
+    pack_sources,
+    unpack_sources,
+    usable,
+)
+from dxos_ai.agent.title import DEFAULT_TITLE, DEFAULT_TITLES, generate_conversation_title
 from dxos_ai.knowledge.retrieval import resolve_citation
-from dxos_ai.models.registry import Input
+from dxos_ai.models.gateway import ModelError, model_timeout
+from dxos_ai.models.registry import Input, model_lock
 from dxos_ai.security.identity import Actor, SessionDep, holds_role, subject
 
 router = APIRouter(prefix="/api/cap/ai/conversations")
 NO_CONVERSATION = "Conversation unavailable"
+logger = logging.getLogger(__name__)
 
 
 def agent_actor(request: Request, session: SessionDep) -> Actor:
@@ -33,7 +54,7 @@ AgentActor = Annotated[Actor, Depends(agent_actor)]
 
 
 class ConversationInput(Input):
-    title: str = Field(default="Private conversation", min_length=1, max_length=160)
+    title: str = Field(default=DEFAULT_TITLE, min_length=1, max_length=160)
 
 
 class TurnInput(Input):
@@ -43,11 +64,13 @@ class TurnInput(Input):
 def get_conversation(session: Session, actor: Actor, conversation_id: UUID, *, lock=False):
     suffix = "FOR UPDATE" if lock else ""
     row = session.execute(text(f"""
-        SELECT id FROM cap_ai.conversations WHERE id=:id AND owner_id=:owner AND deleted_at IS NULL
+        SELECT title FROM cap_ai.conversations
+        WHERE id=:id AND owner_id=:owner AND deleted_at IS NULL
         {suffix}
     """), {"id": conversation_id, "owner": actor.user_id}).one_or_none()
     if not row:
         raise HTTPException(404, NO_CONVERSATION)
+    return row.title
 
 
 @router.get("")
@@ -80,15 +103,24 @@ def create_conversation(body: ConversationInput, actor: AgentActor, session: Ses
 def transcript(
     conversation_id: UUID, actor: AgentActor, session: SessionDep, after_seq: int = 0,
 ) -> dict:
-    get_conversation(session, actor, conversation_id)
     rows = session.execute(text("""
-        SELECT m.id,m.seq,m.role,m.status,m.content,m.response FROM cap_ai.messages m
-        JOIN cap_ai.conversations c ON c.id=m.conversation_id
+        SELECT c.title,m.id,m.seq,m.role,m.status,m.content,m.response
+        FROM cap_ai.conversations c
+        LEFT JOIN LATERAL (
+            SELECT id,seq,role,status,content,response FROM cap_ai.messages
+            WHERE conversation_id=c.id AND seq>:seq ORDER BY seq LIMIT 51
+        ) m ON true
         WHERE c.id=:id AND c.owner_id=:owner AND c.deleted_at IS NULL
-          AND m.seq>:seq ORDER BY m.seq LIMIT 51
+        ORDER BY m.seq
     """), {"id": conversation_id, "owner": actor.user_id, "seq": after_seq}).mappings().all()
+    if not rows:
+        raise HTTPException(404, NO_CONVERSATION)
     return {
-        "messages": [dict(row) for row in rows[:50]],
+        "title": rows[0]["title"],
+        "messages": [
+            {key: value for key, value in row.items() if key != "title"}
+            for row in rows[:50] if row["id"] is not None
+        ],
         "next_after_seq": rows[49]["seq"] if len(rows) > 50 else None,
     }
 
@@ -99,7 +131,7 @@ def delete_conversation(
 ) -> Response:
     changed = session.execute(text("""
         UPDATE cap_ai.conversations SET deleted_at=clock_timestamp(),
-            summary='',summary_sources='[]'
+            summary='',summary_sources='[]',summarized_through_seq=0
         WHERE id=:id AND owner_id=:owner AND deleted_at IS NULL
     """), {"id": conversation_id, "owner": actor.user_id})
     if not changed.rowcount:
@@ -141,10 +173,131 @@ def store_turn(
     return payload
 
 
+def save_summary(
+    session: Session, actor: Actor, conversation_id: UUID, active_user_seq: int,
+    update: SummaryUpdate,
+) -> bool:
+    """Compare and update rolling memory inside the caller's short transaction."""
+    if not 0 <= update.expected_seq < update.through_seq < active_user_seq:
+        return False
+    if not update.summary.strip():
+        return False
+    args = {
+        "id": conversation_id, "actor": actor.user_id, "role": actor.role,
+        "active": active_user_seq, "expected": update.expected_seq, "through": update.through_seq,
+        "summary": update.summary, "sources": pack_sources(update.sources),
+    }
+    locked = session.scalar(text("""
+        SELECT id FROM cap_ai.conversations WHERE id=:id AND owner_id=:actor
+          AND deleted_at IS NULL AND summarized_through_seq=:expected FOR UPDATE
+    """), args)
+    if locked is None:
+        return False
+    if update.sources:
+        model_lock(session, shared=True)
+        session.execute(text("""
+            SELECT pg_advisory_xact_lock_shared(hashtext('dxos.operator.publication'))
+        """))
+    if not holds_role(session, actor, lock=True):
+        return False
+    if update.sources:
+        # Ingestion locks the document before changing its active version or chunks.
+        session.execute(text("""
+            SELECT id FROM cap_ai.documents WHERE id=ANY(:ids) ORDER BY id FOR SHARE
+        """), {"ids": list({source.document_id for source in update.sources})})
+        session.execute(text("""
+            SELECT id FROM cap_ai.document_versions WHERE id=ANY(:ids) ORDER BY id FOR SHARE
+        """), {"ids": list({source.version_id for source in update.sources})})
+        if not session.scalar(text("""
+            SELECT cap_ai.lock_summary_reader_roles(:actor,:role,CAST(:sources AS jsonb))
+        """), args):
+            return False
+    return session.scalar(text("""
+        UPDATE cap_ai.conversations SET summary=:summary,summary_sources=CAST(:sources AS jsonb),
+            summarized_through_seq=:through
+        WHERE id=:id AND owner_id=:actor AND deleted_at IS NULL AND summarized_through_seq=:expected
+          AND EXISTS (
+              SELECT FROM cap_ai.messages WHERE conversation_id=:id AND seq=:active
+                AND role='user' AND status='RUNNING' AND lease_until>clock_timestamp()
+          )
+          AND EXISTS (
+              SELECT FROM cap_ai.messages a
+              JOIN cap_ai.messages u ON u.conversation_id=a.conversation_id AND u.seq=a.seq-1
+              WHERE a.conversation_id=:id AND a.seq=:through
+                AND a.role='assistant' AND a.status='ANSWERED'
+                AND a.response->>'mode' IN ('GENERAL','GROUNDED')
+                AND u.role='user' AND u.status='RECEIVED'
+          )
+        RETURNING true
+    """), args) is True
+
+
+def lease_allows(session: Session, conversation_id: UUID, seq: int, seconds: float) -> bool:
+    with session.begin():
+        return session.scalar(text("""
+            SELECT EXISTS (
+                SELECT FROM cap_ai.messages m JOIN cap_ai.conversations c ON c.id=m.conversation_id
+                WHERE c.id=:id AND c.deleted_at IS NULL AND m.seq=:seq AND m.status='RUNNING'
+                  AND m.lease_until>clock_timestamp()+:seconds*interval '1 second'
+            )
+        """), {"id": conversation_id, "seq": seq, "seconds": seconds}) is True
+
+
+def prepare_context(
+    session: Session, actor: Actor, conversation_id: UUID, active_user_seq: int, key: str,
+    query: str, capabilities: RuntimeCapabilities,
+) -> Context:
+    if not capabilities.knowledge_available:
+        return Context()
+    budget = capabilities.budget
+    if not fits(generation_messages(query), TOOLS, budget):
+        raise ModelError("MODEL_INPUT_TOO_LARGE")
+    # Each pair adds at least two messages' worth of framing to the token estimate.
+    bounds = {"limit": max(1, budget.input_tokens // 32), "max_chars": budget.input_chars}
+    with session.begin():
+        newest = load_memory(
+            session, actor, conversation_id, active_user_seq, newest=True, **bounds,
+        )
+
+    pressure = newest.older_pairs_omitted or needs_compaction(
+        generation_messages(query, memory_messages(newest.summary, newest.pairs)), TOOLS, budget,
+    )
+    if not pressure or (not newest.pairs and not newest.older_pairs_omitted):
+        return assemble_context(newest, query, capabilities)
+
+    # Optional compaction must leave time for an answer afterwards.
+    needed = 2 * model_timeout()
+    if not lease_allows(session, conversation_id, active_user_seq, needed):
+        return assemble_context(newest, query, capabilities)
+    with session.begin():
+        oldest = load_memory(session, actor, conversation_id, active_user_seq, **bounds)
+    prefix = select_compaction_prefix(oldest, query, capabilities)
+    if not prefix or not lease_allows(session, conversation_id, active_user_seq, needed):
+        return assemble_context(newest, query, capabilities)
+
+    try:
+        update = compact(actor, key, oldest, prefix, capabilities)
+    except ModelError as error:
+        if str(error) not in {
+            "MODEL_UNAVAILABLE", "MODEL_INPUT_TOO_LARGE", "ASSISTANT_UNAVAILABLE",
+        }:
+            raise
+        update = None
+    if update is not None:
+        with session.begin():
+            save_summary(session, actor, conversation_id, active_user_seq, update)
+    with session.begin():
+        newest = load_memory(
+            session, actor, conversation_id, active_user_seq, newest=True, **bounds,
+        )
+    return assemble_context(newest, query, capabilities)
+
+
 def reply(
     session: Session, actor: Actor, conversation_id: UUID, client_turn_id: UUID, query: str,
+    *, background_tasks: BackgroundTasks | None = None,
 ) -> dict:
-    get_conversation(session, actor, conversation_id, lock=True)
+    original_title = get_conversation(session, actor, conversation_id, lock=True)
     args = {"id": conversation_id, "key": client_turn_id, "query": query}
     pending = session.execute(text("""
         SELECT seq,lease_until<=clock_timestamp() AS expired FROM cap_ai.messages
@@ -184,15 +337,35 @@ def reply(
             clock_timestamp()+interval '200 seconds'
         FROM cap_ai.messages WHERE conversation_id=:id RETURNING seq
     """), args)
-    context = build_context(session, actor, conversation_id, seq)
     session.commit()
 
+    key = f"turn:{conversation_id}:{client_turn_id}"
+
+    def require_time():
+        if not lease_allows(session, conversation_id, seq, model_timeout()):
+            raise ModelError("MODEL_UNAVAILABLE")
+
     try:
-        result = run_agent(actor, f"turn:{conversation_id}:{client_turn_id}", query, context)
+        with session.begin():
+            capabilities = load_capabilities(session, actor)
+        try:
+            context = prepare_context(
+                session, actor, conversation_id, seq, key, query, capabilities,
+            )
+        except ModelError as error:
+            if str(error) != "MODEL_PROCESSING_DENIED":
+                raise
+            result = recover_turn(actor, key, query, capabilities, "policy", require_time)
+        else:
+            result = run_agent(
+                actor, key, query, context, capabilities=capabilities, require_time=require_time,
+            )
+    except ModelError as error:
+        result = Turn("UNAVAILABLE", "INSUFFICIENT", reason=str(error))
     except Exception:
         result = Turn("UNAVAILABLE", "INSUFFICIENT", reason="ASSISTANT_UNAVAILABLE")
 
-    get_conversation(session, actor, conversation_id, lock=True)
+    title = get_conversation(session, actor, conversation_id, lock=True)
     active = session.scalar(text("""
         SELECT status='RUNNING' AND lease_until>clock_timestamp()
         FROM cap_ai.messages WHERE conversation_id=:id AND seq=:seq
@@ -203,13 +376,28 @@ def reply(
         result = Turn("NO_EVIDENCE", "INSUFFICIENT", reason="AUTHORIZATION_CHANGED")
     payload = store_turn(session, conversation_id, seq, result)
     session.commit()
+    if (
+        background_tasks is not None
+        and seq == 1
+        and original_title in DEFAULT_TITLES
+        and title in DEFAULT_TITLES
+        and result.status != "UNAVAILABLE"
+        and result.reason != "AUTHORIZATION_CHANGED"
+    ):
+        try:
+            background_tasks.add_task(
+                generate_conversation_title, actor, conversation_id, query,
+                capabilities.budget.model_revision,
+            )
+        except Exception:
+            logger.warning("Conversation title task could not be scheduled")
     return payload
 
 
 @router.post("/{conversation_id}/messages")
 def send(
     conversation_id: UUID, body: TurnInput, request: Request,
-    actor: AgentActor, session: SessionDep,
+    actor: AgentActor, session: SessionDep, background_tasks: BackgroundTasks,
 ) -> dict:
     keys = request.headers.getlist("idempotency-key")
     try:
@@ -218,7 +406,9 @@ def send(
         key = UUID(keys[0])
     except ValueError:
         raise HTTPException(422, "A client turn ID is required") from None
-    return reply(session, actor, conversation_id, key, body.query)
+    return reply(
+        session, actor, conversation_id, key, body.query, background_tasks=background_tasks,
+    )
 
 
 @router.get("/{conversation_id}/citations/{citation_id}")

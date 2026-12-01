@@ -2,9 +2,7 @@
 title: RAG reference
 description: Knowledge contract, metadata jobs, source authorization, and answers.
 diataxis: reference
-audience: [app-author, platform-developer, security-reviewer]
 status: active
-owner: platform
 last_reviewed: 2026-11-20
 ---
 
@@ -19,5 +17,5 @@ last_reviewed: 2026-11-20
 | [Authorization](authorization.md) | Active | Source authorization and identity model |
 
 Core remains the source of package and file authority. The
-[AI installation guide](../../guides/knowledge/models.md) lists the
+[AI installation guide](../../tasks/administer/ai-models.md) lists the
 runtime configuration and focused verification paths.

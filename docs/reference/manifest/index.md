@@ -2,16 +2,14 @@
 title: Manifest reference
 description: DXApplication fields, table declarations, installation, and upgrade lifecycle.
 diataxis: reference
-audience: [app-author, platform-developer, operator]
 status: active
-owner: platform
-last_reviewed: 2026-11-16
+last_reviewed: 2026-11-30
 ---
 
 # Manifest reference
 
 A `DXApplication` manifest declares an application's capabilities, roles, shared
-access, domain tables, workflows, and optional knowledge sources. The operator's
+access, domain tables, workflows, and optional knowledge sources. The Operator's
 validator (`operator/internal/manifest`) is the reference implementation of this
 serialization; `apps/*/manifest.yaml` are validated samples.
 

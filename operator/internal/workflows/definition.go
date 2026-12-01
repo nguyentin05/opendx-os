@@ -19,6 +19,7 @@
 package workflows
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -42,6 +43,17 @@ const (
 	typeRequest = "io.kestra.plugin.core.http.Request"
 	typeLog     = "io.kestra.plugin.core.log.Log"
 )
+
+// effectRetry is the retry policy the operator gives every effect request that
+// sets none: about two minutes of attempts, so a short cap-process outage does
+// not fail the execution. An effect runs at most once per event and step, so a
+// repeated request is harmless.
+const effectRetry = `type: exponential
+interval: PT5S
+maxInterval: PT1M
+maxAttempt: 6
+maxDuration: PT3M
+`
 
 // Definition is one workflow of an application as it is deployed.
 type Definition struct {
@@ -94,13 +106,73 @@ func Parse(app *manifest.DXApplication, wf manifest.WorkflowDef, source []byte) 
 	if err := checkTasks(flow.Tasks, 0); err != nil {
 		return fail("%v", err)
 	}
+	deployed, err := withEffectRetry(source)
+	if err != nil {
+		return fail("%v", err)
+	}
 	return Definition{
 		AppID:      app.Metadata.Name,
 		WorkflowID: wf.ID,
 		Namespace:  want,
 		FlowID:     wf.ID,
-		Source:     string(source),
+		Source:     deployed,
 	}, nil
+}
+
+// withEffectRetry returns the flow as it is deployed: every effect request
+// without a retry policy of its own gets effectRetry.
+func withEffectRetry(source []byte) (string, error) {
+	var doc, policy yaml.Node
+	if err := yaml.Unmarshal(source, &doc); err != nil {
+		return "", err
+	}
+	if err := yaml.Unmarshal([]byte(effectRetry), &policy); err != nil {
+		return "", err
+	}
+	if len(doc.Content) != 1 || !addRetry(mapValue(doc.Content[0], "tasks"), policy.Content[0]) {
+		return string(source), nil
+	}
+	var out bytes.Buffer
+	enc := yaml.NewEncoder(&out)
+	enc.SetIndent(2)
+	if err := enc.Encode(&doc); err != nil {
+		return "", err
+	}
+	if err := enc.Close(); err != nil {
+		return "", err
+	}
+	return out.String(), nil
+}
+
+func addRetry(tasks, policy *yaml.Node) bool {
+	if tasks == nil || tasks.Kind != yaml.SequenceNode {
+		return false
+	}
+	changed := false
+	for _, task := range tasks.Content {
+		if kind := mapValue(task, "type"); kind != nil && kind.Value == typeRequest && mapValue(task, "retry") == nil {
+			task.Content = append(task.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "retry"}, policy)
+			changed = true
+		}
+		for _, branch := range []string{"then", "else"} {
+			if addRetry(mapValue(task, branch), policy) {
+				changed = true
+			}
+		}
+	}
+	return changed
+}
+
+func mapValue(node *yaml.Node, key string) *yaml.Node {
+	if node == nil || node.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if node.Content[i].Value == key {
+			return node.Content[i+1]
+		}
+	}
+	return nil
 }
 
 func checkTasks(tasks []map[string]any, depth int) error {

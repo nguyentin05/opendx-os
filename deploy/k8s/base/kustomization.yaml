@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
-# The whole platform for any Kubernetes cluster, by tier (docs/architecture):
+# The whole platform for any Kubernetes cluster, by tier (docs/concepts/architecture):
 #   platform/      Tier 1, shared infrastructure, namespace dxos
 #   capabilities/  Tier 2, capability services and the App Shell, namespace dxos
 #   dxos-controller Tier 1 as well, in dxos-operator-system; it installs
@@ -22,6 +22,9 @@ configMapGenerator:
   - OIDC_ISSUER_URL=http://localhost:8085/realms/dxos
   - DXOS_OIDC_ORIGIN=http://localhost:8085
   - DXOS_APP_URL=http://localhost:5173
+  # The proxy range whose X-Forwarded-For the gateway trusts; an overlay sets its
+  # load balancer's. The default trusts no proxy on the network.
+  - APISIX_TRUSTED_PROXY=127.0.0.1/32
   - KESTRA_USER=admin@dxos.local
   - BOOTSTRAP_OPERATOR_EMAIL=
 images:

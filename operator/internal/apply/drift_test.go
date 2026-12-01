@@ -78,6 +78,42 @@ func TestMetadataDrift(t *testing.T) {
 		t.Fatalf("drift = %v", drift)
 	}
 
+	// A permission the plan does not declare on one of its tables is drift,
+	// for an undeclared kind and for an undeclared role, and Run drops it.
+	if err := runner.Run(ctx, plan, nil); err != nil {
+		t.Fatal(err)
+	}
+	extraKind := testutil.PermKey("delete", "domain", "procurement_requests", "role_procurement_requester")
+	extraRole := testutil.PermKey("select", "domain", "procurement_requests", "role_unknown")
+	for _, op := range []planner.HasuraMetadataPayload{
+		{Type: "pg_create_delete_permission", Args: map[string]any{"source": "default", "table": planner.TableRef{Schema: "domain", Name: "procurement_requests"}, "role": "role_procurement_requester", "permission": map[string]any{"filter": map[string]any{}}}},
+		{Type: "pg_create_select_permission", Args: map[string]any{"source": "default", "table": planner.TableRef{Schema: "domain", Name: "procurement_requests"}, "role": "role_unknown", "permission": map[string]any{"columns": []string{"id"}, "filter": map[string]any{}}}},
+	} {
+		if err := runner.callHasuraIdempotent(ctx, op, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	drift, err = runner.MetadataDrift(ctx, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantExcess := []string{
+		"excess delete permission for role_procurement_requester on domain.procurement_requests",
+		"excess select permission for role_unknown on domain.procurement_requests",
+	}
+	if strings.Join(drift, "\n") != strings.Join(wantExcess, "\n") {
+		t.Fatalf("drift = %v, want %v", drift, wantExcess)
+	}
+	if err := runner.Run(ctx, plan, nil); err != nil {
+		t.Fatal(err)
+	}
+	if hasura.Has(extraKind) || hasura.Has(extraRole) {
+		t.Fatal("Run must drop permissions the plan does not declare")
+	}
+	if drift, err = runner.MetadataDrift(ctx, plan); err != nil || len(drift) != 0 {
+		t.Fatalf("after repair drift = %v (err=%v), want none", drift, err)
+	}
+
 	// A permission the plan drops but Hasura still has is drift.
 	removal, err := planner.BuildPlan(nil, planner.ManagedState{ActiveApps: plan.Apps})
 	if err != nil {

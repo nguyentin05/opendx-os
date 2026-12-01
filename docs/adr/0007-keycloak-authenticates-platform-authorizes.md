@@ -2,9 +2,7 @@
 title: Keycloak authenticates, the platform authorizes
 description: Identity from Keycloak and effective permissions from core.user_roles.
 diataxis: explanation
-audience: [platform-developer, security-reviewer]
 status: active
-owner: platform
 last_reviewed: 2026-11-13
 ---
 

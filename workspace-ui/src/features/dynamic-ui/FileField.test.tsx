@@ -327,6 +327,18 @@ it('accepts a supported extension when the browser does not supply a MIME type',
   expect((fetch.mock.calls[0][1].body as FormData).get('file')).toBe(file);
 });
 
+it.each([
+  [415, 'UNSUPPORTED_FORMAT', /Định dạng tệp chưa được hỗ trợ/],
+  [400, 'INVALID_FILE_NAME', /Tên tệp trống, quá dài hoặc chứa ký tự điều khiển/],
+])('shows why the service refused the file (%i %s)', async (status, code, message) => {
+  serve(path => path === uploadRoute
+    ? Response.json({ error: { code, message: 'Refused' } }, { status })
+    : scanned('CLEAN'));
+  render(form());
+  choose();
+  expect((await screen.findByRole('alert')).textContent).toMatch(message);
+});
+
 it('keeps a replacement error visible if the canceled upload later reports a failure', async () => {
   const first = deferred();
   let uploads = 0;

@@ -1,0 +1,208 @@
+---
+title: Knowledge sources
+description: "Where knowledge comes from, how a source is indexed and searched, and who may read it: application knowledge and the personal library."
+diataxis: explanation
+status: active
+last_reviewed: 2026-11-30
+---
+
+# Knowledge sources
+
+A knowledge source is one document the Assistant and application answers can
+draw on. There are two kinds, and they share one indexing and search service
+while keeping separate authority:
+
+- **Application knowledge** ships inside an application package. It belongs to
+  the application, is declared in `spec.knowledge`, and is readable by the
+  application roles the manifest names.
+- **Personal knowledge** is a private library owned by one person. An
+  application can enable the library with its `personalLibrary` switch, but the
+  application never reads the content: only the owner does.
+
+Either way, a source becomes searchable only after it has been scanned, parsed,
+chunked, and completely embedded, and every search rechecks the caller's current
+access.
+
+## How a source becomes searchable
+
+```mermaid
+flowchart LR
+    A["Package source or<br/>personal upload"] --> B["Admission<br/>ClamAV, size,<br/>media type, SHA-256"]
+    B --> C["Register<br/>document, version, job"]
+    C --> D["Dispatcher<br/>waits for model and policy"]
+    D --> E["Worker parses<br/>Docling, English OCR"]
+    E --> F["Chunk<br/>text + provenance"]
+    F --> G["Stage all chunks"]
+    G --> H["Embed in batches of 8<br/>resumable"]
+    H --> I["READY for the active<br/>embedding revision"]
+    I --> J["Search<br/>lexical + vector"]
+    J --> K["Answer with citation"]
+```
+
+### Registration
+
+An application source is declared in the package and checked when the Operator
+publishes the application: the bytes are bounded to 20 MiB, verified against
+the declared media type, scanned by ClamAV, and copied to immutable storage. The
+dispatcher then registers the published sources with `cap-ai`, which verifies
+the current Core declaration before staging a version. The
+[knowledge contract](../../reference/rag/knowledge-contract.md) defines the
+manifest fields and the publication envelope.
+
+A personal document starts as an owner-only file upload to the Core File
+Service. The upload requires a current role in a Ready application whose
+library is enabled. Once ClamAV reports the file clean, Workspace registers it
+with `cap-ai`. A file the scan rejected or has not finished scanning cannot be
+registered. [Files](../building-blocks/files.md) explains quarantine and
+scanning.
+
+Registration writes the document, its version, and an ingestion job in one
+transaction. Each document has one desired version and at most one active
+version. When an application publishes a new generation, the old version stops
+qualifying for search at once, and the new one qualifies when its index is
+complete.
+
+### Parsing and chunking
+
+The worker reads the original through a delegation bound to its current job,
+checks size and SHA-256 again, and parses it with Docling. Markdown and PDF are
+the supported formats. PDFs go through layout analysis with pinned offline
+assets and English OCR with Tesseract, so scanned pages become text. Docling
+never fetches remote images or services.
+
+Each text item or table becomes one or more chunks of at most 1,800
+characters. A chunk keeps its provenance: the section headings above it, the
+Docling element it came from, and its page numbers. That provenance is what a
+citation later shows.
+
+When a `VLM` model is bound, the first indexing of a version also describes the
+first picture in the document and adds the description as one extra chunk. A
+failed description does not stop indexing.
+
+### Mandatory, resumable embedding
+
+Every chunk must have a vector from the active `EMBEDDING` revision before the
+version is searchable ([ADR 0013](../../adr/0013-mandatory-embedding.md)). The
+worker stages all chunks first, then embeds them in batches of eight and
+commits each batch. After a 45-second slice it yields and resumes later from
+the committed vectors, so a long document does not hold the worker.
+
+Indexing waits instead of failing when the environment is not ready:
+
+- With no `EMBEDDING` model bound, or with a hosted model and the source's class
+  disabled, the job stays pending (`MODEL_UNAVAILABLE` or
+  `MODEL_PROCESSING_DENIED`) and resumes on its own when that changes.
+- When the embedding revision changes, versions indexed with the old revision
+  leave live search immediately and are re-embedded from their saved text.
+- A batch whose call may have reached the provider is never sent again. The job
+  fails with `MODEL_CALL_UNCERTAIN` until an authorized user confirms a new
+  attempt; vectors already committed are kept.
+
+The [metadata and jobs reference](../../reference/rag/native-metadata.md)
+describes leases, attempts, and finalization.
+
+## How search works
+
+Ranking runs inside PostgreSQL over the sources the caller may read now and
+whose index is complete for the active embedding revision.
+
+- **Lexical** ranking uses PostgreSQL full-text search over each chunk.
+- **Vector** ranking embeds the question and orders compatible chunks by cosine
+  distance with pgvector.
+- Reciprocal rank fusion merges the two candidate lists.
+- When a `RERANKER` model is bound, it reorders the merged candidates.
+- Before search returns, it checks every result again against the caller's
+  current role and source access.
+
+A caller can ask for `LEXICAL` retrieval, which sends no model call, or the
+default `HYBRID`. If the query embedding or the reranker is unavailable during
+a plain search, results fall back to the ranking that is still available. A
+scope narrows the search to the personal library, to one application, or to
+all readable sources.
+
+## Who may read what
+
+Every source has an authorization mode:
+
+| Mode | Who may read |
+| --- | --- |
+| Personal | Only the owner, while they still qualify for the library |
+| `ROLE` | Callers whose current application role is among the source's allowed roles |
+| `RESTRICTED` | Callers with an allowed role **and** a named-user grant for the current source |
+
+Authority comes from Core at request time: the account must be active and hold the
+role, and the application must be Ready. A token claim never grants access, and
+the platform operator (`role_operator`) does not bypass personal ownership. Permission to manage grants
+does not include permission to read. Where the existence of a record is itself
+sensitive, a denial looks like "not found". The
+[RAG authorization reference](../../reference/rag/authorization.md) lists the
+exact rules.
+
+## Example
+
+An employee in the maintenance team uploads `pump-overhaul.pdf` to their
+library, a 40-page scanned manual.
+
+1. The File Service stores the original as owner-only, and ClamAV scans it.
+   Workspace registers it once it is clean; the library shows it as pending.
+2. The worker OCRs the pages, stages 120 chunks, and tags each chunk with
+   its section and page. It embeds them in batches of eight; the library shows
+   progress until the version is ready.
+3. The employee searches "impeller clearance". Lexical and vector ranking both
+   find the chunk from page 17, and the result links to a citation preview.
+4. A colleague in the same team searches the same words. The document is
+   private to its owner, so it is not among the colleague's sources and does
+   not appear in the results, not even as a hidden count. Opening the owner's
+   citation link directly answers "not found".
+
+If the maintenance application had shipped the manual as a `ROLE` source for
+its technician role instead, both colleagues would see it while they hold that
+role, and neither would once the role is removed.
+
+## What guarantees you get
+
+- The worker parses content only after scanning and checksum verification, and
+  it parses only the immutable original.
+- A version is searchable only when every chunk has a vector from the active
+  embedding revision; there is no partly indexed state in search.
+- Search and citations recheck current access and readiness before returning
+  content, so a revoked role or a withdrawn application takes effect on the
+  next request.
+- Personal content is readable only by its owner; the application that enables
+  the library never reads it.
+- Indexing resumes from committed work, and an uncertain model call is never
+  repeated without an explicit confirmation.
+
+## Limits
+
+- The supported formats are Markdown and PDF. OCR recognizes English only, and PDF
+  table structure recognition is turned off.
+- Each input is limited to 20 MiB, each PDF to 100 pages, and each document to
+  512 chunks; a larger document fails to index.
+- The `VLM` describes at most one picture per document.
+- Full-text search uses the language-neutral `simple` configuration: it matches
+  words as written, without stemming.
+- Vector search compares the question with every compatible chunk of the
+  eligible sources; there is no approximate nearest-neighbour index, so its
+  cost grows with the indexed volume.
+- Embedding dimensions range from 1 to 4,096.
+- Without a bound `EMBEDDING` model, nothing is searchable, including lexical
+  search.
+- Deleting a library entry removes it from new search and citations; the File
+  Service keeps the protected original.
+
+## Related
+
+- [Intelligence overview](index.md)
+- [Library and Assistant](../../tasks/use/library-and-assistant.md): upload,
+  search, retry, and delete.
+- [Application knowledge](../../tutorials/application-knowledge.md): ship
+  sources with an application.
+- [AI models and providers](../../tasks/administer/ai-models.md): bind the
+  `EMBEDDING`, `VLM`, and `RERANKER` slots; retry failed application indexing.
+- [Knowledge contract](../../reference/rag/knowledge-contract.md),
+  [metadata and jobs](../../reference/rag/native-metadata.md),
+  [Knowledge API](../../reference/rag/api.md), and
+  [RAG authorization](../../reference/rag/authorization.md).
+- [Data processing](data-processing.md): when a hosted embedding model may
+  receive a source.

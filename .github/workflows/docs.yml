@@ -13,6 +13,7 @@ on:
       - ".vale.ini"
       - "requirements-docs.txt"
       - "tests/test_docs.py"
+      - "scripts/assemble-docs-site.py"
       - ".github/workflows/docs.yml"
   pull_request:
     paths:
@@ -22,6 +23,7 @@ on:
       - ".vale.ini"
       - "requirements-docs.txt"
       - "tests/test_docs.py"
+      - "scripts/assemble-docs-site.py"
       - ".github/workflows/docs.yml"
 
 permissions:
@@ -51,8 +53,14 @@ jobs:
       - name: Install MkDocs Material & Extensions
         run: pip install -r requirements-docs.txt
 
+      # Landing page at the site root, Vietnamese docs under docs/, English
+      # under docs/en/ (built by docs/i18n.py), and redirects from the old
+      # root URLs.
       - name: Build MkDocs Site
-        run: mkdocs build --strict
+        run: mkdocs build --strict -d site/docs
+
+      - name: Assemble Landing Page and Redirects
+        run: python3 scripts/assemble-docs-site.py site
 
       - name: Run Docs Tests
         run: python3 -m unittest tests.test_docs -v

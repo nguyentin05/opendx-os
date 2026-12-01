@@ -29,13 +29,15 @@ bind address or port.
 cd ollama
 ./models.sh init-env
 # Edit .env if OpenDX-OS needs to reach Ollama over a private network.
-./models.sh run qwen3:1.7b qwen3-embedding:0.6b
+./models.sh run qwen3:1.7b
+./models.sh run-all qwen3:1.7b qwen3-embedding:0.6b
 ./models.sh list
 ```
 
-`./models.sh run <llm> <embedding> [vlm]` starts Ollama and pulls the selected
-models. For example, pass `granite3.2-vision:2b` as the third argument to add a
-VLM. Choose a chat model that supports tool calls and an embedding model with
+`./models.sh run <model>` starts Ollama and pulls one model.
+`./models.sh run-all <model> [model...]` starts Ollama and pulls several, for
+example an LLM plus an embedding model; add `granite3.2-vision:2b` to also serve
+a VLM. Choose a chat model that supports tool calls and an embedding model with
 a known vector dimension. Ollama loads each model into memory when requested.
 `OLLAMA_NO_CLOUD=1` keeps the runtime on local weights.
 
@@ -102,7 +104,7 @@ bundled here.
 
 Private networking, provider registration, probes, slot binding, offline
 behavior and qualification are in the repository's canonical guide:
-[Model answers](../../../docs/guides/knowledge/models.md#example-run-models-locally).
+[Model answers](../../../docs/tasks/administer/ai-models.md#example-run-models-locally).
 
 The commands above work on `linux/amd64` when this directory is copied to another
 server; on arm64 set the Infinity image as noted above. The static contracts are

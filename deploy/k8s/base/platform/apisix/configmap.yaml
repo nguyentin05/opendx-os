@@ -67,6 +67,27 @@ data:
                     -- ({ ... }) outside strings, comments and argument lists.
                     local req = body and require("cjson.safe").decode(body)
                     local query = type(req) == "table" and type(req.query) == "string" and req.query
+                    -- Hasura cuts text at a NUL character: refuse it in variables
+                    -- and as a \u0000 escape in the query, never store it shortened.
+                    local function nul(value, path)
+                      if type(value) == "string" then
+                        return value:find("\0", 1, true) and path
+                      elseif type(value) == "table" then
+                        for key, item in pairs(value) do
+                          local found = nul(key, path) or nul(item, path .. "." .. tostring(key))
+                          if found then return found end
+                        end
+                      end
+                    end
+                    local field = type(req) == "table" and nul(req.variables, "variables")
+                    if not field and query and (query:find("\0", 1, true) or query:gsub('"""(.-)"""', "")
+                        :gsub("\\\\", ""):find("\\u0000")) then
+                      field = "query"
+                    end
+                    if field then
+                      return 422, { error = { code = "INVALID_CHARACTER", field = field,
+                        message = "Text must not contain the NUL character" } }
+                    end
                     if query then
                       local _, sets = query:gsub("\\.", ""):gsub('"""(.-)"""', ""):gsub('"[^"]*"', "")
                         :gsub("#[^\n]*", ""):gsub("%b()", ""):gsub("{", "")
@@ -309,14 +330,14 @@ data:
           ip: 0.0.0.0
           port: 9091
 
-    # The rate limits count per client address. Behind the UI proxy or a load
-    # balancer the client is the last address in X-Forwarded-For that is not a
-    # private or loopback one.
+    # The rate limits count per client address: the connecting address, or, when
+    # that is a trusted proxy (APISIX_TRUSTED_PROXY, one CIDR range), the last
+    # address in X-Forwarded-For, which that proxy appended.
     nginx_config:
       http:
         real_ip_header: X-Forwarded-For
-        real_ip_recursive: "on"
-        real_ip_from: ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7"]
+        real_ip_recursive: "off"
+        real_ip_from: ["${{APISIX_TRUSTED_PROXY:=127.0.0.1/32}}"]
 
     deployment:
       role: data_plane

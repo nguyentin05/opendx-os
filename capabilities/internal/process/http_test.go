@@ -26,6 +26,20 @@ import (
 	"testing"
 )
 
+func TestFieldErrorPassesTheEnvelopeWriter(t *testing.T) {
+	w := httptest.NewRecorder()
+	writeFieldError(&envelopeWriter{ResponseWriter: w}, &FieldError{422, "INVALID_CHARACTER", "Text must not contain the NUL character", "payload.note"})
+	var body struct {
+		Error map[string]string `json:"error"`
+	}
+	if e := json.Unmarshal(w.Body.Bytes(), &body); e != nil || w.Code != 422 || w.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if body.Error["code"] != "INVALID_CHARACTER" || body.Error["field"] != "payload.note" || body.Error["message"] == "" || len(body.Error) != 3 {
+		t.Fatalf("body %v", body.Error)
+	}
+}
+
 func TestSafeErrorEnvelope(t *testing.T) {
 	for _, status := range []int{400, 401, 403, 404, 409, 422, 503} {
 		w := httptest.NewRecorder()

@@ -8,7 +8,8 @@ usage() {
 Usage: models.sh <command>
 
   init-env                     Create .env from .env.example if needed.
-  run <llm> <embedding> [vlm]  Start Ollama and pull the selected models.
+  run <model>                  Start Ollama and pull one model.
+  run-all <model> [model...]   Start Ollama and pull several models.
   up                           Start serving models from the saved volume.
   list                         List installed models while Ollama is running.
   down                         Remove the Compose container and keep model weights.
@@ -18,7 +19,8 @@ Configure the bind address and port in .env beside this script. See .env.example
 Ollama loads each model into memory when it receives a request for it.
 
 Example:
-  ./models.sh run qwen3:1.7b qwen3-embedding:0.6b granite3.2-vision:2b
+  ./models.sh run embeddinggemma-2:270m-q8_0-text
+  ./models.sh run-all qwen3:1.7b qwen3-embedding:0.6b granite3.2-vision:2b
 EOF
 }
 
@@ -27,12 +29,16 @@ usage_error() {
     exit 2
 }
 
-if [[ ${1:-} == run ]]; then
-    [[ $# -ge 3 && $# -le 4 && -n $2 && -n $3 ]] || usage_error
-    [[ $# == 3 || -n $4 ]] || usage_error
-else
-    [[ $# -le 1 ]] || usage_error
-fi
+case "${1:-help}" in
+    run) [[ $# == 2 && -n $2 ]] || usage_error ;;
+    run-all)
+        [[ $# -ge 2 ]] || usage_error
+        for model in "${@:2}"; do
+            [[ -n $model ]] || usage_error
+        done
+        ;;
+    *) [[ $# -le 1 ]] || usage_error ;;
+esac
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 compose=(docker compose -f compose.yaml)
@@ -50,18 +56,24 @@ wait_for_ollama() {
     return 1
 }
 
+start_and_pull() {
+    local model
+    "${compose[@]}" up -d
+    wait_for_ollama
+    for model in "$@"; do
+        "${ollama[@]}" pull -- "$model"
+    done
+}
+
 case "${1:-help}" in
     init-env)
         [[ -f .env ]] || (umask 077; cp -nT -- .env.example .env)
         [[ -f .env ]] || { printf 'Expected .env to be a file.\n' >&2; exit 1; }
         ;;
-    run)
+    run) start_and_pull "$2" ;;
+    run-all)
         shift
-        "${compose[@]}" up -d
-        wait_for_ollama
-        for model in "$@"; do
-            "${ollama[@]}" pull -- "$model"
-        done
+        start_and_pull "$@"
         ;;
     up) "${compose[@]}" up -d ;;
     list) "${ollama[@]}" list ;;

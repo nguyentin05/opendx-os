@@ -2,9 +2,7 @@
 title: Model operations without monetary admission
 description: Durable per-operation dispatch state replaces budget reservation and settlement, and the optional model migrations are rebased for a coordinated baseline.
 diataxis: explanation
-audience: [platform-developer, security-reviewer]
 status: active
-owner: platform
 last_reviewed: 2026-11-23
 ---
 
@@ -166,9 +164,9 @@ never selected from request JSON.
   [answers](../reference/rag/answers.md) and the
   [API contract](../reference/rag/api.md#model-gateway) describe durable
   operation state and token observation instead of budgets and settlement.
-- [The model guide](../guides/knowledge/models.md) documents the v2 catalog, the
+- [The model guide](../tasks/administer/ai-models.md) documents the v2 catalog, the
   processing app setting, the public uncertainty code on the ingestion surface
   and the qualification gate.
-- [Installation](../operations/installation.md) and
+- [Installation](../tasks/operate/install-compose.md) and
   [verification](../contribute/verification.md) document the named rebuild and
   the evidence expected for it.
