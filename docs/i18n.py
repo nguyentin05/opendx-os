@@ -79,6 +79,7 @@ def on_files(files, config):
         file.abs_src_path = file.abs_src_path  # keep reading the .vi.md file
         file.src_uri = source_uri  # take over the source page's URL and nav entry
         file.dest_uri, file.url = source.dest_uri, source.url  # drop cached .vi paths
+        file.inclusion = source.inclusion  # not_in_nav names the English page
         file.translation = True
         files.append(file)
     return files
