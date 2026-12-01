@@ -71,10 +71,10 @@ func TestApplyRegistersRolesAndCapabilities(t *testing.T) {
 	if got := textList(t, db, `SELECT status FROM core.apps WHERE app_id = 'procurement'`); strings.Join(got, ",") != "Ready" {
 		t.Fatalf("core.apps status = %v", got)
 	}
-	if got := textList(t, db, `SELECT name FROM core.roles WHERE app_id = 'procurement'`); strings.Join(got, ",") != "role_procurement_finance,role_procurement_manager,role_procurement_requester" {
+	if got := textList(t, db, `SELECT name FROM core.roles WHERE app_id = 'procurement'`); strings.Join(got, ",") != "role_procurement_finance,role_procurement_knowledge_manager,role_procurement_manager,role_procurement_requester" {
 		t.Fatalf("roles = %v", got)
 	}
-	if got := textList(t, db, `SELECT cap_id FROM core.app_capabilities WHERE app_id = 'procurement'`); strings.Join(got, ",") != "cap-hr,cap-process,cap-work" {
+	if got := textList(t, db, `SELECT cap_id FROM core.app_capabilities WHERE app_id = 'procurement'`); strings.Join(got, ",") != "cap-ai,cap-hr,cap-process,cap-work" {
 		t.Fatalf("capabilities = %v", got)
 	}
 	if got := textList(t, db, `SELECT status FROM core.app_deployments WHERE app_id = 'procurement'`); strings.Join(got, ",") != "Ready" {

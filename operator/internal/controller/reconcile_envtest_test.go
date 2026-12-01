@@ -159,11 +159,11 @@ func TestReconcileLifecycle(t *testing.T) {
 		}
 		return false
 	})
-	if n := count(t, db, `SELECT count(*) FROM core.roles WHERE app_id = 'procurement'`); n != 3 {
-		t.Fatalf("roles = %d, want 3", n)
+	if n := count(t, db, `SELECT count(*) FROM core.roles WHERE app_id = 'procurement'`); n != 4 {
+		t.Fatalf("roles = %d, want 4", n)
 	}
-	if n := count(t, db, `SELECT count(*) FROM core.app_capabilities WHERE app_id = 'procurement'`); n != 3 {
-		t.Fatalf("capabilities = %d, want 3", n)
+	if n := count(t, db, `SELECT count(*) FROM core.app_capabilities WHERE app_id = 'procurement'`); n != 4 {
+		t.Fatalf("capabilities = %d, want 4", n)
 	}
 	// The flow the resource carries inline is deployed and recorded as the
 	// route of the application's events; a flow deleted in the engine comes back.
@@ -316,7 +316,7 @@ func TestReconcileLifecycle(t *testing.T) {
 	if n := count(t, db, `SELECT count(*) FROM information_schema.tables WHERE table_schema = 'domain' AND table_name = 'procurement_requests'`); n != 1 {
 		t.Fatal("domain table must be retained after delete")
 	}
-	if n := count(t, db, `SELECT count(*) FROM core.roles WHERE app_id = 'procurement'`); n != 3 {
+	if n := count(t, db, `SELECT count(*) FROM core.roles WHERE app_id = 'procurement'`); n != 4 {
 		t.Fatal("roles must be retained after delete")
 	}
 }
