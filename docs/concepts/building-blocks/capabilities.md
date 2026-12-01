@@ -31,17 +31,18 @@ letter.
 ```mermaid
 flowchart TB
     subgraph APP["apps/procurement/manifest.yaml"]
-        CAPS["spec.capabilities:<br/>cap-process, cap-hr, cap-work"]
+        CAPS["spec.capabilities:<br/>cap-process, cap-hr, cap-work, cap-ai"]
         SA["spec.sharedAccess:<br/>core.users, cap_hr.org_units,<br/>core.files, cap_work.work_items"]
     end
     subgraph T2["Tier 2"]
         PROC["cap-process<br/>cap_process.*"]
         HR["cap-hr<br/>cap_hr.*"]
         WORK["cap-work<br/>cap_work.*"]
+        AI["cap-ai<br/>cap_ai.*"]
     end
     REG[("core.capabilities<br/>enabled per installation")]
     CAPS -- "must be enabled" --> REG
-    PROC & HR & WORK -- "registered in" --> REG
+    PROC & HR & WORK & AI -- "registered in" --> REG
     SA -. "read-only columns, per role" .-> HR & WORK
     PROC -- "commands, files, effects" --> APP
 ```
@@ -86,7 +87,8 @@ caller's current role and scope. See the
 
 ## Example: what procurement gets for free
 
-Procurement declares `cap-process`, `cap-hr`, and `cap-work` and writes no code.
+Procurement declares `cap-process`, `cap-hr`, `cap-work`, and `cap-ai` and
+writes no code.
 From them it gets:
 
 - from `cap-process`: the `submit`, `approve`, `approve_budget`, `reject`, and
@@ -96,7 +98,9 @@ From them it gets:
 - from `cap-hr`: the requester's department stamped on each request, which lets
   a manager see only their own department's requests;
 - from `cap-work`: the review work items its workflow opens and closes, shown to
-  managers.
+  managers;
+- from `cap-ai`: an application knowledge library that requesters, managers,
+  and finance can search, and that the knowledge manager role maintains.
 
 The maintenance and timesheet applications reuse the same `cap-process` code
 for their own states and commands.

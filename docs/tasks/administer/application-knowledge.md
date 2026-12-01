@@ -3,33 +3,47 @@ title: Application knowledge
 description: Enable a library, upload documents, and migrate from package knowledge.
 diataxis: how-to
 status: active
-last_reviewed: 2026-12-01
+last_reviewed: 2026-12-02
 ---
 
 # Manage application knowledge
 
 Declare `cap-process` and `cap-ai` in the app's capabilities and add an
-application policy to its manifest. For example:
+application policy to its manifest. The procurement app ships this policy:
 
 ```yaml
 spec:
   knowledge:
     version: 1
     application:
-      allowedRoles: [role_procurement_requester, role_procurement_finance]
-      manageRoles: [role_procurement_manager]
+      allowedRoles:
+        - role_procurement_requester
+        - role_procurement_manager
+        - role_procurement_finance
+      manageRoles:
+        - role_procurement_knowledge_manager
 ```
 
-Validate and apply the manifest with the Operator. The live source test uses
-this policy on the disposable procurement app. Select an eligible manager
-role in Workspace to open the empty **Tri thức của ứng dụng** (application
-knowledge) library. In **Tệp tài liệu** (document file), choose a PDF or
-Markdown file up to 20 MiB, select **Chế độ đọc** (reading mode) and the
-document roles, and submit. The File Service scans the file before cap-ai
-registers it. Choose `RESTRICTED` to grant access individually, with **Cấp
-quyền cho từng người** (grant access to individual people), to users who hold
-an eligible role. The library shows indexing progress once registered. Use deletion and a
-new upload to replace a document. For details, see the [knowledge contract](../../reference/rag/knowledge-contract.md).
+`allowedRoles` may read the library and `manageRoles` may upload, change access
+and delete; managing doesn't grant reading. Every role in both lists must be
+declared in `spec.roles`. Validate and apply the manifest with the Operator. In
+the demo data, `cuong.le` holds the manage role.
+
+1. Choose **Trung tâm tri thức** (Knowledge Center) in the Workspace sidebar,
+   then the **Tri thức ứng dụng** (application knowledge) tab, and select the
+   application. Workspace picks your role automatically and prefers a manage
+   role; to act in another role, use **Đổi phạm vi truy cập** (change access
+   scope).
+2. In **Tệp tài liệu** (document file), choose a PDF or Markdown file up to
+   20 MiB, select **Chế độ đọc** (reading mode) and the document roles, and
+   submit. The File Service scans the file before cap-ai registers it.
+3. Choose `RESTRICTED` to grant access individually, with **Cấp quyền cho từng
+   người** (grant access to individual people), to users who hold an eligible
+   role.
+
+The library shows indexing progress once registered. Use deletion and a new
+upload to replace a document. For details, see the
+[knowledge contract](../../reference/rag/knowledge-contract.md).
 
 ## Upgrade from package knowledge
 

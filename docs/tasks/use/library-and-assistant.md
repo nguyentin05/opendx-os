@@ -36,8 +36,9 @@ knowledge that you may read, and answer with citations.
 
 ## Upload and search
 
-1. Choose **Thư viện cá nhân** (personal library) in the Workspace sidebar. It
-   opens independently of the current application view.
+1. Choose **Trung tâm tri thức** (Knowledge Center) in the Workspace sidebar,
+   then the **Thư viện cá nhân** (personal library) tab. It opens independently
+   of the current application view.
 2. Under **Tải tài liệu lên** (upload a document), choose a Markdown (`.md`,
    `text/markdown`) or PDF (`application/pdf`) file up to 20 MiB. Other formats, such as DOCX or images, are refused with `415`
    and the code `UNSUPPORTED_FORMAT`, which lists the accepted types. The File

@@ -123,7 +123,10 @@ Send the operator's access token as `Authorization: Bearer <token>`. The
 ## Set up the procurement approval chain
 
 The procurement application (**Mua sắm vật tư**) needs three roles and a
-department for each person who files or reviews requests. **Vai trò để cấp**
+department for each person who files or reviews requests. A fourth role,
+`role_procurement_knowledge_manager` (**Quản lý tài liệu tri thức của ứng dụng
+mua sắm**), maintains the application's knowledge library and needs no
+department; see [application knowledge](application-knowledge.md). **Vai trò để cấp**
 shows each role's identifier and description; inside the application,
 **Vai trò đang dùng** (acting role) shows only the description.
 

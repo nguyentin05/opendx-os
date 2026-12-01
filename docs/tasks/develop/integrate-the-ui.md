@@ -134,7 +134,9 @@ The portal opens the first readable top-level table declared by the app. List
 views support paging, sorting, and an exact-match text filter when a readable
 text column is available. Use **Open** to view a record. New, edit, and
 workflow controls follow the permissions and state published for the table.
-Knowledge-only apps open their published app knowledge or Personal Library.
+Knowledge-only apps (no tables, with an application library or the Personal
+Library) aren't listed with the other apps; their knowledge opens in
+**Trung tâm tri thức** (Knowledge Center) at `/knowledge`.
 
 ## 4. Read and write records (GraphQL)
 

@@ -472,7 +472,7 @@ command-line tool above keeps working without a cluster.
     ```
 
     The capabilities the package declares (procurement: cap-process, cap-hr,
-    cap-work) must be enabled; `scripts/k8s/dev-cluster.sh demo` applies the
+    cap-work, cap-ai) must be enabled; `scripts/k8s/dev-cluster.sh demo` applies the
     package and demonstrates drift repair.
 
 3. Read the status conditions: `Valid`, `SchemaInSync`, `PermissionsInSync`,

@@ -49,7 +49,7 @@ instead of the password.
 | Account | Department | Roles |
 | --- | --- | --- |
 | `an.nguyen` | Phòng Kinh doanh (Sales) | procurement requester, timesheet employee |
-| `cuong.le` | Phòng Kinh doanh (head) | procurement requester and manager, timesheet manager |
+| `cuong.le` | Phòng Kinh doanh (head) | procurement requester, manager, and knowledge manager, timesheet manager |
 | `binh.tran` | Phòng Kỹ thuật (Engineering) | procurement requester, maintenance technician, timesheet employee |
 | `dung.pham` | Phòng Kỹ thuật (head) | procurement manager, maintenance manager, timesheet manager |
 | `giang.vo` | Phòng Tài chính (Finance) | procurement finance, timesheet employee |
@@ -131,9 +131,10 @@ scripts/seed-demo.py lines    # vendor list and request line items
    (Submit for approval), **Duyệt** (Approve), and **Duyệt ngân sách**
    (Approve budget), each with who did it and the role they acted in.
 3. Select **Đăng xuất** (Sign out) in the top bar, and sign in as `cuong.le`.
-   Open **Mua sắm vật tư**. Because `cuong.le` holds two procurement roles, the
-   **Vai trò đang dùng** (acting role) control appears. Switch between the
-   requester and manager roles: as a manager, the list also shows the requests
+   Open **Mua sắm vật tư**. Because `cuong.le` holds several procurement roles,
+   the **Vai trò đang dùng** (acting role) control appears. Switch between the
+   requester and manager roles (the third, knowledge manager, only maintains
+   the application's knowledge library): as a manager, the list also shows the requests
    of other people in his department, such as **Màn hình 27 inch**, but never
    their drafts.
 4. Query the rows in PostgreSQL:

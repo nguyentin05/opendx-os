@@ -60,8 +60,8 @@ cap-ai serves them to the roles the package names
 
 | Block | In procurement |
 | --- | --- |
-| Application | `apps/procurement`: three roles, requests, vendors, and line items |
-| Capabilities | `cap-process` (commands and files), `cap-hr` (departments), and `cap-work` (work items) |
+| Application | `apps/procurement`: four roles, requests, vendors, line items, and a knowledge library |
+| Capabilities | `cap-process` (commands and files), `cap-hr` (departments), `cap-work` (work items), and `cap-ai` (application knowledge) |
 | Commands and states | `submit`, `approve`, `approve_budget`, `reject`, and `cancel`, moving a request from `DRAFT` through `SUBMITTED` and `BUDGET_REVIEW` to `APPROVED`, or to `REJECTED` or `CANCELLED` |
 | Workflows and events | `procurement_approval_flow` opens a review work item on `submit` and closes it on `approve`, `reject`, or `cancel` |
 | Files | The vendor quote in `quote_file_id`, required `CLEAN` before `submit` and both approvals |

@@ -110,10 +110,12 @@ database. Details are in [Audit](audit.md).
 
 ## Example: procurement
 
-The procurement application has three roles. A requester (`own` scope) creates
-and submits her requests. A manager (`department` scope) sees submitted requests
-of his department and approves them. Finance (`organization` scope) sees
-requests after submission and approves the budget.
+The procurement application has three business roles. A requester (`own` scope)
+creates and submits her requests. A manager (`department` scope) sees submitted
+requests of his department and approves them. Finance (`organization` scope)
+sees requests after submission and approves the budget. A fourth role,
+`role_procurement_knowledge_manager`, maintains the application's knowledge
+library and has no access to requests.
 
 When the manager opens the list, Hasura asks `dxos-authz` whether he holds
 `role_procurement_manager` now, then returns only non-draft requests of his
