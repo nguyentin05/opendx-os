@@ -2,9 +2,7 @@
 title: Mandatory embedding and resumable indexing
 description: Search readiness, durable vector batches, and independent source registration.
 diataxis: explanation
-audience: [platform-developer, security-reviewer]
 status: active
-owner: platform
 last_reviewed: 2026-11-28
 ---
 

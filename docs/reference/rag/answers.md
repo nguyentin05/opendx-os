@@ -2,9 +2,7 @@
 title: Model answers
 description: The optional answer gateway, citations, and hosted-processing rules.
 diataxis: reference
-audience: [platform-developer, security-reviewer]
 status: active
-owner: platform
 last_reviewed: 2026-11-30
 ---
 
@@ -13,7 +11,7 @@ last_reviewed: 2026-11-30
 Application answers use the requested fixed scope and current evidence.
 When generation is unavailable, Workspace can still show authorized
 retrieval results. The Assistant can answer general questions, ask for
-clarification or use its sole tool, `search_knowledge`. Internal claims
+clarification, or use its sole tool, `search_knowledge`. Internal claims
 require evidence supplied to the current generation, and only citations
 from that evidence can appear in the answer.
 
@@ -26,12 +24,12 @@ Assistant sends only a trusted instruction and the original question.
 A known processing denial or a valid empty search with a valid final
 model response can lead to one isolated generation under a separate
 operation key. It receives a trusted instruction and the original
-question. It has no tools, conversation history, rewritten query or
+question. It has no tools, conversation history, rewritten query, or
 retrieved evidence. Malformed tool calls and invalid citations lead to
 abstention. A possibly sent model call with an uncertain outcome ends
 the turn without further model sends.
 
-Within the [working context limit](../../guides/knowledge/models.md#assistant-working-context),
+Within the [working context limit](../../tasks/administer/ai-models.md#assistant-working-context),
 the Assistant reuses an authorized rolling summary and recent complete
 turns. It can compact an oldest prefix of eligible completed turns at
 most once per turn. Compaction begins at 80% of either input limit and
@@ -43,7 +41,7 @@ carries its input provenance. The Assistant has no tool to recall turns
 outside its working context. See [conversation memory](native-metadata.md#assistant-conversation-memory).
 
 The runtime sends model data only through the audited Model Gateway.
-Generation, embedding, vision and reranking each have an independent
+Generation, embedding, vision, and reranking each have an independent
 slot and processing decision. Both lexical and hybrid retrieval require
 a complete current embedding index. Fixed-scope application answers can
 return `SEARCH_ONLY` with authorized ready evidence. See the

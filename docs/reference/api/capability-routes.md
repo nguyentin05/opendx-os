@@ -2,9 +2,7 @@
 title: Capability routes
 description: The intended HTTP surface of cap-hr, cap-process, cap-data, and cap-ai.
 diataxis: reference
-audience: [app-author, platform-developer]
 status: active
-owner: platform
 last_reviewed: 2026-11-30
 ---
 
@@ -12,62 +10,92 @@ last_reviewed: 2026-11-30
 
 Every route is reached through the gateway with a Keycloak bearer token and, for
 role-scoped calls, the acting role in `X-Hasura-Role`.
-`contracts/runtime-v1.openapi.yaml` describes the cap-process routes.
+`contracts/runtime-v1.openapi.yaml` describes the cap-process routes except
+`POST /api/cap/process/files/private/upload`.
 
 | Capability | Routes | Status |
 | --- | --- | --- |
-| `dxos-authz` | `GET /api/auth/me`, `GET /api/auth/apps`; for `role_operator`: `GET /api/auth/users`, `GET /api/auth/roles`, `PUT` and `DELETE /api/auth/users/{user_id}/roles/{role}` ([UI integration](../../guides/integrating-the-ui.md#2-who-am-i-and-what-can-i-open)) | Implemented |
-| `cap-hr` | `GET /api/cap/hr/me`, `GET /api/cap/hr/org-units`, `GET /api/cap/hr/staff`; for `role_hr_admin`: `POST /api/cap/hr/org-units`, `PATCH /api/cap/hr/org-units/{id}`, `PUT` and `DELETE /api/cap/hr/staff/{user_id}` ([UI integration](../../guides/integrating-the-ui.md#8-administration)) | Implemented |
+| `dxos-authz` | `GET /api/auth/me`, `GET /api/auth/apps`; for `role_operator`: `GET /api/auth/users`, `GET /api/auth/roles`, `PUT` and `DELETE /api/auth/users/{user_id}/roles/{role}` ([UI integration](../../tasks/develop/integrate-the-ui.md#2-who-am-i-and-what-can-i-open)) | Implemented |
+| `cap-hr` | `GET /api/cap/hr/me`, `GET /api/cap/hr/org-units`, `GET /api/cap/hr/staff`; for `role_hr_admin`: `POST /api/cap/hr/org-units`, `PATCH /api/cap/hr/org-units/{id}`, `PUT` and `DELETE /api/cap/hr/staff/{user_id}` ([UI integration](../../tasks/develop/integrate-the-ui.md#8-administration)) | Implemented |
 | `cap-process` | `POST /api/cap/process/commands/{app_id}/{command}`, `POST /api/cap/process/files/upload`, `GET /api/cap/process/files/{file_id}`, `GET /api/cap/process/records/{app_id}/{table}/{entity_id}/history` (below); `POST /api/cap/process/files/private/upload` for personal library sources and `POST /api/cap/process/files/knowledge/upload` with `GET /api/cap/process/files/knowledge/{file_id}/status` for application knowledge ([knowledge contract](../rag/knowledge-contract.md)) | Implemented |
 | `cap-process` effects | `POST /api/cap/process/effects/work-item`, for the workflow service only; the gateway does not route it ([events](events.md#workflow-deployment)) | Implemented |
-| `cap-data` | `POST /api/cap/data/ot/events`, `POST /api/cap/data/lakehouse/export` | Not in service: the handlers target retired core tables and are not deployed by Compose or routed by the gateway; v1.1.0 (#111) |
-| `cap-ai` | [Knowledge and source APIs](../rag/api.md), [optional model answers](../rag/answers.md) and the owner conversations below, under `/api/cap/ai/` | Implemented in the `compose.rag.yaml` overlay. The legacy `/rag` and extraction routes are not available |
+| `cap-data` | `POST /api/cap/data/ot/events`, `POST /api/cap/data/lakehouse/export` | Not in service: the handlers target retired core tables, Compose does not deploy them, and the gateway does not route them; v1.1.0 (#111) |
+| `cap-ai` | [Knowledge and source APIs](../rag/api.md), [optional model answers](../rag/answers.md) and the owner conversations below, under `/api/cap/ai/` | Implemented in the `compose.rag.yaml` overlay; the legacy `/rag` and extraction routes are not available |
+
+## Errors and limits
+
+Each service answers a refusal with its own error body:
+
+| Service | Error body |
+| --- | --- |
+| cap-process | `{"error":{"code":"<HTTP status text>","message":"<HTTP status text>"}}`. A refused command payload instead returns `{"error":{"code","message","field"}}` with the code `FIELD_REQUIRED`, `INVALID_PAYLOAD`, or `INVALID_CHARACTER` ([writes and versions](../data-contracts/writes-and-versions.md)) |
+| cap-ai | `{"error":{"code","message","field"}}` for a refusal the caller can correct ([Knowledge API](../rag/api.md)); other refusals use the FastAPI body `{"detail":"<text>"}` |
+| `dxos-authz`, cap-hr | `{"error":"<text>"}` |
+
+Command request rules are in
+[UI integration](../../tasks/develop/integrate-the-ui.md#5-change-a-records-state-commands).
+
+| Limit | Value |
+| --- | --- |
+| GraphQL requests (`/v1/graphql`) | 1,200 per minute per client address |
+| `/api/cap/process/*`, `/api/cap/hr/*`, `/api/cap/ai/*` | 600 per minute per client address, each |
+| `/api/auth/*` | 300 per minute per client address |
+| GraphQL request body | 256 KiB |
+| Command request body | 64 KiB |
+| File upload | 20 MiB |
+| `ROLE_CACHE_TTL` | At most `1m`; see [configuration](../configuration.md#identity-keycloak-and-oidc) |
+
+Over a rate limit, the gateway returns `429`.
+[Gateway limits and timeouts](../../tasks/operate/install-compose.md#gateway-limits-and-timeouts)
+describes how the gateway counts client addresses and its other limits.
 
 ## Record history
 
 `GET /api/cap/process/records/{app_id}/{table}/{entity_id}/history` returns the
-audit history of one record. `{table}` is the registry table name as the portal
-receives it, `schema.table`. Send a bearer token and the acting role in
-`X-Hasura-Role`, like a command.
+audit history of one record. `{table}` is the registry table name in the form
+the portal receives it, `schema.table`. As with a command, send a bearer token
+and the acting role in `X-Hasura-Role`.
 
-The record is checked with the same viewer and select rules as a command before
-its audit rows are read. An unknown table, a child table, a missing record and a
-record outside the caller's scope all return 404, so the route does not reveal
-existence; a malformed application, table or record id returns 400. The response is
+Before it reads the audit rows, the route checks the record with the same viewer
+and select rules as a command. An unknown table, a child table, a missing record,
+and a record outside the caller's scope all return 404, so the route does not
+reveal existence. A malformed application, table, or record id returns 400. The
+response is
 `{"entries":[{"at","action","actor":{"id","display_name"},"acting_role","acting_role_description","version","status"}]}`:
 the newest 200 entries, oldest first. `acting_role_description` is the role's
 registry description, omitted when empty. `status` is present only when the
 table has a state machine and the role's select rule exposes `status`. When the
-role's select rule does not expose `created_by`, `actor`, `acting_role` and
-`acting_role_description` are omitted; `at`, `action` and `version` remain.
-Audit payloads, chain/sequence and hash columns are never returned.
+role's select rule does not expose `created_by`, the response omits `actor`,
+`acting_role`, and `acting_role_description`; `at` and `action` remain, and
+`version` remains when the audit row records one. The route never returns audit payloads, chain/sequence columns, or hash
+columns.
 
 ## Owner conversations
 
-Send a bearer access token. The server resolves the active Core user and current
-source-app roles. Its base path is `/api/cap/ai/conversations`.
+The base path is `/api/cap/ai/conversations`. Send a bearer access token; the
+server resolves the active Core user and the current source-app roles.
 
 | Method and relative path | Request and response |
 | --- | --- |
-| `POST` (base path) | Send `{"title":"…"}` to create an owned conversation. Returns 201 with `id`, `title` and `created_at`. |
+| `POST` (base path) | Send `{"title":"…"}` to create an owned conversation. Returns 201 with `id`, `title`, and `created_at`. |
 | `GET` (base path) | List up to 50 owned conversations. Optional UUID `cursor`. Returns `conversations` with their creation timestamps and nullable `next_cursor`. |
-| `GET /{id}` | Read up to 50 ordered owner messages. Optional `after_seq`. Returns the current `title`, `messages` and nullable `next_after_seq`. |
+| `GET /{id}` | Read up to 50 ordered owner messages. Optional `after_seq`. Returns the current `title`, `messages`, and nullable `next_after_seq`. |
 | `DELETE /{id}` | End access to the conversation. Returns 204. |
 | `POST /{id}/messages` | Send `{"query":"…"}` and one UUID `Idempotency-Key` per intent. Returns a non-streaming turn. Reuse that key and question on transport retry. |
-| `GET /{id}/citations/{chunk}` | Fetch the returned citation URL with its exact `document_id`, `version_id` and assistant `message_seq`. Current READ is checked on every fetch. |
+| `GET /{id}/citations/{chunk}` | Fetch the returned citation URL with its exact `document_id`, `version_id`, and assistant `message_seq`. Current READ is checked on every fetch. |
 
 After the first eligible turn, the service can generate a short title for
-a conversation that still has its default title. It starts after sending
-the turn response and sends a title instruction and the first question to
-the turn's pinned LLM, subject to the current context limit and processing
-policy. Unavailable turns, replays and later turns keep the existing title.
-The owner can read the saved title from the conversation list or history.
+a conversation that still has its default title. Generation starts after the
+turn response is sent: the service sends a title instruction and the first
+question to the turn's pinned LLM, subject to the current context limit and
+processing policy. Unavailable turns, replays, and later turns keep the existing
+title. The owner reads the saved title from the conversation list or history.
 
-Turn responses contain `status` (`ANSWERED`, `NO_EVIDENCE` or `UNAVAILABLE`),
-`mode` (`GENERAL`, `GROUNDED` or `INSUFFICIENT`), nullable `answer` and
+Turn responses contain `status` (`ANSWERED`, `NO_EVIDENCE`, or `UNAVAILABLE`),
+`mode` (`GENERAL`, `GROUNDED`, or `INSUFFICIENT`), nullable `answer` and
 `reason`, and `citations`. An `ANSWERED` general reply has no citations.
 A stored terminal response carries the durable assistant `message_seq`.
-The adjacent user sequence is one less.
+The matching user message has the sequence one less.
 
 A retry with the same key and question reuses the stored response
 without another model send. If its sources no longer qualify, the

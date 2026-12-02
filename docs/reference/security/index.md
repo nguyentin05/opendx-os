@@ -2,10 +2,8 @@
 title: Security and acceptance
 description: Security invariants, protocol responses, and acceptance scenarios S01–S08.
 diataxis: reference
-audience: [security-reviewer, platform-developer]
 status: active
-owner: platform
-last_reviewed: 2026-11-23
+last_reviewed: 2026-11-30
 ---
 
 # Security and acceptance
@@ -16,8 +14,8 @@ live in the [data contracts](../data-contracts/index.md). They describe the targ
 system; passing static checks alone does not establish runtime enforcement.
 
 [ADR 0005](../../adr/0005-department-and-application-data-model.md) defines one
-organization per installation: application, department and owner isolation
-replaced workspace tenancy, and the code, fixtures and tests follow it. A
+organization per installation: application, department, and owner isolation
+replaced workspace tenancy, and the code, fixtures, and tests follow it. A
 requirement here is met only when a recorded runtime check shows it.
 
 | Page | Covers |

@@ -2,9 +2,7 @@
 title: Kubernetes CRD operator
 description: A cluster-scoped DXApplication definition reconciled by dxos-operator.
 diataxis: explanation
-audience: [platform-developer, operator]
 status: active
-owner: platform
 last_reviewed: 2026-11-20
 ---
 
@@ -19,7 +17,7 @@ last_reviewed: 2026-11-20
 > resource publishes to `core.apps`, and the conditions are `Valid`,
 > `SchemaInSync`, `PermissionsInSync`, `Published`, and `Ready`. Since #106 the
 > controller ships as its own `dxos-controller` binary and image instead of a
-> `dxos-operator` subcommand. The [control plane](../architecture/control-plane.md)
+> `dxos-operator` subcommand. The [control plane](../concepts/architecture/control-plane.md)
 > describes the current behavior.
 
 ## Context

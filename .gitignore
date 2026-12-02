@@ -44,5 +44,6 @@ Thumbs.db
 .vscode/
 
 # Vale style packages downloaded by `vale sync`.
-/.vale/
+/.vale/*
+!/.vale/config/
 /.cache/

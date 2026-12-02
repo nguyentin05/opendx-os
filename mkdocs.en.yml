@@ -1,22 +1,21 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
 
-# English site, built into en/ by docs/i18n.py after the Vietnamese build.
+# English site, built into en/ (under the Vietnamese docs) by docs/i18n.py
+# after the Vietnamese build.
 INHERIT: mkdocs.yml
 
-site_url: https://nguyentin05.github.io/opendx-os/en/
+site_url: https://nguyentin05.github.io/opendx-os/docs/en/
 
 exclude_docs: |
   /README.md
+  /index.html
   /*.py
   /__pycache__/
-  /_internal/
   /overrides/
   /_snippets/
   /superpowers/
   *.vi.md
-  # The landing page is Vietnamese only; en/ redirects to it (docs/i18n.py).
-  /index.html
 
 theme:
   language: en

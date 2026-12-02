@@ -2,9 +2,7 @@
 title: Knowledge API
 description: HTTP contract for scoped knowledge ingestion and retrieval.
 diataxis: reference
-audience: [app-author, security-reviewer]
 status: active
-owner: platform
 last_reviewed: 2026-11-30
 ---
 
@@ -15,39 +13,50 @@ last_reviewed: 2026-11-30
 All public endpoints use `/api/cap/ai`. Knowledge and administration calls
 require a verified bearer token and a current selected `X-Hasura-Role`.
 Assistant calls use the verified subject and resolve each app role on the
-server. `GET /health` checks deployed database readiness without content.
+server. `GET /api/cap/ai/health` checks deployed database readiness without content.
 
 | Method and path | Behavior |
 | --- | --- |
-| POST /documents | Register a CLEAN `file_id` with `standard-text-v1`. Application requests include `access: {mode, allowedRoles}`. Identical repeats return the existing registration |
-| GET /documents | Paginated owner document metadata and ingestion status |
-| DELETE /documents/{id} | Personal owner or application MANAGE soft deletion with `If-Match` |
-| PATCH /documents/{id}/access | Application MANAGE changes `access` with `If-Match` |
-| POST /documents/{id}/retry | Reset the current failed ingestion job with `If-Match` |
-| GET /app-indexing-failures | Platform Admin page of current failed application jobs |
-| GET /documents/{id}/original | Check live READ and redirect to the protected File Service |
-| POST /search | Lexical or hybrid search with PERSONAL, APP, or ALL scope |
-| GET /documents/{id}/citations/{chunk} | Live preview and provenance; requires the current `version_id` |
-| GET /app-knowledge | Paginated application documents and separate MANAGE affordances, including `can_upload` and a role ceiling for managers |
-| GET /documents/{id}/grant-management | Grant list, current ceiling and revision |
-| POST /documents/{id}/grants | Add a named user grant with `If-Match` |
-| DELETE /documents/{id}/grants/{user} | Revoke a named user grant with `If-Match` |
-| POST /answers | Evidence-grounded application answer, lexical results if generation is unavailable |
-| GET, POST /conversations | List or create owner-only conversations |
-| GET, DELETE /conversations/{id} | Paginated history or owner removal |
-| POST /conversations/{id}/messages | Non-streaming turn with UUID `Idempotency-Key` |
-| GET /conversations/{id}/citations/{chunk} | Owner and live source validation against a persisted message citation |
+| `POST /documents` | Register a CLEAN `file_id` with `standard-text-v1`. Application requests include `access: {mode, allowedRoles}`. Identical repeats return the existing registration |
+| `GET /documents` | Paginated owner document metadata and ingestion status |
+| `DELETE /documents/{id}` | Personal owner or application MANAGE soft deletion with `If-Match` |
+| `PATCH /documents/{id}/access` | Application MANAGE changes `access` with `If-Match` |
+| `POST /documents/{id}/retry` | Reset the current failed ingestion job with `If-Match` |
+| `GET /app-indexing-failures` | Platform operator page of current failed application jobs |
+| `GET /documents/{id}/original` | Check live READ and redirect to the protected File Service |
+| `POST /search` | Lexical or hybrid search with PERSONAL, APP, or ALL scope |
+| `GET /documents/{id}/citations/{chunk}` | Live preview and provenance; requires the current `version_id` |
+| `GET /app-knowledge` | Paginated application documents and separate MANAGE affordances, including `can_upload` and a role ceiling for managers |
+| `GET /documents/{id}/grant-management` | Grant list, current ceiling, and revision |
+| `POST /documents/{id}/grants` | Add a named user grant with `If-Match` |
+| `DELETE /documents/{id}/grants/{user}` | Revoke a named user grant with `If-Match` |
+| `POST /answers` | Evidence-grounded application answer, lexical results if generation is unavailable |
+| `GET, POST /conversations` | List or create owner-only conversations |
+| `GET, DELETE /conversations/{id}` | Paginated history or owner removal |
+| `POST /conversations/{id}/messages` | Non-streaming turn with UUID `Idempotency-Key` |
+| `GET /conversations/{id}/citations/{chunk}` | Owner and live source validation against a persisted message citation |
+| `GET /admin/registry` | Providers, models, slots, processing settings, and `assistant_settings` |
+| `POST /admin/providers`, `PATCH /admin/providers/{id}` | Register a provider (201) or change one (204) |
+| `POST /admin/models` | Register an immutable model revision (201) |
+| `PUT /admin/slots/{purpose}` | Bind a model revision to a slot, or clear it (204) |
+| `PATCH /admin/processing-settings` | Change the two hosted knowledge switches, `allow_hosted_personal` and `allow_hosted_application` |
+| `PATCH /admin/assistant-settings` | Change `working_context_limit` ([below](#model-gateway)) |
+| `POST /admin/models/{purpose}/{revision}/probe` | Run a synthetic probe of a bound model revision |
+| `DELETE /admin/providers/{id}`, `DELETE /admin/models/{revision}` | Remove an entry (204); 409 while it is still referenced, 404 when unknown |
+
+The `/admin` routes require the platform operator (`role_operator`) as the
+acting role; another role gets 403.
 
 Refusals the caller can correct use the body
-`{"error":{"code","message","field"}}`. An invalid request body answers 422
+`{"error":{"code","message","field"}}`. An invalid request body returns 422
 with `INVALID_REQUEST` and the first refused `field` as a dotted path; text with
-a NUL character answers `INVALID_CHARACTER`. `POST /documents` answers 422
+a NUL character returns `INVALID_CHARACTER`. `POST /documents` returns 422
 `FILE_INFECTED` for a file the scan rejected, 422 `FILE_NOT_SCANNED` while it
 is being scanned, and 415 `UNSUPPORTED_FORMAT` with `accepted`
 (`application/pdf`, `text/markdown`) for another media type.
 
-Unauthenticated, forbidden, concealed, conflict and unavailable operations
-use HTTP 401, 403, 404, 409 and 503 as applicable. Assistant responses also
+Unauthenticated, forbidden, concealed, conflict, and unavailable operations
+use HTTP 401, 403, 404, 409, and 503 as applicable. Assistant responses also
 report explicit unavailable and insufficient-evidence outcomes. No API
 returns raw tool transcripts. Application upload uses
 `POST /api/cap/process/files/knowledge/upload`. Its uploader polls
@@ -55,10 +64,10 @@ returns raw tool transcripts. Application upload uses
 `scan_status` under live MANAGE. Personal scan status stays in Hasura.
 
 Document and app source summaries expose `error_code`, `embedded_chunks`,
-`total_chunks` and `can_retry` according to the caller's access.
+`total_chunks`, and `can_retry` according to the caller's access.
 `embedded_chunks` counts vectors compatible with the enabled slot.
 `total_chunks` is null before staging. A stale READY version reports
-PENDING and `active_version_available` reflects live retrieval readiness.
+PENDING, and `active_version_available` reflects live retrieval readiness.
 `error_code` may also report `FIGURE_PARTIAL` or `MODEL_CALL_UNCERTAIN` when
 optional figure captioning was incomplete; the text and table index remains
 READY and searchable in that case.
@@ -73,7 +82,7 @@ model ledger. A stale revision, a non-failed job, or missing uncertainty
 confirmation returns 409. A concealed target returns 404.
 
 The failed-application list accepts a document UUID cursor and returns
-up to 50 rows with document ID, revision, application ID and
+up to 50 rows with document ID, revision, application ID, and
 safe error code. It excludes private jobs and withdrawn sources.
 
 ## Internal file authorization endpoints
@@ -82,15 +91,15 @@ The verified File Service subject alone may POST to
 `/internal/v1/source-delegations/validate` and
 `/internal/v1/knowledge-file-access/validate`. The worker proof binds
 the exact file policy, application, uploader, hash, document, version, worker,
-job and lease. The original READ check binds the user and selected role to the
+job, and lease. The original READ check binds the user and selected role to the
 current document and version of that exact file. File Service validates each
 proof against Core before reading and obtains a fresh proof before egress.
 APISIX routes public paths only.
 
 ## Model Gateway
 
-The four slots use one LiteLLM-based gateway. Platform Admin calls under
-`/admin` manage providers, immutable model revisions, slot bindings and the
+The four slots use one LiteLLM-based gateway. The platform operator's calls
+under `/admin` manage providers, immutable model revisions, slot bindings, and the
 two hosted knowledge switches. Registry reads return credential presence and
 safe audit and operation state. Synthetic probes use fixed inputs.
 
@@ -104,20 +113,19 @@ input uses the stored `index_text`, while returned evidence stays the source
 
 `GET /admin/registry` also returns
 `assistant_settings: {"working_context_limit": 16384}` on a fresh
-installation. A current Platform Admin can send
+installation. A current platform operator can send
 `PATCH /admin/assistant-settings` with
 `{"working_context_limit": 32768}`. This route requires exactly one
 field, an integer from 4,096 through 131,072, and returns the confirmed
 object. It records old and new values as `SET_ASSISTANT_SETTINGS`
-and leaves both hosted switches unchanged. Invalid requests return 422
+and leaves both hosted switches unchanged. Invalid requests return 422,
 and a missing settings singleton returns 503 for the registry and
-settings endpoints. See [AI Management](../../guides/knowledge/models.md#assistant-working-context).
+settings endpoints. See [AI Management](../../tasks/administer/ai-models.md#assistant-working-context).
 
-The gateway evaluates current role, source and processing settings before
+The gateway evaluates current role, source, and processing settings before
 dispatch, then claims a durable operation and records that it may have
 sent a request. The final transport check repeats authority and
 destination checks. It also verifies the pinned model revision and
-current input budget for Assistant generation and compaction.
-An uncertain operation is never sent again. Hosted
-knowledge is default-deny per enabled class. [Processing
-policy](authorization.md#model-processing-policy).
+current input budget for Assistant generation and compaction. An uncertain
+operation is never sent again. Hosted knowledge is default-deny per enabled
+class; see [Processing policy](authorization.md#model-processing-policy).

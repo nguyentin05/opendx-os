@@ -2,7 +2,7 @@
 
 | Target | Files | Status |
 | --- | --- | --- |
-| Docker Compose, one host | `compose.yaml` (+ `compose.rag.yaml`) at the repository root | Supported; see `docs/operations/installation.md` |
+| Docker Compose, one host | `compose.yaml` (+ `compose.rag.yaml`) at the repository root | Supported; see `docs/tasks/operate/install-compose.md` |
 | Local Kubernetes for controller development (kind) | `platform/k8s/dev`, `scripts/k8s/dev-cluster.sh` | PostgreSQL, Hasura and the controller only |
 | Kubernetes, whole platform, any cluster | `deploy/k8s/base` plus an overlay for your cluster | Being tested (#166) |
 | Example overlay: Amazon EKS | `deploy/k8s/overlays/eks` | Reference; the cluster used to test the Kubernetes deployment (#166, #169) |
@@ -29,7 +29,7 @@ these cloud providers is needed.
 ## Layout
 
 Kubernetes manifests live under `deploy/k8s`, grouped by the platform's tiers
-(see `docs/architecture/index.md`):
+(see `docs/concepts/architecture/index.md`):
 
 ```
 deploy/k8s/
@@ -59,7 +59,7 @@ Keycloak, Kestra and APISIX, and points them at an OpenTelemetry Collector you
 operate. It is off unless an overlay lists it under `components:`; the base
 renders exactly as before. The Collector itself is not deployed by the platform:
 copy and adapt `components/otel/collector-example.yaml`. See
-[docs/operations/observability.md](../docs/operations/observability.md) for the
+[docs/tasks/operate/observability.md](../docs/tasks/operate/observability.md) for the
 variables, what each component emits and the Hasura CE limits.
 
 Each service folder holds one object per file: `service.yaml`,
@@ -203,7 +203,7 @@ configMapGenerator:
 
 Also set `APISIX_TRUSTED_PROXY` there to the address range your load balancer
 connects from, so the gateway's rate limits count per client
-([Gateway client address](../docs/operations/kubernetes.md#gateway-client-address)).
+([Gateway client address](../docs/tasks/operate/deploy-kubernetes.md#gateway-client-address)).
 
 ### Secrets
 
@@ -517,6 +517,6 @@ rollback of the Deployment. Back up `dxos_keycloak` with the other databases.
 - Keycloak runs `start-dev` with its file store, as in Compose (#170).
 - Demo data comes from `scripts/k8s/seed-demo.sh`, and `scripts/test-identity.sh`
   runs against the public hosts. The other `scripts/test-*.sh` probes still
-  assume Compose. Day-to-day operation: [Operate on Kubernetes](../docs/operations/kubernetes.md).
+  assume Compose. Day-to-day operation: [Deploy on Kubernetes](../docs/tasks/operate/deploy-kubernetes.md).
 - Only the EKS overlay has run on a cluster; GKE, AKS and on-premises are checked
   by `kubectl kustomize` and `tests/test_deploy.py`.
