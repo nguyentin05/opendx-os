@@ -2,10 +2,8 @@
 title: Model answers
 description: The optional answer gateway, citations, and hosted-processing rules.
 diataxis: reference
-audience: [platform-developer, security-reviewer]
 status: active
-owner: platform
-last_reviewed: 2026-12-02
+last_reviewed: 2026-12-03
 ---
 
 # Model answers and Assistant
@@ -58,7 +56,7 @@ can fit the working context, the turn returns `UNAVAILABLE` with
 `MODEL_INPUT_TOO_LARGE`. A possibly sent model call with an uncertain outcome
 ends the turn without further model sends.
 
-Within the [working context limit](../../guides/knowledge/models.md#assistant-working-context),
+Within the [working context limit](../../tasks/administer/ai-models.md#assistant-working-context),
 the Assistant reuses an authorized rolling summary and recent complete
 turns. It can compact an oldest prefix of eligible completed turns at
 most once per turn. Compaction begins at 80% of either input limit and
@@ -72,7 +70,7 @@ carries its input provenance. The Assistant has no tool to recall turns
 outside its working context. See [conversation memory](native-metadata.md#assistant-conversation-memory).
 
 The runtime sends model data only through the audited Model Gateway.
-Generation, embedding, vision and reranking each have an independent
+Generation, embedding, vision, and reranking each have an independent
 slot and processing decision. Both lexical and hybrid retrieval require
 a complete current embedding index. Fixed-scope application answers can
 return `SEARCH_ONLY` with authorized ready evidence. See the

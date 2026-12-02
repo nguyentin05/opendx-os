@@ -104,7 +104,7 @@ bundled here.
 
 Private networking, provider registration, probes, slot binding, offline
 behavior and qualification are in the repository's canonical guide:
-[Model answers](../../../docs/guides/knowledge/models.md#example-run-models-locally).
+[Model answers](../../../docs/tasks/administer/ai-models.md#example-run-models-locally).
 
 The commands above work on `linux/amd64` when this directory is copied to another
 server; on arm64 set the Infinity image as noted above. The static contracts are

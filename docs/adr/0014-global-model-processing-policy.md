@@ -2,9 +2,7 @@
 title: Global model processing policy
 description: Two installation-wide hosted knowledge switches instead of scoped processing approvals.
 diataxis: explanation
-audience: [platform-developer, security-reviewer]
 status: active
-owner: platform
 last_reviewed: 2026-11-29
 ---
 
@@ -69,5 +67,5 @@ This supersedes the processing-policy clauses of
 runtime topology, transport guards, credential encryption and operation-ledger
 decisions are unchanged and still apply. See
 [RAG authorization](../reference/rag/authorization.md) for the current
-predicates and [model administration](../guides/knowledge/models.md) for the
+predicates and [model administration](../tasks/administer/ai-models.md) for the
 operator procedure.

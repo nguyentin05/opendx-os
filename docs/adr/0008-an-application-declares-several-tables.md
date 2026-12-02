@@ -2,9 +2,7 @@
 title: An application declares several tables
 description: Process, plain, and child tables replacing the single-table rule.
 diataxis: explanation
-audience: [platform-developer, app-author]
 status: active
-owner: platform
 last_reviewed: 2026-11-14
 ---
 

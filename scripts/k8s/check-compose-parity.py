@@ -87,7 +87,7 @@ BUILT_VS_UPSTREAM = {
 BUILT_FROM = {'postgres': 'platform/postgres/image/Dockerfile'}
 
 PINNED = re.compile(r'[^@\s]+:[^@\s]+@sha256:[0-9a-f]{64}')
-# The project's own images; the overlays pin them by digest at release (docs/operations/kubernetes.md).
+# The project's own images; the overlays pin them by digest at release (docs/tasks/operate/deploy-kubernetes.md).
 OWN_IMAGE = re.compile(r'ghcr\.io/[^/]+/opendx-')
 
 

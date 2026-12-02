@@ -17,7 +17,7 @@ Usage, from inside the AI deployment with the API, worker and dispatcher stopped
         python -m dxos_ai.knowledge.rebuild --confirm <db>
 
 Prerequisites and limits are documented in ``docs/reference/rag/native-metadata.md``
-and ``docs/guides/knowledge/models.md``.
+and ``docs/tasks/administer/ai-models.md``.
 """
 
 from __future__ import annotations

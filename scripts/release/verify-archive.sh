@@ -44,7 +44,6 @@ forbidden=(
     "/.claude/"
     "/.scratch/"
     "/.superpowers/"
-    "/docs/_internal/"
     "/docs/superpowers/"
 )
 for pattern in "${forbidden[@]}"; do

@@ -1,4 +1,5 @@
 <!-- Appended to every page by pymdownx.snippets; terms get a hover definition. -->
+<!-- vale Google.Colons = NO -->
 *[ADR]: Architecture Decision Record
 *[API]: Application Programming Interface
 *[BI]: Business Intelligence
@@ -13,6 +14,7 @@
 *[OCR]: Optical Character Recognition
 *[OIDC]: OpenID Connect
 *[OT]: Operational Technology: device and sensor data
+*[PGMQ]: PostgreSQL Message Queue
 *[PKCE]: Proof Key for Code Exchange (OAuth 2.0)
 *[RAG]: Retrieval-Augmented Generation
 *[SSO]: Single Sign-On

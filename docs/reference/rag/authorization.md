@@ -2,23 +2,21 @@
 title: RAG authorization
 description: Source authorization and identity model for native RAG.
 diataxis: reference
-audience: [security-reviewer, platform-developer]
 status: active
-owner: platform
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-03
 ---
 
 # RAG authorization and source trust
 
 ## Document access
 
-Core owns ACTIVE user status, role membership, enabled capabilities and
+Core owns ACTIVE user status, role membership, enabled capabilities, and
 Ready applications. Application source reads require a qualifying
 app-owned role within the manifest ceiling. RESTRICTED mode also requires
 a named-user grant for the current document access epoch and the app's
 policy generation. MANAGE is checked independently and does not confer READ.
 Personal knowledge requires the current owner and live library eligibility.
-Platform Admin does not bypass either path.
+The platform operator does not bypass either path.
 
 Search applies source authority and embedding readiness before lexical or
 vector ranking and rechecks both before returning content. The same
@@ -56,7 +54,7 @@ original question and a trusted instruction. See [Assistant behavior](answers.md
 
 ## Service and database authority
 
-API, worker and broker logins are distinct. Core access uses narrow SQL
+API, worker, and broker logins are distinct. Core access uses narrow SQL
 grants and source-authority functions. The File Service serves ingestion bytes
 after checking the worker identity, exact lease and original metadata. Its
 application original route checks live READ against cap-ai before and after
@@ -64,21 +62,29 @@ fetching the object. Internal paths are outside the public APISIX route.
 
 ## Model-processing policy
 
-Two installation-wide hosted knowledge switches govern model-processing
-admission; all four purposes and every app share them. Local processing
-permits any known nonempty data-class context. Hosted processing permits a
-QUERY-only context; hosted PERSONAL requires `allow_hosted_personal` and
-hosted APPLICATION requires `allow_hosted_application`. A mixed context
-requires every represented class, and QUERY never overrides a denied source.
-Both flags default false and a missing settings row denies hosted knowledge.
+Two installation-wide switches in `cap_ai.processing_settings`,
+`allow_hosted_personal` and `allow_hosted_application`, govern model-processing
+admission. All four purposes (LLM, EMBEDDING, VLM, and RERANKER) and every app
+share them:
+
+| Data class | Local model | Hosted model |
+| --- | --- | --- |
+| QUERY | Allowed | Allowed |
+| PERSONAL | Allowed | Allowed when `allow_hosted_personal` is true |
+| APPLICATION | Allowed | Allowed when `allow_hosted_application` is true |
+
+An empty context or an unknown data class is denied on both. A mixed context
+must pass for every class it contains, and QUERY never overrides a denied
+source. Both switches default to false, and a missing
+settings row denies hosted knowledge.
 
 This table covers model-processing admission only. Current actor or job
 authority, live source READ and readiness, provenance, a valid model binding,
-destination security and operation replay protection still apply. An
-applicable denial takes precedence. A current Platform Admin registers the
+destination security, and operation replay protection still apply. An
+applicable denial takes precedence. A current platform operator registers the
 provider endpoint, and that registration is the destination authority; it
 does not by itself authorize sending tenant data. Enforce purpose limits,
-exact transport URL, DNS-pinned connections, address-class rules and no
+exact transport URL, DNS-pinned connections, address-class rules, and no
 redirects before sending credentials or content. A stale decision cannot
 authorize a later send: the gateway rechecks admission under the shared lock
 immediately before transport. See
@@ -86,5 +92,5 @@ immediately before transport. See
 
 The persisted operation key protects against replay after uncertainty.
 Run no second send for the key, including retries from the task executor,
-SDK or graph. The provider key is encrypted in PostgreSQL and remains
-write-only at the API. [Model administration](../../guides/knowledge/models.md).
+SDK, or graph. The provider key is encrypted in PostgreSQL and remains
+write-only at the API. See [Model administration](../../tasks/administer/ai-models.md).

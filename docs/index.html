@@ -431,7 +431,7 @@ footer { border-top: 1px solid var(--line); padding: 56px 0 48px; color: var(--m
 </head>
 <body>
 <a class="skip" href="#noi-dung">Bỏ qua tới nội dung</a>
-<div class="notice">Một nền tảng chung cho mọi ứng dụng nội bộ, triển khai được đa dạng trên nhiều nền tảng khác nhau. <a href="operations/">Tìm hiểu thêm →</a></div>
+<div class="notice">Một nền tảng chung cho mọi ứng dụng nội bộ, triển khai được đa dạng trên nhiều nền tảng khác nhau. <a href="docs/concepts/">Tìm hiểu thêm →</a></div>
 <header class="top">
   <div class="wrap">
     <a class="brand" href="./"><img src="assets/landing/logo.webp" alt="" width="32" height="26">OpenDX-OS</a>
@@ -441,19 +441,19 @@ footer { border-top: 1px solid var(--line); padding: 56px 0 48px; color: var(--m
         <div class="menu-panel" id="docs-menu" hidden>
           <div>
             <p class="menu-title">Tiếng Việt</p>
-            <a href="get-started/">Bắt đầu<span>Cài đặt và chạy thử</span></a>
-            <a href="guides/">Hướng dẫn<span>Thêm ứng dụng, giao diện, luồng</span></a>
-            <a href="operations/">Vận hành<span>Kubernetes, sao lưu, giám sát</span></a>
-            <a href="architecture/">Kiến trúc<span>Ba tầng và mô hình bảo mật</span></a>
-            <a href="reference/">Tham chiếu<span>Manifest, API, hợp đồng dữ liệu</span></a>
+            <a href="docs/get-started/">Bắt đầu<span>Cài đặt và chạy thử</span></a>
+            <a href="docs/tutorials/">Hướng dẫn từng bước<span>Ứng dụng đầu tiên, tri thức</span></a>
+            <a href="docs/tasks/">Tác vụ<span>Đề nghị, quản trị, vận hành</span></a>
+            <a href="docs/concepts/">Khái niệm<span>Ba tầng và mô hình bảo mật</span></a>
+            <a href="docs/reference/">Tham chiếu<span>Manifest, API, hợp đồng dữ liệu</span></a>
           </div>
           <div lang="en">
             <p class="menu-title">English</p>
-            <a href="en/get-started/" hreflang="en">Get started<span>Install and first run</span></a>
-            <a href="en/guides/" hreflang="en">Guides<span>Apps, UI, workflows</span></a>
-            <a href="en/operations/" hreflang="en">Operations<span>Kubernetes, backup, monitoring</span></a>
-            <a href="en/architecture/" hreflang="en">Architecture<span>Three tiers, security model</span></a>
-            <a href="en/reference/" hreflang="en">Reference<span>Manifest, API, data contracts</span></a>
+            <a href="docs/en/get-started/" hreflang="en">Get started<span>Install and first run</span></a>
+            <a href="docs/en/tutorials/" hreflang="en">Tutorials<span>First app, knowledge</span></a>
+            <a href="docs/en/tasks/" hreflang="en">Tasks<span>Requests, admin, operations</span></a>
+            <a href="docs/en/concepts/" hreflang="en">Concepts<span>Three tiers, security model</span></a>
+            <a href="docs/en/reference/" hreflang="en">Reference<span>Manifest, API, data contracts</span></a>
           </div>
         </div>
       </div>
@@ -475,7 +475,7 @@ footer { border-top: 1px solid var(--line); padding: 56px 0 48px; color: var(--m
       <h1>Một nền tảng số hoá<br><em>cho mọi ứng dụng nội bộ</em></h1>
       <p class="lead">Mỗi ứng dụng chỉ là một gói khai báo: dữ liệu, vai trò và quy trình duyệt. OpenDX-OS biến gói đó thành ứng dụng hoàn chỉnh, có phân quyền, giao diện và lịch sử, và cài được ngay khi hệ thống đang chạy.</p>
       <div class="cta">
-        <a class="btn primary" href="get-started/">Bắt đầu
+        <a class="btn primary" href="docs/get-started/">Bắt đầu
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
         <a class="btn" href="#demo">Thử luồng phê duyệt</a>
       </div>
@@ -808,9 +808,9 @@ procurement   0.3.0     <span class="ok">True</span>    14s</code></pre>
         <h2 id="chay-thu">Chạy trên máy trong vài phút</h2>
         <p class="sub">Chỉ cần Docker Compose và vài lệnh là toàn bộ nền tảng chạy trên máy của bạn.</p>
         <div class="links">
-          <a href="get-started/">Hướng dẫn cài đặt <span>Docker Compose →</span></a>
-          <a href="operations/kubernetes/">Triển khai Kubernetes <span>Vận hành →</span></a>
-          <a href="guides/knowledge/personal-library/">Trợ lý và thư viện cá nhân <span>Tri thức →</span></a>
+          <a href="docs/get-started/installation/">Hướng dẫn cài đặt <span>Docker Compose →</span></a>
+          <a href="docs/tasks/operate/deploy-kubernetes/">Triển khai Kubernetes <span>Vận hành →</span></a>
+          <a href="docs/tasks/use/library-and-assistant/">Trợ lý và thư viện cá nhân <span>Tri thức →</span></a>
         </div>
         <div class="reqs">
           <h3>Yêu cầu hệ thống</h3>
@@ -854,7 +854,7 @@ procurement   0.3.0     <span class="ok">True</span>    14s</code></pre>
       </div>
       <div>
         <h2>Tài liệu</h2>
-        <ul><li><a href="get-started/">Bắt đầu</a></li><li><a href="architecture/">Kiến trúc</a></li><li><a href="adr/">Quyết định kiến trúc</a></li><li><a href="en/get-started/" hreflang="en" lang="en">English docs</a></li></ul>
+        <ul><li><a href="docs/get-started/">Bắt đầu</a></li><li><a href="docs/concepts/">Khái niệm</a></li><li><a href="docs/adr/">Quyết định kiến trúc</a></li><li><a href="docs/en/get-started/" hreflang="en" lang="en">English docs</a></li></ul>
       </div>
       <div>
         <h2>Dự án</h2>

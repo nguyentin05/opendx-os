@@ -3,7 +3,7 @@
 
 site_name: OpenDX-OS
 site_description: Composable three-tier platform for business applications.
-site_url: https://nguyentin05.github.io/opendx-os/
+site_url: https://nguyentin05.github.io/opendx-os/docs/
 repo_url: https://github.com/nguyentin05/opendx-os
 repo_name: nguyentin05/opendx-os
 edit_uri: edit/main/docs/
@@ -12,13 +12,15 @@ docs_dir: docs
 site_dir: site
 strict: true
 
-# Internal material stays in the repository but is never published.
-# mkdocs.en.yml repeats this list and adds `*.vi.md`.
+# Repository-only files are never published. The landing page index.html is
+# published at the site root by .github/workflows/docs.yml, not by MkDocs,
+# because index.md is the docs home. mkdocs.en.yml repeats this list and adds
+# `*.vi.md`.
 exclude_docs: |
   /README.md
+  /index.html
   /*.py
   /__pycache__/
-  /_internal/
   /overrides/
   /_snippets/
   /superpowers/
@@ -71,22 +73,26 @@ plugins:
       sections:
         Get started:
           - get-started/*.md
-        Guides:
-          - guides/*.md
-          - guides/knowledge/*.md
+        Home:
+          - index.md
+        Concepts:
+          - concepts/*.md
+          - concepts/*/*.md
+        Tutorials:
+          - tutorials/*.md
+        Tasks:
+          - tasks/*.md
+          - tasks/*/*.md
         Reference:
           - reference/*.md
           - reference/*/*.md
-        Architecture and decisions:
-          - architecture/*.md
+        Design decisions:
           - adr/*.md
   - git-revision-date-localized:
       enable_creation_date: false
       fallback_to_build_date: true
       strict: false  # uncommitted pages have no git date yet; not an error
       type: date
-      exclude:
-        - "_internal/**"
   - minify:
       minify_html: true
   - redirects:
@@ -94,17 +100,40 @@ plugins:
         contracts/data-contracts.md: reference/data-contracts/index.md
         contracts/security-and-acceptance.md: reference/security/index.md
         contracts/rag-api.proposed.md: reference/rag/api.md
-        development/adding-an-app.md: guides/adding-an-app.md
-        development/ui-integration.md: guides/integrating-the-ui.md
-        development/package-knowledge.md: guides/knowledge/application-knowledge.md
-        guides/knowledge/package-knowledge.md: guides/knowledge/application-knowledge.md
-        development/personal-library.md: guides/knowledge/personal-library.md
-        development/model-knowledge.md: guides/knowledge/models.md
+        get-started/prerequisites.md: get-started/installation.md
+        get-started/local-stack.md: get-started/installation.md
+        get-started/first-request.md: get-started/quickstart.md
+        guides/index.md: tasks/index.md
+        guides/adding-an-app.md: tutorials/first-application.md
+        guides/integrating-the-ui.md: tasks/develop/integrate-the-ui.md
+        guides/running-workflows.md: tasks/develop/run-workflows.md
+        guides/knowledge/package-knowledge.md: tasks/administer/application-knowledge.md
+        guides/knowledge/application-knowledge.md: tasks/administer/application-knowledge.md
+        tutorials/application-knowledge.md: tasks/administer/application-knowledge.md
+        guides/knowledge/personal-library.md: tasks/use/library-and-assistant.md
+        guides/knowledge/models.md: tasks/administer/ai-models.md
+        operations/index.md: tasks/index.md
+        operations/installation.md: tasks/operate/install-compose.md
+        operations/kubernetes.md: tasks/operate/deploy-kubernetes.md
+        operations/backup-restore.md: tasks/operate/backup-restore.md
+        operations/observability.md: tasks/operate/observability.md
+        operations/runbook.md: tasks/operate/backup-restore.md
+        architecture/index.md: concepts/architecture/index.md
+        architecture/tiers.md: concepts/architecture/tiers.md
+        architecture/control-plane.md: concepts/architecture/control-plane.md
+        architecture/runtime.md: concepts/architecture/runtime.md
+        architecture/security-model.md: concepts/security/index.md
+        architecture/anti-patterns.md: concepts/design/anti-patterns.md
+        architecture/rag-authorization-proposal.md: reference/rag/authorization.md
+        reference/data-contracts/semantic-concepts.md: concepts/data/semantic-concepts.md
+        development/adding-an-app.md: tutorials/first-application.md
+        development/ui-integration.md: tasks/develop/integrate-the-ui.md
+        development/package-knowledge.md: tasks/administer/application-knowledge.md
+        development/personal-library.md: tasks/use/library-and-assistant.md
+        development/model-knowledge.md: tasks/administer/ai-models.md
         development/verification.md: contribute/verification.md
         development/source-hygiene.md: contribute/source-hygiene.md
         development/releasing.md: contribute/releasing.md
-        architecture/rag-authorization-proposal.md: reference/rag/authorization.md
-        operations/runbook.md: operations/backup-restore.md
 
 hooks:
   - docs/status_banner.py
@@ -161,7 +190,8 @@ extra:
     api_key: 9d8d2a626f586479d35bceb349b4e464
     index_name: opendx_opendx-os crawler
     site_origin: https://nguyentin05.github.io
-  # The logo and site title lead to the Vietnamese landing page (docs/index.html).
+  # The logo and site title lead to the Vietnamese landing page at the site
+  # root (docs/index.html); the docs themselves live under /opendx-os/docs/.
   homepage: /opendx-os/
   # Replaced per page by docs/i18n.py so switching keeps the current page.
   alternate:
@@ -173,21 +203,67 @@ extra:
       lang: en
   # Vietnamese navigation titles, applied by docs/i18n.py.
   nav_vi:
+    Home: Trang chủ
     Get started: Bắt đầu
+    Introduction: Giới thiệu
+    Installation: Cài đặt
+    Quickstart: Bắt đầu nhanh
+    Concepts: Khái niệm
     Overview: Tổng quan
-    Prerequisites: Yêu cầu
-    Run the local stack: Chạy stack trên máy
-    First request: Yêu cầu đầu tiên
-    Guides: Hướng dẫn
-    Adding an application: Thêm một ứng dụng
-    Integrating the UI: Tích hợp giao diện
-    Running workflows: Chạy workflow
-    Knowledge: Tri thức
+    Architecture: Kiến trúc
+    Three tiers: Ba tầng
+    Control plane: Control plane
+    Runtime: Runtime
+    Building blocks: Thành phần
+    Applications: Ứng dụng
+    Capabilities: Năng lực
+    Commands and states: Lệnh và trạng thái
+    Workflows and events: Workflow và sự kiện
+    Files: File
+    Data: Dữ liệu
+    Ownership and versions: Quyền sở hữu và version
+    Semantic concepts: Khái niệm ngữ nghĩa
+    Security: Bảo mật
+    Security model: Mô hình bảo mật
+    Identity: Danh tính
+    Audit: Audit
+    Intelligence: Trí tuệ nhân tạo
+    Knowledge and AI: Tri thức và AI
+    Knowledge sources: Nguồn tri thức
+    Models and gateway: Model và gateway
+    Data processing: Xử lý dữ liệu
+    Assistant memory: Bộ nhớ của Trợ lý
+    Design: Thiết kế
+    Anti-patterns: Anti-pattern
+    Design decisions: Quyết định thiết kế
+    ADR index: Danh sách ADR
+    Tutorials: Hướng dẫn từng bước
+    Your first application: Ứng dụng đầu tiên
+    Approval workflow: Quy trình phê duyệt
     Application knowledge: Tri thức của ứng dụng
-    Personal library: Thư viện cá nhân
-    Model answers: Trả lời bằng model
+    Tasks: Tác vụ
+    Use: Sử dụng
+    Requests: Đề nghị
+    My work: Việc của tôi
+    Library and Assistant: Thư viện và Trợ lý
+    Administer: Quản trị
+    Users and roles: Người dùng và quyền
+    AI models and providers: Model AI
+    Develop: Phát triển
+    Integrate the UI: Tích hợp giao diện
+    Run workflows: Chạy workflow
+    Upgrade an application: Nâng cấp ứng dụng
+    Operate: Vận hành
+    Install with Compose: Cài bằng Compose
+    Deploy on Kubernetes: Triển khai trên Kubernetes
+    Backup and restore: Sao lưu và khôi phục
+    Observability: Quan sát
+    Production checklist: Danh sách kiểm tra production
+    Troubleshooting: Xử lý sự cố
     Reference: Tham chiếu
     Runtime rules: Quy tắc runtime
+    Configuration: Cấu hình
+    Manifest: Manifest
     Schema: Schema
     Lifecycle: Vòng đời
     Data contracts: Contract dữ liệu
@@ -196,7 +272,6 @@ extra:
     Domain tables: Bảng nghiệp vụ
     Writes, versions, and audit: Ghi, version và audit
     Files, OT, and BI: File, OT và BI
-    Semantic concepts: Khái niệm ngữ nghĩa
     Security and acceptance: Bảo mật và nghiệm thu
     Invariants: Bất biến
     Acceptance scenarios: Kịch bản nghiệm thu
@@ -204,44 +279,103 @@ extra:
     Workflow deployment and events: Triển khai workflow và sự kiện
     Knowledge contract: Contract tri thức
     Native metadata: Metadata gốc
+    Model answers: Trả lời bằng model
     Authorization: Phân quyền
-    Architecture: Kiến trúc
-    Three tiers: Ba tầng
-    Control plane: Control plane
-    Runtime: Runtime
-    Security model: Mô hình bảo mật
-    Anti-patterns: Anti-pattern
-    Decisions: Quyết định
-    ADR 0015: Quyết định 0015
-    ADR index: Danh sách ADR
-    Operate: Vận hành
-    Installation: Cài đặt
-    Backup and restore: Sao lưu và khôi phục
-    Observability: Quan sát
+    Performance: Hiệu năng
+    Glossary: Thuật ngữ
     Contribute: Đóng góp
     Verification: Kiểm chứng
     Source hygiene: Vệ sinh mã nguồn
     Releasing: Phát hành
     Writing docs: Viết tài liệu
 
+# ADRs are published but only the foundation decisions appear in navigation;
+# the ADR index links every record. These are still built.
+not_in_nav: |
+  adr/0002-semantic-schema-governance-and-cross-app-data-sync.md
+  adr/0003-modular-capability-schema-separation-for-iot-data.md
+  adr/0009-native-rag-identity-and-source-boundaries.md
+  adr/0010-model-operations-without-monetary-admission.md
+  adr/0012-dynamic-provider-management.md
+  adr/0013-mandatory-embedding.md
+  adr/0014-global-model-processing-policy.md
+  adr/0015-runtime-application-knowledge-policy.md
+
 nav:
+  - Home: index.md
   - Get started:
-      - Overview: get-started/index.md
-      - Prerequisites: get-started/prerequisites.md
-      - Run the local stack: get-started/local-stack.md
-      - First request: get-started/first-request.md
-  - Guides:
-      - Overview: guides/index.md
-      - Adding an application: guides/adding-an-app.md
-      - Integrating the UI: guides/integrating-the-ui.md
-      - Running workflows: guides/running-workflows.md
-      - Knowledge:
-          - Application knowledge: guides/knowledge/application-knowledge.md
-          - Personal library: guides/knowledge/personal-library.md
-          - Model answers: guides/knowledge/models.md
+      - Introduction: get-started/index.md
+      - Installation: get-started/installation.md
+      - Quickstart: get-started/quickstart.md
+  - Concepts:
+      - Overview: concepts/index.md
+      - Architecture:
+          - Overview: concepts/architecture/index.md
+          - Three tiers: concepts/architecture/tiers.md
+          - Control plane: concepts/architecture/control-plane.md
+          - Runtime: concepts/architecture/runtime.md
+      - Building blocks:
+          - Overview: concepts/building-blocks/index.md
+          - Applications: concepts/building-blocks/applications.md
+          - Capabilities: concepts/building-blocks/capabilities.md
+          - Commands and states: concepts/building-blocks/commands-and-states.md
+          - Workflows and events: concepts/building-blocks/workflows-and-events.md
+          - Files: concepts/building-blocks/files.md
+      - Data:
+          - Overview: concepts/data/index.md
+          - Ownership and versions: concepts/data/ownership-and-versions.md
+          - Semantic concepts: concepts/data/semantic-concepts.md
+      - Security:
+          - Security model: concepts/security/index.md
+          - Identity: concepts/security/identity.md
+          - Authorization: concepts/security/authorization.md
+          - Audit: concepts/security/audit.md
+      - Intelligence:
+          - Knowledge and AI: concepts/intelligence/index.md
+          - Knowledge sources: concepts/intelligence/knowledge-sources.md
+          - Models and gateway: concepts/intelligence/models-and-gateway.md
+          - Data processing: concepts/intelligence/data-processing.md
+          - Assistant memory: concepts/intelligence/assistant-memory.md
+      - Design:
+          - Anti-patterns: concepts/design/anti-patterns.md
+          - Design decisions:
+              - ADR index: adr/index.md
+              - ADR 0001: adr/0001-three-tier-composable-architecture.md
+              - ADR 0004: adr/0004-kubernetes-crd-operator.md
+              - ADR 0005: adr/0005-department-and-application-data-model.md
+              - ADR 0006: adr/0006-where-application-business-logic-lives.md
+              - ADR 0007: adr/0007-keycloak-authenticates-platform-authorizes.md
+              - ADR 0008: adr/0008-an-application-declares-several-tables.md
+              - ADR 0011: adr/0011-python-intelligence-runtime.md
+  - Tutorials:
+      - Overview: tutorials/index.md
+      - Your first application: tutorials/first-application.md
+      - Approval workflow: tutorials/approval-workflow.md
+  - Tasks:
+      - Overview: tasks/index.md
+      - Use:
+          - Requests: tasks/use/requests.md
+          - My work: tasks/use/my-work.md
+          - Library and Assistant: tasks/use/library-and-assistant.md
+      - Administer:
+          - Users and roles: tasks/administer/users-and-roles.md
+          - AI models and providers: tasks/administer/ai-models.md
+          - Application knowledge: tasks/administer/application-knowledge.md
+      - Develop:
+          - Integrate the UI: tasks/develop/integrate-the-ui.md
+          - Run workflows: tasks/develop/run-workflows.md
+          - Upgrade an application: tasks/develop/upgrade-an-application.md
+      - Operate:
+          - Install with Compose: tasks/operate/install-compose.md
+          - Deploy on Kubernetes: tasks/operate/deploy-kubernetes.md
+          - Backup and restore: tasks/operate/backup-restore.md
+          - Observability: tasks/operate/observability.md
+          - Production checklist: tasks/operate/production-checklist.md
+          - Troubleshooting: tasks/operate/troubleshooting.md
   - Reference:
       - Overview: reference/index.md
       - Runtime rules: reference/runtime-rules.md
+      - Configuration: reference/configuration.md
       - Manifest:
           - Overview: reference/manifest/index.md
           - Schema: reference/manifest/schema.md
@@ -253,7 +387,6 @@ nav:
           - Domain tables: reference/data-contracts/domain-tables.md
           - Writes, versions, and audit: reference/data-contracts/writes-and-versions.md
           - Files, OT, and BI: reference/data-contracts/files-ot-bi.md
-          - Semantic concepts: reference/data-contracts/semantic-concepts.md
       - Security and acceptance:
           - Overview: reference/security/index.md
           - Invariants: reference/security/invariants.md
@@ -270,36 +403,8 @@ nav:
           - API: reference/rag/api.md
           - Authorization: reference/rag/authorization.md
       - dxos-operator CLI: reference/cli/dxos-operator.md
-  - Architecture:
-      - Overview: architecture/index.md
-      - Three tiers: architecture/tiers.md
-      - Control plane: architecture/control-plane.md
-      - Runtime: architecture/runtime.md
-      - Security model: architecture/security-model.md
-      - Anti-patterns: architecture/anti-patterns.md
-  - Decisions:
-      - ADR index: adr/index.md
-      - ADR 0001: adr/0001-three-tier-composable-architecture.md
-      - ADR 0002: adr/0002-semantic-schema-governance-and-cross-app-data-sync.md
-      - ADR 0003: adr/0003-modular-capability-schema-separation-for-iot-data.md
-      - ADR 0004: adr/0004-kubernetes-crd-operator.md
-      - ADR 0005: adr/0005-department-and-application-data-model.md
-      - ADR 0006: adr/0006-where-application-business-logic-lives.md
-      - ADR 0007: adr/0007-keycloak-authenticates-platform-authorizes.md
-      - ADR 0008: adr/0008-an-application-declares-several-tables.md
-      - ADR 0009: adr/0009-native-rag-identity-and-source-boundaries.md
-      - ADR 0010: adr/0010-model-operations-without-monetary-admission.md
-      - ADR 0011: adr/0011-python-intelligence-runtime.md
-      - ADR 0012: adr/0012-dynamic-provider-management.md
-      - ADR 0013: adr/0013-mandatory-embedding.md
-      - ADR 0014: adr/0014-global-model-processing-policy.md
-      - ADR 0015: adr/0015-runtime-application-knowledge-policy.md
-  - Operate:
-      - Overview: operations/index.md
-      - Installation: operations/installation.md
-      - Backup and restore: operations/backup-restore.md
-      - Kubernetes: operations/kubernetes.md
-      - Observability: operations/observability.md
+      - Performance: reference/performance.md
+      - Glossary: reference/glossary.md
   - Contribute:
       - Overview: contribute/index.md
       - Verification: contribute/verification.md
