@@ -3,8 +3,8 @@ title: Bắt đầu nhanh
 description: Tạo dữ liệu tổ chức demo, chạy đề nghị mua sắm qua chuỗi phê duyệt và kiểm tra kết quả trong Workspace UI.
 diataxis: tutorial
 status: active
-last_reviewed: 2026-11-30
-source_reviewed: 2026-11-30
+last_reviewed: 2026-12-02
+source_reviewed: 2026-12-02
 ---
 
 # Bắt đầu nhanh: phê duyệt đề nghị mua sắm
@@ -48,7 +48,7 @@ shell được ưu tiên). Khi có `DEMO_PASSWORD`, script in tên biến thay v
 | Tài khoản | Phòng ban | Vai trò |
 | --- | --- | --- |
 | `an.nguyen` | Phòng Kinh doanh (Sales) | người gửi đề nghị procurement, nhân viên timesheet |
-| `cuong.le` | Phòng Kinh doanh (head) | người gửi đề nghị và quản lý procurement, quản lý timesheet |
+| `cuong.le` | Phòng Kinh doanh (head) | người gửi đề nghị và quản lý procurement, quản lý thư viện tri thức của ứng dụng, quản lý timesheet |
 | `binh.tran` | Phòng Kỹ thuật (Engineering) | người gửi đề nghị procurement, kỹ thuật viên maintenance, nhân viên timesheet |
 | `dung.pham` | Phòng Kỹ thuật (head) | quản lý procurement, quản lý maintenance, quản lý timesheet |
 | `giang.vo` | Phòng Tài chính (Finance) | bộ phận tài chính procurement, nhân viên timesheet |
@@ -127,10 +127,12 @@ scripts/seed-demo.py lines    # danh sách nhà cung cấp và dòng hàng của
    đề nghị là **Đã duyệt**; **Lịch sử** liệt kê **Tạo hồ sơ**, **Gửi duyệt**,
    **Duyệt** và **Duyệt ngân sách**, cùng người thực hiện và vai trò của họ.
 3. Chọn **Đăng xuất** trên thanh trên cùng và đăng nhập bằng `cuong.le`. Mở
-   **Mua sắm vật tư**. Vì `cuong.le` có hai vai trò procurement, điều khiển
-   **Vai trò đang dùng** xuất hiện. Chuyển giữa vai trò người gửi và quản lý:
-   với vai trò quản lý, danh sách có cả đề nghị của người khác trong phòng ban,
-   như **Màn hình 27 inch**, nhưng không hiển thị bản nháp của họ.
+   **Mua sắm vật tư**. Vì `cuong.le` có một số vai trò trong ứng dụng procurement,
+   điều khiển **Vai trò đang dùng** xuất hiện. Chuyển giữa vai trò người gửi
+   và quản lý (vai trò thứ ba, quản lý tri thức, chỉ duy trì thư viện tri thức
+   của ứng dụng): với vai trò quản lý, danh sách có cả đề nghị của người khác
+   trong phòng ban, như **Màn hình 27 inch**, nhưng không hiển thị bản nháp của
+   họ.
 4. Truy vấn các dòng trong PostgreSQL:
 
     ```bash

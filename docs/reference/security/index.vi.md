@@ -3,8 +3,8 @@ title: Bảo mật và tiêu chí nghiệm thu
 description: Các bất biến bảo mật, phản hồi giao thức và các kịch bản nghiệm thu S01–S08.
 diataxis: reference
 status: active
-last_reviewed: 2026-11-23
-source_reviewed: 2026-11-23
+last_reviewed: 2026-12-02
+source_reviewed: 2026-11-30
 ---
 
 # Bảo mật và tiêu chí nghiệm thu

@@ -3,8 +3,8 @@ title: Các quy tắc tại thời điểm thực thi
 description: Phần nội dung trong manifest và hợp đồng định danh mà các dịch vụ phải kiểm tra lại trước khi thực hiện hành động.
 diataxis: reference
 status: active
-last_reviewed: 2026-11-23
-source_reviewed: 2026-11-23
+last_reviewed: 2026-12-02
+source_reviewed: 2026-11-30
 ---
 
 # Các quy tắc tại thời điểm thực thi
@@ -23,7 +23,7 @@ Operator xác thực toàn bộ manifest trước khi một ứng dụng chuyể
 
 Tệp đính kèm chỉ được phép tham chiếu đến tệp thuộc cùng ứng dụng và do chính người dùng đang thực hiện thao tác tải lên (`core.enforce_attachments`, một trigger trên mọi bảng domain được tạo tự động). Khi tệp đính kèm bị từ chối, hệ thống phát sinh SQLSTATE `23514` (`check_violation`) cùng thông báo `attachment <column>: only a file you uploaded to this application can be attached`. Một vai trò chỉ được đọc metadata của tệp nếu người dùng thuộc vai trò đó đã tải tệp lên hoặc tệp được đính kèm vào một bản ghi mà vai trò đó có quyền đọc.
 
-Một bản ghi con sẽ bị từ chối nếu bản ghi cha không còn ở trạng thái cho phép chỉnh sửa hoặc nếu thao tác khiến bản ghi con chuyển sang một bản ghi cha khác. Cả hai trường hợp từ chối đều sử dụng SQLSTATE `23514` với tiền tố thông báo ổn định: `the parent record can no longer be changed (status <status>)` và `a row cannot move to another parent record`. Các hệ thống đã cài đặt áp dụng hàm được định nghĩa lại bằng lệnh `scripts/migrate-rag.sh --database-url-env DATABASE_URL --scope core --through 0005` (cùng runner này cũng áp dụng `0004_attachment_refusal.sql`).
+Một bản ghi con sẽ bị từ chối nếu bản ghi cha không còn ở trạng thái cho phép chỉnh sửa hoặc nếu thao tác khiến bản ghi con chuyển sang một bản ghi cha khác. Cả hai trường hợp từ chối đều sử dụng SQLSTATE `23514` với tiền tố thông báo ổn định: `the parent record can no longer be changed (status <status>)` và `a row cannot move to another parent record`. Các hệ thống đã cài đặt áp dụng hàm được định nghĩa lại bằng lệnh `scripts/migrate-core.sh --database-url-env DATABASE_URL --through 0005` (cùng runner này cũng áp dụng `0004_attachment_refusal.sql`).
 
 
 ## Định danh, vai trò và lệnh {#identity-roles-and-commands}
@@ -53,7 +53,7 @@ Việc thay đổi trạng thái cùng các cột trong payload, bản ghi nhậ
 
 `complete_work_item` đặt `board_column = 'DONE'` cho các work item của ứng dụng có tham chiếu đến bản ghi của sự kiện, đồng thời commit bản cập nhật này cùng với biên nhận. Lệnh trả về số lượng work item đã hoàn thành, hỗ trợ phát lại thông qua cùng một biên nhận và không bao giờ tác động đến work item của ứng dụng khác.
 
-Các work item được tạo bởi một tác động sẽ ghi nhận `entity_version` của sự kiện. Các tác động trên cùng một bản ghi được tuần tự hóa: thao tác hoàn thành chỉ đóng những work item được tạo bởi các sự kiện trước đó; thao tác tạo sẽ bị bỏ qua nếu một sự kiện hoàn thành xảy ra sau đó đã được ghi nhận. Nhờ vậy, tập hợp các work item đang mở tuân theo thứ tự sự kiện thay vì thứ tự sự kiện đến. Các hệ thống đã cài đặt áp dụng `0007_work_item_source_version.sql` bằng lệnh `scripts/migrate-rag.sh --database-url-env DATABASE_URL --scope core --through 0007`.
+Các work item được tạo bởi một tác động sẽ ghi nhận `entity_version` của sự kiện. Các tác động trên cùng một bản ghi được tuần tự hóa: thao tác hoàn thành chỉ đóng những work item được tạo bởi các sự kiện trước đó; thao tác tạo sẽ bị bỏ qua nếu một sự kiện hoàn thành xảy ra sau đó đã được ghi nhận. Nhờ vậy, tập hợp các work item đang mở tuân theo thứ tự sự kiện thay vì thứ tự sự kiện đến. Các hệ thống đã cài đặt áp dụng `0007_work_item_source_version.sql` bằng lệnh `scripts/migrate-core.sh --database-url-env DATABASE_URL --through 0007`.
 
 ## Fixtures và kiểm tra {#fixtures-and-checks}
 

@@ -3,15 +3,17 @@ title: Tệp, OT và BI
 description: Cách ly tệp, loại bỏ dữ liệu OT trùng lặp, đối soát dữ liệu xuất và truy xuất nguồn gốc.
 diataxis: reference
 status: active
-last_reviewed: 2026-11-23
-source_reviewed: 2026-11-23
+last_reviewed: 2026-12-02
+source_reviewed: 2026-11-30
 ---
 
 # Tệp, OT và BI
 
 ## Tệp {#files}
 
-Các tệp mới được tạo sẽ có trạng thái `QUARANTINED`; chỉ dịch vụ quét tệp mới được phép chuyển trạng thái của chúng thành `CLEAN` hoặc `INFECTED`. Các thao tác tải xuống, OCR và các lệnh sử dụng tệp phải kiểm tra quyền của người gọi (vai trò và phạm vi truy cập), đồng thời xác nhận tệp đang ở trạng thái `CLEAN`. Nội dung đã được quét không được phép ghi đè trên cùng một định danh tệp; việc thay thế tệp phải tạo ra một định danh mới và yêu cầu quét lại. Nếu dịch vụ quét gặp lỗi, tệp vẫn giữ trạng thái chưa được xác nhận là sạch.
+Để biết tệp đính kèm và tệp tải lên thư viện cá nhân hoạt động thế nào, xem [File](../../concepts/building-blocks/files.md).
+
+Các tệp mới được tạo sẽ có trạng thái `QUARANTINED`; chỉ dịch vụ quét tệp mới được phép chuyển trạng thái của chúng thành `CLEAN` hoặc `INFECTED`. Các thao tác tải xuống và command sử dụng tệp phải kiểm tra quyền của người gọi (vai trò và phạm vi) cùng trạng thái `CLEAN`. Luồng tệp đính kèm không chạy OCR; chỉ ingestion thư viện cá nhân trong cap-ai mới chạy OCR, và chỉ trên tệp `CLEAN`. Không được ghi đè nội dung đã quét bằng cùng định danh tệp; thay tệp phải tạo định danh mới và quét lại. Nếu scanner gặp lỗi, tệp vẫn chưa sạch.
 
 ## OT và BI {#ot-and-bi}
 

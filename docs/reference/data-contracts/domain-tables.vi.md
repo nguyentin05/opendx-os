@@ -3,8 +3,8 @@ title: Các bảng miền nghiệp vụ
 description: Các bảng quy trình, bảng thông thường và bảng con được tạo từ manifest của ứng dụng.
 diataxis: reference
 status: active
-last_reviewed: 2026-11-23
-source_reviewed: 2026-11-23
+last_reviewed: 2026-12-02
+source_reviewed: 2026-11-30
 ---
 
 
@@ -27,7 +27,7 @@ Một bản ghi thuộc bảng con là một phần của bản ghi trong bảng
 - Mỗi thay đổi đều làm tăng `version` của bản ghi cha trong cùng một transaction, do đó, một lệnh được gửi với phiên bản đã đọc trước khi thay đổi sẽ nhận phản hồi `409`;
 - Cột tham chiếu đến bảng cha không bao giờ thay đổi và bản ghi thuộc bảng con không có phòng ban riêng.
 
-Cả quyền của Hasura và các trigger `core.enforce_parent`, `core.touch_parent` đều thực thi những quy tắc này; trigger sẽ khóa bản ghi cha để việc thay đổi bản ghi con và thực thi lệnh trên bản ghi cha không thể diễn ra xen kẽ. Một thay đổi trên bảng con bị từ chối sẽ phát sinh SQLSTATE `23514` (`check_violation`) với tiền tố thông báo cố định là `the parent record can no longer be changed (status <status>)` hoặc `a row cannot move to another parent record`. Các bản cài đặt hiện có áp dụng migration `0005_parent_refusal.sql` bằng lệnh `scripts/migrate-rag.sh --database-url-env DATABASE_URL --scope core --through 0005` (xem [các quy tắc tại thời điểm thực thi](../runtime-rules.md)).
+Cả quyền của Hasura và các trigger `core.enforce_parent`, `core.touch_parent` đều thực thi những quy tắc này; trigger sẽ khóa bản ghi cha để việc thay đổi bản ghi con và thực thi lệnh trên bản ghi cha không thể diễn ra xen kẽ. Một thay đổi trên bảng con bị từ chối sẽ phát sinh SQLSTATE `23514` (`check_violation`) với tiền tố thông báo cố định là `the parent record can no longer be changed (status <status>)` hoặc `a row cannot move to another parent record`. Các bản cài đặt hiện có áp dụng migration `0005_parent_refusal.sql` bằng lệnh `scripts/migrate-core.sh --database-url-env DATABASE_URL --through 0005` (xem [các quy tắc tại thời điểm thực thi](../runtime-rules.md)).
 
 Các bảng quy trình của những ứng dụng mẫu:
 

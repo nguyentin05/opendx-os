@@ -3,8 +3,8 @@ title: Tài liệu tham chiếu API
 description: Các route của capability, triển khai workflow và các sự kiện được lưu trữ bền vững.
 diataxis: reference
 status: active
-last_reviewed: 2026-11-23
-source_reviewed: 2026-11-23
+last_reviewed: 2026-12-02
+source_reviewed: 2026-11-30
 ---
 
 

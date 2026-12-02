@@ -3,8 +3,8 @@ title: Mô hình bảo mật
 description: Cách danh tính, phân quyền, tính toàn vẹn dữ liệu và kiểm toán phối hợp với nhau, và tầng nào thực thi từng phần.
 diataxis: explanation
 status: active
-last_reviewed: 2026-11-30
-source_reviewed: 2026-11-30
+last_reviewed: 2026-12-02
+source_reviewed: 2026-12-02
 ---
 
 # Mô hình bảo mật
@@ -113,10 +113,12 @@ ghi đó; chỉ cơ sở dữ liệu mới có thể đọc toàn bộ log. Chi 
 
 ## Ví dụ: mua sắm {#example-procurement}
 
-Ứng dụng mua sắm có ba vai trò. Một người yêu cầu (phạm vi `own`) tạo và gửi các
-yêu cầu của mình. Một quản lý (phạm vi `department`) xem các yêu cầu đã gửi của
-bộ phận mình và phê duyệt chúng. Tài chính (phạm vi `organization`) xem các yêu
-cầu sau khi gửi và phê duyệt ngân sách.
+Ứng dụng mua sắm có ba vai trò nghiệp vụ. Một người yêu cầu (phạm vi `own`) tạo
+và gửi các yêu cầu của mình. Một quản lý (phạm vi `department`) xem các yêu cầu
+đã gửi của bộ phận mình và phê duyệt chúng. Tài chính (phạm vi `organization`)
+xem các yêu cầu sau khi gửi và phê duyệt ngân sách. Vai trò thứ tư,
+`role_procurement_knowledge_manager`, duy trì thư viện tri thức của ứng dụng và
+không có quyền truy cập vào các yêu cầu.
 
 Khi quản lý mở danh sách, Hasura hỏi `dxos-authz` xem ông ta có đang nắm
 `role_procurement_manager` hay không, rồi chỉ trả về các yêu cầu không ở trạng

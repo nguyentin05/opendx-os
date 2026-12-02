@@ -1,49 +1,109 @@
 ---
 title: Các route của capability
-description: Tập hợp các endpoint HTTP dự kiến của cap-hr, cap-process, cap-data và cap-ai.
+description: Bề mặt HTTP dự kiến của cap-hr, cap-process, cap-data và cap-ai.
 diataxis: reference
 status: active
-last_reviewed: 2026-11-23
-source_reviewed: 2026-11-23
+last_reviewed: 2026-12-02
+source_reviewed: 2026-11-30
 ---
-
 
 # Các route của capability
 
-Mọi route đều được truy cập thông qua gateway bằng Keycloak bearer token và, đối với các lệnh có phạm vi theo vai trò, phải gửi kèm vai trò thực thi trong `X-Hasura-Role`.
-
-`contracts/runtime-v1.openapi.yaml` mô tả các route của cap-process.
+Mọi route được truy cập qua gateway bằng Keycloak bearer token; với lời gọi có
+phạm vi vai trò, gửi vai trò đang sử dụng trong `X-Hasura-Role`.
+`contracts/runtime-v1.openapi.yaml` mô tả các route cap-process, ngoại trừ
+`POST /api/cap/process/files/private/upload`.
 
 | Capability | Các route | Trạng thái |
 | --- | --- | --- |
-| `dxos-authz` | `GET /api/auth/me`, `GET /api/auth/apps`; đối với `role_operator`: `GET /api/auth/users`, `GET /api/auth/roles`, `PUT` và `DELETE /api/auth/users/{user_id}/roles/{role}` ([Tích hợp giao diện người dùng](../../tasks/develop/integrate-the-ui.md)) | Đã triển khai |
-| `cap-hr` | `GET /api/cap/hr/me`, `GET /api/cap/hr/org-units`, `GET /api/cap/hr/staff`; đối với `role_hr_admin`: `POST /api/cap/hr/org-units`, `PATCH /api/cap/hr/org-units/{id}`, `PUT` và `DELETE /api/cap/hr/staff/{user_id}` ([Tích hợp giao diện người dùng](../../tasks/develop/integrate-the-ui.md)) | Đã triển khai |
-| `cap-process` | `POST /api/cap/process/commands/{app_id}/{command}`, `POST /api/cap/process/files/upload`, `GET /api/cap/process/files/{file_id}`, `GET /api/cap/process/records/{app_id}/{table}/{entity_id}/history` (xem bên dưới); `POST /api/cap/process/files/private/upload` dành cho các nguồn của thư viện cá nhân ([Đặc tả hợp đồng tri thức](../rag/knowledge-contract.md)) | Đã triển khai |
-| Tác động của `cap-process` | `POST /api/cap/process/effects/work-item`, chỉ dành cho workflow service; gateway không định tuyến đến route này ([Sự kiện](events.md#workflow-deployment)) | Đã triển khai |
-| `cap-data` | `POST /api/cap/data/ot/events`, `POST /api/cap/data/lakehouse/export` | Chưa được đưa vào sử dụng: các handler đang truy cập những bảng core đã ngừng sử dụng và không được triển khai bởi Compose hoặc định tuyến qua gateway; dự kiến trong v1.1.0 (#111) |
-| `cap-ai` | [API tri thức và nguồn dữ liệu](../rag/api.md), [các câu trả lời từ mô hình tùy chọn](../rag/answers.md) và các cuộc hội thoại của chủ sở hữu bên dưới, nằm dưới `/api/cap/ai/` | Đã triển khai trong overlay `compose.rag.yaml`. Các route `/rag` cũ và các route trích xuất dữ liệu không khả dụng |
+| `dxos-authz` | `GET /api/auth/me`, `GET /api/auth/apps`; với `role_operator`: `GET /api/auth/users`, `GET /api/auth/roles`, `PUT` và `DELETE /api/auth/users/{user_id}/roles/{role}` ([Tích hợp UI](../../tasks/develop/integrate-the-ui.md#2-who-am-i-and-what-can-i-open)) | Đã triển khai |
+| `cap-hr` | `GET /api/cap/hr/me`, `GET /api/cap/hr/org-units`, `GET /api/cap/hr/staff`; với `role_hr_admin`: `POST /api/cap/hr/org-units`, `PATCH /api/cap/hr/org-units/{id}`, `PUT` và `DELETE /api/cap/hr/staff/{user_id}` ([Tích hợp UI](../../tasks/develop/integrate-the-ui.md#8-administration)) | Đã triển khai |
+| `cap-process` | `POST /api/cap/process/commands/{app_id}/{command}`, `POST /api/cap/process/files/upload`, `GET /api/cap/process/files/{file_id}`, `GET /api/cap/process/records/{app_id}/{table}/{entity_id}/history` (xem bên dưới); `POST /api/cap/process/files/private/upload` cho nguồn thư viện cá nhân và `POST /api/cap/process/files/knowledge/upload` cùng `GET /api/cap/process/files/knowledge/{file_id}/status` cho tri thức ứng dụng ([hợp đồng tri thức](../rag/knowledge-contract.md)) | Đã triển khai |
+| Tác động `cap-process` | `POST /api/cap/process/effects/work-item`, chỉ dành cho workflow service; gateway không định tuyến đến route này ([sự kiện](events.md#workflow-deployment)) | Đã triển khai |
+| `cap-data` | `POST /api/cap/data/ot/events`, `POST /api/cap/data/lakehouse/export` | Chưa được đưa vào hoạt động: handler nhắm đến các bảng core đã ngừng sử dụng, Compose không triển khai chúng và gateway không định tuyến đến chúng; dự kiến v1.1.0 (#111) |
+| `cap-ai` | [API tri thức và nguồn](../rag/api.md), [câu trả lời model tùy chọn](../rag/answers.md) và các cuộc hội thoại của chủ sở hữu bên dưới, dưới `/api/cap/ai/` | Được triển khai trong overlay `compose.rag.yaml`; các route `/rag` cũ và route trích xuất không khả dụng |
+
+## Lỗi và giới hạn {#errors-and-limits}
+
+Mỗi dịch vụ trả phản hồi từ chối theo cấu trúc riêng:
+
+| Dịch vụ | Nội dung lỗi |
+| --- | --- |
+| cap-process | `{"error":{"code":"<HTTP status text>","message":"<HTTP status text>"}}`. Payload command bị từ chối thay vào đó trả `{"error":{"code","message","field"}}` với code `FIELD_REQUIRED`, `INVALID_PAYLOAD` hoặc `INVALID_CHARACTER` ([ghi dữ liệu và phiên bản](../data-contracts/writes-and-versions.md)) |
+| cap-ai | `{"error":{"code","message","field"}}` cho lỗi từ chối mà người gọi có thể sửa ([Knowledge API](../rag/api.md)); các lỗi từ chối khác dùng body FastAPI `{"detail":"<text>"}` |
+| `dxos-authz`, cap-hr | `{"error":"<text>"}` |
+
+Quy tắc request command nằm trong
+[tích hợp UI](../../tasks/develop/integrate-the-ui.md#5-change-a-records-state-commands).
+
+| Giới hạn | Giá trị |
+| --- | --- |
+| GraphQL requests (`/v1/graphql`) | 1.200 mỗi phút cho mỗi địa chỉ client |
+| `/api/cap/process/*`, `/api/cap/hr/*`, `/api/cap/ai/*` | 600 mỗi phút cho mỗi địa chỉ client, áp dụng riêng từng nhóm |
+| `/api/auth/*` | 300 mỗi phút cho mỗi địa chỉ client |
+| GraphQL request body | 256 KiB |
+| Command request body | 64 KiB |
+| Tải tệp lên | 20 MiB |
+| `ROLE_CACHE_TTL` | Tối đa `1m`; xem [cấu hình](../configuration.md#identity-keycloak-and-oidc) |
+
+Khi vượt giới hạn tốc độ, gateway trả về `429`.
+[Giới hạn và timeout của gateway](../../tasks/operate/install-compose.md#gateway-limits-and-timeouts)
+mô tả cách gateway đếm địa chỉ client và các giới hạn khác.
 
 ## Lịch sử bản ghi {#record-history}
 
-`GET /api/cap/process/records/{app_id}/{table}/{entity_id}/history` trả về lịch sử kiểm toán của một bản ghi. `{table}` là tên bảng trong registry theo định dạng mà portal tiếp nhận, `schema.table`. Gửi bearer token và vai trò thực thi trong `X-Hasura-Role`, tương tự như khi gửi một lệnh.
+`GET /api/cap/process/records/{app_id}/{table}/{entity_id}/history` trả về
+lịch sử kiểm toán của một bản ghi. `{table}` là tên bảng trong registry theo
+định dạng portal nhận được: `schema.table`. Như với command, gửi bearer token
+và role đang sử dụng trong `X-Hasura-Role`.
 
-Trước khi đọc các dòng dữ liệu kiểm toán, bản ghi được kiểm tra bằng cùng các quy tắc viewer và select như khi thực thi một lệnh. Bảng không xác định, bảng con, bản ghi không tồn tại và bản ghi nằm ngoài phạm vi truy cập của người gọi đều trả về 404, do đó route này không tiết lộ sự tồn tại của bản ghi; application, table hoặc record ID không đúng định dạng sẽ trả về 400. Phản hồi có cấu trúc `{"entries":[{"at","action","actor":{"id","display_name"},"acting_role","acting_role_description","version","status"}]}`: tối đa 200 mục mới nhất, được sắp xếp từ cũ đến mới. `acting_role_description` là phần mô tả vai trò trong registry và sẽ bị lược bỏ nếu giá trị rỗng. `status` chỉ xuất hiện khi bảng có state machine và quy tắc select của vai trò cho phép hiển thị `status`. Khi quy tắc select của vai trò không cho phép hiển thị `created_by`, các trường `actor`, `acting_role` và `acting_role_description` sẽ bị lược bỏ; `at`, `action` và `version` vẫn được giữ lại. Payload kiểm toán, các cột chain/sequence và hash không bao giờ được trả về.
+Trước khi đọc các hàng audit, route kiểm tra bản ghi theo cùng viewer và quy
+tắc select như command. Bảng không xác định, bảng con, bản ghi không tồn tại
+và bản ghi ngoài phạm vi của người gọi đều trả về 404 để route không tiết lộ
+sự tồn tại. Application, table hoặc record ID sai định dạng trả về 400. Phản
+hồi có dạng
+`{"entries":[{"at","action","actor":{"id","display_name"},"acting_role","acting_role_description","version","status"}]}`:
+tối đa 200 mục mới nhất, sắp theo thứ tự cũ nhất trước. `acting_role_description`
+là mô tả role trong registry và bị lược bỏ nếu rỗng. `status` chỉ có khi bảng
+có state machine và quy tắc select của role cho phép hiển thị `status`. Khi
+quy tắc select không cho phép hiển thị `created_by`, phản hồi lược bỏ `actor`,
+`acting_role` và `acting_role_description`; `at` và `action` vẫn có, còn
+`version` vẫn có nếu hàng audit ghi nhận giá trị này. Route không bao giờ trả
+payload audit, các cột chain/sequence hoặc cột hash.
 
 ## Các cuộc hội thoại của chủ sở hữu {#owner-conversations}
 
-Gửi access token dạng bearer. Máy chủ xác định người dùng Core đang hoạt động và các vai trò hiện tại của người dùng trong ứng dụng nguồn. Đường dẫn cơ sở là `/api/cap/ai/conversations`.
+Đường dẫn cơ sở là `/api/cap/ai/conversations`. Gửi access token dạng bearer;
+server xác định người dùng Core đang hoạt động và các role hiện tại của họ
+trong ứng dụng nguồn.
 
-| Phương thức và đường dẫn tương đối | Yêu cầu và phản hồi |
+| Phương thức và đường dẫn tương đối | Request và response |
 | --- | --- |
-| `POST` (đường dẫn cơ sở) | Gửi `{"title":"…"}` để tạo một cuộc hội thoại thuộc quyền sở hữu của người gọi. Trả về 201 cùng ID cuộc hội thoại và timestamp `created_at`. |
-| `GET` (đường dẫn cơ sở) | Liệt kê các cuộc hội thoại thuộc quyền sở hữu của người gọi. Có thể truyền thêm `limit` và `cursor`. Trả về danh sách `conversations` cùng timestamp tạo và `next_cursor` có thể nhận giá trị null. |
-| `GET /{id}` | Đọc lịch sử hội thoại của chủ sở hữu theo thứ tự. Có thể truyền thêm `limit` và `after_seq`. Trả về `conversation_id`, `messages` và `next_after_seq` có thể nhận giá trị null. |
-| `DELETE /{id}` | Chấm dứt quyền truy cập vào cuộc hội thoại. Trả về 204. |
-| `POST /{id}/messages` | Gửi `{"query":"…"}` và một `Idempotency-Key` cho mỗi ý định gửi yêu cầu. Trả về một lượt xử lý không sử dụng streaming. Khi thử lại do lỗi truyền tải, hãy sử dụng lại khóa và câu hỏi đó. |
-| `GET /{id}/citations/{chunk}` | Truy xuất URL trích dẫn đã trả về cùng với chính xác các giá trị `document_id`, `version_id` và `message_seq` của tin nhắn assistant. Quyền READ hiện tại được kiểm tra trong mỗi lần truy xuất. |
+| `POST` (đường dẫn cơ sở) | Gửi `{"title":"…"}` để tạo cuộc hội thoại thuộc sở hữu của người gọi. Trả 201 cùng `id`, `title` và `created_at`. |
+| `GET` (đường dẫn cơ sở) | Liệt kê tối đa 50 cuộc hội thoại thuộc sở hữu. Có thể truyền UUID `cursor`. Trả `conversations` cùng timestamp tạo và `next_cursor` có thể là null. |
+| `GET /{id}` | Đọc tối đa 50 tin nhắn của chủ sở hữu theo thứ tự. Có thể truyền `after_seq`. Trả `title` hiện tại, `messages` và `next_after_seq` có thể là null. |
+| `DELETE /{id}` | Chấm dứt quyền truy cập vào cuộc hội thoại. Trả 204. |
+| `POST /{id}/messages` | Gửi `{"query":"…"}` và một UUID `Idempotency-Key` cho mỗi ý định. Trả một lượt xử lý không streaming. Khi thử lại do lỗi truyền tải, dùng lại key và câu hỏi đó. |
+| `GET /{id}/citations/{chunk}` | Lấy URL trích dẫn đã trả về với chính xác `document_id`, `version_id` và `message_seq` của tin nhắn assistant. Quyền READ hiện tại được kiểm tra ở mỗi lần truy xuất. |
 
-Phản hồi của một lượt xử lý chứa `status` (`ANSWERED`, `SEARCH_ONLY` hoặc `NO_EVIDENCE`), `answer` có thể nhận giá trị null và `citations`. Phản hồi cũng có thể bao gồm `search_status`, `warnings`, `reason` và `usage`. Phản hồi kết thúc và phản hồi phát lại (replay) đều mang `message_seq` bền vững của tin nhắn assistant; sequence của tin nhắn USER liền trước nhỏ hơn một đơn vị. Replay đang chờ xử lý trả về `SEARCH_ONLY` cùng `TURN_PENDING` và không bao gồm sequence.
+Sau lượt đầu đủ điều kiện, dịch vụ có thể tạo tiêu đề ngắn cho cuộc hội thoại
+vẫn đang dùng tiêu đề mặc định. Việc tạo bắt đầu sau khi gửi phản hồi lượt:
+dịch vụ gửi một chỉ dẫn tạo tiêu đề và câu hỏi đầu tiên đến LLM đã ghim cho
+lượt đó, tùy theo giới hạn context hiện tại và chính sách xử lý. Lượt không khả
+dụng, lượt phát lại và các lượt sau giữ nguyên tiêu đề. Chủ sở hữu đọc tiêu đề
+đã lưu từ danh sách hoặc lịch sử hội thoại.
 
-Khi tìm kiếm thất bại và không có phạm vi nào hoàn tất thành công, phản hồi kết thúc là `SEARCH_ONLY` cùng `SEARCH_UNAVAILABLE`. Khi một số phạm vi hoàn tất nhưng những phạm vi khác thất bại, phản hồi chứa cảnh báo chung `SEARCH_INCOMPLETE` và vẫn có thể sử dụng bằng chứng thuộc phạm vi được cấp quyền. Các trường hợp từ chối quyền truy cập theo phạm vi sẽ được che giấu.
+Phản hồi lượt có `status` (`ANSWERED`, `NO_EVIDENCE` hoặc `UNAVAILABLE`),
+`mode` (`GENERAL`, `GROUNDED` hoặc `INSUFFICIENT`), `answer` và `reason` có
+thể null, cùng `citations`. Câu trả lời tổng quát có trạng thái `ANSWERED`
+không có trích dẫn. Phản hồi kết thúc đã lưu mang `message_seq` bền vững của
+assistant; tin nhắn người dùng tương ứng có sequence nhỏ hơn một.
 
-Việc sử dụng lại một khóa với nội dung văn bản khác hoặc gửi một ý định khác trong khi ý định trước đó đang được xử lý sẽ trả về 409. Người gọi không được xác thực nhận 401; các cuộc hội thoại thuộc người khác và những trích dẫn không thể truy cập trả về 404; tính năng chat bị vô hiệu hóa trên cap-ai trả về 503. Việc thu hồi quyền truy cập nguồn dữ liệu vẫn bảo toàn bản ghi hội thoại đã được gửi đến chủ sở hữu, đồng thời hạn chế quyền truy cập vào các trích dẫn trong tương lai và ngữ cảnh được cung cấp cho mô hình. Xem [chính sách xử lý](../rag/authorization.md).
+Thử lại cùng key và câu hỏi sẽ dùng lại phản hồi đã lưu mà không gửi thêm đến
+model. Nếu nguồn không còn đủ điều kiện, lượt thử lại trả `NO_EVIDENCE` cùng
+`AUTHORIZATION_CHANGED` và lược bỏ sequence. Lượt thử lại đang chờ, ý định
+cạnh tranh hoặc nội dung khác dùng cùng key trả HTTP 409. Lời gọi chưa xác
+thực trả 401. Cuộc hội thoại của người khác và trích dẫn không truy cập được
+trả 404. Thu hồi nguồn vẫn giữ transcript đã gửi cho chủ sở hữu nhưng hạn chế
+quyền truy cập trích dẫn trong tương lai và context gửi đến model. Xem
+[hành vi Assistant](../rag/answers.md).

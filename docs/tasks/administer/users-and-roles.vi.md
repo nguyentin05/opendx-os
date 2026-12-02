@@ -3,8 +3,8 @@ title: Người dùng và vai trò
 description: Tạo tài khoản trong Keycloak, cấp vai trò và xếp mọi người vào phòng ban.
 diataxis: how-to
 status: active
-last_reviewed: 2026-11-30
-source_reviewed: 2026-11-30
+last_reviewed: 2026-12-02
+source_reviewed: 2026-12-02
 ---
 
 # Người dùng và vai trò
@@ -121,8 +121,11 @@ Gửi access token của điều hành viên trong `Authorization: Bearer <token
 
 ## Thiết lập chuỗi phê duyệt mua sắm {#set-up-the-procurement-approval-chain}
 
-Ứng dụng procurement (**Mua sắm vật tư**) cần ba vai trò và mỗi người gửi
-hoặc xét duyệt đề nghị phải thuộc một phòng ban. **Vai trò để cấp** hiển thị
+Ứng dụng procurement (**Mua sắm vật tư**) cần ba vai trò và một phòng ban cho
+mỗi người gửi hoặc xét duyệt đề nghị. Vai trò thứ tư,
+`role_procurement_knowledge_manager` (**Quản lý tài liệu tri thức của ứng dụng
+mua sắm**), duy trì thư viện tri thức của ứng dụng và không cần phòng ban; xem
+[tri thức ứng dụng](application-knowledge.md). **Vai trò để cấp** hiển thị
 identifier và mô tả của từng vai trò; bên trong ứng dụng, **Vai trò đang dùng**
 chỉ hiển thị mô tả.
 
