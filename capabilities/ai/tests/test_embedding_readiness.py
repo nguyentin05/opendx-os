@@ -104,7 +104,7 @@ def test_worker_grants_are_narrow(admin_db):
 
 
 
-def test_legacy_ready_migration_preserves_content(client, admin_db, actors):
+def test_legacy_ready_migration_preserves_content(admin_db, actors):
     import pytest
     from alembic import command
     from alembic.config import Config
@@ -113,11 +113,30 @@ def test_legacy_ready_migration_preserves_content(client, admin_db, actors):
         if db.scalar(text("SELECT version_num FROM cap_ai.alembic_version")) != "0007":
             pytest.skip("requires a separate disposable database migrated to revision 0007")
     library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
-    complete, partial, failed = [
-        register_file(client, library.owner, seed_file(admin_db, library.app, library.owner, body))
+    files = [
+        seed_file(admin_db, library.app, library.owner, body)
         for body in (b"complete", b"partial", b"failed")
     ]
     with admin_db.begin() as db:
+        # Seed the 0007 schema directly. Today's registration route needs newer columns.
+        complete, partial, failed = [
+            db.execute(text("""
+                WITH document AS (
+                    INSERT INTO cap_ai.documents(app_id,owner_id,file_id,title)
+                    SELECT app_id,uploaded_by,id,file_name FROM core.files WHERE id=:file
+                    RETURNING id
+                ), version AS (
+                    INSERT INTO cap_ai.document_versions(document_id,sha256,size_bytes,media_type)
+                    SELECT document.id,f.sha256_hash,f.size_bytes,f.mime_type
+                    FROM document JOIN core.files f ON f.id=:file
+                    RETURNING id,document_id
+                )
+                INSERT INTO cap_ai.ingestion_jobs(version_id)
+                SELECT id FROM version RETURNING id AS job_id,version_id,
+                    (SELECT id FROM document) AS document_id
+            """), {"file": file_id}).mappings().one()
+            for file_id in files
+        ]
         _, revision = bind_embedding(db)
         ledger = db.scalar(text("""
             INSERT INTO cap_ai.model_operations(operation_key,revision,purpose,state)
@@ -139,7 +158,9 @@ def test_legacy_ready_migration_preserves_content(client, admin_db, actors):
                 "vector": vector, "rev": revision if vector else None,
                 "dim": 2 if vector else None,
             }
-            db.execute(text("UPDATE cap_ai.documents SET active_version=:ver WHERE id=:doc"), args)
+            db.execute(text("""
+                UPDATE cap_ai.documents SET active_version=:ver,desired_version=:ver WHERE id=:doc
+            """), args)
             db.execute(text(
                 "UPDATE cap_ai.document_versions SET status=:state WHERE id=:ver"
             ), args)

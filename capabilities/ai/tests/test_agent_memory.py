@@ -17,6 +17,7 @@ from test_knowledge_access import register_application, seed_app
 from test_model_gateway import bind, flags, register
 from test_retrieval import active_chunk, ready_chunk
 
+from dxos_ai.agent import conversations
 from dxos_ai.agent.compaction import SummaryUpdate, compact
 from dxos_ai.agent.context import budget_for, fits, load_capabilities
 from dxos_ai.agent.conversations import save_summary
@@ -61,7 +62,10 @@ def add_history(db, conversation, count, *, reserve=True):
     return active
 
 
-def test_recent_pair_supplies_follow_up_without_compaction(client, actors, monkeypatch):
+@pytest.mark.parametrize("tools_available", [True, False])
+def test_recent_pair_supplies_follow_up_without_compaction(
+    client, actors, monkeypatch, tools_available,
+):
     actor = actors["user"]
     conversation = create(client, actor)
     payloads = []
@@ -70,20 +74,28 @@ def test_recent_pair_supplies_follow_up_without_compaction(client, actors, monke
         before_send()
         payloads.append(payload)
         if len(payloads) == 1:
-            return ProviderResult(final("GENERAL", "The signal is called Oriole."))
+            return ProviderResult(final("The signal is called Oriole."))
         assert {
             "role": "assistant", "content": "The signal is called Oriole.",
         } in payload["messages"]
-        return ProviderResult(final("GENERAL", "Oriole."))
+        return ProviderResult(final("Oriole."))
 
     monkeypatch.setattr(gateway, "invoke", invoke)
     assert ask(client, actor, conversation, "Name this signal.")["status"] == "ANSWERED"
+    if not tools_available:
+        load = conversations.load_capabilities
+        monkeypatch.setattr(
+            conversations, "load_capabilities",
+            lambda session, actor: replace(load(session, actor), tools=()),
+        )
     assert ask(client, actor, conversation, "What was its name?")["answer"] == "Oriole."
-    assert len(payloads) == 2 and all("tools" in payload for payload in payloads)
+    first, second = payloads
+    assert [schema["function"]["name"] for schema in first["tools"]] == ["search_knowledge"]
+    assert second.get("tools") == (first["tools"] if tools_available else None)
 
 
 @pytest.mark.parametrize("limit,input_chars,medium_size", [
-    (16384, 2300, 390), (4096, 24000, 1180),
+    (16384, 3850, 390), (4096, 24000, 500),
 ], ids=["characters", "serialized-tokens"])
 def test_oversized_history_leaves_room_for_older_complete_pairs(
     client, actors, admin_db, monkeypatch, llm, set_context_limit, limit, input_chars, medium_size,
@@ -119,7 +131,7 @@ def test_oversized_history_leaves_room_for_older_complete_pairs(
         before_send()
         assert fits(payload["messages"], payload.get("tools"), budget_for(model, limit))
         payloads.append(payload)
-        return ProviderResult(final("GENERAL", "The answer follows from the retained history."))
+        return ProviderResult(final("The answer follows from the retained history."))
 
     monkeypatch.setattr(gateway, "invoke", invoke)
     query = "What were the two details?"
@@ -145,6 +157,7 @@ def test_follow_up_search_carries_sources_from_the_prior_answer(
         add_history(db, conversation, 1, reserve=False)
         set_pair_sources(db, conversation, 2, pack_sources((source,)), mode="GROUNDED")
     processing_sources = []
+    payloads = []
 
     def embed(self, texts, processing):
         processing_sources.append((texts, processing.sources))
@@ -152,21 +165,27 @@ def test_follow_up_search_carries_sources_from_the_prior_answer(
 
     def invoke(model, payload, before_send):
         before_send()
-        if payload["messages"][-1]["role"] == "user" and "tools" in payload:
+        payloads.append(payload)
+        if len(payloads) == 1:
             assert payload["messages"][-2]["content"] == answer(1)
             return ProviderResult(tool("Original evidence"))
-        return ProviderResult(final("INSUFFICIENT"))
+        assert payload["messages"][-1]["role"] == "tool"
+        return ProviderResult(final("See the original evidence."))
 
     monkeypatch.setattr(gateway.ModelGateway, "embed", embed)
     monkeypatch.setattr(gateway, "invoke", invoke)
-    ask(client, actor, conversation, "Where is the source for that?")
+    result = ask(client, actor, conversation, "Where is the source for that?")
+    assert result["answer"] == "See the original evidence."
+    first, second = payloads
+    assert first["tools"] == second["tools"]
     assert processing_sources == [(["Original evidence"], (source,))]
 
 
 def test_pressure_compacts_true_oldest_prefix_and_reloads_committed_memory(
     client, actors, admin_db, monkeypatch, set_context_limit,
 ):
-    set_context_limit(5120)
+    limit = 6400
+    set_context_limit(limit)
     actor = actors["user"]
     conversation, key = UUID(create(client, actor)), uuid4()
     with admin_db.begin() as db:
@@ -181,12 +200,14 @@ def test_pressure_compacts_true_oldest_prefix_and_reloads_committed_memory(
 
     def invoke(model, payload, before_send):
         before_send()
-        assert fits(payload["messages"], payload.get("tools"), budget_for(model, 5120))
+        assert fits(payload["messages"], payload.get("tools"), budget_for(model, limit))
         payloads.append(payload)
         if len(payloads) == 1:
             assert "tools" not in payload
             material = json.loads(payload["messages"][-1]["content"])
-            assert material == {"pairs": [{"question": question(1), "answer": answer(1)}]}
+            assert material == {"pairs": [
+                {"question": question(number), "answer": answer(number)} for number in (1, 2)
+            ]}
             with admin_db.begin() as db:
                 assert db.scalar(text("""
                     SELECT id FROM cap_ai.conversations WHERE id=:id FOR UPDATE NOWAIT
@@ -194,7 +215,7 @@ def test_pressure_compacts_true_oldest_prefix_and_reloads_committed_memory(
             return provider_result(saved)
         with Session(engine()) as session:
             snapshot = load_memory(session, actor, conversation, active)
-        assert (snapshot.summary, snapshot.summarized_through_seq) == (saved, 2)
+        assert (snapshot.summary, snapshot.summarized_through_seq) == (saved, 4)
         messages = payload["messages"]
         assert messages[-3:] == [
             {"role": "user", "content": question(71)},
@@ -203,7 +224,7 @@ def test_pressure_compacts_true_oldest_prefix_and_reloads_committed_memory(
         ]
         assert any(saved in message["content"] for message in messages)
         assert all(question(70) not in message["content"] for message in messages)
-        return ProviderResult(final("GENERAL", "Keep the Oriole signal."))
+        return ProviderResult(final("Keep the Oriole signal."))
 
     monkeypatch.setattr(gateway, "invoke", invoke)
     result = ask(client, actor, conversation, query, key)
@@ -221,7 +242,8 @@ def test_pressure_compacts_true_oldest_prefix_and_reloads_committed_memory(
 def test_compaction_failure_obeys_gateway_outcome_and_replay(
     client, actors, admin_db, monkeypatch, set_context_limit, sources, failure,
 ):
-    set_context_limit(5120)
+    limit = 6400
+    set_context_limit(limit)
     actor = actors["user"]
     conversation, key = UUID(create(client, actor)), uuid4()
     with admin_db.begin() as db:
@@ -240,8 +262,8 @@ def test_compaction_failure_obeys_gateway_outcome_and_replay(
                 before_send()
             raise ModelError("MODEL_UNAVAILABLE")
         before_send()
-        assert fits(payload["messages"], payload.get("tools"), budget_for(model, 5120))
-        return ProviderResult(final("GENERAL", "I can clarify the decision."))
+        assert fits(payload["messages"], payload.get("tools"), budget_for(model, limit))
+        return ProviderResult(final("I can clarify the decision."))
 
     monkeypatch.setattr(gateway, "invoke", invoke)
     result = ask(client, actor, conversation, query, key)
@@ -358,6 +380,42 @@ def test_snapshot_drops_ineligible_pairs_and_whole_revoked_summary(admin_db, his
         assert not load_memory(session, actor, conversation, active).pairs
 
 
+def test_snapshot_validates_current_answers_and_provenance(admin_db, history, sources):
+    actor, conversation, active = history
+    (source, _, _), _ = sources
+    with admin_db.begin() as db:
+        set_pair_sources(db, conversation, 4, pack_sources((source,)))
+        for seq, content, citations in [
+            (2, answer(1), []),
+            (4, answer(2), []),
+            (6, answer(3), [{"id": str(uuid4())}]),
+            (8, "Different from the saved answer", []),
+        ]:
+            db.execute(text("""
+                UPDATE cap_ai.messages SET response=CAST(:response AS jsonb)
+                WHERE conversation_id=:id AND seq=:seq
+            """), {"id": conversation, "seq": seq, "response": json.dumps({
+                "status": "ANSWERED", "answer": content, "citations": citations,
+                "reason": None, "message_seq": seq,
+            })})
+    with Session(engine()) as session:
+        snapshot = load_memory(session, actor, conversation, active)
+        assert [(pair.assistant_seq, pair.sources) for pair in snapshot.pairs] == [
+            (2, ()), (4, (source,)),
+        ]
+    with Session(engine()) as session, session.begin():
+        assert not save_summary(session, actor, conversation, active, SummaryUpdate(
+            "Invalid checkpoint", (), 0, 6,
+        ))
+    with admin_db.begin() as db:
+        db.execute(text("UPDATE cap_ai.documents SET active_version=NULL WHERE id=:id"), {
+            "id": source.document_id,
+        })
+    with Session(engine()) as session:
+        snapshot = load_memory(session, actor, conversation, active)
+        assert [pair.assistant_seq for pair in snapshot.pairs] == [2]
+
+
 @pytest.mark.parametrize("newest", [False, True])
 def test_history_scan_caps_pages_even_when_all_pairs_are_revoked(
     client, actors, admin_db, sources, newest,
@@ -379,7 +437,7 @@ def test_history_scan_caps_pages_even_when_all_pairs_are_revoked(
     with engine().connect() as connection, Session(bind=connection) as session:
         @event.listens_for(connection, "before_cursor_execute")
         def count_pages(conn, cursor, statement, parameters, context, executemany):
-            if "SELECT m.seq,u.content AS question" in statement:
+            if "SELECT a.seq,u.content AS question" in statement:
                 pages.append(statement)
 
         snapshot = load_memory(session, actor, conversation, active, newest=newest, limit=4)
@@ -405,11 +463,11 @@ def test_revoked_summary_is_absent_from_provider_payload(
     def invoke(model, payload, before_send):
         before_send()
         payloads.append(json.dumps(payload))
-        return ProviderResult(final("GENERAL", "Ask the maintenance team."))
+        return ProviderResult(final("Ask the maintenance team."))
 
     monkeypatch.setattr(gateway, "invoke", invoke)
     first = ask(client, actor, conversation, "First question")
-    assert (first["status"], first["mode"], first["citations"]) == ("ANSWERED", "GENERAL", [])
+    assert (first["status"], first["citations"]) == ("ANSWERED", [])
     assert "Initial durable summary" in payloads[0] and "Question 1:" not in payloads[0]
 
     with admin_db.begin() as db:
@@ -418,7 +476,7 @@ def test_revoked_summary_is_absent_from_provider_payload(
         })
 
     second = ask(client, actor, conversation, "Second question")
-    assert (second["status"], second["mode"], second["citations"]) == ("ANSWERED", "GENERAL", [])
+    assert (second["status"], second["citations"]) == ("ANSWERED", [])
     assert len(payloads) == 2
     assert "Second question" in payloads[1] and "Initial durable summary" not in payloads[1]
     assert "First question" not in payloads[1]
@@ -447,7 +505,7 @@ def test_disabling_hosted_knowledge_at_send_isolates_source_free_memory(
             assert response.status_code == 200, response.text
         before_send()
         sent.append(payload)
-        return ProviderResult(final("GENERAL", "Ask the maintenance team."))
+        return ProviderResult(final("Ask the maintenance team."))
 
     monkeypatch.setattr(gateway, "invoke", invoke)
     query = "What should I do next?"
@@ -732,6 +790,7 @@ def test_compaction_skips_newest_window_and_prompt_that_exceeds_budget(history, 
     assert compact(actor, str(uuid4()), snapshot, snapshot.pairs[1:2], capabilities) is None
     small = replace(capabilities, budget=replace(capabilities.budget, input_chars=600))
     assert compact(actor, str(uuid4()), snapshot, snapshot.pairs[:1], small) is None
+
 
 def test_application_grant_revocation_excludes_retained_memory(client, admin_db, actors):
     library = seed_app(admin_db, actors["user"], actors["other"])

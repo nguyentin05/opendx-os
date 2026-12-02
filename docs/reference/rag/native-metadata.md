@@ -71,8 +71,8 @@ after the cursor and can omit older history from the working context.
 
 Memory and compaction accept complete `ANSWERED` turns with a nonempty answer
 and readable server-recorded provenance. A turn can supply no source references
-when it used no source-derived content. Historical grounded replies require
-nonempty readable provenance, regardless of their citations.
+when it used no source-derived content. Replies with citations and historical
+grounded replies require nonempty readable provenance.
 
 The runtime saves a validated, space-saving summary and its provenance
 and cursor in one transaction. The write checks current owner and

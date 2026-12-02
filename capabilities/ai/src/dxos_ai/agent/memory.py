@@ -18,6 +18,10 @@ from dxos_ai.security.processing import SourceRef
 COMPLETED_ASSISTANT = """
     a.role='assistant' AND a.status='ANSWERED' AND a.content ~ '[^[:space:]]'
     AND jsonb_typeof(a.sources)='array'
+    AND (
+        a.sources<>'[]'::jsonb OR a.response->'citations' IS NULL
+        OR a.response->'citations' IN ('[]'::jsonb, 'null'::jsonb)
+    )
     AND CASE WHEN a.response ? 'mode' THEN
         a.response->>'mode'='GENERAL'
         OR (a.response->>'mode'='GROUNDED' AND a.sources<>'[]'::jsonb)

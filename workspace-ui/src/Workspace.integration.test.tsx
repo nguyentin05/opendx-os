@@ -191,6 +191,7 @@ it('treats an HTTP 200 GraphQL permission error as a denied record and suppresse
 });
 
 it('returns from a narrow Assistant outage by keyboard and leaves a conflicted workflow decision unexecuted', async () => {
+  await import('./features/agent/AgentChat');
   const role = 'role_procurement_manager';
   const secondRecord = { id: 'acd6b9b6-6e99-4bb1-8b53-696cc4f28d12', title: 'Replacement filters' };
   const processApp = {

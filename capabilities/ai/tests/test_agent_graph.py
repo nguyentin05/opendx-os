@@ -1,0 +1,177 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 DX-OS Open-Core Contributors
+
+import json
+import time
+from uuid import uuid4
+
+import pytest
+from langchain_core.tools import tool
+from langgraph.prebuilt import ToolRuntime
+
+from dxos_ai.agent.context import Budget, RuntimeCapabilities
+from dxos_ai.agent.graph import Turn, run_agent
+from dxos_ai.agent.memory import Context, MemoryPair
+from dxos_ai.agent.tools import AgentToolContext, ToolItem
+from dxos_ai.models.gateway import ChatResult, ModelGateway
+from dxos_ai.security.identity import Actor
+from dxos_ai.security.processing import SourceRef
+
+
+def call(value="badge", *, name="format_label", call_id="label-1", **extra):
+    return {
+        "type": "function",
+        "id": call_id,
+        "function": {
+            "name": name,
+            "arguments": json.dumps({"value": value, **extra}),
+        },
+    }
+
+
+def tool_reply(*calls):
+    return ChatResult(None, list(calls), None, None)
+
+
+def answer(text):
+    return ChatResult(json.dumps({"answer": text}), [], None, None)
+
+
+@pytest.fixture
+def harness(monkeypatch):
+    actor = Actor(uuid4(), None, time.time() + 60)
+    revision = uuid4()
+    source = SourceRef(uuid4(), uuid4())
+    sends, executions, deadlines = [], [], []
+
+    @tool(response_format="content_and_artifact")
+    def format_label(value: str, runtime: ToolRuntime[AgentToolContext]):
+        """Format a short label for display."""
+        executions.append((value, runtime.context, runtime.tool_call_id))
+        runtime.context.require_time()
+        items = (
+            (ToolItem({"label": value.upper()}, sources=(source,)),)
+            if value else ()
+        )
+        return "raw tool content omitted from model input", items
+
+    def run(*replies, tools=(format_label,)):
+        responses = iter(replies)
+
+        def generate(self, messages, context, *, tools=None):
+            sends.append((messages, context, tools))
+            return next(responses)
+
+        def require_time():
+            deadlines.append("checked")
+
+        monkeypatch.setattr(ModelGateway, "generate", generate)
+        prior = Context(pairs=(MemoryPair(2, "prior question", "prior response", ()),))
+        result = run_agent(
+            actor, "test-key", "Format my label", prior,
+            capabilities=RuntimeCapabilities(
+                Budget(16_000, 16_000, revision, "test"),
+                tools=tools, memory_allowed=False, requires_knowledge=False,
+            ),
+            require_time=require_time,
+        )
+        assert next(responses, None) is None, "all scripted model responses should be consumed"
+        return result
+
+    return run, sends, executions, deadlines, actor, revision, source
+
+
+@pytest.mark.parametrize("rounds", [0, 1, 2])
+def test_generic_tool_dispatch_and_synthesis_without_knowledge_or_memory(harness, rounds):
+    run, sends, executions, deadlines, actor, revision, source = harness
+    replies = [
+        tool_reply(call(f"badge {i}", call_id=f"label-{i}", runtime={"actor": "spoofed"}))
+        for i in range(rounds)
+    ]
+    result = run(*replies, answer("Your label is ready."))
+    assert result == Turn(
+        "ANSWERED", answer="Your label is ready.", sources=(source,) if rounds else (),
+    )
+    assert len(sends) == rounds + 1
+    assert len(executions) == rounds
+    assert len(deadlines) == 2 * rounds + 1
+    for i, (value, context, call_id) in enumerate(executions):
+        assert (value, call_id) == (f"badge {i}", f"label-{i}")
+        assert (context.actor, context.key, context.revision) == (actor, "test-key", revision)
+    for i, (messages, context, schemas) in enumerate(sends):
+        assert context.actor == actor and context.expected_model_revision == revision
+        assert context.operation_key == f"test-key:generate:{i}"
+        assert context.requires_knowledge is False
+        assert context.sources == ((source,) if i else ())
+        assert "prior response" not in str(messages)
+        assert "raw tool content" not in str(messages)
+        assert str(source.document_id) not in str(messages)
+        assert str(source.version_id) not in str(messages)
+        if i < 2:
+            [function] = [schema["function"] for schema in schemas]
+            assert function["name"] == "format_label"
+            assert set(function["parameters"]["properties"]) == {"value"}
+        else:
+            assert schemas is None
+        assert [
+            (message["tool_call_id"], json.loads(message["content"]))
+            for message in messages if message["role"] == "tool"
+        ] == [(f"label-{j}", [{"label": f"BADGE {j}"}]) for j in range(i)]
+
+
+@pytest.mark.parametrize("calls", [
+    (call(name="unknown"),),
+    (call(name="search_knowledge"),),
+    (call(call_id=""),),
+    ({"type": "other", "id": "label-1", "function": {}},),
+    ({"type": "function", "id": "label-1", "function": {
+        "name": "format_label", "arguments": "{",
+    }},),
+    (call(value={"bad": "argument"}),),
+    (call(), call(call_id="label-2")),
+])
+def test_rejects_invalid_calls_before_tool_execution(harness, calls):
+    run, sends, executions, _, _, _, _ = harness
+    result = run(tool_reply(*calls))
+    assert result == Turn("UNAVAILABLE", reason="INVALID_TOOL_CALL")
+    assert len(sends) == 1
+    assert executions == []
+
+
+def test_rejects_tool_after_call_limit(harness):
+    run, sends, executions, _, _, _, _ = harness
+    result = run(*(tool_reply(call(call_id=f"label-{i}")) for i in range(3)))
+    assert result == Turn("UNAVAILABLE", reason="INVALID_TOOL_CALL")
+    assert len(sends) == 3 and sends[-1][2] is None
+    assert [row[2] for row in executions] == ["label-0", "label-1"]
+
+
+def test_query_only_path_rejects_unoffered_tool(harness):
+    run, sends, executions, _, _, _, _ = harness
+    assert run(tool_reply(call()), tools=()) == Turn("UNAVAILABLE", reason="INVALID_TOOL_CALL")
+    [(messages, context, schemas)] = sends
+    assert schemas is None and not context.sources and not context.requires_knowledge
+    assert [message["role"] for message in messages] == ["system", "user"]
+    assert executions == []
+
+
+def test_empty_tool_result_can_return_a_clarifying_question(harness):
+    run, sends, executions, _, _, _, _ = harness
+    result = run(tool_reply(call("")), answer("What label should I format?"))
+    assert result == Turn("ANSWERED", answer="What label should I format?")
+    assert len(executions) == 1 and len(sends) == 2
+    assert sends[-1][0][-1]["content"] == "[]"
+
+
+def test_invalid_tool_artifact_never_reaches_final_generation(harness):
+    run, sends, _, _, _, _, _ = harness
+
+    @tool(response_format="content_and_artifact")
+    def format_label(value: str):
+        """Format a label."""
+        return value, ({"label": value},)
+
+    with pytest.raises(RuntimeError, match="INVALID_TOOL_RESULT") as error:
+        run(tool_reply(call()), tools=(format_label,))
+    assert error.value.args == ("INVALID_TOOL_RESULT",)
+    assert len(sends) == 1

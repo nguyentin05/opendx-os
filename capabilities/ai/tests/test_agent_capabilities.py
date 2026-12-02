@@ -45,7 +45,15 @@ def test_capabilities_use_current_global_settings(
     try:
         with Session(engine()) as session:
             capabilities = context.load_capabilities(session, actors["user"])
-        assert capabilities.knowledge_available is available
+        assert capabilities.memory_allowed is available
+        assert capabilities.requires_knowledge is available
+        if available:
+            assert capabilities.tool_names == {"search_knowledge"}
+            [schema] = capabilities.tool_schemas
+            assert schema["function"]["name"] == "search_knowledge"
+        else:
+            assert capabilities.tools == ()
+            assert capabilities.tool_schemas is None
         assert capabilities.budget.model_revision == UUID(revision)
         assert capabilities.budget.model_name == "fake"
         assert capabilities.budget.input_chars == 24000

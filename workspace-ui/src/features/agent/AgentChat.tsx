@@ -415,6 +415,12 @@ export function AgentChat({
           setError(emptyResultMessage(result, false));
           return;
         }
+        delete pendingByConversation.current[selected];
+        setPending(null);
+        if (result.reason === "AUTHORIZATION_CHANGED" && !result.message_seq) {
+          setError(emptyResultMessage(result, false));
+          return;
+        }
         if (result.message_seq === 2 && result.status === "ANSWERED"
           && !messages.some((message) => message.seq === 2)
           && isDefaultTitle(activeConversation?.title)) {
@@ -440,8 +446,6 @@ export function AgentChat({
             },
           ]),
         );
-        delete pendingByConversation.current[selected];
-        setPending(null);
         accepted = true;
       } catch (e) {
         if (!signal.aborted) {
