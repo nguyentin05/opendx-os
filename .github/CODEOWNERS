@@ -27,3 +27,7 @@
 /docs/tasks/administer/application-knowledge.md @ximofam
 /docs/concepts/intelligence/ @ximofam
 /docs/reference/rag/ @ximofam
+
+# Vietnamese translations of the documentation. Kept last so it also
+# covers translations under the cap-ai paths above.
+/docs/**/*.vi.md @Teaching2504
