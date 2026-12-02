@@ -11,15 +11,9 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.prebuilt.tool_node import ToolInvocationError
 
-from dxos_ai.agent.context import (
-    AGENT_TOOLS,
-    TOOLS,
-    RuntimeCapabilities,
-    fits,
-    generation_messages,
-)
+from dxos_ai.agent.context import RuntimeCapabilities, fits, generation_messages
 from dxos_ai.agent.memory import Context, fit_memory
-from dxos_ai.agent.prompts import assistant_prompt
+from dxos_ai.agent.prompts import query_only_prompt
 from dxos_ai.agent.tools import AgentToolContext, ToolItem, ToolObservation
 from dxos_ai.knowledge.retrieval import Evidence
 from dxos_ai.models.gateway import ChatResult, ModelError, ModelGateway
@@ -27,7 +21,6 @@ from dxos_ai.security.identity import Actor
 from dxos_ai.security.processing import ProcessingContext, SourceRef
 
 MAX_TOOL_CALLS = 2
-_TOOL_NAMES = frozenset(tool.name for tool in AGENT_TOOLS)
 
 
 @dataclass(frozen=True)
@@ -85,7 +78,7 @@ def _generate_clean(
     require_time: Callable[[], None],
 ) -> Turn:
     messages = [
-        {"role": "system", "content": assistant_prompt(False)},
+        {"role": "system", "content": query_only_prompt()},
         {"role": "user", "content": query},
     ]
     if not fits(messages, None, capabilities.budget):
@@ -99,6 +92,8 @@ def _generate_clean(
     except ModelError as error:
         return Turn("UNAVAILABLE", reason=str(error))
 
+    if result.tool_calls:
+        return Turn("UNAVAILABLE", reason="INVALID_TOOL_CALL")
     return _final_answer(result)
 
 
@@ -111,7 +106,7 @@ def recover_turn(
     )
 
 
-def decode_tool_call(call: dict) -> tuple[dict, ToolCall]:
+def decode_tool_call(call: dict, tool_names: frozenset[str]) -> tuple[dict, ToolCall]:
     """Validate a provider tool-call envelope and adapt it to a LangChain ToolCall."""
     if not isinstance(call, dict):
         raise ValueError
@@ -126,7 +121,7 @@ def decode_tool_call(call: dict) -> tuple[dict, ToolCall]:
         or not call_id.strip()
         or len(call_id) > 128
         or not isinstance(name, str)
-        or name not in _TOOL_NAMES
+        or name not in tool_names
         or not isinstance(function.get("arguments"), str)
     ):
         raise ValueError
@@ -157,7 +152,7 @@ def pack_for_generation(
             {"role": "tool", "tool_call_id": call["id"], "content": "[]"},
         ])
     budget = capabilities.budget
-    messages = generation_messages(query, observations=tool_messages)
+    messages = generation_messages(capabilities, query, observations=tool_messages)
     if not fits(messages, tools, budget):
         raise ModelError("MODEL_INPUT_TOO_LARGE")
 
@@ -180,11 +175,12 @@ def pack_for_generation(
             else:
                 message["content"] = previous
 
-    retained = fit_memory(context, query, tool_messages, tools, budget)
+    retained = fit_memory(context, capabilities, query, tool_messages, tools)
     sources = tuple(dict.fromkeys((
         *state["sources"], *retained.sources, *packed_sources,
     )))
-    return generation_messages(query, retained.messages, tool_messages), evidence, sources, packed
+    messages = generation_messages(capabilities, query, retained.messages, tool_messages)
+    return messages, evidence, sources, packed
 
 
 def collect(state: State) -> dict:
@@ -215,17 +211,19 @@ def run_agent(
     actor: Actor, key: str, query: str, context: Context, *, capabilities: RuntimeCapabilities,
     require_time: Callable[[], None],
 ) -> Turn:
-    if not capabilities.knowledge_available:
+    if not capabilities.tools and not capabilities.memory_allowed:
         return _generate_clean(
             actor, f"{key}:generate:0", query, capabilities, require_time,
         )
+    if not capabilities.memory_allowed:
+        context = Context()
     gateway = ModelGateway()
     revision = capabilities.budget.model_revision
 
     def model(state: State) -> dict:
         observations = state["observations"]
         calls = len(observations)
-        tools = TOOLS if calls < MAX_TOOL_CALLS else None
+        tools = capabilities.tool_schemas if calls < MAX_TOOL_CALLS else None
         messages, evidence, sources, packed = pack_for_generation(
             state, context, query, capabilities, tools,
         )
@@ -238,17 +236,20 @@ def run_agent(
 
         result = gateway.generate(messages, ProcessingContext(
             actor, f"{key}:generate:{calls}", sources=sources,
-            expected_model_revision=revision, assistant=True, requires_knowledge=True,
+            expected_model_revision=revision, assistant=True,
+            requires_knowledge=capabilities.requires_knowledge,
         ), tools=tools)
 
         if result.tool_calls:
-            if calls >= MAX_TOOL_CALLS or len(result.tool_calls) != 1:
+            if not tools or len(result.tool_calls) != 1:
                 return {"result": Turn(
                     "UNAVAILABLE",
                     reason="INVALID_TOOL_CALL",
                 )}
             try:
-                operation, tool_call = decode_tool_call(result.tool_calls[0])
+                operation, tool_call = decode_tool_call(
+                    result.tool_calls[0], capabilities.tool_names,
+                )
             except ValueError:
                 return {"result": Turn(
                     "UNAVAILABLE",
@@ -268,14 +269,17 @@ def run_agent(
 
     graph = StateGraph(State, context_schema=AgentToolContext)
     graph.add_node("model", model)
-    graph.add_node("tools", ToolNode(
-        AGENT_TOOLS, messages_key="tool_messages", handle_tool_errors=False,
-    ))
-    graph.add_node("collect", collect)
     graph.add_edge(START, "model")
-    graph.add_conditional_edges("model", next_step)
-    graph.add_edge("tools", "collect")
-    graph.add_edge("collect", "model")
+    if capabilities.tools:
+        graph.add_node("tools", ToolNode(
+            capabilities.tools, messages_key="tool_messages", handle_tool_errors=False,
+        ))
+        graph.add_node("collect", collect)
+        graph.add_conditional_edges("model", next_step)
+        graph.add_edge("tools", "collect")
+        graph.add_edge("collect", "model")
+    else:
+        graph.add_edge("model", END)
     try:
         state = graph.compile().invoke(
             {"observations": [], "sources": (), "tool_messages": []},

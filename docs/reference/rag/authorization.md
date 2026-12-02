@@ -39,13 +39,20 @@ reuse. Access to a historical message never grants live citation access.
 If any summary source becomes ineligible, the Assistant drops the whole
 summary and considers eligible turns after its coverage cursor. Normal
 generation and compaction carry the provenance of all included memory.
-Search queries derived from the model's input retain that provenance,
-and later generation retains provenance of evidence already seen in
-the turn. The gateway also rechecks hosted knowledge capability for
-normal generation, compaction and derived retrieval, including when
-their inputs carry no source references. A policy recovery uses only
-the caller's original question and a trusted instruction. See
-[Assistant behavior](answers.md).
+Derived search queries and later generations retain the provenance of
+sources previously supplied to the model, even when the corresponding
+observations are no longer packed.
+
+Turn capabilities govern which tools can be called and whether memory can be
+used. The knowledge tool rechecks current availability and the pinned LLM
+revision before retrieval. The gateway independently checks processing
+admission before each send. It applies the hosted knowledge fence to generation
+for a turn with knowledge search or memory enabled, as well as to compaction
+and derived retrieval, even when a payload has no source references. Tool
+visibility grants no source access or processing permission. Any future tool
+that sends business data to a model must carry trusted provenance and satisfy
+the applicable processing policy. A policy recovery uses only the caller's
+original question and a trusted instruction. See [Assistant behavior](answers.md).
 
 ## Service and database authority
 

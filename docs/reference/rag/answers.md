@@ -17,21 +17,27 @@ clarification or use its available tools. Internal claims
 require evidence supplied to the current generation, and only citations
 from that evidence can appear in the answer.
 
-The Assistant runs one bounded LangGraph loop per turn. The loop executes
-registered LangChain tools through LangGraph `ToolNode`. Provider tool
-schemas are generated from each tool's strict input model, and the
-`ToolNode` is built from the same tool collection. Each tool owns its
-argument validation and usage description. The knowledge tool returns
+Before running the Assistant, the service selects the turn's available
+LangChain tools for the current actor and processing policy. The same
+collection supplies the provider schemas, the allowed tool names and the
+LangGraph `ToolNode`. Each tool owns its argument validation and usage
+description. The loop permits up to two sequential tool calls. The final
+generation after the second call can still use authorized results and memory
+with no tool schemas attached. The knowledge tool returns
 model-visible JSON plus a trusted server-side artifact containing source
 references and optional citation evidence; only the JSON content is
 paired into the provider conversation, and artifacts never enter model
 input. The graph collects a successful, matching tool result into its
-bounded observations, and only items packed into the next generation
-contribute new sources or citations.
+bounded observations. Packed items contribute new sources and citation IDs.
+Sources already used in the turn stay in its provenance when the corresponding
+observations are no longer packed.
 
-A local LLM can use knowledge. A hosted LLM can use it when either hosted knowledge
-switch is enabled, subject to the [processing policy](authorization.md#model-processing-policy)
-for every payload. With both switches off or the policy row missing, the
+Conversation memory eligibility is evaluated separately from tool selection.
+Under the current policy, both memory and the knowledge tool are available to
+a local LLM, or to a hosted LLM when either hosted knowledge switch is on.
+Every payload still passes the
+[processing policy](authorization.md#model-processing-policy).
+With both switches off or the policy row missing for hosted execution, the
 Assistant sends only a trusted instruction and the original question.
 
 For a final reply, the model returns a JSON object with a nonempty `answer`
@@ -57,7 +63,9 @@ the Assistant reuses an authorized rolling summary and recent complete
 turns. It can compact an oldest prefix of eligible completed turns at
 most once per turn. Compaction begins at 80% of either input limit and
 targets 50% when feasible. History and evidence are packed in complete
-units. The current question and trusted instructions stay intact. If
+units. Answer context fitting includes the tool schemas offered for that
+generation. The compaction call itself has no tools. The current question and
+trusted instructions stay intact. If
 the required payload cannot fit, the turn returns `UNAVAILABLE` with
 `MODEL_INPUT_TOO_LARGE`. The lossy summary supports follow-ups and
 carries its input provenance. The Assistant has no tool to recall turns

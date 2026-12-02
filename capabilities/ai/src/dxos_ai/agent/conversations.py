@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session
 
 from dxos_ai.agent.compaction import SummaryUpdate, compact, select_compaction_prefix
 from dxos_ai.agent.context import (
-    TOOLS,
     RuntimeCapabilities,
     fits,
     generation_messages,
@@ -247,10 +246,11 @@ def prepare_context(
     session: Session, actor: Actor, conversation_id: UUID, active_user_seq: int, key: str,
     query: str, capabilities: RuntimeCapabilities,
 ) -> Context:
-    if not capabilities.knowledge_available:
+    if not capabilities.memory_allowed:
         return Context()
     budget = capabilities.budget
-    if not fits(generation_messages(query), TOOLS, budget):
+    tools = capabilities.tool_schemas
+    if not fits(generation_messages(capabilities, query), tools, budget):
         raise ModelError("MODEL_INPUT_TOO_LARGE")
     # Each pair adds at least two messages' worth of framing to the token estimate.
     bounds = {"limit": max(1, budget.input_tokens // 32), "max_chars": budget.input_chars}
@@ -260,7 +260,8 @@ def prepare_context(
         )
 
     pressure = newest.older_pairs_omitted or needs_compaction(
-        generation_messages(query, memory_messages(newest.summary, newest.pairs)), TOOLS, budget,
+        generation_messages(capabilities, query, memory_messages(newest.summary, newest.pairs)),
+        tools, budget,
     )
     if not pressure or (not newest.pairs and not newest.older_pairs_omitted):
         return assemble_context(newest, query, capabilities)

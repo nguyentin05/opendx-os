@@ -20,7 +20,15 @@ from dxos_ai.agent.tools import AgentToolContext, ToolItem
 from dxos_ai.database import engine
 from dxos_ai.knowledge.retrieval import Scope, search_knowledge
 from dxos_ai.models.gateway import ModelError
-from dxos_ai.security.processing import SourceRef
+from dxos_ai.models.registry import (
+    AssistantConfigurationError,
+    ModelPurpose,
+    binding,
+    model_lock,
+    read_assistant_settings,
+)
+from dxos_ai.security.identity import holds_role
+from dxos_ai.security.processing import SourceRef, knowledge_available
 
 
 class SearchKnowledgeArgs(BaseModel):
@@ -107,15 +115,19 @@ def knowledge_tool(
         calls = len(state.get("observations", ()))
 
         context.require_time()
-        # Local import avoids a cycle with the tool collection in the context module.
-        from dxos_ai.agent.context import load_capabilities
-
         with Session(engine()) as session:
-            current = load_capabilities(session, context.actor)
-        if current.budget.model_revision != context.revision:
-            raise ModelError("MODEL_UNAVAILABLE")
-        if not current.knowledge_available:
-            raise ModelError("MODEL_PROCESSING_DENIED")
+            model_lock(session, shared=True)
+            if not holds_role(session, context.actor, lock=True):
+                raise ModelError("MODEL_PROCESSING_DENIED")
+            try:
+                read_assistant_settings(session)
+            except AssistantConfigurationError:
+                raise ModelError("ASSISTANT_UNAVAILABLE") from None
+            model = binding(session, ModelPurpose.LLM)
+            if model is None or model.revision != context.revision:
+                raise ModelError("MODEL_UNAVAILABLE")
+            if not knowledge_available(session, model):
+                raise ModelError("MODEL_PROCESSING_DENIED")
 
         rows = search_knowledge(
             context.actor,

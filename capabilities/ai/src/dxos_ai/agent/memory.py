@@ -9,7 +9,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from dxos_ai.agent.context import TOOLS, Budget, RuntimeCapabilities, fits, generation_messages
+from dxos_ai.agent.context import RuntimeCapabilities, fits, generation_messages
 from dxos_ai.knowledge.access import can_read
 from dxos_ai.security.identity import Actor, holds_role
 from dxos_ai.security.processing import SourceRef
@@ -185,19 +185,25 @@ def load_memory(
 
 
 def fit_memory(
-    context: Context, query: str, observations: Sequence[dict], tools: list[dict] | None,
-    budget: Budget,
+    context: Context, capabilities: RuntimeCapabilities, query: str,
+    observations: Sequence[dict], tools: list[dict] | None,
 ) -> Context:
-    if fits(generation_messages(query, context.messages, observations), tools, budget):
+    budget = capabilities.budget
+    messages = generation_messages(capabilities, query, context.messages, observations)
+    if fits(messages, tools, budget):
         return context
     pairs = ()
     for pair in reversed(context.pairs):
         candidate = (pair, *pairs)
-        messages = generation_messages(query, memory_messages("", candidate), observations)
+        messages = generation_messages(
+            capabilities, query, memory_messages("", candidate), observations,
+        )
         if fits(messages, tools, budget):
             pairs = candidate
     if context.summary and fits(
-        generation_messages(query, memory_messages(context.summary, pairs), observations),
+        generation_messages(
+            capabilities, query, memory_messages(context.summary, pairs), observations,
+        ),
         tools, budget,
     ):
         return Context(context.summary, context.summary_sources, pairs)
@@ -209,5 +215,5 @@ def assemble_context(
 ) -> Context:
     return fit_memory(
         Context(snapshot.summary, snapshot.summary_sources, snapshot.pairs),
-        query, (), TOOLS, capabilities.budget,
+        capabilities, query, (), capabilities.tool_schemas,
     )

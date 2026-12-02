@@ -37,17 +37,17 @@ def _personal_skill() -> str:
     ).strip()
 
 
-def assistant_prompt(knowledge_available: bool, query: str = "") -> str:
-    if not knowledge_available:
-        return f"{IDENTITY}\n{QUERY_ONLY}\n{FORMAT}"
+def query_only_prompt() -> str:
+    return f"{IDENTITY}\n{QUERY_ONLY}\n{FORMAT}"
+
+
+def assistant_prompt(query: str, tool_names: frozenset[str]) -> str:
     prompt = f"""{IDENTITY}
 Answer general questions directly when no tool is needed. When current information or an action
-would help, choose a tool and follow its description. Evaluate each tool result before deciding
-whether to use another tool or answer. If a tool returns no results, do not assume that the
-requested information does not exist; try different tool arguments or another tool, or explain the
-limitation. If the available evidence does not answer the question, explain what is missing or
-ask a useful clarifying question.
+would help, use an available tool and follow its description. Evaluate each tool result before
+deciding whether to use another tool or answer. If the available evidence does not answer the
+question, explain what is missing or ask a useful clarifying question.
 {FORMAT}"""
-    if query.split(maxsplit=1)[:1] == ["/personal"]:
+    if "search_knowledge" in tool_names and query.split(maxsplit=1)[:1] == ["/personal"]:
         return f"{prompt}\n\n{_personal_skill()}"
     return prompt
