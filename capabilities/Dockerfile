@@ -22,8 +22,9 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -o /out/service ./cmd/${SERVICE}
 
-FROM alpine:3.24
-RUN adduser -D -u 10001 dxos
+FROM alpine:3.24 AS runtime
+# The base image lags Alpine security fixes; images.yml fails on any left over.
+RUN apk upgrade --no-cache && adduser -D -u 10001 dxos
 USER dxos
 COPY --from=builder /out/service /usr/local/bin/service
 # Apache-2.0 section 4: the license, notices and third-party license texts ship
