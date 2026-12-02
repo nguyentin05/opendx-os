@@ -28,7 +28,10 @@ from dxos_ai.security.processing import knowledge_available
 _WINDOW_RESERVE = 256
 _BUNDLED_ENCODINGS = {"cl100k_base", "o200k_base"}
 
-TOOLS = [convert_to_openai_tool(knowledge_tool)]
+# The single source of truth for tools available to the Agent. Provider schemas
+# and the LangGraph ToolNode are both derived from this collection.
+AGENT_TOOLS = (knowledge_tool,)
+TOOLS = [convert_to_openai_tool(tool) for tool in AGENT_TOOLS]
 
 
 @dataclass(frozen=True)

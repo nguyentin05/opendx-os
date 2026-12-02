@@ -12,6 +12,7 @@ from langgraph.prebuilt import ToolNode
 from langgraph.prebuilt.tool_node import ToolInvocationError
 
 from dxos_ai.agent.context import (
+    AGENT_TOOLS,
     TOOLS,
     RuntimeCapabilities,
     fits,
@@ -20,15 +21,13 @@ from dxos_ai.agent.context import (
 from dxos_ai.agent.memory import Context, fit_memory
 from dxos_ai.agent.prompts import assistant_prompt, recovery_prompt
 from dxos_ai.agent.tools import AgentToolContext, ToolItem, ToolObservation
-from dxos_ai.agent.tools.knowledge import knowledge_tool
 from dxos_ai.knowledge.retrieval import Evidence
 from dxos_ai.models.gateway import ChatResult, ModelError, ModelGateway
 from dxos_ai.security.identity import Actor
 from dxos_ai.security.processing import ProcessingContext, SourceRef
 
 MAX_TOOL_CALLS = 2
-_TOOL_NAME = knowledge_tool.name
-_ALLOWED_TOOL_ARGS = frozenset({"query", "scope", "application_id"})
+_TOOL_NAMES = frozenset(tool.name for tool in AGENT_TOOLS)
 
 
 @dataclass(frozen=True)
@@ -129,13 +128,16 @@ def decode_tool_call(call: dict) -> tuple[dict, ToolCall]:
         raise ValueError
     call_id = call.get("id")
     function = call.get("function")
+    if not isinstance(function, dict):
+        raise ValueError
+    name = function.get("name")
     if (
         call.get("type") != "function"
         or not isinstance(call_id, str)
         or not call_id.strip()
         or len(call_id) > 128
-        or not isinstance(function, dict)
-        or function.get("name") != _TOOL_NAME
+        or not isinstance(name, str)
+        or name not in _TOOL_NAMES
         or not isinstance(function.get("arguments"), str)
     ):
         raise ValueError
@@ -143,10 +145,10 @@ def decode_tool_call(call: dict) -> tuple[dict, ToolCall]:
         args = json.loads(function["arguments"])
     except (TypeError, ValueError):
         raise ValueError from None
-    if not isinstance(args, dict) or set(args) - _ALLOWED_TOOL_ARGS:
+    if not isinstance(args, dict):
         raise ValueError
     return call, {
-        "name": _TOOL_NAME,
+        "name": name,
         "args": args,
         "id": call_id,
         "type": "tool_call",
@@ -326,7 +328,7 @@ def run_agent(
     graph = StateGraph(State, context_schema=AgentToolContext)
     graph.add_node("model", model)
     graph.add_node("tools", ToolNode(
-        [knowledge_tool], messages_key="tool_messages", handle_tool_errors=False,
+        AGENT_TOOLS, messages_key="tool_messages", handle_tool_errors=False,
     ))
     graph.add_node("collect", collect)
     graph.add_edge(START, "model")

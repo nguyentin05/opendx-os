@@ -22,8 +22,6 @@ from dxos_ai.knowledge.retrieval import Scope, search_knowledge
 from dxos_ai.models.gateway import ModelError
 from dxos_ai.security.processing import SourceRef
 
-_OMITTED = object()
-
 
 class SearchKnowledgeArgs(BaseModel):
     """Strict model-facing arguments for the knowledge search tool."""
@@ -62,8 +60,9 @@ def _wire_schema() -> dict:
 
 
 # LangChain validates an injected `runtime` argument against a Pydantic
-# args_schema, so use the strict model's JSON schema on the wire and validate
-# the call arguments explicitly inside the tool body.
+# args_schema, so use the strict model's JSON schema on the wire. Collect the
+# model arguments in **kwargs and validate them explicitly; this also rejects
+# extra keys through the model instead of Python argument binding.
 @tool(
     "search_knowledge",
     args_schema=_wire_schema(),
@@ -71,17 +70,32 @@ def _wire_schema() -> dict:
 )
 def knowledge_tool(
     runtime: ToolRuntime[AgentToolContext, Any],
-    query: Any = _OMITTED,
-    scope: str = "all",
-    application_id: Any = _OMITTED,
+    **kwargs: Any,
 ) -> tuple[str, tuple[ToolItem, ...]]:
-    """Search sources the current caller may read."""
-    raw = {"scope": scope}
-    if query is not _OMITTED:
-        raw["query"] = query
-    if application_id is not _OMITTED:
-        raw["application_id"] = application_id
-    args = SearchKnowledgeArgs.model_validate(raw)
+    """
+    Search current organizational knowledge that the current caller may read.
+
+    Use this tool when the answer depends on internal documents, records, procedures, policies,
+    or the caller's personal library. Do not use it for general knowledge or for actions that
+    another tool handles.
+
+    Search query: provide a concise, specific query of 1-500 characters. Use the key terms from
+    the request rather than a full conversation or instructions.
+
+    Scope:
+    - "all": search every source the caller may read. This is the default when scope is omitted.
+    - "personal": search only the caller's personal library.
+    - "application": search only one application's knowledge; set application_id to that
+      application's ID.
+
+    Results contain matching passages with opaque citation IDs. Cite those IDs only when the
+    passage supports the answer.
+
+    An empty result means no matching passages were found for that query and scope. It does not
+    prove that the requested information does not exist. Try a different query, a broader scope,
+    or another tool before concluding that evidence is unavailable.
+    """
+    args = SearchKnowledgeArgs.model_validate(kwargs)
 
     kind = {"all": "ALL", "personal": "PERSONAL", "application": "APP"}[args.scope]
     search_scope = Scope(kind=kind, app_id=args.application_id)
@@ -93,7 +107,7 @@ def knowledge_tool(
         calls = len(state.get("observations", ()))
 
         context.require_time()
-        # Local import keeps the context module's TOOLS definition free of a cycle.
+        # Local import avoids a cycle with the tool collection in the context module.
         from dxos_ai.agent.context import load_capabilities
 
         with Session(engine()) as session:
