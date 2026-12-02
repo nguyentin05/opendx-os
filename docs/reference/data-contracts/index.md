@@ -2,10 +2,8 @@
 title: Data contracts
 description: Identity, roles, shared and domain tables, writes, versions, files, OT, and BI.
 diataxis: reference
-audience: [app-author, platform-developer, security-reviewer]
 status: active
-owner: platform
-last_reviewed: 2026-11-23
+last_reviewed: 2026-11-30
 ---
 
 # Data contracts
@@ -15,7 +13,7 @@ UI, and application packages. Each page says where a requirement is accepted but
 not yet implemented (OT and BI, audit checkpoint anchoring, shared semantic
 concepts); existing Go types and sample YAML are not evidence that a requirement
 is enforced. See
-[architecture and contract changes](../../architecture/index.md#decisions-and-contract-changes)
+[architecture and contract changes](../../concepts/architecture/index.md#decisions-and-contract-changes)
 and [security acceptance criteria](../security/index.md).
 
 | Page | Covers |
@@ -25,6 +23,7 @@ and [security acceptance criteria](../security/index.md).
 | [Domain tables](domain-tables.md) | Process, plain, and child tables, plus sample application tables |
 | [Writes, versions, and audit](writes-and-versions.md) | Field ownership, optimistic concurrency, command receipts, and audit chains |
 | [Files, OT, and BI](files-ot-bi.md) | Quarantine, OT deduplication, export reconciliation, and lineage |
-| [Semantic concepts](semantic-concepts.md) | Shared concepts, write owners, and replicas |
 
-The manifest contract is under [Manifest](../manifest/index.md).
+The manifest contract is under [Manifest](../manifest/index.md). Shared
+semantic concepts are explained under
+[Concepts](../../concepts/data/semantic-concepts.md).

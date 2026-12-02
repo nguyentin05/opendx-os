@@ -2,9 +2,7 @@
 title: Runtime application knowledge policy
 description: Replace package knowledge sources with app-owned runtime uploads and a monotonic app-policy fence.
 diataxis: explanation
-audience: [platform-developer, security-reviewer]
 status: active
-owner: platform
 last_reviewed: 2026-11-30
 ---
 

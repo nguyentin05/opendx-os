@@ -2,9 +2,7 @@
 title: Knowledge contract
 description: Versioned application policy, document ACLs, and file admission.
 diataxis: reference
-audience: [app-author, security-reviewer]
 status: active
-owner: platform
 last_reviewed: 2026-11-30
 ---
 
@@ -20,7 +18,7 @@ Either enabled policy permits `tables: []` without table commands or workflows.
 
 The Operator publishes policy with the app registry transaction.
 `core.apps.publication_generation` advances on an effective application policy
-change, removal or reintroduction. An identical or role-reordered policy keeps
+change, removal, or reintroduction. An identical or role-reordered policy keeps
 the fence. Failed application updates keep the live policy. [ADR 0015](../../adr/0015-runtime-application-knowledge-policy.md)
 
 A registered application document specifies `ROLE` or `RESTRICTED` and a
@@ -51,4 +49,4 @@ of upload and scan status before emitting APP_KNOWLEDGE originals.
 
 Protected file routes use strict token verification and current database grants.
 The AI Compose overlay can gate personal and app uploads independently.
-[Knowledge API](api.md) · [Application knowledge cutover](../../guides/knowledge/application-knowledge.md)
+[Knowledge API](api.md) · [Application knowledge cutover](../../tasks/administer/application-knowledge.md)

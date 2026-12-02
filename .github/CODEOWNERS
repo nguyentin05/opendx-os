@@ -22,5 +22,12 @@
 /compose.rag.yaml @ximofam
 /scripts/test-ai.sh @ximofam
 /scripts/ai-up.sh @ximofam
-/docs/guides/knowledge/ @ximofam
+/docs/tasks/administer/ai-models.md @ximofam
+/docs/tasks/use/library-and-assistant.md @ximofam
+/docs/tasks/administer/application-knowledge.md @ximofam
+/docs/concepts/intelligence/ @ximofam
 /docs/reference/rag/ @ximofam
+
+# Vietnamese translations of the documentation. Kept last so it also
+# covers translations under the cap-ai paths above.
+/docs/**/*.vi.md @Teaching2504

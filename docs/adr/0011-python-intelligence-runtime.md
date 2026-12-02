@@ -2,9 +2,7 @@
 title: Python Intelligence runtime
 description: AI service topology, document parsing risk, model policy, and cutover authority.
 diataxis: explanation
-audience: [platform-developer, security-reviewer]
 status: active
-owner: platform
 last_reviewed: 2026-11-30
 ---
 

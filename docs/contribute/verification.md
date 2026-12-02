@@ -2,18 +2,17 @@
 title: Verification
 description: Available runners, evidence, and status vocabulary.
 diataxis: how-to
-audience: [platform-developer]
 status: active
-owner: platform
-last_reviewed: 2026-11-29
+last_reviewed: 2026-11-30
 ---
 
 # Verification and evidence
 
-Choose checks for the requested output and the affected behavior. Identify the
-contract and its producers/consumers before editing; afterwards check scope,
-consistency, syntax, links, and [source hygiene](source-hygiene.md). Use focused
-behavior checks for code changes rather than tests that repeat implementation text.
+Choose checks for the requested output and the affected behavior. Before you
+edit, identify the contract and its producers and consumers. After you edit,
+check scope, consistency, syntax, links, and [source hygiene](source-hygiene.md).
+For code changes, use focused behavior checks rather than tests that repeat
+implementation text.
 
 | Work | Evidence needed |
 | --- | --- |
@@ -21,8 +20,8 @@ behavior checks for code changes rather than tests that repeat implementation te
 | Implementation | Relevant build/static checks, behavior tests, affected [S01–S08](../reference/security/acceptance.md#eight-mandatory-acceptance-groups), and necessary integration checks |
 | Release | Implementation checks, all S01–S08 groups, artifact checks, and installation from the archive on the release revision |
 
-A documentation change does not require building future services. A required
-implementation check that was not run is an evidence gap; a missing mandatory
+A documentation change doesn't require building future services. A required
+implementation check that wasn't run is an evidence gap; a missing mandatory
 release check prevents a readiness conclusion.
 
 ## Available runners
@@ -40,7 +39,7 @@ the current `Makefile`, module manifests, and prerequisites first.
 | Operator integration | `operator/` | `make test-integration` | `TEST_DATABASE_URL` naming a disposable PostgreSQL 17 test database; Hasura is a local fake |
 | Operator CRD schema | `operator/` | `make test-envtest` | Downloads envtest binaries (kube-apiserver, etcd) into `operator/bin/` |
 | Operator controller lifecycle | `operator/` | `make test-controller` | envtest plus `TEST_DATABASE_URL`; Hasura is a fake modelling `export_metadata` |
-| Operator on a real cluster | Root | `scripts/k8s/dev-cluster.sh up` then `demo` | Docker, kubectl, kind; real PostgreSQL and Hasura in a disposable kind cluster; no Keycloak, Kestra or capabilities |
+| Operator on a real cluster | Root | `scripts/k8s/dev-cluster.sh up` then `demo` | Docker, kubectl, kind; real PostgreSQL and Hasura in a disposable kind cluster; no Keycloak, Kestra, or capabilities |
 | Keycloak conformance | Root | `python3 scripts/integration/keycloak_conformance.py` | A disposable Keycloak serving `platform/keycloak/realm-export.json`; the workflow starts it with `docker run` |
 | UI tests and build | `workspace-ui/` | `npm test` then `npm run build` | Node/npm and installed dependencies from `package.json`/lockfile |
 | Combined available suites | Root | `make test` | Runs the groups supported by the checkout; skips UI when `workspace-ui/node_modules/` is missing, and fails instead when `CI=true` |
@@ -49,7 +48,7 @@ the current `Makefile`, module manifests, and prerequisites first.
 `make -C operator test-envtest`, `test-controller` against PostgreSQL, and
 `scripts/k8s/dev-cluster.sh up`/`demo` on a disposable kind cluster.
 
-Inspect tests before attributing S01–S08 coverage. Neither a `make test` result nor
+Inspect the tests before you attribute S01–S08 coverage. Neither a `make test` result nor
 static DDL assertions establish live PostgreSQL/Hasura behavior, concurrency,
 event delivery, or complete acceptance coverage. Integration verification must
 identify the test, environment, and observed behavior for each affected group.
@@ -58,8 +57,8 @@ The Python AI suite runs separately from the Go capability module.
 ## Stack test scripts
 
 These scripts check a running Compose stack (the platform stack layer of the
-release test plan). Run them from the directory the stack was started in, the
-checkout or the installed directory, after `docker compose up -d`. They find the
+release test plan). After `docker compose up -d`, run them from the directory
+where you started the stack: the checkout or the installed directory. They find the
 stack as `docker compose` does (`COMPOSE_PROJECT_NAME` and the ports in `.env`),
 and a variable exported in the shell wins over `.env`, so unset stale exports
 such as `POSTGRES_PORT` first. Each script can also check another installation
@@ -81,7 +80,7 @@ scripts/test-rag.sh source
 ```
 
 For the app fixture, apply the
-[procurement application knowledge policy](../guides/knowledge/application-knowledge.md)
+[procurement application knowledge policy](../tasks/administer/application-knowledge.md)
 with its `cap-ai` dependency before the probe. Use fixture models or leave model
 slots unset. The source gate does not require model calls.
 
@@ -103,8 +102,7 @@ installs Python and `websocket-client` from the Alpine package mirror.
 `.github/workflows/ci.yml` runs on pull requests and pushes to `main`. Each job
 name below is the check name to require in branch protection. The workflow has no
 `paths` filters: a filtered required check stays pending and blocks a pull
-request. Go jobs read the version from `go.mod` and set `GOTOOLCHAIN=local`, so a
-toolchain bump fails instead of silently downloading another Go release.
+request. The Go jobs read the Go version from each module's `go.mod`.
 
 | Job | What it runs | Services | Reproduce locally |
 | --- | --- | --- | --- |
@@ -115,7 +113,7 @@ toolchain bump fails instead of silently downloading another Go release.
 | `unit-test` | `python3 -m unittest discover -s tests -p 'test_*.py' -v` | none | `python3 -m pip install pyyaml && python3 -m unittest discover -s tests -p 'test_*.py' -v` |
 | `ui` | `npm ci`, `npm test`, `npm run build` in `workspace-ui/` | none | `cd workspace-ui && npm ci && npm test && npm run build` |
 | `integration` | `scripts/test-platform.sh`; `TestBackupRestoreDatabase` with the PostgreSQL 17 client from the PostgreSQL apt repository, failing if it is skipped; `go test -tags=integration -p 1 -count=1 ./...` in both modules, then the same pair again against one server | `pgvector/pgvector:pg17`, superuser login, database name containing `test`, passwordless host auth for test roles | see below |
-| `ai` | Locked Python dependencies, Ruff and the focused AI suite | Disposable PostgreSQL with PGMQ and pgvector, Docling and Tesseract | `make test-ai` |
+| `ai` | Locked Python dependencies, Ruff, and the focused AI suite | Disposable PostgreSQL with PGMQ and pgvector, Docling, and Tesseract | `make test-ai` |
 
 The Go jobs publish a coverage total in the job summary. Every job that runs a
 suite also runs `.github/actions/assert-clean-tree`, which fails if the suite
@@ -154,13 +152,13 @@ python3 -m unittest tests.operations.test_installation.TestBackupRestoreDatabase
 
 Run `actionlint .github/workflows/*.yml` after editing a workflow; it checks
 syntax, expressions, and the declared permissions. A local `make test` is not CI
-evidence: the `go` job adds the race detector, and the `integration` and `parser`
+evidence: the `backend` jobs add the race detector, and the `integration` and `ai`
 jobs need their own environment.
 
 ## Images and release
 
 `.github/workflows/images.yml` builds the nine image targets in
-[releasing](releasing.md#3-tag-and-run-the-release-workflow). Each image is
+[releasing](releasing.md#4-review-the-generated-assets). Each image is
 scanned with Trivy before anything is pushed, and the job fails on a HIGH or
 CRITICAL finding that has a fixed version (`.trivyignore.yaml` applies). Pull
 requests build and scan without pushing; pushes to `main` and `v*` tags publish
@@ -178,8 +176,8 @@ actionlint .github/workflows/*.yml
 scripts/package_release.sh 0.2.0-local
 scripts/release/verify-archive.sh dist/dxos-open-core-0.2.0-local.tar.gz
 scripts/release/test-verify-archive.sh
-docker buildx build --platform linux/amd64 -f capabilities/Dockerfile \
-  --build-context legal=. --build-arg SERVICE=cap-ai -t opendx-cap-ai:local capabilities
+docker buildx build --platform linux/amd64 -f capabilities/ai/Dockerfile \
+  --build-context legal=. -t opendx-cap-ai:local capabilities/ai
 docker buildx build --platform linux/amd64 -f workspace-ui/Dockerfile \
   --build-context legal=. -t opendx-workspace-ui:local workspace-ui
 ```
@@ -193,9 +191,23 @@ gh attestation verify dxos-open-core-X.Y.Z.tar.gz --repo nguyentin05/opendx-os
 gh attestation verify oci://ghcr.io/nguyentin05/opendx-operator:X.Y.Z --repo nguyentin05/opendx-os
 ```
 
-A local image build proves the Dockerfile target resolves; it does not prove the
+A local image build proves that the Dockerfile target resolves; it doesn't prove the
 registry push, attestation, SBOM, or release upload. Review the assets of the
 draft release before publishing it.
+
+## Architecture review
+
+An architecture review checks the tier boundaries in
+[Architecture](../concepts/architecture/index.md) against the running system:
+
+- Plug in an application beyond the three examples without editing Core.
+- Keep the runtime serving while the Operator is stopped.
+- Disable a capability and confirm that only its features stop.
+- Reconcile applications that share resources.
+- Look for circular dependencies and for domain logic in shared code.
+
+Report each finding with its location, failure scenario, impact, and fix
+direction, as described under [Recording results](#recording-results).
 
 ## Recording results
 
@@ -214,6 +226,6 @@ decisions. Review findings include a location, failure scenario, impact, and fix
 direction; distinguish contract defects from unimplemented requirements.
 
 The Python AI suite uses `make test-ai` with disposable PostgreSQL,
-PGMQ, Docling and a fake model provider. Run a synthetic provider probe
+PGMQ, Docling, and a fake model provider. Run a synthetic provider probe
 for each deployed protocol you need. The Core source gate remains
 `scripts/test-rag.sh source`; see [stack test scripts](#stack-test-scripts).

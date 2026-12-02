@@ -64,7 +64,7 @@ applications the caller holds a role in, with those roles and each
 application's tables as its manifest declares them). Neither grants anything.
 For platform operators (`role_operator`) it also lists accounts and roles and
 grants or revokes a role, each change audited in the `core` chain; see
-[integrating the UI](../docs/guides/integrating-the-ui.md).
+[integrating the UI](../docs/tasks/develop/integrate-the-ui.md).
 
 A command is accepted when:
 

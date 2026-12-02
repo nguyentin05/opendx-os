@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
-# The whole platform for any Kubernetes cluster, by tier (docs/architecture):
+# The whole platform for any Kubernetes cluster, by tier (docs/concepts/architecture):
 #   platform/      Tier 1, shared infrastructure, namespace dxos
 #   capabilities/  Tier 2, capability services and the App Shell, namespace dxos
 #   dxos-controller Tier 1 as well, in dxos-operator-system; it installs
