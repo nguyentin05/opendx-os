@@ -19,7 +19,7 @@ from dxos_ai.agent.context import (
     generation_messages,
 )
 from dxos_ai.agent.memory import Context, fit_memory
-from dxos_ai.agent.prompts import assistant_prompt, recovery_prompt
+from dxos_ai.agent.prompts import assistant_prompt
 from dxos_ai.agent.tools import AgentToolContext, ToolItem, ToolObservation
 from dxos_ai.knowledge.retrieval import Evidence
 from dxos_ai.models.gateway import ChatResult, ModelError, ModelGateway
@@ -32,8 +32,7 @@ _TOOL_NAMES = frozenset(tool.name for tool in AGENT_TOOLS)
 
 @dataclass(frozen=True)
 class Turn:
-    status: Literal["ANSWERED", "NO_EVIDENCE", "UNAVAILABLE"]
-    mode: str
+    status: Literal["ANSWERED", "UNAVAILABLE"]
     answer: str | None = None
     citations: tuple[Evidence, ...] = ()
     sources: tuple[SourceRef, ...] = ()
@@ -46,51 +45,51 @@ class State(TypedDict, total=False):
     operation: dict
     tool_messages: list[AIMessage | ToolMessage]
     result: Turn
-    recover_empty_search: bool
 
 
-def _final_answer(result: ChatResult) -> tuple[str, str, list[str]] | None:
+def _final_answer(
+    result: ChatResult, evidence: dict[str, Evidence] | None = None,
+    sources: tuple[SourceRef, ...] = (),
+) -> Turn:
+    invalid = Turn("UNAVAILABLE", reason="INVALID_MODEL_OUTPUT")
     if result.tool_calls:
-        return None
+        return invalid
 
     try:
         answer = json.loads(result.text or "")
-    except (ValueError, TypeError):
-        return None
+    except (ValueError, TypeError, RecursionError):
+        return invalid
 
-    if not isinstance(answer, dict):
-        return None
+    if not isinstance(answer, dict) or answer.keys() - {"answer", "citation_ids"}:
+        return invalid
 
-    mode = answer.get("mode")
     content = answer.get("answer")
     ids = answer.get("citation_ids", [])
+    if not isinstance(content, str) or not content.strip() or "\x00" in content:
+        return invalid
+    try:
+        content.encode("utf-8")
+    except UnicodeEncodeError:
+        return invalid
+    if not isinstance(ids, list) or not all(isinstance(item, str) for item in ids):
+        return invalid
 
-    if mode not in ("GENERAL", "GROUNDED", "INSUFFICIENT"):
-        return None
+    citations = tuple(
+        evidence[item] for item in dict.fromkeys(ids) if evidence and item in evidence
+    )
+    return Turn("ANSWERED", answer=content, citations=citations, sources=sources)
 
-    if not isinstance(content, str):
-        return None
-
-    if mode == "GROUNDED":
-        ids = (
-            [item for item in ids if isinstance(item, str)]
-            if isinstance(ids, list)
-            else []
-        )
-    elif not isinstance(ids, list) or not all(
-        isinstance(item, str) for item in ids
-    ):
-        return None
-
-    return mode, content, ids
 
 def _generate_clean(
-    actor: Actor, operation_key: str, query: str, capabilities: RuntimeCapabilities, prompt: str,
+    actor: Actor, operation_key: str, query: str, capabilities: RuntimeCapabilities,
     require_time: Callable[[], None],
 ) -> Turn:
-    messages = [{"role": "system", "content": prompt}, {"role": "user", "content": query}]
+    messages = [
+        {"role": "system", "content": assistant_prompt(False)},
+        {"role": "user", "content": query},
+    ]
     if not fits(messages, None, capabilities.budget):
-        return Turn("UNAVAILABLE", "INSUFFICIENT", reason="MODEL_INPUT_TOO_LARGE")
+        return Turn("UNAVAILABLE", reason="MODEL_INPUT_TOO_LARGE")
     try:
         require_time()
         result = ModelGateway().generate(messages, ProcessingContext(
@@ -98,27 +97,17 @@ def _generate_clean(
             expected_model_revision=capabilities.budget.model_revision, assistant=True,
         ))
     except ModelError as error:
-        return Turn("UNAVAILABLE", "INSUFFICIENT", reason=str(error))
+        return Turn("UNAVAILABLE", reason=str(error))
 
-    answer = _final_answer(result)
-    if answer is not None:
-        mode, content, ids = answer
+    return _final_answer(result)
 
-        if mode == "GENERAL" and content.strip() and not ids:
-            return Turn("ANSWERED", mode, content)
-
-    return Turn(
-        "UNAVAILABLE",
-        "INSUFFICIENT",
-        reason="INVALID_MODEL_OUTPUT",
-    )
 
 def recover_turn(
     actor: Actor, key: str, query: str, capabilities: RuntimeCapabilities,
-    reason: Literal["policy", "no_evidence"], require_time: Callable[[], None],
+    require_time: Callable[[], None],
 ) -> Turn:
     return _generate_clean(
-        actor, f"{key}:recovery", query, capabilities, recovery_prompt(reason), require_time,
+        actor, f"{key}:recovery", query, capabilities, require_time,
     )
 
 
@@ -143,7 +132,7 @@ def decode_tool_call(call: dict) -> tuple[dict, ToolCall]:
         raise ValueError
     try:
         args = json.loads(function["arguments"])
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         raise ValueError from None
     if not isinstance(args, dict):
         raise ValueError
@@ -228,7 +217,7 @@ def run_agent(
 ) -> Turn:
     if not capabilities.knowledge_available:
         return _generate_clean(
-            actor, f"{key}:generate:0", query, capabilities, assistant_prompt(False), require_time,
+            actor, f"{key}:generate:0", query, capabilities, require_time,
         )
     gateway = ModelGateway()
     revision = capabilities.budget.model_revision
@@ -243,7 +232,6 @@ def run_agent(
         if any(observation.items for observation in observations) and not packed:
             return {"result": Turn(
                 "UNAVAILABLE",
-                "INSUFFICIENT",
                 reason="MODEL_INPUT_TOO_LARGE",
             )}
         require_time()
@@ -257,7 +245,6 @@ def run_agent(
             if calls >= MAX_TOOL_CALLS or len(result.tool_calls) != 1:
                 return {"result": Turn(
                     "UNAVAILABLE",
-                    "INSUFFICIENT",
                     reason="INVALID_TOOL_CALL",
                 )}
             try:
@@ -265,7 +252,6 @@ def run_agent(
             except ValueError:
                 return {"result": Turn(
                     "UNAVAILABLE",
-                    "INSUFFICIENT",
                     reason="INVALID_TOOL_CALL",
                 )}
 
@@ -275,55 +261,10 @@ def run_agent(
                 "sources": sources,
             }
 
-        answer = _final_answer(result)
-        if answer is None:
-            return {"result": Turn(
-                "UNAVAILABLE",
-                "INSUFFICIENT",
-                reason="INVALID_MODEL_OUTPUT",
-            )}
-
-        mode, content, ids = answer
-        empty_search = bool(observations) and not any(
-            observation.items for observation in observations
-        )
-
-        if mode == "GENERAL" and content.strip() and not ids:
-            if empty_search:
-                return {"recover_empty_search": True}
-            return {"result": Turn("ANSWERED", mode, content, sources=sources)}
-
-        if mode == "INSUFFICIENT" and not ids:
-            if evidence and content.strip():
-                return {"result": Turn("ANSWERED", "GENERAL", content, sources=sources)}
-            if not evidence and not content:
-                return {"recover_empty_search": True}
-
-        if mode == "GROUNDED" and content.strip() and evidence:
-            citations = tuple(
-                evidence[item]
-                for item in dict.fromkeys(ids)
-                if item in evidence
-            )
-
-            return {"result": Turn(
-                status="ANSWERED",
-                mode=mode,
-                answer=content,
-                citations=citations,
-                sources=sources,
-            )}
-
-        return {"result": Turn(
-            "UNAVAILABLE",
-            "INSUFFICIENT",
-            reason="INVALID_MODEL_OUTPUT",
-        )}
+        return {"result": _final_answer(result, evidence, sources)}
 
     def next_step(state: State) -> Literal["tools", "__end__"]:
-        if "result" in state or state.get("recover_empty_search"):
-            return END
-        return "tools" if state.get("tool_messages") else END
+        return END if "result" in state else "tools"
 
     graph = StateGraph(State, context_schema=AgentToolContext)
     graph.add_node("model", model)
@@ -343,11 +284,9 @@ def run_agent(
             config={"recursion_limit": 12},
         )
     except ToolInvocationError:
-        return Turn("UNAVAILABLE", "INSUFFICIENT", reason="INVALID_TOOL_CALL")
+        return Turn("UNAVAILABLE", reason="INVALID_TOOL_CALL")
     except ModelError as error:
         if str(error) == "MODEL_PROCESSING_DENIED":
-            return recover_turn(actor, key, query, capabilities, "policy", require_time)
-        return Turn("UNAVAILABLE", "INSUFFICIENT", reason=str(error))
-    if state.get("recover_empty_search"):
-        return recover_turn(actor, key, query, capabilities, "no_evidence", require_time)
+            return recover_turn(actor, key, query, capabilities, require_time)
+        return Turn("UNAVAILABLE", reason=str(error))
     return state["result"]

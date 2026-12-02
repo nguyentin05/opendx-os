@@ -47,9 +47,9 @@ is being scanned, and 415 `UNSUPPORTED_FORMAT` with `accepted`
 (`application/pdf`, `text/markdown`) for another media type.
 
 Unauthenticated, forbidden, concealed, conflict and unavailable operations
-use HTTP 401, 403, 404, 409 and 503 as applicable. Assistant responses also
-report explicit unavailable and insufficient-evidence outcomes. No API
-returns raw tool transcripts. Application upload uses
+use HTTP 401, 403, 404, 409 and 503 as applicable. See
+[Owner conversations](../api/capability-routes.md#owner-conversations) for
+Assistant turn statuses. No API returns raw tool transcripts. Application upload uses
 `POST /api/cap/process/files/knowledge/upload`. Its uploader polls
 `GET /api/cap/process/files/knowledge/{file_id}/status` for `file_id` and
 `scan_status` under live MANAGE. Personal scan status stays in Hasura.

@@ -51,7 +51,9 @@ function emptyResultMessage(result: Result, incomplete: boolean) {
     case "INVALID_MODEL_OUTPUT":
       return "Mô hình đã phản hồi, nhưng trợ lý không đọc được câu trả lời theo định dạng yêu cầu. Hãy gửi lại câu hỏi.";
     case "INVALID_TOOL_CALL":
-      return "Mô hình đã gửi yêu cầu tìm kiếm không hợp lệ. Hãy gửi lại câu hỏi.";
+      return "Mô hình đã gửi yêu cầu gọi công cụ không hợp lệ. Hãy gửi lại câu hỏi.";
+    case "AUTHORIZATION_CHANGED":
+      return "Quyền truy cập đã thay đổi. Hãy gửi lại câu hỏi để nhận câu trả lời mới.";
     case "MODEL_INPUT_TOO_LARGE":
       return "Câu hỏi và ngữ cảnh vượt quá giới hạn xử lý. Hãy đặt câu hỏi ngắn hơn.";
     case "MODEL_PROCESSING_DENIED":
@@ -413,7 +415,7 @@ export function AgentChat({
           setError(emptyResultMessage(result, false));
           return;
         }
-        if (result.message_seq === 2 && result.reason !== "AUTHORIZATION_CHANGED"
+        if (result.message_seq === 2 && result.status === "ANSWERED"
           && !messages.some((message) => message.seq === 2)
           && isDefaultTitle(activeConversation?.title)) {
           setTitleWindows((current) => selected in current

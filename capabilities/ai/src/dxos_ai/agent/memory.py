@@ -14,6 +14,20 @@ from dxos_ai.knowledge.access import can_read
 from dxos_ai.security.identity import Actor, holds_role
 from dxos_ai.security.processing import SourceRef
 
+# Only historical rows use mode. A grounded legacy response needs recorded provenance.
+COMPLETED_ASSISTANT = """
+    a.role='assistant' AND a.status='ANSWERED' AND a.content ~ '[^[:space:]]'
+    AND jsonb_typeof(a.sources)='array'
+    AND CASE WHEN a.response ? 'mode' THEN
+        a.response->>'mode'='GENERAL'
+        OR (a.response->>'mode'='GROUNDED' AND a.sources<>'[]'::jsonb)
+    ELSE
+        a.response->>'status'='ANSWERED'
+        AND jsonb_typeof(a.response->'answer')='string'
+        AND a.response->>'answer'=a.content
+    END
+"""
+
 
 @dataclass(frozen=True)
 class MemoryPair:
@@ -67,7 +81,7 @@ def usable(session: Session, actor: Actor, sources: tuple[SourceRef, ...]) -> bo
     return all(can_read(session, actor, row.document_id, row.version_id) for row in sources)
 
 
-def _readable_sources(
+def readable_sources(
     session: Session, actor: Actor, value: object,
 ) -> tuple[SourceRef, ...] | None:
     if not isinstance(value, list):
@@ -109,7 +123,7 @@ def load_memory(
     cursor = saved.summarized_through_seq
     refs = None
     if saved.summary and cursor:
-        refs = _readable_sources(session, actor, saved.summary_sources)
+        refs = readable_sources(session, actor, saved.summary_sources)
     summary, summary_sources = (saved.summary, refs) if refs is not None else ("", ())
     pairs: list[MemoryPair] = []
     total_chars = 0
@@ -120,16 +134,15 @@ def load_memory(
     # Allow an extra page for unusable pairs without scanning an unbounded prefix.
     pages_left = (limit + page_size - 1) // page_size + 1 if limit is not None else None
     query = text(f"""
-        SELECT m.seq,u.content AS question,m.content AS answer,m.sources,m.response->>'mode' AS mode
-        FROM cap_ai.messages m
-        JOIN cap_ai.messages u ON u.conversation_id=m.conversation_id AND u.seq=m.seq-1
-        JOIN cap_ai.conversations c ON c.id=m.conversation_id
-        WHERE m.conversation_id=:id AND c.owner_id=:actor AND c.deleted_at IS NULL
-          AND m.seq>:cursor AND m.seq<:before AND m.seq{comparison}:boundary
+        SELECT a.seq,u.content AS question,a.content AS answer,a.sources
+        FROM cap_ai.messages a
+        JOIN cap_ai.messages u ON u.conversation_id=a.conversation_id AND u.seq=a.seq-1
+        JOIN cap_ai.conversations c ON c.id=a.conversation_id
+        WHERE a.conversation_id=:id AND c.owner_id=:actor AND c.deleted_at IS NULL
+          AND a.seq>:cursor AND a.seq<:before AND a.seq{comparison}:boundary
           AND u.role='user' AND u.status='RECEIVED'
-          AND m.role='assistant' AND m.status='ANSWERED'
-          AND m.response->>'mode' IN ('GENERAL','GROUNDED')
-        ORDER BY m.seq {direction} LIMIT :page_size
+          AND {COMPLETED_ASSISTANT}
+        ORDER BY a.seq {direction} LIMIT :page_size
     """)
     while True:
         if pages_left == 0:
@@ -144,8 +157,8 @@ def load_memory(
             pages_left -= 1
         boundary = rows[-1].seq
         for row in rows:
-            sources = _readable_sources(session, actor, row.sources)
-            if sources is None or (row.mode == "GROUNDED" and not sources):
+            sources = readable_sources(session, actor, row.sources)
+            if sources is None:
                 continue
             if limit is not None and len(pairs) >= limit:
                 omitted = True

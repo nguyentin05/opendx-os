@@ -34,21 +34,23 @@ switch is enabled, subject to the [processing policy](authorization.md#model-pro
 for every payload. With both switches off or the policy row missing, the
 Assistant sends only a trusted instruction and the original question.
 
-A known processing denial or a valid empty search with a valid final
-model response can lead to one isolated generation under a separate
-operation key. It receives a trusted instruction and the original
-question. It has no tools, conversation history, rewritten query or
-retrieved evidence. Malformed tool calls and invalid model outputs return UNAVAILABLE.
-GROUNDED answers require current evidence but citations are optional.
-Citation IDs are deduplicated and filtered against evidence supplied
-to the final generation. Missing or invalid citations do not prevent
-an otherwise valid grounded answer. When the model reports insufficient support after receiving evidence, the Assistant
-returns the model's nonempty clarification or limitation as a general reply and retains
-the sources for authorization checks. An empty answer in this case is invalid model output.
-An insufficient response before any search uses isolated recovery.
-If retrieval returns evidence but none fits the working context,
-the turn returns UNAVAILABLE with MODEL_INPUT_TOO_LARGE. A possibly sent model call with an uncertain outcome ends
-the turn without further model sends.
+For a final reply, the model returns a JSON object with a nonempty `answer`
+and optional `citation_ids`. The runtime deduplicates citation IDs and keeps
+only IDs in evidence supplied to the final generation. A valid answer can
+have no citations and can explain a limitation or ask a clarifying question,
+including after an empty tool result. The runtime records valid completed
+replies as `ANSWERED`. It records execution failures as `UNAVAILABLE` with a
+reason, including malformed final outputs and invalid tool calls. Trusted
+provenance covers the source material used during the turn independently of
+which citations the model selects.
+
+A known processing denial can lead to one isolated generation under a separate
+operation key. It receives only a trusted instruction and the original question
+and uses the same final reply format. It has no tools, conversation history,
+rewritten query or retrieved evidence. If tool results contain items and none
+can fit the working context, the turn returns `UNAVAILABLE` with
+`MODEL_INPUT_TOO_LARGE`. A possibly sent model call with an uncertain outcome
+ends the turn without further model sends.
 
 Within the [working context limit](../../guides/knowledge/models.md#assistant-working-context),
 the Assistant reuses an authorized rolling summary and recent complete

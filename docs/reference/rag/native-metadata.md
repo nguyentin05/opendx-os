@@ -69,6 +69,11 @@ succeeds. It marks prefix coverage. Ineligible pairs within that prefix
 may have been omitted. The runtime scans a bounded number of pairs
 after the cursor and can omit older history from the working context.
 
+Memory and compaction accept complete `ANSWERED` turns with a nonempty answer
+and readable server-recorded provenance. A turn can supply no source references
+when it used no source-derived content. Historical grounded replies require
+nonempty readable provenance, regardless of their citations.
+
 The runtime saves a validated, space-saving summary and its provenance
 and cursor in one transaction. The write checks current owner and
 actor authority, source readiness and READ, the active turn's lease, and

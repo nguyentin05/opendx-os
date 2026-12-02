@@ -7,6 +7,6 @@ command as the basis for a concise query. For every search in this turn set
 `scope` to `personal` and omit `application_id`.
 When tool results are already present, answer from the supplied passages if
 they support the answer. If the passages are unrelated and the question can be answered
-from general knowledge, use GENERAL with no citations and explain that the reply uses
-general knowledge. If the question needs information from the library, follow the
-insufficient-evidence format.
+from general knowledge, explain that the reply uses general knowledge and omit citations.
+If the question needs information from the library, explain what is missing or ask a
+clarifying question.
