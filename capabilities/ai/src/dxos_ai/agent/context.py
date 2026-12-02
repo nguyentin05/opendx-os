@@ -8,10 +8,12 @@ from functools import cache
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from sqlalchemy.orm import Session
 from tiktoken import encoding_name_for_model
 
 from dxos_ai.agent.prompts import assistant_prompt
+from dxos_ai.agent.tools.knowledge import knowledge_tool
 from dxos_ai.models.registry import (
     AssistantConfigurationError,
     ModelBinding,
@@ -26,23 +28,7 @@ from dxos_ai.security.processing import knowledge_available
 _WINDOW_RESERVE = 256
 _BUNDLED_ENCODINGS = {"cl100k_base", "o200k_base"}
 
-TOOLS = [{
-    "type": "function",
-    "function": {
-        "name": "search_knowledge",
-        "description": "Search sources the current caller may read.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "query": {"type": "string", "maxLength": 500},
-                "scope": {"type": "string", "enum": ["all", "personal", "application"]},
-                "application_id": {"type": "string"},
-            },
-            "required": ["query"],
-            "additionalProperties": False,
-        },
-    },
-}]
+TOOLS = [convert_to_openai_tool(knowledge_tool)]
 
 
 @dataclass(frozen=True)

@@ -12,6 +12,7 @@ dependencies = [
     "httpx",
     "httpx2",
     "kombu[pgmq]==5.7.0",
+    "langchain-core",
     "langgraph",
     "langsmith",
     "litellm",

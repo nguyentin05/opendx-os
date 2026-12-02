@@ -17,8 +17,17 @@ clarification or use its sole tool, `search_knowledge`. Internal claims
 require evidence supplied to the current generation, and only citations
 from that evidence can appear in the answer.
 
-The Assistant runs one bounded LangGraph loop per turn. A local LLM can
-use knowledge. A hosted LLM can use it when either hosted knowledge
+The Assistant runs one bounded LangGraph loop per turn. The loop executes
+the registered `search_knowledge` tool through LangGraph `ToolNode`. The
+provider tool schema is generated from the tool's strict input model.
+Each call returns model-visible JSON plus a trusted server-side artifact
+containing source references and optional citation evidence; only the
+JSON content is paired into the provider conversation, and artifacts
+never enter model input. The graph collects a successful, matching tool
+result into its bounded observations, and only items packed into the next
+generation contribute new sources or citations.
+
+A local LLM can use knowledge. A hosted LLM can use it when either hosted knowledge
 switch is enabled, subject to the [processing policy](authorization.md#model-processing-policy)
 for every payload. With both switches off or the policy row missing, the
 Assistant sends only a trusted instruction and the original question.

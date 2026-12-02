@@ -6,26 +6,29 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal, TypedDict
 
+from langchain_core.messages import AIMessage, ToolCall, ToolMessage
 from langgraph.graph import END, START, StateGraph
-from pydantic import ValidationError
-from sqlalchemy.orm import Session
+from langgraph.prebuilt import ToolNode
+from langgraph.prebuilt.tool_node import ToolInvocationError
 
 from dxos_ai.agent.context import (
     TOOLS,
     RuntimeCapabilities,
     fits,
     generation_messages,
-    load_capabilities,
 )
 from dxos_ai.agent.memory import Context, fit_memory
 from dxos_ai.agent.prompts import assistant_prompt, recovery_prompt
-from dxos_ai.database import engine
-from dxos_ai.knowledge.retrieval import Evidence, Scope, search_knowledge
+from dxos_ai.agent.tools import AgentToolContext, ToolItem, ToolObservation
+from dxos_ai.agent.tools.knowledge import knowledge_tool
+from dxos_ai.knowledge.retrieval import Evidence
 from dxos_ai.models.gateway import ChatResult, ModelError, ModelGateway
 from dxos_ai.security.identity import Actor
 from dxos_ai.security.processing import ProcessingContext, SourceRef
 
-MAX_SEARCHES = 2
+MAX_TOOL_CALLS = 2
+_TOOL_NAME = knowledge_tool.name
+_ALLOWED_TOOL_ARGS = frozenset({"query", "scope", "application_id"})
 
 
 @dataclass(frozen=True)
@@ -39,9 +42,10 @@ class Turn:
 
 
 class State(TypedDict, total=False):
-    observations: list[tuple[dict, list[Evidence]]]
+    observations: list[ToolObservation]
     sources: tuple[SourceRef, ...]
     operation: dict
+    tool_messages: list[AIMessage | ToolMessage]
     result: Turn
     recover_empty_search: bool
 
@@ -119,13 +123,44 @@ def recover_turn(
     )
 
 
+def decode_tool_call(call: dict) -> tuple[dict, ToolCall]:
+    """Validate a provider tool-call envelope and adapt it to a LangChain ToolCall."""
+    if not isinstance(call, dict):
+        raise ValueError
+    call_id = call.get("id")
+    function = call.get("function")
+    if (
+        call.get("type") != "function"
+        or not isinstance(call_id, str)
+        or not call_id.strip()
+        or len(call_id) > 128
+        or not isinstance(function, dict)
+        or function.get("name") != _TOOL_NAME
+        or not isinstance(function.get("arguments"), str)
+    ):
+        raise ValueError
+    try:
+        args = json.loads(function["arguments"])
+    except (TypeError, ValueError):
+        raise ValueError from None
+    if not isinstance(args, dict) or set(args) - _ALLOWED_TOOL_ARGS:
+        raise ValueError
+    return call, {
+        "name": _TOOL_NAME,
+        "args": args,
+        "id": call_id,
+        "type": "tool_call",
+    }
+
+
 def pack_for_generation(
     state: State, context: Context, query: str, capabilities: RuntimeCapabilities,
     tools: list[dict] | None,
-) -> tuple[list[dict], dict[str, Evidence], tuple[SourceRef, ...]]:
+) -> tuple[list[dict], dict[str, Evidence], tuple[SourceRef, ...], int]:
     observations = state["observations"]
     tool_messages = []
-    for call, _ in observations:
+    for observation in observations:
+        call = observation.call
         tool_messages.extend([
             {"role": "assistant", "content": None, "tool_calls": [call]},
             {"role": "tool", "tool_call_id": call["id"], "content": "[]"},
@@ -136,26 +171,53 @@ def pack_for_generation(
         raise ModelError("MODEL_INPUT_TOO_LARGE")
 
     evidence: dict[str, Evidence] = {}
-    for (_, rows), observation in zip(
+    packed_sources: list[SourceRef] = []
+    packed = 0
+    for observation, message in zip(
         reversed(observations), reversed(tool_messages[1::2]), strict=True,
     ):
-        hits = []
-        for row in rows:
-            citation_id = str(row.citation_id)
-            hit = {"citation_id": citation_id, "title": row.title, "text": row.text}
-            previous = observation["content"]
-            observation["content"] = json.dumps([*hits, hit], ensure_ascii=False)
+        items: list[dict] = []
+        for item in observation.items:
+            previous = message["content"]
+            message["content"] = json.dumps([*items, item.content], ensure_ascii=False)
             if fits(messages, tools, budget):
-                hits.append(hit)
-                evidence[citation_id] = row
+                items.append(item.content)
+                packed += 1
+                packed_sources.extend(item.sources)
+                if item.citation is not None:
+                    evidence[str(item.citation.citation_id)] = item.citation
             else:
-                observation["content"] = previous
+                message["content"] = previous
 
     retained = fit_memory(context, query, tool_messages, tools, budget)
     sources = tuple(dict.fromkeys((
-        *state["sources"], *retained.sources, *(row.source for row in evidence.values()),
+        *state["sources"], *retained.sources, *packed_sources,
     )))
-    return generation_messages(query, retained.messages, tool_messages), evidence, sources
+    return generation_messages(query, retained.messages, tool_messages), evidence, sources, packed
+
+
+def collect(state: State) -> dict:
+    """Validate ToolNode output and append its trusted artifact to the observations."""
+    operation = state.get("operation")
+    messages = state.get("tool_messages", [])
+    if (
+        not isinstance(operation, dict)
+        or not isinstance(messages, list)
+        or len(messages) != 1
+        or not isinstance(messages[0], ToolMessage)
+        or messages[0].status != "success"
+        or messages[0].tool_call_id != operation.get("id")
+        or not isinstance(messages[0].artifact, tuple)
+        or not all(isinstance(item, ToolItem) for item in messages[0].artifact)
+    ):
+        raise RuntimeError("INVALID_TOOL_RESULT")
+    return {
+        "observations": [*state["observations"], ToolObservation(
+            operation, messages[0].artifact,
+        )],
+        "tool_messages": [],
+        "operation": {},
+    }
 
 
 def run_agent(
@@ -172,11 +234,11 @@ def run_agent(
     def model(state: State) -> dict:
         observations = state["observations"]
         calls = len(observations)
-        tools = TOOLS if calls < MAX_SEARCHES else None
-        messages, evidence, sources = pack_for_generation(
+        tools = TOOLS if calls < MAX_TOOL_CALLS else None
+        messages, evidence, sources, packed = pack_for_generation(
             state, context, query, capabilities, tools,
         )
-        if any(rows for _, rows in observations) and not evidence:
+        if any(observation.items for observation in observations) and not packed:
             return {"result": Turn(
                 "UNAVAILABLE",
                 "INSUFFICIENT",
@@ -190,7 +252,15 @@ def run_agent(
         ), tools=tools)
 
         if result.tool_calls:
-            if calls >= MAX_SEARCHES or len(result.tool_calls) != 1:
+            if calls >= MAX_TOOL_CALLS or len(result.tool_calls) != 1:
+                return {"result": Turn(
+                    "UNAVAILABLE",
+                    "INSUFFICIENT",
+                    reason="INVALID_TOOL_CALL",
+                )}
+            try:
+                operation, tool_call = decode_tool_call(result.tool_calls[0])
+            except ValueError:
                 return {"result": Turn(
                     "UNAVAILABLE",
                     "INSUFFICIENT",
@@ -198,7 +268,8 @@ def run_agent(
                 )}
 
             return {
-                "operation": result.tool_calls[0],
+                "operation": operation,
+                "tool_messages": [AIMessage(content="", tool_calls=[tool_call])],
                 "sources": sources,
             }
 
@@ -212,7 +283,7 @@ def run_agent(
 
         mode, content, ids = answer
         empty_search = bool(observations) and not any(
-            rows for _, rows in observations
+            observation.items for observation in observations
         )
 
         if mode == "GENERAL" and content.strip() and not ids:
@@ -247,68 +318,30 @@ def run_agent(
             reason="INVALID_MODEL_OUTPUT",
         )}
 
-    def search(state: State) -> dict:
-        operation = state["operation"]
-        observations = state["observations"]
-        try:
-            call_id = operation["id"]
-            function = operation["function"]
-            args = json.loads(function["arguments"])
-            if (
-                not isinstance(call_id, str) or not call_id.strip() or len(call_id) > 128
-                or operation["type"] != "function"
-                or function["name"] != "search_knowledge"
-                or not isinstance(args, dict)
-                or set(args) - {"query", "scope", "application_id"}
-            ):
-                raise ValueError
-            text = args["query"]
-            if not isinstance(text, str) or len(text) > 500 or not text.strip():
-                raise ValueError
-            if "application_id" in args and not isinstance(args["application_id"], str):
-                raise ValueError
-            kind = {"all": "ALL", "personal": "PERSONAL", "application": "APP"}[
-                args.get("scope", "all")
-            ]
-            scope = Scope(kind=kind, app_id=args.get("application_id"))
-        except (KeyError, ValueError, TypeError, ValidationError):
-            return {"result": Turn(
-                "UNAVAILABLE",
-                "INSUFFICIENT",
-                reason="INVALID_TOOL_CALL",
-            )}
+    def next_step(state: State) -> Literal["tools", "__end__"]:
+        if "result" in state or state.get("recover_empty_search"):
+            return END
+        return "tools" if state.get("tool_messages") else END
 
-        require_time()
-        with Session(engine()) as session:
-            current = load_capabilities(session, actor)
-        if current.budget.model_revision != revision:
-            raise ModelError("MODEL_UNAVAILABLE")
-        if not current.knowledge_available:
-            raise ModelError("MODEL_PROCESSING_DENIED")
-
-        rows = search_knowledge(
-            actor, text, scope, operation_key=f"{key}:search:{len(observations)}", limit=5,
-            sources=state["sources"], strict_model_errors=True, before_model_call=require_time,
-        )
-        call = {"id": call_id, "type": "function", "function": function}
-        return {"observations": [*observations, (call, rows)]}
-
-    def next_step(state: State) -> Literal["search", "__end__"]:
-        return END if "result" in state or state.get("recover_empty_search") else "search"
-
-    def after_search(state: State) -> Literal["model", "__end__"]:
-        return END if "result" in state else "model"
-
-    graph = StateGraph(State)
+    graph = StateGraph(State, context_schema=AgentToolContext)
     graph.add_node("model", model)
-    graph.add_node("search", search)
+    graph.add_node("tools", ToolNode(
+        [knowledge_tool], messages_key="tool_messages", handle_tool_errors=False,
+    ))
+    graph.add_node("collect", collect)
     graph.add_edge(START, "model")
     graph.add_conditional_edges("model", next_step)
-    graph.add_conditional_edges("search", after_search)
+    graph.add_edge("tools", "collect")
+    graph.add_edge("collect", "model")
     try:
-        state = graph.compile().invoke({
-            "observations": [], "sources": (),
-        }, config={"recursion_limit": 8})
+        state = graph.compile().invoke(
+            {"observations": [], "sources": (), "tool_messages": []},
+            context=AgentToolContext(actor, key, revision, require_time),
+            # model/tools/collect twice, then the final model call.
+            config={"recursion_limit": 12},
+        )
+    except ToolInvocationError:
+        return Turn("UNAVAILABLE", "INSUFFICIENT", reason="INVALID_TOOL_CALL")
     except ModelError as error:
         if str(error) == "MODEL_PROCESSING_DENIED":
             return recover_turn(actor, key, query, capabilities, "policy", require_time)

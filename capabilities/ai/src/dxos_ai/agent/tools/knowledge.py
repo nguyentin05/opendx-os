@@ -1,0 +1,133 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 DX-OS Open-Core Contributors
+
+import json
+from typing import Any, Literal
+
+from langchain_core.tools import tool
+from langgraph.prebuilt import ToolRuntime
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
+from sqlalchemy.orm import Session
+
+from dxos_ai.agent.tools import AgentToolContext, ToolItem
+from dxos_ai.database import engine
+from dxos_ai.knowledge.retrieval import Scope, search_knowledge
+from dxos_ai.models.gateway import ModelError
+from dxos_ai.security.processing import SourceRef
+
+_OMITTED = object()
+
+
+class SearchKnowledgeArgs(BaseModel):
+    """Strict model-facing arguments for the knowledge search tool."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        strict=True,
+        json_schema_extra={"additionalProperties": False},
+    )
+
+    query: str = Field(min_length=1, max_length=500)
+    scope: Literal["all", "personal", "application"] = "all"
+    # Omission is allowed, but the wire type is string: an explicit null is rejected.
+    application_id: str = Field(default=None)  # type: ignore[assignment]
+
+    @field_validator("query")
+    @classmethod
+    def nonblank_query(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("query must not be blank")
+        return value
+
+    @model_validator(mode="after")
+    def valid_scope_pair(self):
+        kind = {"all": "ALL", "personal": "PERSONAL", "application": "APP"}[self.scope]
+        Scope(kind=kind, app_id=self.application_id)
+        return self
+
+
+def _wire_schema() -> dict:
+    """Return the provider schema without server-side defaults or runtime fields."""
+    schema = SearchKnowledgeArgs.model_json_schema()
+    for name in ("scope", "application_id"):
+        schema["properties"][name].pop("default", None)
+    return schema
+
+
+# LangChain validates an injected `runtime` argument against a Pydantic
+# args_schema, so use the strict model's JSON schema on the wire and validate
+# the call arguments explicitly inside the tool body.
+@tool(
+    "search_knowledge",
+    args_schema=_wire_schema(),
+    response_format="content_and_artifact",
+)
+def knowledge_tool(
+    runtime: ToolRuntime[AgentToolContext, Any],
+    query: Any = _OMITTED,
+    scope: str = "all",
+    application_id: Any = _OMITTED,
+) -> tuple[str, tuple[ToolItem, ...]]:
+    """Search sources the current caller may read."""
+    raw = {"scope": scope}
+    if query is not _OMITTED:
+        raw["query"] = query
+    if application_id is not _OMITTED:
+        raw["application_id"] = application_id
+    args = SearchKnowledgeArgs.model_validate(raw)
+
+    kind = {"all": "ALL", "personal": "PERSONAL", "application": "APP"}[args.scope]
+    search_scope = Scope(kind=kind, app_id=args.application_id)
+
+    try:
+        context = runtime.context
+        state = runtime.state
+        sources: tuple[SourceRef, ...] = tuple(state.get("sources", ()))
+        calls = len(state.get("observations", ()))
+
+        context.require_time()
+        # Local import keeps the context module's TOOLS definition free of a cycle.
+        from dxos_ai.agent.context import load_capabilities
+
+        with Session(engine()) as session:
+            current = load_capabilities(session, context.actor)
+        if current.budget.model_revision != context.revision:
+            raise ModelError("MODEL_UNAVAILABLE")
+        if not current.knowledge_available:
+            raise ModelError("MODEL_PROCESSING_DENIED")
+
+        rows = search_knowledge(
+            context.actor,
+            args.query,
+            search_scope,
+            operation_key=f"{context.key}:search:{calls}",
+            limit=5,
+            sources=sources,
+            strict_model_errors=True,
+            before_model_call=context.require_time,
+        )
+    except ValidationError as error:
+        # Argument errors are handled above; a validation error from trusted
+        # state, capabilities or retrieval is an internal result error.
+        raise RuntimeError("INVALID_TOOL_RESULT") from error
+
+    items = tuple(
+        ToolItem(
+            content={
+                "citation_id": str(row.citation_id),
+                "title": row.title,
+                "text": row.text,
+            },
+            sources=(row.source,),
+            citation=row,
+        )
+        for row in rows
+    )
+    return json.dumps([item.content for item in items], ensure_ascii=False), items
