@@ -3,8 +3,8 @@ title: Khối xây dựng
 description: "Các thành phần tạo nên một ứng dụng: khả năng, lệnh và trạng thái, quy trình và sự kiện, cùng tệp."
 diataxis: explanation
 status: active
-last_reviewed: 2026-11-30
-source_reviewed: 2026-11-30
+last_reviewed: 2026-12-02
+source_reviewed: 2026-12-02
 ---
 
 # Khối xây dựng
@@ -13,7 +13,7 @@ Một ứng dụng được lắp ráp từ một vài khối. Gói phần mềm
 các khả năng của Tier 2 cung cấp hành vi; lệnh chuyển các bản ghi của ứng dụng
 giữa các trạng thái; sự kiện phát sinh từ các lệnh này thúc đẩy quy trình; và
 các tệp được đính kèm vào bản ghi. Tác giả ứng dụng chỉ viết khai báo: một
-manifest, các luồng Kestra tùy chọn và các tài liệu kiến thức tùy chọn. Gói phần
+manifest, các luồng Kestra tùy chọn và các tài liệu tri thức tùy chọn. Gói phần
 mềm không chứa mã ứng dụng; App Shell hiển thị các màn hình từ manifest, và các
 luồng chỉ được phép rẽ nhánh, ghi log và yêu cầu `cap-process` thực hiện một hiệu
 ứng đã khai báo. Xem [Ứng dụng](applications.md) để biết manifest có thể
@@ -54,7 +54,7 @@ Các mũi tên là những liên kết duy nhất giữa các khối; mỗi kh�
 dịch vụ Tier 1, chẳng hạn PostgreSQL và Keycloak. Một bản ghi không biết luồng
 nào phản ứng với nó, và một luồng không thể thay đổi bản ghi trực tiếp. Một tệp
 được tải lên chỉ có thể truy cập được bởi người tải lên hoặc thông qua bản ghi
-lưu giữ tệp đó. Các tài liệu kiến thức do gói phần mềm cung cấp không phải là
+lưu giữ tệp đó. Các tài liệu tri thức do gói phần mềm cung cấp không phải là
 tệp đính kèm của bản ghi: `cap-ai` chỉ phục vụ chúng cho các vai trò mà gói
 phần mềm nêu tên ([Nguồn tri thức](../intelligence/knowledge-sources.md)).
 
@@ -62,8 +62,8 @@ phần mềm nêu tên ([Nguồn tri thức](../intelligence/knowledge-sources.m
 
 | Khối | Trong mua sắm |
 | --- | --- |
-| Ứng dụng | `apps/procurement`: ba vai trò, yêu cầu, nhà cung cấp và mục dòng |
-| Khả năng | `cap-process` (lệnh và tệp), `cap-hr` (bộ phận) và `cap-work` (mục công việc) |
+| Ứng dụng | `apps/procurement`: bốn vai trò, yêu cầu, nhà cung cấp, mục dòng và thư viện tri thức |
+| Khả năng | `cap-process` (lệnh và tệp), `cap-hr` (bộ phận), `cap-work` (mục công việc) và `cap-ai` (tri thức ứng dụng) |
 | Lệnh và trạng thái | `submit`, `approve`, `approve_budget`, `reject` và `cancel`, chuyển yêu cầu từ `DRAFT` qua `SUBMITTED` và `BUDGET_REVIEW` tới `APPROVED`, hoặc tới `REJECTED` hoặc `CANCELLED` |
 | Workflow và sự kiện | `procurement_approval_flow` mở một mục công việc xét duyệt khi `submit` và đóng mục đó khi `approve`, `reject` hoặc `cancel` |
 | Tệp | Báo giá nhà cung cấp trong `quote_file_id`, bắt buộc `CLEAN` trước `submit` và cả hai lượt phê duyệt |

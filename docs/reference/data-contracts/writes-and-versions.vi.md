@@ -3,8 +3,8 @@ title: Ghi dữ liệu, phiên bản và kiểm toán
 description: Quyền sở hữu trường dữ liệu, cơ chế kiểm soát đồng thời lạc quan, biên nhận lệnh và hoạt động kiểm toán.
 diataxis: reference
 status: active
-last_reviewed: 2026-11-23
-source_reviewed: 2026-11-23
+last_reviewed: 2026-12-02
+source_reviewed: 2026-11-30
 ---
 
 
@@ -34,7 +34,7 @@ Một lệnh so sánh `id`, phạm vi truy cập và quyền hạn của vai tr�
 
 Ví dụ: người phê duyệt đọc `version=1`; người yêu cầu chỉnh sửa `quoted_amount` thông qua CRUD, khiến bản ghi chuyển thành `version=2`; một lệnh phê duyệt mang `expected_version=1` phải bị từ chối. Khi hai lệnh có cùng phiên bản được thực thi đồng thời, tối đa chỉ một lần chuyển đổi trạng thái được phép thành công.
 
-Một lệnh khai báo `payload` sẽ ghi các cột đó trong cùng câu lệnh thay đổi trạng thái, nhờ vậy trạng thái mới và dữ liệu của nó cùng sử dụng một phiên bản, một hàng kiểm toán và một sự kiện. Payload của yêu cầu chỉ được chứa các cột đã khai báo; cột bắt buộc phải có mặt và không được để trống, đồng thời mỗi giá trị phải phù hợp với kiểu dữ liệu của cột tương ứng (payload bị từ chối sẽ trả về `400` và không làm thay đổi dữ liệu). Cột không được đề cập trong payload sẽ giữ nguyên giá trị. Lệnh không khai báo payload sẽ sử dụng payload rỗng.
+Một lệnh khai báo `payload` sẽ ghi các cột đó trong cùng câu lệnh thay đổi trạng thái, nhờ vậy trạng thái mới và dữ liệu của nó cùng sử dụng một phiên bản, một hàng kiểm toán và một sự kiện. Payload của yêu cầu chỉ được chứa các cột đã khai báo; mỗi cột bắt buộc phải có mặt, không được để trống và mỗi giá trị phải phù hợp với kiểu dữ liệu của cột tương ứng. Payload không hợp lệ trả về `400` và không làm thay đổi dữ liệu. Phản hồi từ chối nêu khóa trong trường `field` theo dạng `payload.<column>` cùng mã `FIELD_REQUIRED` hoặc `INVALID_PAYLOAD`; văn bản có ký tự NUL bị từ chối với `422` và mã `INVALID_CHARACTER`, không bao giờ được lưu dưới dạng đã bị cắt ngắn. Cột không được đề cập trong payload giữ nguyên giá trị. Lệnh không khai báo payload sử dụng payload rỗng.
 
 Mỗi lệnh phải có một khóa idempotency. Phạm vi khóa bao gồm actor, ứng dụng, thực thể, lệnh và khóa; máy chủ lưu dấu vân tay payload cùng kết quả trong cùng một transaction. Khi thử lại với cùng khóa và payload, máy chủ trả về kết quả đã ghi nhận sau khi kiểm tra quyền hiện tại, trước khi đánh giá lại phiên bản cũ; nếu cùng một khóa được sử dụng với payload khác, máy chủ trả về `409`. Lược đồ biên nhận và các thành phần sử dụng nó phải triển khai đầy đủ phạm vi này; chỉ lưu kết quả trong bộ nhớ là không đủ.
 

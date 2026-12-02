@@ -3,8 +3,8 @@ title: Đặc tả hợp đồng dữ liệu
 description: Định danh, vai trò, các bảng dùng chung và bảng miền nghiệp vụ, thao tác ghi dữ liệu, phiên bản, tệp, OT và BI.
 diataxis: reference
 status: active
-last_reviewed: 2026-11-23
-source_reviewed: 2026-11-23
+last_reviewed: 2026-12-02
+source_reviewed: 2026-11-30
 ---
 
 
@@ -19,6 +19,6 @@ Các trang này tập hợp đặc tả hợp đồng dữ liệu chính thức 
 | [Các bảng miền nghiệp vụ](domain-tables.md) | Các bảng quy trình, bảng thông thường và bảng con, cùng các bảng mẫu của ứng dụng |
 | [Thao tác ghi dữ liệu, phiên bản và kiểm toán](writes-and-versions.md) | Quyền sở hữu trường dữ liệu, cơ chế kiểm soát đồng thời lạc quan, biên nhận lệnh và chuỗi kiểm toán |
 | [Tệp, OT và BI](files-ot-bi.md) | Cách ly, loại bỏ dữ liệu OT trùng lặp, đối soát dữ liệu xuất và truy xuất nguồn gốc |
-| [Các khái niệm ngữ nghĩa](../../concepts/data/semantic-concepts.md) | Các khái niệm dùng chung, chủ thể chịu trách nhiệm ghi dữ liệu và các bản sao |
-
-Đặc tả hợp đồng Manifest nằm trong mục [Manifest](../manifest/index.md).
+Đặc tả hợp đồng manifest nằm trong mục [Manifest](../manifest/index.md). Các
+khái niệm ngữ nghĩa dùng chung được giải thích trong mục
+[Khái niệm](../../concepts/data/semantic-concepts.md).

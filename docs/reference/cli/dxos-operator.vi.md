@@ -1,10 +1,10 @@
 ---
 title: CLI dxos-operator
-description: Các lệnh dùng để xác thực, lập kế hoạch, cài đặt và đồng bộ, điều chỉnh trạng thái ứng dụng.
+description: Các lệnh xác thực, lập kế hoạch, cài đặt và reconcile ứng dụng.
 diataxis: reference
 status: active
-last_reviewed: 2026-11-23
-source_reviewed: 2026-11-23
+last_reviewed: 2026-11-30
+source_reviewed: 2026-11-30
 ---
 
 # CLI dxos-operator
@@ -15,14 +15,15 @@ dxos-operator <command> [options]
 
 | Lệnh | Mục đích |
 | --- | --- |
-| `validate <manifest.yaml>` | Xác thực nghiêm ngặt một manifest. Không gây ra tác động phụ |
-| `plan [-format sql\|hasura] <manifest.yaml>` | In DDL được tạo (`sql`, mặc định) hoặc metadata Hasura (`hasura`). Không gây ra tác động phụ |
+| `validate <manifest.yaml>` | Xác thực nghiêm ngặt manifest, không có tác dụng phụ |
+| `plan [-format sql\|hasura] <manifest.yaml>` | In DDL được tạo (`sql`, mặc định) hoặc metadata Hasura (`hasura`), không có tác dụng phụ |
 | `apply <manifest.yaml>` | Cài đặt hoặc nâng cấp một ứng dụng |
-| `reconcile [--interval 30s] (--dir <apps-dir> \| <apps-dir>)` | Cài đặt chính xác các ứng dụng có trong một thư mục, mỗi gói nằm trong một thư mục con, đồng thời gỡ cài đặt các ứng dụng còn lại. Nếu không có `--interval`, lệnh chỉ chạy một lần |
+| `reconcile [--interval 30s] (--dir <apps-dir> \| <apps-dir>)` | Cài đặt chính xác các ứng dụng trong thư mục, mỗi gói nằm trong một thư mục con, và gỡ cài đặt các ứng dụng còn lại; nếu không có `--interval`, chỉ chạy một lần |
 | `export-crd <app-dir>` | In tài nguyên `DXApplication` cho một gói ứng dụng |
-| `version` | In phiên bản của operator |
+| `version` | In `dxos-operator <version> (DX-OS Open-Core OLP 2026)`. Bản build gắn `<version>` bằng `-ldflags "-X main.version=…"`: `make` trong `operator/` dùng `git describe`, `scripts/install.sh` dùng tệp `VERSION`, còn container image dùng build argument `VERSION` (mặc định `dev`). `go run` in `dev` |
 
-Dịch vụ `operator` trong Compose chạy lệnh `reconcile` trên thư mục `apps/` mỗi 30 giây; xem [cài đặt](../../tasks/operate/install-compose.md).
+Dịch vụ Compose `operator` chạy `reconcile` trên `apps/` mỗi 30 giây; xem
+[cài đặt](../../tasks/operate/install-compose.md).
 
 ## Biến môi trường {#environment}
 
@@ -30,28 +31,36 @@ Dịch vụ `operator` trong Compose chạy lệnh `reconcile` trên thư mục 
 
 | Biến | Mục đích |
 | --- | --- |
-| `DATABASE_URL` | Kết nối PostgreSQL có quyền dành cho Operator (Compose sử dụng `POSTGRES_USER`; tuyệt đối không sử dụng tài khoản dịch vụ runtime) |
+| `DATABASE_URL` | Kết nối PostgreSQL có đặc quyền của Operator (Compose dùng `POSTGRES_USER`; không bao giờ dùng tài khoản dịch vụ runtime) |
 | `HASURA_URL`, `HASURA_ADMIN_SECRET` | API metadata của Hasura |
-| `KESTRA_URL`, `KESTRA_USER`, `KESTRA_PASSWORD` | Không bắt buộc. Triển khai các workflow của ứng dụng lên Kestra; nếu không có `KESTRA_URL`, các flow sẽ không được triển khai |
-| `RAG_PACKAGE_ARTIFACT_ROOT`, `CLAMAV_ADDRESS` | Không bắt buộc. Chuẩn bị staging và quét các nguồn tri thức được đóng gói dành cho cap-ai |
+| `KESTRA_URL`, `KESTRA_USER`, `KESTRA_PASSWORD` | Tùy chọn. Triển khai workflow ứng dụng lên Kestra; nếu không có `KESTRA_URL`, Operator không triển khai flow |
 
-Lệnh `version` in ra một chuỗi cố định; lệnh này không cung cấp thông tin về phiên bản phát hành.
+## Cờ của `dxos-controller` {#dxos-controller-flags}
 
-Controller `DXApplication` trên Kubernetes là một binary riêng biệt có tên `dxos-controller`; xem [cài đặt](../../tasks/operate/install-compose.md#kubernetes-operator-development-cluster).
+Controller `DXApplication` trên Kubernetes là binary riêng `dxos-controller`.
 
-## Các tham số của `dxos-controller` {#dxos-controller-flags}
-
-| Tham số | Giá trị mặc định | Mục đích |
+| Cờ | Mặc định | Mục đích |
 | --- | --- | --- |
 | `--metrics-bind-address` | `0` | Địa chỉ endpoint metrics hoặc `0` để tắt |
-| `--health-probe-bind-address` | `:8081` | Địa chỉ endpoint kiểm tra tình trạng hoạt động |
-| `--leader-elect` | `false` | Bật cơ chế bầu chọn leader để chỉ một manager thực hiện reconcile |
-| `--requeue-interval` | `5m` | Khoảng thời gian sửa sai lệch trạng thái đối với các tài nguyên ở trạng thái `Ready` không thiết lập `spec.interval` |
-| `--reconciliation-timeout` | `10m` | Thời lượng tối đa cho một lần reconcile tài nguyên hoặc `0` để tắt giới hạn |
+| `--health-probe-bind-address` | `:8081` | Địa chỉ endpoint health probe |
+| `--leader-elect` | `false` | Bật bầu chọn leader để chỉ một manager reconcile |
+| `--requeue-interval` | `5m` | Chu kỳ sửa drift cho tài nguyên `Ready` không đặt `spec.interval` |
+| `--reconciliation-timeout` | `10m` | Thời lượng tối đa cho một lần reconcile tài nguyên hoặc `0` để tắt |
 | `--concurrency` | `1` | Số lần reconcile đồng thời tối đa; các thao tác apply được tuần tự hóa bằng khóa cơ sở dữ liệu |
 
-Controller thực hiện reconcile các tài nguyên `DXApplication` ở phạm vi cluster bằng cùng planner và applier được sử dụng bởi CLI, đồng thời báo cáo tiến trình thông qua các điều kiện trạng thái (status conditions). Mỗi tài nguyên có thể ghi đè khoảng thời gian sửa sai lệch trạng thái bằng `spec.interval` (một khoảng thời gian dương, chẳng hạn `30s` hoặc `5m`) và tạm dừng quá trình reconcile bằng `spec.suspend`; việc thiết lập hoặc thay đổi annotation `dxos.io/reconcileAt` sẽ yêu cầu thực hiện reconcile ngay lập tức. Giá trị của annotation này được ghi nhận trong `status.lastHandledReconcileAt`. Các chuyển đổi trạng thái trong quá trình reconcile cũng được phát ra dưới dạng Kubernetes events (ví dụ: `Applied`, `DriftRepaired` và `ApplyFailed`).
+Controller reconcile các tài nguyên `DXApplication` phạm vi cluster bằng cùng
+planner và applier như các lệnh `dxos-operator`, đồng thời báo tiến độ qua các
+điều kiện status. Mỗi tài nguyên có thể:
 
-Khi một lần reconcile thất bại, hệ thống sẽ thử lại sau vài giây trong một vài lần, sau đó tăng dần khoảng thời gian chờ và chỉ thử lại một lần mỗi phút trong khi lỗi vẫn được ghi nhận trong các điều kiện trạng thái.
+- ghi đè chu kỳ sửa drift bằng `spec.interval`, là khoảng thời gian dương như
+  `30s` hoặc `5m`;
+- tạm dừng reconcile bằng `spec.suspend`;
+- yêu cầu reconcile ngay bằng cách đặt hoặc thay đổi annotation
+  `dxos.io/reconcileAt`; `status.lastHandledReconcileAt` báo giá trị đã được
+  xử lý.
 
-Xem [cài đặt](../../tasks/operate/install-compose.md#kubernetes-operator-development-cluster).
+Controller cũng phát các chuyển trạng thái reconcile thành Kubernetes event,
+ví dụ `Applied`, `DriftRepaired` và `ApplyFailed`. Một lần reconcile thất bại
+được thử lại vài lần trong vài giây, sau đó giãn thời gian chờ xuống còn một
+lần thử mỗi phút trong khi các điều kiện vẫn báo lỗi. Xem
+[cài đặt](../../tasks/operate/install-compose.md#kubernetes-operator-development-cluster).

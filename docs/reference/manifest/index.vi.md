@@ -3,13 +3,13 @@ title: Tài liệu tham chiếu Manifest
 description: Các trường DXApplication, khai báo bảng, quy trình cài đặt và vòng đời nâng cấp.
 diataxis: reference
 status: active
-last_reviewed: 2026-11-16
-source_reviewed: 2026-11-16
+last_reviewed: 2026-12-02
+source_reviewed: 2026-11-30
 ---
 
 # Tài liệu tham chiếu Manifest
 
-Manifest `DXApplication` khai báo các chức năng, vai trò, quyền truy cập dùng chung, bảng dữ liệu nghiệp vụ, workflow và các nguồn dữ liệu tri thức tùy chọn của một ứng dụng. Bộ kiểm tra xác thực của operator (`operator/internal/manifest`) là phần triển khai tham chiếu cho quy trình tuần tự hóa này; các tệp `apps/*/manifest.yaml` là những mẫu đã được xác thực.
+Manifest `DXApplication` khai báo các capability, vai trò, quyền truy cập dùng chung, bảng domain, workflow và chính sách tri thức tùy chọn của ứng dụng. Validator của Operator (`operator/internal/manifest`) là phần triển khai tham chiếu cho quá trình tuần tự hóa này; các tệp `apps/*/manifest.yaml` là những mẫu đã được xác thực.
 
 | Trang | Nội dung |
 | --- | --- |

@@ -1,57 +1,137 @@
 ---
 title: API tri thức
-description: Đặc tả HTTP cho việc nhập dữ liệu tri thức và truy xuất dữ liệu theo phạm vi truy cập.
+description: Hợp đồng HTTP cho ingestion và truy xuất tri thức theo phạm vi.
 diataxis: reference
 status: active
-last_reviewed: 2026-11-23
-source_reviewed: 2026-11-23
+last_reviewed: 2026-11-30
+source_reviewed: 2026-11-30
 ---
 
+# API tri thức và Assistant
 
-# API Tri thức và Assistant
+## API tri thức công khai {#public-knowledge-api}
 
-## API Tri thức công khai {#public-knowledge-api}
-
-Tất cả các endpoint công khai đều sử dụng `/api/cap/ai`. Các lệnh liên quan đến tri thức và quản trị yêu cầu bearer token đã được xác minh và `X-Hasura-Role` được chọn hiện tại. Các lệnh của Assistant sử dụng subject đã được xác minh và phân giải từng vai trò ứng dụng ở phía máy chủ. `GET /health` kiểm tra trạng thái sẵn sàng của database đã triển khai mà không truy cập nội dung.
+Tất cả endpoint công khai dùng `/api/cap/ai`. Các lệnh tri thức và quản trị
+yêu cầu bearer token đã xác minh và `X-Hasura-Role` được chọn hiện tại. Các
+lệnh Assistant dùng subject đã xác minh và phân giải từng vai trò ứng dụng ở
+phía máy chủ. `GET /api/cap/ai/health` kiểm tra trạng thái sẵn sàng của database
+đã triển khai mà không truy cập nội dung.
 
 | Phương thức và đường dẫn | Chức năng |
 | --- | --- |
-| POST /documents | Đăng ký một `file_id` riêng tư, sạch với `standard-text-v1`; các yêu cầu lặp lại trả về thông tin đăng ký hiện có |
-| GET /documents | Trả về metadata tài liệu của chủ sở hữu theo phân trang và trạng thái nhập dữ liệu |
-| DELETE /documents/{id} | Chủ sở hữu xóa tài liệu với revision được chỉ định trong `If-Match` |
-| POST /documents/{id}/retry | Đặt lại công việc nhập dữ liệu hiện tại đã thất bại với revision được chỉ định trong `If-Match` |
-| GET /app-indexing-failures | Trang dành cho Platform Admin hiển thị các công việc xử lý chỉ mục của ứng dụng hiện đang thất bại |
-| GET /documents/{id}/original | Xác thực lại quyền truy cập và trả về tệp gốc trong giới hạn cho phép hoặc chuyển hướng đến File Service được bảo vệ |
-| POST /search | Tìm kiếm từ vựng hoặc tìm kiếm kết hợp với phạm vi PERSONAL, APP hoặc ALL |
-| GET /documents/{id}/citations/{chunk} | Xem trước trực tiếp và thông tin nguồn gốc; yêu cầu `version_id` hiện tại |
-| GET /app-knowledge | Đọc các source và cung cấp riêng các chức năng quản lý quyền truy cập được cấp |
-| GET /documents/{id}/grant-management | Trả về danh sách quyền được cấp, giới hạn quyền hiện tại và revision |
-| POST /documents/{id}/grants | Cấp quyền cho người dùng được chỉ định với `If-Match` |
-| DELETE /documents/{id}/grants/{user} | Thu hồi quyền đã cấp cho người dùng được chỉ định với `If-Match` |
-| POST /answers | Tạo câu trả lời cho ứng dụng dựa trên bằng chứng; trả về kết quả tìm kiếm từ vựng nếu không thể tạo câu trả lời |
-| GET, POST /conversations | Liệt kê hoặc tạo các cuộc hội thoại chỉ chủ sở hữu được truy cập |
-| GET, DELETE /conversations/{id} | Trả về lịch sử theo phân trang hoặc cho phép chủ sở hữu xóa cuộc hội thoại |
-| POST /conversations/{id}/messages | Xử lý một lượt hội thoại không streaming với `Idempotency-Key` dạng UUID |
-| GET /conversations/{id}/citations/{chunk} | Xác thực quyền của chủ sở hữu và quyền truy cập source hiện tại đối với một trích dẫn trong tin nhắn đã lưu |
+| `POST /documents` | Đăng ký `file_id` có trạng thái CLEAN với `standard-text-v1`. Yêu cầu ứng dụng bao gồm `access: {mode, allowedRoles}`. Yêu cầu lặp lại giống hệt trả về đăng ký hiện có |
+| `GET /documents` | Metadata tài liệu của chủ sở hữu theo phân trang và trạng thái ingestion |
+| `DELETE /documents/{id}` | Chủ sở hữu cá nhân hoặc MANAGE ứng dụng xóa mềm tài liệu bằng `If-Match` |
+| `PATCH /documents/{id}/access` | MANAGE ứng dụng thay đổi `access` bằng `If-Match` |
+| `POST /documents/{id}/retry` | Đặt lại job ingestion hiện tại đã thất bại bằng `If-Match` |
+| `GET /app-indexing-failures` | Trang dành cho platform operator liệt kê các job ứng dụng hiện đang thất bại |
+| `GET /documents/{id}/original` | Kiểm tra READ hiện tại và chuyển hướng đến File Service được bảo vệ |
+| `POST /search` | Tìm kiếm từ vựng hoặc kết hợp với phạm vi PERSONAL, APP hoặc ALL |
+| `GET /documents/{id}/citations/{chunk}` | Xem trước trực tiếp và nguồn gốc; yêu cầu `version_id` hiện tại |
+| `GET /app-knowledge` | Danh sách tài liệu ứng dụng theo phân trang và các quyền quản lý MANAGE riêng, bao gồm `can_upload` cùng giới hạn vai trò dành cho người quản lý |
+| `GET /documents/{id}/grant-management` | Danh sách grant, giới hạn hiện tại và revision |
+| `POST /documents/{id}/grants` | Thêm grant cho người dùng được nêu tên bằng `If-Match` |
+| `DELETE /documents/{id}/grants/{user}` | Thu hồi grant của người dùng được nêu tên bằng `If-Match` |
+| `POST /answers` | Câu trả lời ứng dụng dựa trên bằng chứng; trả về kết quả từ vựng nếu không thể tạo câu trả lời |
+| `GET, POST /conversations` | Liệt kê hoặc tạo cuộc hội thoại chỉ chủ sở hữu được truy cập |
+| `GET, DELETE /conversations/{id}` | Lịch sử theo phân trang hoặc xóa cuộc hội thoại bởi chủ sở hữu |
+| `POST /conversations/{id}/messages` | Lượt hội thoại không streaming với UUID `Idempotency-Key` |
+| `GET /conversations/{id}/citations/{chunk}` | Xác thực chủ sở hữu và nguồn trực tiếp đối với trích dẫn trong tin nhắn đã lưu |
+| `GET /admin/registry` | Provider, model, slot, thiết lập xử lý và `assistant_settings` |
+| `POST /admin/providers`, `PATCH /admin/providers/{id}` | Đăng ký provider (201) hoặc thay đổi provider (204) |
+| `POST /admin/models` | Đăng ký revision model bất biến (201) |
+| `PUT /admin/slots/{purpose}` | Gán revision model cho slot hoặc xóa liên kết (204) |
+| `PATCH /admin/processing-settings` | Thay đổi hai switch tri thức hosted, `allow_hosted_personal` và `allow_hosted_application` |
+| `PATCH /admin/assistant-settings` | Thay đổi `working_context_limit` ([bên dưới](#model-gateway)) |
+| `POST /admin/models/{purpose}/{revision}/probe` | Chạy phép thử tổng hợp cho revision model đã gán |
+| `DELETE /admin/providers/{id}`, `DELETE /admin/models/{revision}` | Xóa mục (204); trả 409 nếu vẫn còn được tham chiếu, 404 nếu không tồn tại |
 
-Các thao tác không được xác thực, bị từ chối quyền, bị che giấu, xung đột hoặc không khả dụng sử dụng các mã HTTP 401, 403, 404, 409 và 503 tùy trường hợp. Phản hồi của Assistant cũng thông báo rõ các trường hợp không khả dụng và không đủ bằng chứng. Không API nào trả về bản ghi hội thoại thô của các công cụ. Việc tải tệp lên và trạng thái quét tệp tiếp tục được xử lý thông qua Core File Service và Hasura hiện có.
+Các route `/admin` yêu cầu vai trò đang dùng là platform operator
+(`role_operator`); vai trò khác nhận 403.
 
-Thông tin tóm tắt về tài liệu và source của ứng dụng hiển thị `error_code`, `embedded_chunks`, `total_chunks` và `can_retry` tùy theo quyền truy cập của bên gọi. `embedded_chunks` đếm số vector tương thích với slot đang được kích hoạt. `total_chunks` có giá trị null trước khi staging. Một version READY đã lỗi thời sẽ báo trạng thái PENDING và `active_version_available` phản ánh trạng thái sẵn sàng truy xuất hiện tại.
+Các yêu cầu bị từ chối mà người gọi có thể sửa dùng phần thân
+`{"error":{"code","message","field"}}`. Phần thân yêu cầu không hợp lệ trả 422
+với `INVALID_REQUEST` và `field` đầu tiên bị từ chối dưới dạng đường dẫn phân
+cách bằng dấu chấm; văn bản có ký tự NUL trả `INVALID_CHARACTER`.
+`POST /documents` trả 422 `FILE_INFECTED` nếu file bị bộ quét từ chối, 422
+`FILE_NOT_SCANNED` khi file vẫn đang được quét và 415 `UNSUPPORTED_FORMAT`
+kèm `accepted` (`application/pdf`, `text/markdown`) nếu media type không được
+hỗ trợ.
 
-Thao tác thử lại yêu cầu revision hiện tại của tài liệu được truyền trong `If-Match`. Chủ sở hữu tài liệu riêng tư, bên gọi có quyền READ và MANAGE hiện tại đối với ứng dụng, hoặc Platform Admin đối với một công việc của ứng dụng đáp ứng điều kiện đều có thể thực hiện thao tác này. Gửi `{"accept_uncertain": true}` để xác nhận thử lại sau trạng thái `MODEL_CALL_UNCERTAIN`. Yêu cầu được chấp nhận sẽ trả về 204, tăng revision và attempt của tài liệu, đồng thời giữ nguyên các vector tương thích và model ledger. Revision lỗi thời, công việc chưa thất bại hoặc thiếu xác nhận về trạng thái không chắc chắn sẽ trả về 409. Đối tượng đích bị che giấu sẽ trả về 404.
+Thao tác chưa xác thực, bị cấm, bị che giấu, xung đột hoặc không khả dụng lần
+lượt dùng HTTP 401, 403, 404, 409 và 503 tùy trường hợp. Phản hồi Assistant
+cũng nêu rõ tình trạng không khả dụng và thiếu bằng chứng. Không API nào trả
+về bản ghi hội thoại thô của công cụ. Tải ứng dụng dùng
+`POST /api/cap/process/files/knowledge/upload`. Người tải lên truy vấn
+`GET /api/cap/process/files/knowledge/{file_id}/status` để lấy `file_id` và
+`scan_status`, theo quyền MANAGE hiện tại. Trạng thái quét tệp cá nhân tiếp
+tục được cung cấp qua Hasura.
 
-Danh sách các công việc của ứng dụng đã thất bại chấp nhận cursor là UUID của tài liệu và trả về tối đa 50 hàng, bao gồm ID tài liệu, revision, ID ứng dụng, ID source và mã lỗi an toàn. Danh sách này không bao gồm các công việc riêng tư và các source đã bị thu hồi.
+Thông tin tóm tắt tài liệu và nguồn ứng dụng hiển thị `error_code`,
+`embedded_chunks`, `total_chunks` và `can_retry` tùy theo quyền truy cập của
+người gọi. `embedded_chunks` đếm vector tương thích với slot đang bật.
+`total_chunks` là null trước khi staging. Một version READY đã cũ báo PENDING;
+`active_version_available` phản ánh trạng thái sẵn sàng truy xuất trực tiếp.
+`error_code` cũng có thể là `FIGURE_PARTIAL` hoặc `MODEL_CALL_UNCERTAIN` nếu
+việc tạo chú thích hình tùy chọn chưa hoàn tất; chỉ mục văn bản và bảng vẫn
+READY và có thể tìm kiếm trong trường hợp đó.
 
-## Các endpoint nội bộ về source và publication {#internal-source-and-publication-endpoints}
+Thử lại yêu cầu revision hiện tại của tài liệu được trích dẫn trong `If-Match`.
+Chủ sở hữu riêng tư, người gọi có READ và MANAGE ứng dụng hiện tại, hoặc
+Platform Admin đối với job ứng dụng đủ điều kiện đều có thể thử lại. Gửi
+`{"accept_uncertain": true}` để xác nhận thử lại sau `MODEL_CALL_UNCERTAIN`.
+Yêu cầu được chấp nhận trả 204, tăng revision và attempt của tài liệu, đồng
+thời giữ lại các vector tương thích và model ledger. Revision cũ, job chưa
+thất bại hoặc thiếu xác nhận trạng thái không chắc chắn trả 409. Đối tượng đích
+bị che giấu trả 404.
 
-Chỉ subject của dispatcher đã được xác minh mới được phép gửi POST đến `/internal/v1/package-sources/reconcile`. Máy chủ xác thực ứng dụng Core hiện tại, generation và spec digest trước khi đăng ký. Môi trường triển khai chỉ định tuyến các đường dẫn công khai `/api/cap/ai/*` thông qua APISIX.
+Danh sách job ứng dụng thất bại nhận cursor UUID tài liệu và trả tối đa 50
+hàng gồm ID tài liệu, revision, ID ứng dụng và mã lỗi an toàn. Danh sách này
+loại trừ job cá nhân và các nguồn đã bị rút.
 
-Subject của File Service được phép gửi POST đến `/internal/v1/source-delegations/validate`. Quyền được cấp này được ràng buộc với ingestion lease hiện tại, subject chính xác của worker, chủ sở hữu, tệp gốc sạch và content hash. File Service kiểm tra quyền này trước khi đọc và trước khi trả về dữ liệu dạng byte.
+## Endpoint phân quyền tệp nội bộ {#internal-file-authorization-endpoints}
+
+Chỉ subject File Service đã xác minh mới được POST đến
+`/internal/v1/source-delegations/validate` và
+`/internal/v1/knowledge-file-access/validate`. Bằng chứng worker ràng buộc với
+chính sách tệp, ứng dụng, người tải lên, hash, tài liệu, version, worker, job
+và lease chính xác. Kiểm tra READ đối với tệp gốc ràng buộc người dùng và vai
+trò được chọn với tài liệu hiện tại và version của chính tệp đó. File Service
+xác thực từng bằng chứng với Core trước khi đọc và lấy bằng chứng mới trước
+khi phát nội dung ra ngoài. APISIX chỉ định tuyến các đường dẫn công khai.
 
 ## Model Gateway {#model-gateway}
 
-Bốn slot sử dụng chung một gateway dựa trên LiteLLM. Các lệnh của Platform Admin trong `/admin` quản lý provider, các revision model bất biến, liên kết slot và hai tùy chọn bật chức năng knowledge hosted. Các lệnh đọc registry trả về thông tin về sự hiện diện của thông tin xác thực cùng trạng thái kiểm toán và trạng thái operation ở mức an toàn. Các phép kiểm tra thử nghiệm (synthetic probe) sử dụng các đầu vào cố định.
+Bốn slot dùng chung một gateway dựa trên LiteLLM. Các lệnh của platform
+operator trong `/admin` quản lý provider, revision model bất biến, liên kết
+slot và hai switch tri thức hosted. Kết quả đọc registry trả về việc thông tin
+xác thực có hiện diện hay không cùng trạng thái audit và operation an toàn.
+Các phép thử tổng hợp dùng đầu vào cố định.
 
-Gateway đánh giá vai trò, source và các thiết lập xử lý hiện tại trước khi dispatch, sau đó xác nhận một operation được lưu trữ bền vững và ghi nhận rằng yêu cầu có thể đã được gửi đi. Bước kiểm tra cuối cùng ở tầng transport lặp lại việc xác minh quyền hạn và đích nhận. Một operation có trạng thái không chắc chắn sẽ không bao giờ được gửi lại. Mặc định, chức năng knowledge hosted bị từ chối đối với từng classification nếu chưa được bật.
+Reranker sắp xếp lại ứng viên nhưng mặc định không loại bỏ ứng viên. Mỗi hàng
+được trả về phải có index duy nhất nằm trong phạm vi; nếu có score thì score
+phải là số hữu hạn. Nếu thiếu score, chỉ có một phần score hoặc score không
+hữu hạn, hệ thống giữ thứ tự chỉ dựa trên thứ hạng. Chủ sở hữu có thể bật
+ngưỡng liên quan cho từng revision thông qua `AI_RERANK_CALIBRATION`; không có
+ngưỡng dùng chung được tích hợp sẵn giữa các model. Đầu vào ứng viên dùng
+`index_text` đã lưu, còn bằng chứng trả về vẫn dùng `body` của nguồn.
 
+`GET /admin/registry` cũng trả về
+`assistant_settings: {"working_context_limit": 16384}` khi cài đặt mới.
+Platform operator hiện tại có thể gửi
+`PATCH /admin/assistant-settings` với
+`{"working_context_limit": 32768}`. Route này yêu cầu đúng một trường, là số
+nguyên từ 4,096 đến 131,072, và trả về object đã xác nhận. Route ghi lại giá
+trị cũ và mới dưới tên `SET_ASSISTANT_SETTINGS`, đồng thời giữ nguyên cả hai
+switch hosted. Yêu cầu không hợp lệ trả 422; nếu thiếu bản ghi thiết lập đơn
+thì các endpoint registry và thiết lập trả 503. Xem
+[Quản trị AI](../../tasks/administer/ai-models.md#assistant-working-context).
+
+Gateway đánh giá vai trò, nguồn và thiết lập xử lý hiện tại trước khi dispatch,
+sau đó claim một operation bền vững và ghi nhận rằng yêu cầu có thể đã được
+gửi. Kiểm tra transport cuối cùng xác thực lại thẩm quyền và đích nhận. Kiểm
+tra này cũng xác minh revision model đã ghim và ngân sách đầu vào hiện tại cho
+việc tạo câu trả lời và rút gọn hội thoại của Assistant. Operation không chắc
+chắn sẽ không bao giờ được gửi lại. Tri thức hosted mặc định bị từ chối với
+mỗi lớp dữ liệu được bật; xem
 [Chính sách xử lý](authorization.md#model-processing-policy).

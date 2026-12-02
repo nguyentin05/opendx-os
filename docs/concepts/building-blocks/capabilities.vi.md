@@ -3,8 +3,8 @@ title: Capability
 description: Capability Tier 2 sở hữu điều gì, capability nào đang tồn tại và ứng dụng sử dụng chúng ra sao.
 diataxis: explanation
 status: active
-last_reviewed: 2026-11-30
-source_reviewed: 2026-11-30
+last_reviewed: 2026-12-02
+source_reviewed: 2026-12-02
 ---
 
 # Capability

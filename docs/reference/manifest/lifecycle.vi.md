@@ -3,17 +3,23 @@ title: Vòng đời Manifest
 description: Quá trình cài đặt, nâng cấp, các bản ghi trong registry và những thành phần sử dụng tại thời điểm thực thi.
 diataxis: reference
 status: active
-last_reviewed: 2026-11-23
-source_reviewed: 2026-11-23
+last_reviewed: 2026-12-02
+source_reviewed: 2026-11-30
 ---
 
 
-### Cài đặt và registry {#installation-and-registry}
+# Vòng đời Manifest
 
-Việc cài đặt một ứng dụng sẽ ghi các dữ liệu sau trong một giao dịch duy nhất, sau khi DDL và metadata của Hasura được thực thi thành công: bản ghi `core.apps` (trạng thái `Ready`), các vai trò của ứng dụng trong `core.roles` và các chức năng của ứng dụng trong `core.app_capabilities`. Mỗi lần triển khai đều được ghi nhận trong `core.app_deployments`; nếu nâng cấp thất bại, phiên bản trước đó vẫn giữ trạng thái `Ready` và lỗi được ghi vào `last_error`; nếu cài đặt lần đầu thất bại, bản ghi sẽ chuyển sang trạng thái `Failed`. Hệ thống sẽ từ chối ứng dụng trước khi thực hiện bất kỳ thay đổi nào nếu vai trò thuộc quyền sở hữu của ứng dụng khác, chức năng thuộc về nền tảng hoặc chức năng chưa được bật. Tại một thời điểm, tối đa chỉ có một ứng dụng ở trạng thái `Ready` được phép bật thư viện tài liệu cá nhân. Khi gỡ cài đặt, bản ghi được đánh dấu là `Removed`, các quyền của Hasura bị xóa, dữ liệu tri thức được đóng gói cùng ứng dụng được ngừng sử dụng và các chức năng được giải phóng; tuy nhiên, các bảng miền nghiệp vụ, dữ liệu, vai trò và việc gán vai trò vẫn được giữ lại. Những vai trò bị loại khỏi manifest sẽ bị xóa cùng với các phân công tương ứng.
+## Cài đặt và registry {#installation-and-registry}
 
-Một bản nâng cấp có thể bổ sung bảng, cột cho phép giá trị NULL hoặc trạng thái mới, cũng như các cột hệ thống cần thiết cho khai báo mới nếu những cột đó có giá trị mặc định (ví dụ: `status` khi một bảng được bổ sung máy trạng thái). Một bảng không còn được khai báo sẽ mất các quyền Hasura nhưng vẫn giữ nguyên các bản ghi. Hệ thống sẽ từ chối nâng cấp nếu có thay đổi về kiểu dữ liệu hoặc khả năng nhận giá trị NULL, bổ sung cột bắt buộc mới, loại bỏ một cột khỏi khai báo hoặc xóa một trạng thái đang được các bản ghi sử dụng; phiên bản trước đó vẫn tiếp tục hoạt động. Một bản ghi `core.apps` được ghi theo cấu trúc một bảng duy nhất trước khi ADR 0008 được áp dụng sẽ bị các dịch vụ chức năng từ chối cho đến khi ứng dụng được cài đặt lại.
+Việc cài đặt một ứng dụng sẽ ghi các dữ liệu sau trong một transaction duy nhất, sau khi DDL và metadata của Hasura được áp dụng thành công: bản ghi `core.apps` (trạng thái `Ready`), các vai trò trong `core.roles` và capability trong `core.app_capabilities`. Mỗi lần thử cài đặt hoặc nâng cấp được ghi vào `core.app_deployments`. Nếu nâng cấp thất bại, phiên bản trước vẫn ở trạng thái `Ready` và lỗi được ghi vào `last_error`; nếu lần cài đặt đầu tiên thất bại, bản ghi ở trạng thái `Failed`. Trước khi thực hiện bất kỳ thay đổi nào, Operator từ chối ứng dụng khai báo vai trò thuộc ứng dụng khác, capability hoặc nền tảng, hoặc khai báo capability chưa được bật. Tối đa một ứng dụng ở trạng thái `Ready` được phép bật thư viện cá nhân.
 
-### Các thành phần sử dụng {#consumers}
+Khi gỡ cài đặt, Operator đánh dấu bản ghi là `Removed`, xóa quyền Hasura, ngừng sử dụng tri thức được đóng gói cùng ứng dụng và giải phóng capability. Các bảng domain, dữ liệu, vai trò trong `core.roles` và việc gán vai trò trong `core.user_roles` vẫn được giữ lại.
+
+Khi cài đặt hoặc nâng cấp mà manifest không còn khai báo một vai trò, Operator xóa vai trò đó khỏi `core.roles`; khóa ngoại xóa mọi phân công của vai trò khỏi `core.user_roles` trong cùng transaction.
+
+Một bản nâng cấp có thể thêm bảng, cột nullable hoặc trạng thái; đồng thời có thể thêm các cột hệ thống cần thiết cho khai báo mới nếu chúng có giá trị mặc định (ví dụ `status` khi bảng có thêm state machine). Bảng không còn được khai báo sẽ mất quyền Hasura nhưng vẫn giữ các hàng. Nâng cấp bị từ chối nếu thay đổi kiểu dữ liệu hoặc tính nullable, thêm cột bắt buộc mới, bỏ cột khỏi khai báo hoặc xóa trạng thái đang được bản ghi sử dụng; phiên bản trước tiếp tục phục vụ. [Nâng cấp ứng dụng](../../tasks/develop/upgrade-an-application.md) hướng dẫn thực hiện nâng cấp an toàn. Capability service từ chối bản ghi `core.apps` có cấu trúc một bảng duy nhất tồn tại trước ADR 0008 cho đến khi cài đặt lại ứng dụng.
+
+## Các thành phần sử dụng {#consumers}
 
 cap-process đọc các bản ghi ở trạng thái `Ready` trong `core.apps` mà tất cả chức năng của ứng dụng đều đã được bật ([các quy tắc tại thời điểm thực thi](../runtime-rules.md#rules-the-services-enforce)). Một lệnh được thực thi trên bảng khai báo lệnh đó và chỉ được chấp nhận đối với bản ghi mà vai trò đang thực hiện có quyền đọc theo phạm vi `select` và bộ lọc bản ghi của bảng đó; đồng thời, vai trò thực hiện được ghi nhận trong bản ghi kiểm toán và sự kiện ([các hợp đồng](../runtime-rules.md#identity-roles-and-commands)).

@@ -3,8 +3,8 @@ title: Người dùng và vai trò
 description: Tạo tài khoản trong Keycloak, cấp vai trò và xếp mọi người vào phòng ban.
 diataxis: how-to
 status: active
-last_reviewed: 2026-11-30
-source_reviewed: 2026-11-30
+last_reviewed: 2026-12-02
+source_reviewed: 2026-12-02
 ---
 
 # Người dùng và vai trò
@@ -121,8 +121,11 @@ Gửi access token của điều hành viên trong `Authorization: Bearer <token
 
 ## Thiết lập chuỗi phê duyệt mua sắm {#set-up-the-procurement-approval-chain}
 
-Ứng dụng procurement (**Mua sắm vật tư**) cần ba vai trò và mỗi người gửi
-hoặc xét duyệt đề nghị phải thuộc một phòng ban. **Vai trò để cấp** hiển thị
+Ứng dụng procurement (**Mua sắm vật tư**) cần ba vai trò và một phòng ban cho
+mỗi người gửi hoặc xét duyệt đề nghị. Vai trò thứ tư,
+`role_procurement_knowledge_manager` (**Quản lý tài liệu tri thức của ứng dụng
+mua sắm**), duy trì thư viện tri thức của ứng dụng và không cần phòng ban; xem
+[tri thức ứng dụng](application-knowledge.md). **Vai trò để cấp** hiển thị
 identifier và mô tả của từng vai trò; bên trong ứng dụng, **Vai trò đang dùng**
 chỉ hiển thị mô tả.
 
@@ -131,6 +134,7 @@ chỉ hiển thị mô tả.
 | Người gửi đề nghị | `role_procurement_requester` | Tạo và gửi yêu cầu mua sắm | Có; nếu không, không lưu được đề nghị mới |
 | Quản lý phòng ban | `role_procurement_manager` | Duyệt yêu cầu mua sắm của phòng ban mình | Có; phòng ban của người gửi đề nghị |
 | Bộ phận tài chính | `role_procurement_finance` | Xem xét ngân sách của các yêu cầu đã được phòng ban duyệt | Không; bộ phận tài chính thấy toàn tổ chức |
+| Quản lý tri thức | `role_procurement_knowledge_manager` | Quản lý tài liệu tri thức của ứng dụng mua sắm | Không |
 
 Nền tảng không có trường “manager”. Một người là quản lý phòng ban của đề nghị
 khi thỏa cả hai điều kiện:

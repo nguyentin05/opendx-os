@@ -3,8 +3,8 @@ title: Thư viện và Trợ lý
 description: Tải tài liệu riêng lên, tìm kiếm trong thư viện và đặt câu hỏi cho Trợ lý.
 diataxis: how-to
 status: active
-last_reviewed: 2026-11-30
-source_reviewed: 2026-11-30
+last_reviewed: 2026-12-02
+source_reviewed: 2026-12-02
 ---
 
 # Thư viện và Trợ lý
@@ -35,8 +35,8 @@ lời kèm trích dẫn.
 
 ## Tải lên và tìm kiếm {#upload-and-search}
 
-1. Chọn **Thư viện cá nhân** trong sidebar Workspace. Thư viện mở độc lập với
-   chế độ xem ứng dụng hiện tại.
+1. Chọn **Trung tâm tri thức** trong sidebar Workspace, sau đó chọn tab
+   **Thư viện cá nhân**. Thư viện mở độc lập với chế độ xem ứng dụng hiện tại.
 2. Trong mục **Tải tài liệu lên**, chọn file Markdown (`.md`,
    `text/markdown`) hoặc PDF (`application/pdf`) có dung lượng tối đa 20 MiB.
    Các định dạng khác, như DOCX hoặc ảnh, bị từ chối với `415` và mã

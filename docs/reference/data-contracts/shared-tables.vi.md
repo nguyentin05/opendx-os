@@ -3,27 +3,28 @@ title: Các bảng dùng chung
 description: Các bảng core và vùng lưu trữ do các chức năng (capabilities) quản lý mà mọi bản cài đặt đều sử dụng chung.
 diataxis: reference
 status: active
-last_reviewed: 2026-11-23
-source_reviewed: 2026-11-23
+last_reviewed: 2026-12-02
+source_reviewed: 2026-11-30
 ---
 
 
 # Các bảng dùng chung
 
-Tier 1 (`core`) không bao giờ tham chiếu đến các bảng thuộc Tier 2 hoặc Tier 3. ID của các thực thể sử dụng UUID; ID kiểm toán sử dụng BIGSERIAL.
+Tier 1 (`core`) không bao giờ tham chiếu đến các bảng Tier 2 hoặc Tier 3. ID
+thực thể là UUID; ID kiểm toán là BIGSERIAL.
 
 | Bảng | Các trường và ràng buộc |
 | --- | --- |
-| `core.users` | `id` (trùng với `sub` của Keycloak), `email` (duy nhất, không phân biệt chữ hoa chữ thường), `display_name`, `status` (`ACTIVE`/`DISABLED`). Đây là bản sao một chiều của thông tin định danh từ Keycloak: `dxos-authz` tạo bản ghi khi người dùng gửi yêu cầu lần đầu tiên và cập nhật `email` cùng `display_name`; thành phần này không bao giờ thay đổi `status` và từ chối tài khoản có trạng thái `DISABLED`. Không vai trò nào tại thời điểm thực thi được phép xóa bản ghi. Việc đánh dấu các tài khoản bị vô hiệu hóa hoặc xóa trong Keycloak thành `DISABLED` cần có chức năng đồng bộ tài khoản (#23), hiện chưa được triển khai. |
-| `core.roles` | `name`, chủ sở hữu là `app_id` hoặc `cap_id` (tối đa một trong hai; cả hai đều không có đối với vai trò của nền tảng), `description`. |
-| `core.user_roles` | `(user_id, role_name)`, `granted_by`, `granted_at`: nơi lưu trữ duy nhất thông tin người dùng nào đang nắm giữ vai trò nào. Các bản ghi này được thay đổi bởi quản trị viên nền tảng thông qua `dxos-authz`, thành phần gọi các hàm `core.grant_role` và `core.revoke_role`; mỗi thay đổi đều được ghi vào chuỗi kiểm toán của `core`. |
+| `core.users` | `id` (= Keycloak `sub`), `email` (duy nhất, không phân biệt chữ hoa/thường), `display_name`, `status` (`ACTIVE`/`DISABLED`). Bản sao một chiều của danh tính Keycloak: `dxos-authz` thêm hàng khi người dùng gửi yêu cầu lần đầu và cập nhật `email`, `display_name` khi token cho thấy có thay đổi. Chỉ khi đặt `KEYCLOAK_DIRECTORY_SECRET` (client `dxos-directory`), dịch vụ mới đồng bộ `email`, `display_name` và `status` với directory theo chu kỳ `ACCOUNT_SYNC_INTERVAL` (mặc định 5 phút); nếu không, tài khoản bị vô hiệu hóa trong Keycloak vẫn hoạt động cho đến khi access token hết hạn. Tài khoản `DISABLED` bị từ chối. Không vai trò runtime nào được xóa hàng. Đồng bộ `DISABLED` cần `core.mirror_account_status`, được cài bởi `0008_account_status.sql`; bản cài đặt hiện có áp dụng bằng `scripts/migrate-core.sh --database-url-env DATABASE_URL --through 0008` |
+| `core.roles` | `name`, chủ sở hữu `app_id` hoặc `cap_id` (nhiều nhất một; cả hai đều vắng mặt với vai trò nền tảng), `description` |
+| `core.user_roles` | `(user_id, role_name)`, `granted_by`, `granted_at`: bản ghi duy nhất cho biết ai đang giữ vai trò nào. Platform operator thay đổi bảng qua `dxos-authz`, gọi `core.grant_role` và `core.revoke_role`; mọi thay đổi được kiểm toán trong chuỗi `core` |
 | `core.apps` | `app_id`, `display_name`, `version`, `spec` đã được xác thực, `status` (`Pending`/`Applying`/`Ready`/`Failed`/`Removed`), `last_error`. Các bản ghi không bao giờ bị xóa. |
 | `core.capabilities` | `cap_id`, `display_name`, `category_hpdi` (`H`, `P`, `D` hoặc `I`), `base_route`, `enabled`. |
 | `core.app_capabilities` | `(app_id, cap_id)`; không thể vô hiệu hóa một chức năng khi vẫn còn ứng dụng đã cài đặt đang sử dụng chức năng đó. |
-| `core.app_deployments` | Mỗi lần thử cài đặt hoặc nâng cấp tương ứng với một bản ghi, bao gồm trạng thái và `last_error`. |
-| `core.app_workflows` | Các luồng xử lý mà Operator đã triển khai cho từng workflow của ứng dụng (`namespace`, `flow_id`, `definition`, `revision`); cap-process sử dụng các thông tin này để định tuyến sự kiện. |
-| `core.schema_migrations` | Sổ ghi nhận các migration trong `platform/postgres/migrations` đã được áp dụng cho cơ sở dữ liệu này, kèm theo checksum để phát hiện migration đã bị chỉnh sửa. |
-| `core.files` | `id`, `app_id`, `bucket`, `object_key`, `file_name`, `scan_status`, `sha256_hash`, `uploaded_by`, `mime_type`, `size_bytes` và thông tin lập lịch quét tệp; các cột định danh và nội dung là bất biến. |
+| `core.app_deployments` | Một hàng cho mỗi lần thử cài đặt hoặc nâng cấp: bắt đầu ở trạng thái `Applying`, kết thúc ở `Ready` hoặc `Failed`, kèm `last_error` |
+| `core.app_workflows` | Các flow Operator triển khai cho từng workflow của ứng dụng (`namespace`, `flow_id`, `definition`, `revision`); cap-process định tuyến sự kiện qua bảng này |
+| `core.schema_migrations` | Sổ migration của `platform/postgres/migrations/core/` (scope `core`) đã áp dụng cho cơ sở dữ liệu, kèm checksum để phát hiện migration bị sửa |
+| `core.files` | `id`, `app_id`, `bucket`, `object_key`, `file_name`, `scan_status`, `sha256_hash`, `uploaded_by`, `mime_type`, `size_bytes`, `read_policy` (`APP_ATTACHMENT` hoặc `OWNER_ONLY`) và thông tin lập lịch quét; các cột định danh, nội dung và `read_policy` là bất biến |
 | `core.audit_logs` | Nhật ký chỉ cho phép ghi nối tiếp (append-only), được liên kết bằng chuỗi hash riêng cho từng ứng dụng (`chain` = `app_id` hoặc `core`): `actor_id`, `acting_role`, `action`, `entity_type`, `entity_id`, `entity_version`, `payload`. |
 | `core.outbox_events` | Các sự kiện được lưu trữ bền vững, bao gồm `app_id`, thông tin định danh và phiên bản thực thể, nội dung sự kiện (`payload`) và trạng thái gửi. |
 
@@ -31,16 +32,16 @@ Các bảng registry, audit và outbox được ghi bởi Operator hoặc dịch
 
 Theo [ADR 0002](../../adr/0002-semantic-schema-governance-and-cross-app-data-sync.md), các thuộc tính thuộc miền nghiệp vụ như `skill_level` và `work_shift` phải được đặt trong các bảng của ứng dụng; việc dùng chung thông tin người dùng không đồng nghĩa với việc được phép truy cập xuyên ứng dụng.
 
-### Lưu trữ của các chức năng (Capability storage) {#capability-storage}
+## Lưu trữ của capability {#capability-storage}
 
 [ADR 0003](../../adr/0003-modular-capability-schema-separation-for-iot-data.md) tách kernel khỏi các câu lệnh SQL của từng chức năng trong `platform/postgres/capabilities/`. Các câu lệnh này được tải dựa trên danh sách chức năng trong `ENABLED_CAPABILITIES`. Mỗi chức năng sở hữu schema riêng và tự đăng ký trong `core.capabilities`.
 
 | Chức năng | Các bảng |
 | --- | --- |
-| `cap-hr` | `cap_hr.org_units` (các phòng ban, có thể có phòng ban cấp trên), `cap_hr.staff` (mỗi người dùng thuộc một phòng ban, có trường `position`). Các bảng này được quản lý bởi người dùng nắm giữ vai trò chức năng `role_hr_admin` thông qua dịch vụ cap-hr. Dịch vụ chỉ thực hiện thay đổi thông qua các hàm đã được kiểm toán (`cap_hr.create_org_unit`, `update_org_unit`, `assign_staff`, `remove_staff`); mỗi thay đổi đều được ghi vào chuỗi kiểm toán của `core`. |
+| `cap-hr` | `cap_hr.org_units` (phòng ban, có thể có phòng ban cha), `cap_hr.staff` (mỗi người dùng thuộc một phòng ban, có `position`). Người dùng có vai trò capability `role_hr_admin` quản lý các bảng này qua dịch vụ cap-hr; thay đổi chỉ được thực hiện bằng các hàm đã kiểm toán (`cap_hr.create_org_unit`, `update_org_unit`, `assign_staff`, `remove_staff`) và mỗi thay đổi được ghi trong chuỗi kiểm toán `core` |
 | `cap-work` | `cap_work.work_items`: `app_id`, `title`, `description`, `priority`, `board_column`, `assignee_id`, bản ghi nguồn (`source_type`, `source_id`), `created_by`. |
-| `cap-process` | `cap_process.command_receipts` (lưu biên nhận để bảo đảm tính idempotency của lệnh), `cap_process.processed_workflow_steps` (loại bỏ việc thực thi trùng lặp các tác động). |
-| `cap-data` | `cap_data.devices`, `cap_data.ot_events`, `cap_data.export_batches`, `cap_data.data_lineage`. Các trình xử lý của dịch vụ cap-data vẫn đang hướng đến những bảng core đã ngừng sử dụng và dự kiến sẽ được cập nhật trong phiên bản v1.1.0 (#111). |
-| `cap-ai` | `cap_ai.*`: các collection tri thức, tài liệu, phiên bản, chunk và embedding; các tác vụ nhập dữ liệu; registry mô hình, các lượt đặt trước và thông tin sử dụng; các cuộc hội thoại của Assistant. Các bảng được tạo bởi những migration trong `platform/postgres/migrations/cap_ai/` ([tài liệu tham chiếu RAG](../rag/index.md)). |
+| `cap-process` | `cap_process.command_receipts` (tính idempotency của command), `cap_process.processed_workflow_steps` (khử trùng lặp effect) |
+| `cap-data` | `cap_data.devices`, `cap_data.ot_events`, `cap_data.export_batches`, `cap_data.data_lineage`. Handler của dịch vụ cap-data vẫn nhắm đến các bảng core đã ngừng sử dụng; dự kiến dịch vụ được đưa vào hoạt động ở v1.1.0 (#111) |
+| `cap-ai` | `cap_ai.*`: tài liệu, phiên bản, grants và chunks; ingestion jobs; providers, models, slots và operations của model; thiết lập xử lý toàn cục; các cuộc hội thoại và tin nhắn của Assistant. Các migration Alembic trong `capabilities/ai/migrations/` tạo những bảng này ([tài liệu tham chiếu RAG](../rag/index.md)) |
 
 Các ứng dụng không khai báo một chức năng sẽ không được cấp quyền hoặc thiết lập mối quan hệ trên các bảng thuộc chức năng đó. Việc thu hồi quyền truy cập hoặc vô hiệu hóa một chức năng không đồng nghĩa với việc được phép xóa dữ liệu đã lưu trữ của chức năng đó.
