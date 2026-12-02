@@ -11,6 +11,8 @@ source_reviewed: 2026-11-30
 
 ## Tệp {#files}
 
+Để biết tệp đính kèm và tệp tải lên thư viện cá nhân hoạt động thế nào, xem [File](../../concepts/building-blocks/files.md).
+
 Các tệp mới được tạo sẽ có trạng thái `QUARANTINED`; chỉ dịch vụ quét tệp mới được phép chuyển trạng thái của chúng thành `CLEAN` hoặc `INFECTED`. Các thao tác tải xuống và command sử dụng tệp phải kiểm tra quyền của người gọi (vai trò và phạm vi) cùng trạng thái `CLEAN`. Luồng tệp đính kèm không chạy OCR; chỉ ingestion thư viện cá nhân trong cap-ai mới chạy OCR, và chỉ trên tệp `CLEAN`. Không được ghi đè nội dung đã quét bằng cùng định danh tệp; thay tệp phải tạo định danh mới và quét lại. Nếu scanner gặp lỗi, tệp vẫn chưa sạch.
 
 ## OT và BI {#ot-and-bi}

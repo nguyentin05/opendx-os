@@ -134,7 +134,6 @@ chỉ hiển thị mô tả.
 | Người gửi đề nghị | `role_procurement_requester` | Tạo và gửi yêu cầu mua sắm | Có; nếu không, không lưu được đề nghị mới |
 | Quản lý phòng ban | `role_procurement_manager` | Duyệt yêu cầu mua sắm của phòng ban mình | Có; phòng ban của người gửi đề nghị |
 | Bộ phận tài chính | `role_procurement_finance` | Xem xét ngân sách của các yêu cầu đã được phòng ban duyệt | Không; bộ phận tài chính thấy toàn tổ chức |
-| Quản lý tri thức | `role_procurement_knowledge_manager` | Quản lý tài liệu tri thức của ứng dụng mua sắm | Không |
 
 Nền tảng không có trường “manager”. Một người là quản lý phòng ban của đề nghị
 khi thỏa cả hai điều kiện:

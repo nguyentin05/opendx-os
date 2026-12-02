@@ -10,6 +10,8 @@ source_reviewed: 2026-11-30
 
 # Ghi dữ liệu, phiên bản và kiểm toán
 
+Trang này là hợp đồng chính xác. Để hiểu mô hình phía sau, xem [lệnh và trạng thái](../../concepts/building-blocks/commands-and-states.md), [quyền sở hữu và các phiên bản](../../concepts/data/ownership-and-versions.md) và [kiểm toán](../../concepts/security/audit.md).
+
 ## Ma trận ghi dữ liệu và quyền sở hữu trường {#write-matrix-and-field-ownership}
 
 | Thao tác | Vai trò người dùng | Trách nhiệm của máy chủ |
