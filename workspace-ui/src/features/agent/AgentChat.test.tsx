@@ -620,6 +620,10 @@ it.each([
     expected: /Hãy hỏi cụ thể hơn hoặc thêm tài liệu/,
   },
   {
+    status: "UNAVAILABLE", mode: "INSUFFICIENT", reason: "INVALID_MODEL_OUTPUT", answer: null,
+    expected: /Mô hình đã phản hồi/,
+  },
+  {
     status: "UNAVAILABLE", mode: "INSUFFICIENT", reason: "Internal model provider failure", answer: null,
     expected: /Chưa có câu trả lời được tạo/,
   },
@@ -1073,4 +1077,28 @@ it("preserves a new draft typed while a submitted question is running", async ()
   finish(Response.json({ status: "ANSWERED", answer: "Reply", citations: [] }));
   await screen.findByText("Reply");
   expect(field.value).toBe("Next draft");
+});
+
+
+it("suggests slash skills and inserts the selected command into the draft", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url) => Response.json(String(url).endsWith("/c1")
+    ? { messages: [], next_after_seq: null }
+    : { conversations: [{ id: "c1", title: "Existing" }], next_cursor: null })));
+  render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
+  const input = await screen.findByLabelText<HTMLTextAreaElement>("Câu hỏi");
+  const type = (value: string) => fireEvent.change(input, { target: { value } });
+  type("/");
+  fireEvent.click(screen.getByRole("button", { name: /\/personal Tìm trong thư viện/ }));
+  expect(input.value).toBe("/personal ");
+  expect(document.activeElement).toBe(input);
+  type("/per");
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(screen.queryByRole("group", { name: "Gợi ý kỹ năng" })).toBeNull();
+  type("/pers");
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(input.value).toBe("/personal ");
+  type("giải thích /personal");
+  expect(screen.queryByRole("group", { name: "Gợi ý kỹ năng" })).toBeNull();
 });

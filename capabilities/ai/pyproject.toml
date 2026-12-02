@@ -13,6 +13,7 @@ dependencies = [
     "httpx2",
     "kombu[pgmq]==5.7.0",
     "langgraph",
+    "langsmith",
     "litellm",
     "openai",
     "pgvector",

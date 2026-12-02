@@ -187,3 +187,15 @@ assert long > short + 2000
 assert not blocked, blocked
 """, name, str(expected_limit)], check=False, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+def test_personal_skill_applies_only_to_current_command():
+    base = context.generation_messages("Docker")[0]["content"]
+    query = '/personal "Docker"'
+    messages = context.generation_messages(query, observations=[{"role": "tool", "content": "[]"}])
+    assert messages[0]["content"].startswith(base + "\n\n")
+    assert "scope` to `personal" in messages[0]["content"]
+    assert query not in messages[0]["content"]
+    assert messages[1] == {"role": "user", "content": query}
+    for other in ("Docker", "/personalized Docker", "explain /personal"):
+        assert context.generation_messages(other, memory=messages[1:])[0]["content"] == base

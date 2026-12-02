@@ -19,6 +19,7 @@ from uuid import UUID, uuid4
 import httpx
 import httpx2
 from fastapi import HTTPException
+from langsmith import traceable
 from openai import OpenAI
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -295,6 +296,13 @@ def invoke(
 
 
 class ModelGateway:
+    @traceable(
+        name="ModelGateway.generate", run_type="llm",
+        process_inputs=lambda args: {k: args[k] for k in ("messages", "tools") if k in args},
+        process_outputs=lambda result: {"message": {
+            "role": "assistant", "content": result.text, "tool_calls": result.tool_calls,
+        }},
+    )
     def generate(
         self, messages: list[dict], context: ProcessingContext, *, tools: list[dict] | None = None,
     ) -> ChatResult:
@@ -303,6 +311,13 @@ class ModelGateway:
             payload["tools"] = tools
         return self.call(ModelPurpose.LLM, payload, context)
 
+    @traceable(
+        name="ModelGateway.embed", run_type="embedding",
+        process_inputs=lambda args: {"count": len(args["texts"])},
+        process_outputs=lambda result: {
+            "count": len(result.vectors), "dimension": result.dimension,
+        },
+    )
     def embed(self, texts: list[str], context: ProcessingContext) -> EmbeddingResult:
         return self.call(ModelPurpose.EMBEDDING, {"input": texts}, context)
 
@@ -317,6 +332,11 @@ class ModelGateway:
         finally:
             call_timeout.reset(token)
 
+    @traceable(
+        name="ModelGateway.rerank",
+        process_inputs=lambda args: {"count": len(args["documents"])},
+        process_outputs=lambda result: {"count": len(result)},
+    )
     def rerank(
         self, query: str, documents: list[str], context: ProcessingContext,
     ) -> list[RankedCandidate]:

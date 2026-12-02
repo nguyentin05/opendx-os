@@ -141,7 +141,7 @@ def test_agent_uses_knowledge_tool(client, actors, admin_db, monkeypatch, allow_
     assert page.status_code == 200 and "safety valve" in page.json()["snippet"]
 
 
-def test_general_after_nonempty_search_abstains(client, actors, admin_db, monkeypatch):
+def test_general_after_personal_hit_returns_answer(client, actors, admin_db, monkeypatch):
     library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     active_chunk(client, admin_db, library.app, library.owner, "maintenance procedure")
     keys = []
@@ -149,23 +149,28 @@ def test_general_after_nonempty_search_abstains(client, actors, admin_db, monkey
     def generate(self, messages, context, **kwargs):
         keys.append(context.operation_key.rsplit(":", 2)[-2:])
         if messages[-1]["role"] != "tool":
-            return tool()
+            return tool("maintenance", scope="personal")
         assert "maintenance procedure" in messages[-1]["content"]
-        return final("GENERAL", "Unsupported claim")
+        return final("GENERAL", "Docker chạy ứng dụng trong container.")
 
     monkeypatch.setattr(ModelGateway, "generate", generate)
     actor = actors["user"]
     conversation = create(client, actor)
-    result = ask(client, actor, conversation)
-    assert result["status"] == "NO_EVIDENCE" and not result["citations"]
+    result = ask(client, actor, conversation, query="/personal Docker là gì?")
+    assert (result["status"], result["mode"], result["reason"]) == ("ANSWERED", "GENERAL", None)
+    assert result["answer"] == "Docker chạy ứng dụng trong container." and result["citations"] == []
     assert keys == [["generate", "0"], ["generate", "1"]]
 
 
+@pytest.mark.parametrize("with_citation", [True, False])
 @pytest.mark.parametrize("change", ["role", "embedding"])
-def test_conversation_owner_only_and_revoked_memory(client, actors, admin_db, monkeypatch, change):
+def test_conversation_owner_only_and_revoked_memory(
+    client, actors, admin_db, monkeypatch, change, with_citation,
+):
     library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance safety valve")
-    answers = iter([tool(), final("GROUNDED", "Private policy answer", [doc["chunk_id"]])])
+    ids = [doc["chunk_id"]] if with_citation else []
+    answers = iter([tool(), final("GROUNDED", "Private policy answer", ids)])
 
     def generate(self, messages, context, **kwargs):
         if messages[-1]["content"] == "new question":
@@ -178,11 +183,13 @@ def test_conversation_owner_only_and_revoked_memory(client, actors, admin_db, mo
     actor = actors["user"]
     conversation = create(client, actor)
     result = ask(client, actor, conversation)
-    assert result["mode"] == "GROUNDED"
-    [cite] = result["citations"]
+    assert (result["status"], result["mode"]) == ("ANSWERED", "GROUNDED")
+    assert [cite["id"] for cite in result["citations"]] == ids
     foreign = client.actor_headers(actors["admin"])
     assert client.get(f"{CONVERSATIONS}/{conversation}", headers=foreign).status_code == 404
-    assert client.get(cite["url"], headers=foreign).status_code == 404
+    if with_citation:
+        [cite] = result["citations"]
+        assert client.get(cite["url"], headers=foreign).status_code == 404
     with admin_db.begin() as db:
         if change == "role":
             db.execute(text("""
@@ -194,22 +201,29 @@ def test_conversation_owner_only_and_revoked_memory(client, actors, admin_db, mo
             ))
     history = client.get(f"{CONVERSATIONS}/{conversation}", headers=client.actor_headers(actor))
     assert history.status_code == 200 and "Private policy answer" in history.text
-    assert client.get(cite["url"], headers=client.actor_headers(actor)).status_code == 404
+    if with_citation:
+        assert client.get(cite["url"], headers=client.actor_headers(actor)).status_code == 404
     assert ask(client, actor, conversation, query="new question")["answer"] == "Safe answer"
 
 
-@pytest.mark.parametrize("response", [
-    final("GROUNDED", "Fabricated citation", [str(uuid4())]),
-    final("INSUFFICIENT", "This answer must be empty"),
-    final("GENERAL", "A citation isn't permitted", [str(uuid4())]),
-    ChatResult("not JSON", [], None, None),
-    tool(" "),
-    tool(call_id=""),
-    pytest.param(tool(call_type="bogus"), id="unsupported-tool-type"),
-    pytest.param(tool(" " * 500 + "valve"), id="oversized-tool-query"),
-    pytest.param(tool(application_id=None), id="null-application-id"),
+@pytest.mark.parametrize(("response", "reason"), [
+    (final("GROUNDED", "Fabricated citation", [str(uuid4())]), "INVALID_MODEL_OUTPUT"),
+    (final("GROUNDED", "No evidence for this claim"), "INVALID_MODEL_OUTPUT"),
+    (final("INSUFFICIENT", "This answer must be empty"), "INVALID_MODEL_OUTPUT"),
+    (final("GENERAL", "A citation isn't permitted", [str(uuid4())]), "INVALID_MODEL_OUTPUT"),
+    (final("UNKNOWN", "Unsupported mode"), "INVALID_MODEL_OUTPUT"),
+    (ChatResult('{"answer":"Missing mode"}', [], None, None), "INVALID_MODEL_OUTPUT"),
+    (ChatResult('"not an object"', [], None, None), "INVALID_MODEL_OUTPUT"),
+    (ChatResult("not JSON", [], None, None), "INVALID_MODEL_OUTPUT"),
+    (tool(" "), "INVALID_TOOL_CALL"),
+    (tool(call_id=""), "INVALID_TOOL_CALL"),
+    pytest.param(tool(call_type="bogus"), "INVALID_TOOL_CALL", id="unsupported-tool-type"),
+    pytest.param(tool(" " * 500 + "valve"), "INVALID_TOOL_CALL", id="oversized-tool-query"),
+    pytest.param(tool(application_id=None), "INVALID_TOOL_CALL", id="null-application-id"),
 ])
-def test_invalid_output_after_empty_search_cannot_recover(client, actors, monkeypatch, response):
+def test_invalid_output_after_empty_search_cannot_recover(
+    client, actors, monkeypatch, response, reason,
+):
     calls, searches = [], []
 
     def generate(self, messages, context, **kwargs):
@@ -223,7 +237,9 @@ def test_invalid_output_after_empty_search_cannot_recover(client, actors, monkey
     monkeypatch.setattr(ModelGateway, "generate", generate)
     monkeypatch.setattr(graph, "search_knowledge", search)
     actor = actors["user"]
-    assert ask(client, actor, create(client, actor))["status"] == "NO_EVIDENCE"
+    result = ask(client, actor, create(client, actor))
+    assert (result["status"], result["reason"]) == ("UNAVAILABLE", reason)
+    assert result["answer"] is None and result["citations"] == []
     assert calls == [["generate", "0"], ["generate", "1"]]
     assert searches == ["maintenance"]
 
@@ -392,11 +408,11 @@ def test_valid_empty_search_recovers_with_query_only(client, actors, monkeypatch
 
 
 @pytest.mark.parametrize(("response", "status", "reason"), [
-    (tool(), "NO_EVIDENCE", None),
-    (final("GROUNDED", "Unverified", ["made-up-citation"]), "NO_EVIDENCE", None),
-    (ChatResult("not JSON", [], None, None), "NO_EVIDENCE", None),
-    (final("GENERAL", "  "), "NO_EVIDENCE", None),
-    (final("GENERAL", "Unverified", ["made-up-citation"]), "NO_EVIDENCE", None),
+    (tool(), "UNAVAILABLE", "INVALID_MODEL_OUTPUT"),
+    (final("GROUNDED", "Unverified", ["made-up-citation"]), "UNAVAILABLE", "INVALID_MODEL_OUTPUT"),
+    (ChatResult("not JSON", [], None, None), "UNAVAILABLE", "INVALID_MODEL_OUTPUT"),
+    (final("GENERAL", "  "), "UNAVAILABLE", "INVALID_MODEL_OUTPUT"),
+    (final("GENERAL", "Unverified", ["made-up-citation"]), "UNAVAILABLE", "INVALID_MODEL_OUTPUT"),
     (ModelError("MODEL_PROCESSING_DENIED"), "UNAVAILABLE", "MODEL_PROCESSING_DENIED"),
     (ModelError("MODEL_UNAVAILABLE"), "UNAVAILABLE", "MODEL_UNAVAILABLE"),
 ])
@@ -800,48 +816,48 @@ def test_evidence_shrinks_by_complete_hits_but_keeps_earlier_provenance(
     [current_hit] = json.loads(payloads[-1]["messages"][-1]["content"])
     assert current_hit["text"] == current_text
     assert embed_sources == [set(), {earlier["document_id"]}]
-    if cite_earlier:
-        assert result["status"] == "NO_EVIDENCE" and result["citations"] == []
-    else:
-        assert [cite["id"] for cite in result["citations"]] == [current["chunk_id"]]
-        with admin_db.connect() as db:
-            sources = db.scalar(text("""
-                SELECT sources FROM cap_ai.messages WHERE conversation_id=:id AND role='assistant'
-            """), {"id": conversation})
-        assert {source["document_id"] for source in sources} == {
-            earlier["document_id"], current["document_id"],
-        }
+    assert (result["status"], result["mode"]) == ("ANSWERED", "GROUNDED")
+    assert result["answer"] == "Based on the supplied evidence."
+    expected = [] if cite_earlier else [current["chunk_id"]]
+    assert [cite["id"] for cite in result["citations"]] == expected
+    with admin_db.connect() as db:
+        sources = db.scalar(text("""
+            SELECT sources FROM cap_ai.messages WHERE conversation_id=:id AND role='assistant'
+        """), {"id": conversation})
+    assert {source["document_id"] for source in sources} == {
+        earlier["document_id"], current["document_id"],
+    }
 
 
-@pytest.mark.parametrize("mode", ["GENERAL", "INSUFFICIENT"])
 def test_search_with_only_oversized_hits_does_not_recover(
-    client, actors, admin_db, monkeypatch, set_context_limit, mode,
+    client, actors, admin_db, monkeypatch, set_context_limit,
 ):
     set_context_limit(4096)
     library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     active_chunk(client, admin_db, library.app, library.owner, "maintenance " * 400)
-    payloads = []
+    payloads, retrieved = [], []
+    original_search = graph.search_knowledge
+
+    def search(*args, **kwargs):
+        rows = original_search(*args, **kwargs)
+        retrieved.extend(rows)
+        return rows
 
     def invoke(model, payload, before_send):
         before_send()
         payloads.append(payload)
-        if len(payloads) == 1:
-            return ProviderResult(tool())
-        if len(payloads) == 2 and mode == "INSUFFICIENT":
-            return ProviderResult(tool("nonexistentterm", call_id="empty-search"))
-        if payload["messages"][-1]["role"] == "tool":
-            answer = "Unsupported general answer" if mode == "GENERAL" else ""
-            return ProviderResult(final(mode, answer))
-        return ProviderResult(final("GENERAL", "I can offer general advice."))
+        assert len(payloads) == 1
+        return ProviderResult(tool())
 
+    monkeypatch.setattr(graph, "search_knowledge", search)
     monkeypatch.setattr(gateway, "invoke", invoke)
     monkeypatch.setattr(ModelGateway, "embed", unavailable)
     monkeypatch.setattr(ModelGateway, "rerank", unavailable)
     result = ask(client, library.owner, create(client, library.owner))
-    assert result["status"] == "NO_EVIDENCE" and not result["citations"]
-    assert len(payloads) == (2 if mode == "GENERAL" else 3)
-    for payload in payloads[1:]:
-        assert json.loads(payload["messages"][-1]["content"]) == []
+    assert retrieved, "Retrieval must succeed before testing the context limit"
+    assert (result["status"], result["reason"]) == ("UNAVAILABLE", "MODEL_INPUT_TOO_LARGE")
+    assert result["answer"] is None and result["citations"] == []
+    assert len(payloads) == 1 and payloads[0]["messages"][-1]["role"] == "user"
 
 
 def test_agent_requests_markdown_and_preserves_grounding(client, actors, admin_db, monkeypatch):
@@ -932,3 +948,187 @@ def test_oversized_expanded_evidence_is_skipped_without_truncation(
     assert anchor_id in observation
     # The oversized neighbor is dropped whole: no partial "Exception:" prefix is sent.
     assert "Exception:" not in observation
+
+@pytest.mark.parametrize("case", [
+    "valid", "missing", "empty", "unknown", "duplicates", "mixed", "wrong-type", "long-answer",
+])
+def test_grounded_answer_accepts_optional_citations(
+    client, actors, admin_db, monkeypatch, case,
+):
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
+    doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance safety valve")
+    cid = doc["chunk_id"]
+    unknown = str(uuid4())
+    answer = "Inspect the valve." if case != "long-answer" else "Inspection procedure. " * 450
+    expected = [cid] if case in ("valid", "duplicates", "mixed", "long-answer") else []
+    response = {"mode": "GROUNDED", "answer": answer}
+    if case != "missing":
+        response["citation_ids"] = {
+            "valid": [cid], "empty": [], "unknown": [unknown], "duplicates": [cid, cid],
+            "mixed": [unknown, cid, None, 123, cid], "wrong-type": {"id": cid},
+            "long-answer": [cid],
+        }[case]
+    calls = []
+
+    def generate(self, messages, context, **kwargs):
+        calls.append(context.operation_key)
+        if messages[-1]["role"] != "tool":
+            return tool()
+        hits = json.loads(messages[-1]["content"])
+        assert cid in {hit["citation_id"] for hit in hits}
+        assert str(context.sources[0].document_id) == doc["document_id"]
+        return ChatResult(json.dumps(response), [], None, None)
+
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    monkeypatch.setattr(ModelGateway, "embed", unavailable)
+    monkeypatch.setattr(ModelGateway, "rerank", unavailable)
+    conversation = create(client, library.owner)
+    key = uuid4()
+    result = ask(client, library.owner, conversation, key=key)
+    assert (result["status"], result["mode"], result["answer"]) == (
+        "ANSWERED", "GROUNDED", answer,
+    )
+    assert [cite["id"] for cite in result["citations"]] == expected
+    assert ask(client, library.owner, conversation, key=key) == result
+    assert len(calls) == 2
+    with admin_db.connect() as db:
+        saved = db.execute(text("""
+            SELECT content,sources FROM cap_ai.messages WHERE conversation_id=:id AND seq=:seq
+        """), {"id": conversation, "seq": result["message_seq"]}).one()
+    assert saved.content == answer
+    assert {source["document_id"] for source in saved.sources} == {doc["document_id"]}
+
+
+@pytest.mark.parametrize("clean", [False, True])
+def test_general_answer_is_not_truncated(client, actors, admin_db, monkeypatch, clean):
+    if clean:
+        flags(admin_db)
+    answer = "General explanation. " * 450
+    assert len(answer) > 8000
+    calls = []
+
+    def generate(self, messages, context, *, tools=None):
+        calls.append(tools)
+        assert (tools is None) == clean
+        return final("GENERAL", answer)
+
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    actor = actors["user"]
+    result = ask(client, actor, create(client, actor))
+    assert (result["status"], result["mode"], result["answer"]) == ("ANSWERED", "GENERAL", answer)
+    assert result["citations"] == [] and len(calls) == 1
+
+
+def test_grounded_answer_keeps_more_than_eight_citations(
+    client, actors, admin_db, monkeypatch, set_context_limit,
+):
+    set_context_limit(16384)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
+    chunks = [(i, f"Maintenance step {i}.", ("Safety",), f"#/texts/{i + 1}") for i in range(9)]
+    doc = chunked_document(client, admin_db, library.app, library.owner, chunks)
+    rows = [
+        graph.Evidence(
+            citation_id=UUID(str(doc["chunk_ids"][i])),
+            document_id=UUID(str(doc["document_id"])),
+            version_id=UUID(str(doc["version_id"])),
+            title="Maintenance", text=body,
+            provenance={"pages": [1], "section_path": list(section), "element_ids": [element]},
+        )
+        for i, body, section, element in chunks
+    ]
+    ids = [str(row.citation_id) for row in rows]
+    searches = []
+    calls = []
+
+    def search(actor, query, scope, **kwargs):
+        assert kwargs["limit"] == 5
+        searches.append(query)
+        return rows[:5] if query == "maintenance" else rows[5:]
+
+    def generate(self, messages, context, *, tools=None):
+        calls.append(context.operation_key)
+        if len(calls) == 1:
+            return tool()
+        if len(calls) == 2:
+            return tool("additional steps", call_id="tool-2")
+        assert tools is None
+        supplied = {
+            hit["citation_id"] for message in messages if message["role"] == "tool"
+            for hit in json.loads(message["content"])
+        }
+        assert supplied == set(ids)
+        return final("GROUNDED", "Nine maintenance steps.", ids)
+
+    monkeypatch.setattr(graph, "search_knowledge", search)
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    result = ask(client, library.owner, create(client, library.owner))
+    assert (result["status"], result["mode"]) == ("ANSWERED", "GROUNDED")
+    assert [cite["id"] for cite in result["citations"]] == ids
+    assert searches == ["maintenance", "additional steps"] and len(calls) == 3
+
+
+@pytest.mark.parametrize(("mode", "content", "status", "reason"), [
+    ("INSUFFICIENT", "Which maintenance procedure do you mean?", "ANSWERED", None),
+    ("INSUFFICIENT", "", "UNAVAILABLE", "INVALID_MODEL_OUTPUT"),
+    ("GROUNDED", "", "UNAVAILABLE", "INVALID_MODEL_OUTPUT"),
+    ("GROUNDED", "   ", "UNAVAILABLE", "INVALID_MODEL_OUTPUT"),
+])
+def test_nonempty_search_still_requires_valid_answer(
+    client, actors, admin_db, monkeypatch, mode, content, status, reason,
+):
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
+    doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance procedure")
+    calls = []
+
+    def generate(self, messages, context, **kwargs):
+        calls.append(context.operation_key)
+        if messages[-1]["role"] != "tool":
+            return tool()
+        assert doc["chunk_id"] in messages[-1]["content"]
+        return final(mode, content)
+
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    monkeypatch.setattr(ModelGateway, "embed", unavailable)
+    monkeypatch.setattr(ModelGateway, "rerank", unavailable)
+    conversation = create(client, library.owner)
+    result = ask(client, library.owner, conversation)
+    assert (result["status"], result["reason"]) == (status, reason)
+    assert result["citations"] == []
+    if status == "ANSWERED":
+        assert result["mode"] == "GENERAL"
+        assert result["answer"] == content
+        with admin_db.connect() as db:
+            sources = db.scalar(text("""
+                SELECT sources FROM cap_ai.messages WHERE conversation_id=:id AND seq=:seq
+            """), {"id": conversation, "seq": result["message_seq"]})
+        assert [source["document_id"] for source in sources] == [doc["document_id"]]
+    else:
+        assert result["answer"] is None
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("failure", ["multiple", "search-limit"])
+def test_invalid_tool_call_count_is_unavailable(client, actors, monkeypatch, failure):
+    calls, searches = [], []
+
+    def generate(self, messages, context, *, tools=None):
+        calls.append(context.operation_key)
+        call = tool(call_id=f"tool-{len(calls)}")
+        if failure == "multiple":
+            return ChatResult(
+                None, [*call.tool_calls, *tool(call_id="extra").tool_calls], None, None,
+            )
+        return call
+
+    def search(actor, query, scope, **kwargs):
+        searches.append(query)
+        return []
+
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    monkeypatch.setattr(graph, "search_knowledge", search)
+    actor = actors["user"]
+    result = ask(client, actor, create(client, actor))
+    assert (result["status"], result["reason"]) == ("UNAVAILABLE", "INVALID_TOOL_CALL")
+    assert result["answer"] is None and result["citations"] == []
+    assert len(calls) == (1 if failure == "multiple" else 3)
+    assert len(searches) == (0 if failure == "multiple" else 2)

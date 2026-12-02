@@ -65,7 +65,7 @@ def generation_messages(
     query: str, memory: Sequence[dict] = (), observations: Sequence[dict] = (),
 ) -> list[dict]:
     return [
-        {"role": "system", "content": assistant_prompt(True)}, *memory,
+        {"role": "system", "content": assistant_prompt(True, query)}, *memory,
         {"role": "user", "content": query}, *observations,
     ]
 

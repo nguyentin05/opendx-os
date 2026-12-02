@@ -5,7 +5,7 @@ diataxis: reference
 audience: [platform-developer, security-reviewer]
 status: active
 owner: platform
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-02
 ---
 
 # Model answers and Assistant
@@ -27,8 +27,16 @@ A known processing denial or a valid empty search with a valid final
 model response can lead to one isolated generation under a separate
 operation key. It receives a trusted instruction and the original
 question. It has no tools, conversation history, rewritten query or
-retrieved evidence. Malformed tool calls and invalid citations lead to
-abstention. A possibly sent model call with an uncertain outcome ends
+retrieved evidence. Malformed tool calls and invalid model outputs return UNAVAILABLE.
+GROUNDED answers require current evidence but citations are optional.
+Citation IDs are deduplicated and filtered against evidence supplied
+to the final generation. Missing or invalid citations do not prevent
+an otherwise valid grounded answer. When the model reports insufficient support after receiving evidence, the Assistant
+returns the model's nonempty clarification or limitation as a general reply and retains
+the sources for authorization checks. An empty answer in this case is invalid model output.
+An insufficient response before any search uses isolated recovery.
+If retrieval returns evidence but none fits the working context,
+the turn returns UNAVAILABLE with MODEL_INPUT_TOO_LARGE. A possibly sent model call with an uncertain outcome ends
 the turn without further model sends.
 
 Within the [working context limit](../../guides/knowledge/models.md#assistant-working-context),

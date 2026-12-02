@@ -49,18 +49,37 @@ class State(TypedDict, total=False):
 def _final_answer(result: ChatResult) -> tuple[str, str, list[str]] | None:
     if result.tool_calls:
         return None
+
     try:
         answer = json.loads(result.text or "")
-        mode, content, ids = answer["mode"], answer["answer"], answer["citation_ids"]
-    except (KeyError, ValueError, TypeError):
+    except (ValueError, TypeError):
         return None
-    if (
-        isinstance(mode, str) and isinstance(content, str) and isinstance(ids, list)
-        and all(isinstance(item, str) for item in ids)
-    ):
-        return mode, content, ids
-    return None
 
+    if not isinstance(answer, dict):
+        return None
+
+    mode = answer.get("mode")
+    content = answer.get("answer")
+    ids = answer.get("citation_ids", [])
+
+    if mode not in ("GENERAL", "GROUNDED", "INSUFFICIENT"):
+        return None
+
+    if not isinstance(content, str):
+        return None
+
+    if mode == "GROUNDED":
+        ids = (
+            [item for item in ids if isinstance(item, str)]
+            if isinstance(ids, list)
+            else []
+        )
+    elif not isinstance(ids, list) or not all(
+        isinstance(item, str) for item in ids
+    ):
+        return None
+
+    return mode, content, ids
 
 def _generate_clean(
     actor: Actor, operation_key: str, query: str, capabilities: RuntimeCapabilities, prompt: str,
@@ -77,13 +96,19 @@ def _generate_clean(
         ))
     except ModelError as error:
         return Turn("UNAVAILABLE", "INSUFFICIENT", reason=str(error))
+
     answer = _final_answer(result)
     if answer is not None:
         mode, content, ids = answer
-        if mode == "GENERAL" and content.strip() and not ids:
-            return Turn("ANSWERED", mode, content[:8000])
-    return Turn("NO_EVIDENCE", "INSUFFICIENT")
 
+        if mode == "GENERAL" and content.strip() and not ids:
+            return Turn("ANSWERED", mode, content)
+
+    return Turn(
+        "UNAVAILABLE",
+        "INSUFFICIENT",
+        reason="INVALID_MODEL_OUTPUT",
+    )
 
 def recover_turn(
     actor: Actor, key: str, query: str, capabilities: RuntimeCapabilities,
@@ -151,36 +176,76 @@ def run_agent(
         messages, evidence, sources = pack_for_generation(
             state, context, query, capabilities, tools,
         )
+        if any(rows for _, rows in observations) and not evidence:
+            return {"result": Turn(
+                "UNAVAILABLE",
+                "INSUFFICIENT",
+                reason="MODEL_INPUT_TOO_LARGE",
+            )}
         require_time()
+
         result = gateway.generate(messages, ProcessingContext(
             actor, f"{key}:generate:{calls}", sources=sources,
             expected_model_revision=revision, assistant=True, requires_knowledge=True,
         ), tools=tools)
 
-        if result.tool_calls and calls < MAX_SEARCHES:
-            if len(result.tool_calls) != 1:
-                return {"result": Turn("NO_EVIDENCE", "INSUFFICIENT")}
-            return {"operation": result.tool_calls[0], "sources": sources}
-        answer = _final_answer(result)
-        if answer is not None:
-            mode, content, ids = answer
-            empty_search = bool(observations) and not any(rows for _, rows in observations)
-            if mode == "GENERAL" and content.strip() and not ids:
-                if calls == 0:
-                    return {"result": Turn("ANSWERED", mode, content[:8000], sources=sources)}
-                if empty_search:
-                    return {"recover_empty_search": True}
-            if mode == "INSUFFICIENT" and not content and not ids and empty_search:
-                return {"recover_empty_search": True}
-            if (
-                mode == "GROUNDED" and content.strip() and 0 < len(ids) <= 8
-                and len(set(ids)) == len(ids) and all(item in evidence for item in ids)
-            ):
+        if result.tool_calls:
+            if calls >= MAX_SEARCHES or len(result.tool_calls) != 1:
                 return {"result": Turn(
-                    "ANSWERED", mode, content[:8000],
-                    tuple(evidence[item] for item in ids), sources,
+                    "UNAVAILABLE",
+                    "INSUFFICIENT",
+                    reason="INVALID_TOOL_CALL",
                 )}
-        return {"result": Turn("NO_EVIDENCE", "INSUFFICIENT")}
+
+            return {
+                "operation": result.tool_calls[0],
+                "sources": sources,
+            }
+
+        answer = _final_answer(result)
+        if answer is None:
+            return {"result": Turn(
+                "UNAVAILABLE",
+                "INSUFFICIENT",
+                reason="INVALID_MODEL_OUTPUT",
+            )}
+
+        mode, content, ids = answer
+        empty_search = bool(observations) and not any(
+            rows for _, rows in observations
+        )
+
+        if mode == "GENERAL" and content.strip() and not ids:
+            if empty_search:
+                return {"recover_empty_search": True}
+            return {"result": Turn("ANSWERED", mode, content, sources=sources)}
+
+        if mode == "INSUFFICIENT" and not ids:
+            if evidence and content.strip():
+                return {"result": Turn("ANSWERED", "GENERAL", content, sources=sources)}
+            if not evidence and not content:
+                return {"recover_empty_search": True}
+
+        if mode == "GROUNDED" and content.strip() and evidence:
+            citations = tuple(
+                evidence[item]
+                for item in dict.fromkeys(ids)
+                if item in evidence
+            )
+
+            return {"result": Turn(
+                status="ANSWERED",
+                mode=mode,
+                answer=content,
+                citations=citations,
+                sources=sources,
+            )}
+
+        return {"result": Turn(
+            "UNAVAILABLE",
+            "INSUFFICIENT",
+            reason="INVALID_MODEL_OUTPUT",
+        )}
 
     def search(state: State) -> dict:
         operation = state["operation"]
@@ -207,7 +272,11 @@ def run_agent(
             ]
             scope = Scope(kind=kind, app_id=args.get("application_id"))
         except (KeyError, ValueError, TypeError, ValidationError):
-            return {"result": Turn("NO_EVIDENCE", "INSUFFICIENT")}
+            return {"result": Turn(
+                "UNAVAILABLE",
+                "INSUFFICIENT",
+                reason="INVALID_TOOL_CALL",
+            )}
 
         require_time()
         with Session(engine()) as session:
