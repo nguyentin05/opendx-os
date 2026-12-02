@@ -3,8 +3,8 @@ title: Tích hợp giao diện
 description: Kết nối màn hình với API runtime và tuân thủ quy tắc vai trò cũng như phiên bản.
 diataxis: how-to
 status: active
-last_reviewed: 2026-11-30
-source_reviewed: 2026-11-30
+last_reviewed: 2026-12-02
+source_reviewed: 2026-12-02
 ---
 
 # Tích hợp giao diện

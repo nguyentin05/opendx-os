@@ -3,8 +3,8 @@ title: Cài bằng Compose
 description: Cài từ release archive trên một host hoặc trên cụm Kubernetes phát triển.
 diataxis: how-to
 status: active
-last_reviewed: 2026-12-01
-source_reviewed: 2026-12-01
+last_reviewed: 2026-12-02
+source_reviewed: 2026-12-02
 ---
 
 # Cài bằng Compose
