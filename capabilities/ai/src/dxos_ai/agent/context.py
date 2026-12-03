@@ -59,9 +59,9 @@ class RuntimeCapabilities:
     tools: tuple[BaseTool, ...]
     memory_allowed: bool
     requires_knowledge: bool
-    max_tool_calls_per_turn: int
-    recursion_limit: int
-    tool_retrieval_limit: int
+    max_tool_calls_per_turn: int = DEFAULT_MAX_TOOL_CALLS_PER_TURN
+    recursion_limit: int = DEFAULT_RECURSION_LIMIT
+    tool_retrieval_limit: int = DEFAULT_TOOL_RETRIEVAL_LIMIT
     tool_inline_result_max_bytes: int = DEFAULT_TOOL_INLINE_RESULT_MAX_BYTES
 
     @cached_property
