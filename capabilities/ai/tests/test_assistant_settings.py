@@ -31,7 +31,8 @@ def restore_defaults(admin_db):
     with admin_db.begin() as db:
         db.execute(text("""
             INSERT INTO cap_ai.assistant_settings(singleton) VALUES (true)
-            ON CONFLICT (singleton) DO UPDATE SET working_context_limit=16384
+            ON CONFLICT (singleton) DO UPDATE SET working_context_limit=16384,
+                tool_inline_result_max_bytes=1024
         """))
         db.execute(text("""
             UPDATE cap_ai.processing_settings SET allow_hosted_personal=:personal,
@@ -43,10 +44,12 @@ def test_registry_exposes_default(client, actors, admin_db):
     auth = client.actor_headers(actors["admin"])
     page = client.get(f"{PREFIX}/registry", headers=auth)
     assert page.status_code == 200, page.text
-    assert page.json()["assistant_settings"] == {"working_context_limit": 16384}
+    assert page.json()["assistant_settings"] == {
+        "working_context_limit": 16384, "tool_inline_result_max_bytes": 1024,
+    }
     with admin_db.connect() as db:
         assert registry.read_assistant_settings(db) == registry.AssistantSettings(
-            working_context_limit=16384,
+            working_context_limit=16384, tool_inline_result_max_bytes=1024,
         )
 
 
@@ -63,7 +66,9 @@ def test_patch_updates_assistant_setting_only(client, actors, admin_db, restore_
         "working_context_limit": 32768,
     })
     assert response.status_code == 200, response.text
-    assert response.json() == {"working_context_limit": 32768}
+    assert response.json() == {
+        "working_context_limit": 32768, "tool_inline_result_max_bytes": 1024,
+    }
     after = client.get(f"{PREFIX}/registry", headers=auth).json()
     assert after["assistant_settings"] == response.json()
     assert after["processing_settings"] == before
@@ -71,8 +76,22 @@ def test_patch_updates_assistant_setting_only(client, actors, admin_db, restore_
         assert db.execute(text("""
             SELECT action, details FROM cap_ai.model_audit WHERE actor_id=:actor
         """), {"actor": actors["admin"].user_id}).all() == [
-            ("SET_ASSISTANT_SETTINGS", {"old": 16384, "new": 32768}),
+            ("SET_ASSISTANT_SETTINGS", {
+                "old": {"working_context_limit": 16384, "tool_inline_result_max_bytes": 1024},
+                "new": {"working_context_limit": 32768, "tool_inline_result_max_bytes": 1024},
+            }),
         ]
+
+
+def test_patch_updates_tool_inline_threshold_only(client, actors, restore_defaults):
+    auth = client.actor_headers(actors["admin"])
+    response = client.patch(f"{PREFIX}/assistant-settings", headers=auth, json={
+        "tool_inline_result_max_bytes": 4096,
+    })
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "working_context_limit": 16384, "tool_inline_result_max_bytes": 4096,
+    }
 
 
 @pytest.mark.parametrize("body", [
@@ -83,6 +102,11 @@ def test_patch_updates_assistant_setting_only(client, actors, admin_db, restore_
     {"working_context_limit": "16384"},
     {"working_context_limit": None},
     {"working_context_limit": 16384, "unknown": 0},
+    {"tool_inline_result_max_bytes": 127},
+    {"tool_inline_result_max_bytes": 65537},
+    {"tool_inline_result_max_bytes": True},
+    {"tool_inline_result_max_bytes": "1024"},
+    {"tool_inline_result_max_bytes": None},
 ])
 def test_invalid_patch_rejected(client, actors, body):
     auth = client.actor_headers(actors["admin"])
@@ -112,6 +136,8 @@ def test_assistant_settings_grants_are_narrow(admin_db):
             SELECT has_table_privilege('dxos_ai_api','cap_ai.assistant_settings','SELECT')
               AND has_column_privilege('dxos_ai_api','cap_ai.assistant_settings',
                   'working_context_limit','UPDATE')
+              AND has_column_privilege('dxos_ai_api','cap_ai.assistant_settings',
+                  'tool_inline_result_max_bytes','UPDATE')
               AND NOT has_table_privilege('dxos_ai_api','cap_ai.assistant_settings','UPDATE')
               AND NOT has_table_privilege('dxos_ai_api','cap_ai.assistant_settings','INSERT')
               AND NOT has_table_privilege('dxos_ai_api','cap_ai.assistant_settings','DELETE')
@@ -120,6 +146,9 @@ def test_assistant_settings_grants_are_narrow(admin_db):
               AND NOT has_table_privilege('dxos_ai_worker','cap_ai.assistant_settings','SELECT')
               AND NOT has_any_column_privilege(
                   'dxos_ai_worker','cap_ai.assistant_settings','UPDATE')
+              AND has_table_privilege('dxos_ai_api','cap_ai.messages','INSERT')
+              AND NOT has_any_column_privilege(
+                  'dxos_ai_api','cap_ai.messages','tool_exchanges','UPDATE')
               AND has_column_privilege('dxos_ai_api','cap_ai.conversations',
                   'summarized_through_seq','UPDATE')
               AND NOT has_column_privilege('dxos_ai_api','cap_ai.conversations',
@@ -191,7 +220,9 @@ def test_upgrade_from_0010_preserves_title_transcript_and_resets_memory(monkeypa
                 VALUES (:id,:owner,'Legacy','legacy excerpts',CAST(:sources AS jsonb))
             """), {"id": conversation, "owner": owner, "sources": PROVENANCE})
             messages = text("""
-                SELECT * FROM cap_ai.messages WHERE conversation_id=:id ORDER BY seq
+                SELECT id,conversation_id,seq,role,content,status,client_turn_id,lease_until,
+                    response,sources
+                FROM cap_ai.messages WHERE conversation_id=:id ORDER BY seq
             """)
             db.execute(text("""
                 INSERT INTO cap_ai.messages(
@@ -223,7 +254,8 @@ def test_upgrade_from_0010_preserves_title_transcript_and_resets_memory(monkeypa
                 )
             """))
             assert db.execute(text("""
-                SELECT singleton,working_context_limit FROM cap_ai.assistant_settings
-            """)).all() == [(True, 16384)]
+                SELECT singleton,working_context_limit,tool_inline_result_max_bytes
+                FROM cap_ai.assistant_settings
+            """)).all() == [(True, 16384, 1024)]
     finally:
         database.dispose()

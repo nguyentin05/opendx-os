@@ -44,9 +44,21 @@ eligible memory, and the tool definitions and observations used by that model
 call. Tool definitions consume space while the model can call those tools.
 After the second tool call, the model can still synthesize an answer from
 authorized observations. The Assistant packs complete messages and passages so
-each retains its meaning and provenance. See the
+each retains its meaning and provenance. It also removes whole turns when the
+limit is tight, so an `AIMessage` tool call is never separated from its
+`ToolMessage` result. See the
 [context settings](../../tasks/administer/ai-models.md#assistant-working-context)
 and [packing rules](../../reference/rag/answers.md).
+
+## Remembered tool results
+
+A completed tool result can be reused in a later turn. Small results are stored
+verbatim; large results are stored as a compact stub that records the tool call,
+its normalized arguments, a short summary of the retrieved items, and source
+references. The size limit is the installation setting
+`tool_inline_result_max_bytes` (default 1,024 bytes). During the turn that calls
+the tool, the model still receives the full observation; the stub only affects
+later turns.
 
 ## Rolling summaries
 
@@ -61,10 +73,12 @@ replies.
 ## Provenance and re-authorization
 
 Every remembered turn and every summary records which document versions it
-drew on. Before the Assistant reuses memory, it checks each item against the
-caller's current access and the source's readiness:
+drew on. A turn's provenance also includes the sources attached to its
+persisted tool results. Before the Assistant reuses memory, it checks each item
+against the caller's current access and the source's readiness:
 
-- a remembered turn whose sources are no longer readable is skipped;
+- a remembered turn whose sources are no longer readable is skipped **as a
+  whole**, including its tool results;
 - a summary with any unreadable source is dropped **as a whole**, because its
   text cannot be split back into what came from where.
 
@@ -130,6 +144,8 @@ earlier messages to their owner.
 
 - The summary is lossy; the Assistant has no tool to recall turns outside its
   working context.
+- A reused tool result is verbatim up to `tool_inline_result_max_bytes` and a
+  compact stub above it; the original turn always saw the full observation.
 - With a hosted `LLM` and both hosted knowledge switches off or the settings row
   missing, the Assistant sends only trusted instructions and the original question.
 - One turn holds a 200-second lease across all its model calls and runs at most

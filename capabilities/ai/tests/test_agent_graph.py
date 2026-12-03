@@ -89,9 +89,16 @@ def test_generic_tool_dispatch_and_synthesis_without_knowledge_or_memory(harness
         for i in range(rounds)
     ]
     result = run(*replies, answer("Your label is ready."))
-    assert result == Turn(
-        "ANSWERED", answer="Your label is ready.", sources=(source,) if rounds else (),
-    )
+    assert (result.status, result.answer) == ("ANSWERED", "Your label is ready.")
+    assert result.sources == ((source,) if rounds else ())
+    assert len(result.tool_exchanges) == rounds
+    for i, exchange in enumerate(result.tool_exchanges):
+        assert exchange.tool_call_id == f"label-{i}"
+        assert exchange.tool_name == "format_label"
+        assert exchange.args == {"value": f"badge {i}", "runtime": {"actor": "spoofed"}}
+        assert exchange.sources == (source,)
+        assert exchange.mode == "inline"
+        assert json.loads(exchange.content) == [{"label": f"BADGE {i}"}]
     assert len(sends) == rounds + 1
     assert len(executions) == rounds
     assert len(deadlines) == 2 * rounds + 1
@@ -158,7 +165,9 @@ def test_query_only_path_rejects_unoffered_tool(harness):
 def test_empty_tool_result_can_return_a_clarifying_question(harness):
     run, sends, executions, _, _, _, _ = harness
     result = run(tool_reply(call("")), answer("What label should I format?"))
-    assert result == Turn("ANSWERED", answer="What label should I format?")
+    assert (result.status, result.answer) == ("ANSWERED", "What label should I format?")
+    [exchange] = result.tool_exchanges
+    assert (exchange.tool_call_id, exchange.content) == ("label-1", "[]")
     assert len(executions) == 1 and len(sends) == 2
     assert sends[-1][0][-1]["content"] == "[]"
 

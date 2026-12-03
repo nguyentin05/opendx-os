@@ -3,7 +3,7 @@
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, TypedDict
 
 from langchain_core.messages import AIMessage, ToolCall, ToolMessage
@@ -14,6 +14,7 @@ from langgraph.prebuilt.tool_node import ToolInvocationError
 from dxos_ai.agent.context import RuntimeCapabilities, fits, generation_messages
 from dxos_ai.agent.memory import Context, fit_memory
 from dxos_ai.agent.prompts import query_only_prompt
+from dxos_ai.agent.tool_history import ToolExchange, exchange_from_observation
 from dxos_ai.agent.tools import AgentToolContext, ToolItem, ToolObservation
 from dxos_ai.knowledge.retrieval import Evidence
 from dxos_ai.models.gateway import ChatResult, ModelError, ModelGateway
@@ -30,6 +31,7 @@ class Turn:
     citations: tuple[Evidence, ...] = ()
     sources: tuple[SourceRef, ...] = ()
     reason: str | None = None
+    tool_exchanges: tuple[ToolExchange, ...] = ()
 
 
 class State(TypedDict, total=False):
@@ -293,4 +295,14 @@ def run_agent(
         if str(error) == "MODEL_PROCESSING_DENIED":
             return recover_turn(actor, key, query, capabilities, require_time)
         return Turn("UNAVAILABLE", reason=str(error))
-    return state["result"]
+    result = state["result"]
+    if result.status == "ANSWERED" and state.get("observations"):
+        try:
+            exchanges = tuple(
+                exchange_from_observation(observation, capabilities.tool_inline_result_max_bytes)
+                for observation in state["observations"]
+            )
+        except (ValueError, TypeError, KeyError):
+            exchanges = ()
+        result = replace(result, tool_exchanges=exchanges)
+    return result

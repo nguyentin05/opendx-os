@@ -19,8 +19,11 @@ from dxos_ai.agent.context import (
     measure_payload,
     needs_compaction,
 )
+from dxos_ai.agent.memory import Context, MemoryPair, fit_memory, memory_messages
+from dxos_ai.agent.tool_history import INLINE, ToolExchange
 from dxos_ai.agent.tools.knowledge import knowledge_tool
 from dxos_ai.models.registry import ModelBinding, ModelPurpose
+from dxos_ai.security.processing import SourceRef
 
 
 @pytest.fixture
@@ -211,3 +214,39 @@ def test_personal_skill_requires_current_command_and_tool():
         )[0]["content"] == base
     without_tools = replace(capabilities, tools=())
     assert context.generation_messages(without_tools, query)[0]["content"] == base
+
+
+def test_fit_memory_truncates_whole_turns_with_tool_exchanges():
+    source = SourceRef(uuid4(), uuid4())
+    small = MemoryPair(2, "first question", "first answer", ())
+    huge = MemoryPair(
+        4, "second question", "second answer", (source,),
+        (ToolExchange(
+            "tool-1", "search_knowledge", {"query": "valve"}, (source,), (),
+            INLINE, content=json.dumps([{"text": "x" * 5000}]),
+        ),),
+    )
+    roomy = RuntimeCapabilities(
+        Budget(100_000, 100_000, uuid4(), "unknown"), tools=(),
+        memory_allowed=True, requires_knowledge=False,
+    )
+
+    fitted = fit_memory(Context(pairs=(small, huge)), roomy, "next", (), None)
+    assert fitted.pairs == (small, huge)
+    messages = fitted.messages
+    for index, message in enumerate(messages):
+        if message.get("tool_calls"):
+            assert messages[index + 1]["role"] == "tool"
+            assert messages[index + 1]["tool_call_id"] == message["tool_calls"][0]["id"]
+
+    small_only = measure_payload(
+        context.generation_messages(roomy, "next", memory_messages("", (small,))),
+        None, roomy.budget,
+    )[1]
+    tight = replace(roomy, budget=Budget(100_000, small_only, uuid4(), "unknown"))
+    fitted = fit_memory(Context(pairs=(small, huge)), tight, "next", (), None)
+    assert fitted.pairs == (small,)
+    assert not any(
+        message.get("tool_calls") or message["role"] == "tool"
+        for message in fitted.messages
+    )

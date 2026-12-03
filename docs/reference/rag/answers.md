@@ -28,7 +28,11 @@ paired into the provider conversation, and artifacts never enter model
 input. The graph collects a successful, matching tool result into its
 bounded observations. Packed items contribute new sources and citation IDs.
 Sources already used in the turn stay in its provenance when the corresponding
-observations are no longer packed.
+observations are no longer packed. When the turn completes, each observation is
+persisted for later turns: verbatim up to `tool_inline_result_max_bytes`, or as
+a compact stub above that limit. A persisted exchange carries its tool call ID,
+tool name, arguments, source IDs, and a result summary, and loading reconstructs
+the tool call together with its result.
 
 Conversation memory eligibility is evaluated separately from tool selection.
 Under the current policy, both memory and the knowledge tool are available to
@@ -61,7 +65,10 @@ the Assistant reuses an authorized rolling summary and recent complete
 turns. It can compact an oldest prefix of eligible completed turns at
 most once per turn. Compaction begins at 80% of either input limit and
 targets 50% when feasible. History and evidence are packed in complete
-units. Answer context fitting includes the tool schemas offered for that
+units. Turns are read in sequence order; the saved `content` decides whether a
+turn has an answer, and a failed turn appears as a safe placeholder. History
+fitting removes whole turns, so a tool call and its result are never split.
+Answer context fitting includes the tool schemas offered for that
 generation. The compaction call itself has no tools. The current question and
 trusted instructions stay intact. If
 the required payload cannot fit, the turn returns `UNAVAILABLE` with

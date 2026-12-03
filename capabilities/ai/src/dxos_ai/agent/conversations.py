@@ -32,6 +32,7 @@ from dxos_ai.agent.memory import (
     usable,
 )
 from dxos_ai.agent.title import DEFAULT_TITLE, DEFAULT_TITLES, generate_conversation_title
+from dxos_ai.agent.tool_history import pack_exchanges
 from dxos_ai.knowledge.retrieval import resolve_citation
 from dxos_ai.models.gateway import ModelError, model_timeout
 from dxos_ai.models.registry import Input, model_lock
@@ -162,13 +163,16 @@ def store_turn(
         WHERE conversation_id=:id AND seq=:seq
     """), {"id": conversation_id, "seq": seq})
     session.execute(text("""
-        INSERT INTO cap_ai.messages(conversation_id,seq,role,content,status,response,sources)
+        INSERT INTO cap_ai.messages(
+            conversation_id,seq,role,content,status,response,sources,tool_exchanges
+        )
         VALUES (:id,:seq,'assistant',:content,:status,
-            CAST(:response AS jsonb),CAST(:sources AS jsonb))
+            CAST(:response AS jsonb),CAST(:sources AS jsonb),CAST(:tools AS jsonb))
     """), {
         "id": conversation_id, "seq": seq + 1, "content": result.answer or "",
         "status": result.status, "response": json.dumps(payload),
         "sources": pack_sources(result.sources),
+        "tools": pack_exchanges(result.tool_exchanges),
     })
     return payload
 

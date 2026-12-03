@@ -259,10 +259,23 @@ class AssistantSettings(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     working_context_limit: int
+    tool_inline_result_max_bytes: int
 
 
 class AssistantSettingsPatch(Input):
-    working_context_limit: Annotated[int, Field(strict=True, ge=4096, le=131072)]
+    working_context_limit: Annotated[int | None, Field(strict=True, ge=4096, le=131072)] = None
+    tool_inline_result_max_bytes: Annotated[
+        int | None, Field(strict=True, ge=128, le=65536)
+    ] = None
+
+    @model_validator(mode="after")
+    def require_setting_change(self):
+        provided = self.model_fields_set
+        if not provided:
+            raise ValueError("At least one assistant setting is required")
+        if any(getattr(self, name) is None for name in provided):
+            raise ValueError("Assistant settings must be integers")
+        return self
 
 
 class AssistantConfigurationError(RuntimeError):
@@ -270,12 +283,13 @@ class AssistantConfigurationError(RuntimeError):
 
 
 def read_assistant_settings(session: Session) -> AssistantSettings:
-    limit = session.scalar(text("""
-        SELECT working_context_limit FROM cap_ai.assistant_settings WHERE singleton
-    """))
-    if limit is None:
+    row = session.execute(text("""
+        SELECT working_context_limit, tool_inline_result_max_bytes
+        FROM cap_ai.assistant_settings WHERE singleton
+    """)).mappings().one_or_none()
+    if row is None:
         raise AssistantConfigurationError("Assistant settings are not configured")
-    return AssistantSettings(working_context_limit=limit)
+    return AssistantSettings.model_validate(row)
 
 
 def assistant_configuration_error() -> JSONResponse:
@@ -438,18 +452,22 @@ def update_assistant_settings(
         current = read_assistant_settings(session)
     except AssistantConfigurationError:
         return assistant_configuration_error()
-    updated = session.scalar(text("""
-        UPDATE cap_ai.assistant_settings SET working_context_limit=:working_context_limit
-        WHERE singleton RETURNING working_context_limit
-    """), body.model_dump())
-    if updated is None:
+    changes = {name: getattr(body, name) for name in body.model_fields_set}
+    updated = AssistantSettings(**(current.model_dump() | changes))
+    row = session.execute(text("""
+        UPDATE cap_ai.assistant_settings SET working_context_limit=:working_context_limit,
+            tool_inline_result_max_bytes=:tool_inline_result_max_bytes
+        WHERE singleton RETURNING working_context_limit, tool_inline_result_max_bytes
+    """), updated.model_dump()).mappings().one_or_none()
+    if row is None:
         return assistant_configuration_error()
+    confirmed = AssistantSettings.model_validate(row)
     audit(
         session, actor, "SET_ASSISTANT_SETTINGS", "assistant_settings",
-        old=current.working_context_limit, new=updated,
+        old=current.model_dump(), new=confirmed.model_dump(),
     )
     session.commit()
-    return AssistantSettings(working_context_limit=updated)
+    return confirmed
 
 
 @router.delete("/{kind}/{item}", status_code=204)

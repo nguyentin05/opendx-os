@@ -28,6 +28,8 @@ from dxos_ai.security.processing import knowledge_available
 
 _WINDOW_RESERVE = 256
 _BUNDLED_ENCODINGS = {"cl100k_base", "o200k_base"}
+DEFAULT_TOOL_INLINE_RESULT_MAX_BYTES = 1024
+
 
 @dataclass(frozen=True)
 class Budget:
@@ -45,6 +47,7 @@ class RuntimeCapabilities:
     tools: tuple[BaseTool, ...]
     memory_allowed: bool
     requires_knowledge: bool
+    tool_inline_result_max_bytes: int = DEFAULT_TOOL_INLINE_RESULT_MAX_BYTES
 
     @cached_property
     def tool_schemas(self) -> list[dict] | None:
@@ -86,6 +89,7 @@ def load_capabilities(session: Session, actor: Actor) -> RuntimeCapabilities:
     return RuntimeCapabilities(
         budget, tools=tools, memory_allowed=memory_allowed,
         requires_knowledge=memory_allowed or knowledge_tool in tools,
+        tool_inline_result_max_bytes=settings.tool_inline_result_max_bytes,
     )
 
 

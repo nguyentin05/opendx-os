@@ -297,6 +297,12 @@ tokenizer. The model revision's exact JSON `input_chars` limit and its
 after a possible send, the gateway records the operation as uncertain
 and never sends it again. See [Assistant behavior](../../reference/rag/answers.md).
 
+The same `PATCH /api/cap/ai/admin/assistant-settings` record holds
+`tool_inline_result_max_bytes` (default 1,024, range 128 through 65,536). A
+completed tool result at or below this size is reused verbatim in later turns;
+a larger result is stored as a compact stub. The turn that calls the tool
+always receives the full result.
+
 ## Slow providers
 
 Each model call has a time limit. A hosted model can be much slower than
