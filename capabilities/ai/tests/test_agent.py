@@ -200,7 +200,8 @@ def test_multiple_tool_calls_execute_in_one_step(client, actors, admin_db, monke
             WHERE conversation_id=:id AND role='assistant'
         """), {"id": conversation})
     assert [exchange["tool_call_id"] for exchange in exchanges] == ["call-1", "call-2"]
-    assert all(exchange["ledger_id"] for exchange in exchanges)
+    # Empty knowledge results are not cached, so no ledger row is recorded.
+    assert all(exchange["ledger_id"] is None for exchange in exchanges)
 
 
 def test_exact_match_ledger_reuses_without_search(client, actors, admin_db, monkeypatch):

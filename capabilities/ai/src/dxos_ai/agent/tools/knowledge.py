@@ -165,15 +165,20 @@ def _available(availability: ToolAvailability) -> bool:
     return knowledge_available(availability.session, availability.model)
 
 
-def _normalize_args(args: dict) -> dict:
+def _normalize_args(args: dict, context: AgentToolContext) -> dict:
     parsed = SearchKnowledgeArgs.model_validate(args)
-    normalized = {"query": parsed.query, "scope": parsed.scope}
+    normalized = {
+        "query": parsed.query, "scope": parsed.scope,
+        "limit": context.tool_retrieval_limit,
+    }
     if parsed.application_id is not None:
         normalized["application_id"] = parsed.application_id
     return normalized
 
 
 def _result_refs(items: tuple[ToolItem, ...]) -> list[dict] | None:
+    if not items:
+        return None
     refs = []
     for item in items:
         if item.citation is None:

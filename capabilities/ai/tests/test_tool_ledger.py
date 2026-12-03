@@ -11,18 +11,26 @@ from test_knowledge_access import seed_app
 from test_retrieval import active_chunk
 
 from dxos_ai.agent import tool_ledger
-from dxos_ai.agent.tools import ToolItem
+from dxos_ai.agent.tools import AgentToolContext, ToolItem
 from dxos_ai.agent.tools.knowledge import knowledge_registration
 from dxos_ai.database import engine
 from dxos_ai.knowledge.retrieval import Evidence
 from dxos_ai.security.processing import SourceRef
 
 
+def normalize(args, *, limit=5):
+    context = AgentToolContext(
+        actor=None, key="test", revision=uuid4(), require_time=lambda: None,
+        tool_retrieval_limit=limit,
+    )
+    return knowledge_registration.normalize_args(args, context)
+
+
 @pytest.fixture
 def ledger(client, admin_db, actors):
     library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance valve")
-    normalized = knowledge_registration.normalize_args({"query": "valve"})
+    normalized = normalize({"query": "valve"})
     with admin_db.begin() as db:
         conversation = db.scalar(text("""
             INSERT INTO cap_ai.conversations(owner_id,title) VALUES (:owner,'Ledger')
@@ -83,11 +91,78 @@ def test_exact_match_rehydrates_current_evidence(ledger):
 
 def test_normalization_makes_omitted_defaults_equivalent(ledger):
     actor, conversation, _, normalized, _ = ledger
-    assert knowledge_registration.normalize_args({"query": "valve"}) == normalized
-    assert knowledge_registration.normalize_args(
-        {"query": "valve", "scope": "all"},
-    ) == normalized
+    assert normalize({"query": "valve"}) == normalized
+    assert normalize({"query": "valve", "scope": "all"}) == normalized
     assert lookup(actor, conversation, normalized) is not None
+
+
+def test_normalization_includes_the_current_retrieval_limit(ledger):
+    _, _, _, normalized, _ = ledger
+    assert normalized["limit"] == 5
+    assert normalize({"query": "valve"}, limit=8)["limit"] == 8
+
+
+def test_changing_the_retrieval_limit_is_a_cache_miss(ledger):
+    actor, conversation, _, normalized, _ = ledger
+    assert lookup(actor, conversation, normalize({"query": "valve"}, limit=5)) is not None
+    assert lookup(actor, conversation, normalize({"query": "valve"}, limit=8)) is None
+
+
+def test_empty_results_are_not_cached(ledger):
+    _, conversation, _, normalized, _ = ledger
+    assert knowledge_registration.result_refs(()) is None
+    with Session(engine()) as session, session.begin():
+        assert tool_ledger.record(
+            session, conversation, "tool-empty", knowledge_registration, normalized, (),
+        ) is None
+
+
+def test_empty_search_then_new_document_is_not_hidden_by_a_ledger_hit(
+    client, admin_db, actors,
+):
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
+    actor = library.owner
+    normalized = normalize({"query": "newly readable valve"})
+    with admin_db.begin() as db:
+        conversation = db.scalar(text("""
+            INSERT INTO cap_ai.conversations(owner_id,title) VALUES (:owner,'Empty')
+            RETURNING id
+        """), {"owner": actor.user_id})
+
+    # An empty live result is not persisted, so it cannot be replayed as a hit.
+    with Session(engine()) as session, session.begin():
+        assert tool_ledger.record(
+            session, conversation, "tool-empty", knowledge_registration, normalized, (),
+        ) is None
+    with admin_db.connect() as db:
+        assert db.scalar(text("""
+            SELECT count(*) FROM cap_ai.tool_calls
+            WHERE conversation_id=:id AND args_hash=:hash
+        """), {"id": conversation, "hash": tool_ledger.args_hash(normalized)}) == 0
+    assert lookup(actor, conversation, normalized) is None
+
+    # A document ingested after that empty search stays visible to the same query.
+    doc = active_chunk(client, admin_db, library.app, library.owner, "newly readable valve")
+    assert lookup(actor, conversation, normalized) is None
+    evidence = Evidence(
+        citation_id=UUID(doc["chunk_id"]),
+        document_id=UUID(doc["document_id"]),
+        version_id=UUID(doc["version_id"]),
+        title="Newly readable",
+        text="newly readable valve",
+        provenance={"pages": [1], "section_path": ["Safety"], "element_ids": ["e1"]},
+    )
+    with Session(engine()) as session, session.begin():
+        assert tool_ledger.record(
+            session, conversation, "tool-found", knowledge_registration, normalized,
+            (ToolItem(
+                content={"citation_id": str(evidence.citation_id), "title": evidence.title,
+                         "text": evidence.text},
+                sources=(evidence.source,), citation=evidence,
+            ),),
+        )
+    hit = lookup(actor, conversation, normalized)
+    assert hit is not None and hit[1][0].citation.citation_id == evidence.citation_id
 
 
 def test_revoked_source_is_a_miss(admin_db, ledger):

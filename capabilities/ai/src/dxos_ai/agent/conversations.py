@@ -315,7 +315,8 @@ def compact_conversation(actor: Actor, conversation_id: UUID) -> None:
     try:
         with Session(engine()) as session:
             acquired = session.scalar(
-                text("SELECT pg_try_advisory_lock(hashtext(:key))"), {"key": lock_key},
+                text("SELECT pg_try_advisory_lock(hashtextextended(:key, 0))"),
+                {"key": lock_key},
             )
             session.commit()
             if not acquired:
@@ -325,20 +326,20 @@ def compact_conversation(actor: Actor, conversation_id: UUID) -> None:
                     capabilities = load_capabilities(session, actor)
                 if not capabilities.memory_allowed:
                     return
-                query = session.scalar(text("""
-                    SELECT content FROM cap_ai.messages
-                    WHERE conversation_id=:id AND role='user'
-                    ORDER BY seq DESC LIMIT 1
-                """), {"id": conversation_id}) or ""
-                before = session.scalar(text("""
-                    SELECT COALESCE(max(seq),0)+1 FROM cap_ai.messages
-                    WHERE conversation_id=:id
-                """), {"id": conversation_id})
                 bounds = {
                     "limit": max(1, capabilities.budget.input_tokens // 32),
                     "max_chars": capabilities.budget.input_chars,
                 }
                 with session.begin():
+                    query = session.scalar(text("""
+                        SELECT content FROM cap_ai.messages
+                        WHERE conversation_id=:id AND role='user'
+                        ORDER BY seq DESC LIMIT 1
+                    """), {"id": conversation_id}) or ""
+                    before = session.scalar(text("""
+                        SELECT COALESCE(max(seq),0)+1 FROM cap_ai.messages
+                        WHERE conversation_id=:id
+                    """), {"id": conversation_id})
                     newest = load_memory(
                         session, actor, conversation_id, before, newest=True, **bounds,
                     )
@@ -367,8 +368,9 @@ def compact_conversation(actor: Actor, conversation_id: UUID) -> None:
                 with session.begin():
                     save_background_summary(session, actor, conversation_id, update)
             finally:
+                session.rollback()
                 session.execute(
-                    text("SELECT pg_advisory_unlock(hashtext(:key))"),
+                    text("SELECT pg_advisory_unlock(hashtextextended(:key, 0))"),
                     {"key": lock_key},
                 )
                 session.commit()

@@ -120,10 +120,11 @@ def reserve_turn(db, conversation, seq):
 
 
 def conversation_for(db, actor):
-    return UUID(db.scalar(text("""
+    value = db.scalar(text("""
         INSERT INTO cap_ai.conversations(owner_id,title) VALUES (:owner,'Tool history')
         RETURNING id
-    """), {"owner": actor.user_id}))
+    """), {"owner": actor.user_id})
+    return value if isinstance(value, UUID) else UUID(value)
 
 
 def inline_exchange(text, source, *, call_id="tool-1"):
@@ -365,7 +366,7 @@ def test_background_compaction_lock_is_a_noop(client, actors, admin_db, monkeypa
     calls = []
     with Session(engine()) as holder:
         assert holder.scalar(
-            text("SELECT pg_try_advisory_lock(hashtext(:key))"), {"key": lock_key},
+            text("SELECT pg_try_advisory_lock(hashtextextended(:key, 0))"), {"key": lock_key},
         )
         holder.commit()
         monkeypatch.setattr(gateway, "invoke", lambda *args: calls.append(1))
@@ -374,13 +375,74 @@ def test_background_compaction_lock_is_a_noop(client, actors, admin_db, monkeypa
             assert calls == []
         finally:
             holder.execute(
-                text("SELECT pg_advisory_unlock(hashtext(:key))"), {"key": lock_key},
+                text("SELECT pg_advisory_unlock(hashtextextended(:key, 0))"),
+                {"key": lock_key},
             )
             holder.commit()
     with admin_db.connect() as db:
         assert db.execute(text("""
             SELECT summary,summarized_through_seq FROM cap_ai.conversations WHERE id=:id
         """), {"id": conversation}).one() == ("current", 4)
+
+
+def test_compact_conversation_persists_summary_end_to_end(
+    admin_db, actors, monkeypatch, llm, set_context_limit,
+):
+    set_context_limit(6400)
+    actor = actors["user"]
+    with admin_db.begin() as db:
+        conversation = db.scalar(text("""
+            INSERT INTO cap_ai.conversations(owner_id,title) VALUES (:owner,'Background')
+            RETURNING id
+        """), {"owner": actor.user_id})
+        add_history(db, conversation, 71, reserve=False)
+    saved = "The original procedure must keep the Oriole signal."
+    compactions = []
+
+    def invoke(model, payload, before_send):
+        assert payload["messages"][0]["content"].startswith("Summarize")
+        before_send()
+        compactions.append(payload)
+        return provider_result(saved)
+
+    monkeypatch.setattr(gateway, "invoke", invoke)
+    compact_conversation(actor, conversation)
+    assert len(compactions) == 1
+    with admin_db.connect() as db:
+        snapshot = db.execute(text("""
+            SELECT summary,summarized_through_seq FROM cap_ai.conversations WHERE id=:id
+        """), {"id": conversation}).one()
+    assert snapshot == (saved, 4)
+    with Session(engine()) as session:
+        assert load_memory(session, actor, conversation, 143).summarized_through_seq == 4
+
+
+def test_compact_conversation_releases_the_advisory_lock_after_a_failure(
+    admin_db, actors, monkeypatch,
+):
+    actor = actors["user"]
+    with admin_db.begin() as db:
+        conversation = db.scalar(text("""
+            INSERT INTO cap_ai.conversations(owner_id,title) VALUES (:owner,'Failing')
+            RETURNING id
+        """), {"owner": actor.user_id})
+        add_history(db, conversation, 4, reserve=False)
+
+    def explode(*args, **kwargs):
+        raise RuntimeError("compaction failed after locking")
+
+    monkeypatch.setattr(conversations, "load_capabilities", explode)
+    compact_conversation(actor, conversation)
+
+    lock_key = f"dxos.ai.compaction:{conversation}"
+    with Session(engine()) as holder:
+        assert holder.scalar(
+            text("SELECT pg_try_advisory_lock(hashtextextended(:key, 0))"), {"key": lock_key},
+        )
+        holder.execute(
+            text("SELECT pg_advisory_unlock(hashtextextended(:key, 0))"), {"key": lock_key},
+        )
+        holder.commit()
 
 
 def test_background_summary_cas_rejects_stale_snapshot(admin_db, actors):
@@ -617,9 +679,9 @@ def test_revoked_summary_is_absent_from_provider_payload(
     assert "First question" not in payloads[1]
 
 
-@pytest.mark.parametrize(("pairs", "operation"), [(1, "generate:0"), (4, "compact")])
+@pytest.mark.parametrize("pairs", [1, 4])
 def test_disabling_hosted_knowledge_at_send_isolates_source_free_memory(
-    client, actors, admin_db, monkeypatch, set_context_limit, pairs, operation,
+    client, actors, admin_db, monkeypatch, set_context_limit, pairs,
 ):
     set_context_limit(4096 if pairs > 1 else 8192)
     actor = actors["user"]
@@ -646,7 +708,8 @@ def test_disabling_hosted_knowledge_at_send_isolates_source_free_memory(
     query = "What should I do next?"
     result = ask(client, actor, conversation, query, key)
     assert result["status"] == "ANSWERED", result
-    assert "Question 1:" in json.dumps(attempts[0])
+    if pairs == 1:
+        assert "Question 1:" in json.dumps(attempts[0])
     [recovery] = sent
     assert list(recovery) == ["messages"]
     assert [row["role"] for row in recovery["messages"]] == ["system", "user"]
@@ -654,7 +717,9 @@ def test_disabling_hosted_knowledge_at_send_isolates_source_free_memory(
     assert ask(client, actor, conversation, query, key) == result
     assert len(attempts) == 2
     with admin_db.connect() as db:
-        for suffix, state in [(operation, "FAILED_UNSENT"), ("recovery", "SUCCEEDED")]:
+        # Compaction now runs after the turn, so the in-flight denial lands on the
+        # first generation attempt regardless of whether memory pressure existed.
+        for suffix, state in [("generate:0", "FAILED_UNSENT"), ("recovery", "SUCCEEDED")]:
             operation_key = sha256(f"LLM:turn:{conversation}:{key}:{suffix}".encode()).hexdigest()
             assert db.scalar(text("""
                 SELECT state FROM cap_ai.model_operations WHERE operation_key=:key
@@ -1151,16 +1216,16 @@ def test_revoked_tool_source_excludes_the_whole_turn(admin_db, actors, sources):
         reserve_turn(db, conversation, 7)
     with Session(engine()) as session:
         snapshot = load_memory(session, actor, conversation, 7)
-        assert [pair.assistant_seq for pair in snapshot.pairs] == [2, 6]
-        assert Context(pairs=snapshot.pairs).sources == (second,)
+        assert [pair.assistant_seq for pair in snapshot.pairs] == [2, 4, 6]
+        assert Context(pairs=snapshot.pairs).sources == (revoked, second)
     with admin_db.begin() as db:
         db.execute(text("UPDATE cap_ai.documents SET active_version=NULL WHERE id=:id"), {
             "id": revoked.document_id,
         })
     with Session(engine()) as session:
         snapshot = load_memory(session, actor, conversation, 7)
-    assert [pair.assistant_seq for pair in snapshot.pairs] == [2]
-    assert Context(pairs=snapshot.pairs).sources == ()
+    assert [pair.assistant_seq for pair in snapshot.pairs] == [2, 6]
+    assert Context(pairs=snapshot.pairs).sources == (second,)
 
 
 def test_malformed_tool_history_excludes_the_turn(admin_db, actors):

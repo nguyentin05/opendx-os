@@ -244,7 +244,7 @@ def test_assistant_settings_grants_are_narrow(admin_db):
               AND NOT has_any_column_privilege(
                   'dxos_ai_worker','cap_ai.assistant_settings','UPDATE')
               AND has_table_privilege('dxos_ai_api','cap_ai.messages','INSERT')
-              AND NOT has_any_column_privilege(
+              AND NOT has_column_privilege(
                   'dxos_ai_api','cap_ai.messages','tool_exchanges','UPDATE')
               AND has_column_privilege('dxos_ai_api','cap_ai.conversations',
                   'summarized_through_seq','UPDATE')

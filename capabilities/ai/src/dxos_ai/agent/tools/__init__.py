@@ -61,7 +61,7 @@ class ToolRegistration:
     available: Callable[[ToolAvailability], bool]
     requires_knowledge: bool = False
     ledger_version: str | None = None
-    normalize_args: Callable[[dict], dict] | None = None
+    normalize_args: Callable[[dict, AgentToolContext], dict] | None = None
     result_refs: Callable[[tuple[ToolItem, ...]], list[dict] | None] | None = None
     rehydrate: (
         Callable[[Session, Actor, list[dict]], tuple[ToolItem, ...] | None] | None

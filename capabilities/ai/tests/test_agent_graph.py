@@ -112,7 +112,7 @@ def test_generic_tool_dispatch_and_synthesis_without_knowledge_or_memory(harness
         assert json.loads(exchange.content) == [{"label": f"BADGE {i}"}]
     assert len(sends) == rounds + 1
     assert len(executions) == rounds
-    assert len(deadlines) == 2 * rounds + 1
+    assert len(deadlines) == 3 * rounds + 1
     for i, (value, context, call_id) in enumerate(executions):
         assert (value, call_id) == (f"badge {i}", f"label-{i}")
         assert (context.actor, context.key, context.revision) == (actor, "test-key", revision)
@@ -173,6 +173,29 @@ def test_multiple_calls_execute_in_one_step(harness):
     assert [m["tool_call_id"] for m in tool_results] == ["label-1", "label-2"]
     assert json.loads(tool_results[0]["content"]) == [{"label": "FIRST"}]
     assert json.loads(tool_results[1]["content"]) == [{"label": "SECOND"}]
+
+
+def test_duplicate_tool_call_ids_fail_closed(harness):
+    run, sends, executions, _, _, _, _ = harness
+    result = run(
+        tool_reply(call("first", call_id="label-1"), call("second", call_id="label-1")),
+    )
+    assert result == Turn("UNAVAILABLE", reason="INVALID_TOOL_CALL")
+    assert len(sends) == 1
+    assert executions == []
+
+
+def test_each_batch_call_checks_the_turn_lease(harness):
+    run, sends, executions, deadlines, _, _, _ = harness
+    result = run(
+        tool_reply(call("first", call_id="label-1"), call("second", call_id="label-2")),
+        answer("Done."),
+    )
+    assert (result.status, result.answer) == ("ANSWERED", "Done.")
+    assert [row[2] for row in executions] == ["label-1", "label-2"]
+    # Two model calls, one lease check before each of the two batch calls, and the
+    # tool's own check on each execution.
+    assert len(deadlines) == 2 + 2 + 2
 
 
 def test_dependent_calls_span_model_steps(harness):

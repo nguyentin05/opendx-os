@@ -275,7 +275,9 @@ def run_agent(
             return None
         try:
             if registration.normalize_args is not None:
-                return registration.normalize_args(args)
+                return registration.normalize_args(args, AgentToolContext(
+                    actor, key, revision, require_time, capabilities.tool_retrieval_limit,
+                ))
         except (ValidationError, ValueError, TypeError):
             return None
         return dict(args)
@@ -405,6 +407,7 @@ def run_agent(
             remaining = capabilities.max_tool_calls_per_turn - calls
             operations: list[dict] = []
             tool_calls: list[ToolCall] = []
+            seen_ids: set[str] = set()
             for call in result.tool_calls[:remaining]:
                 try:
                     operation, tool_call = decode_tool_call(call, capabilities.tool_names)
@@ -417,11 +420,13 @@ def run_agent(
                     not isinstance(tool_call.get("id"), str)
                     or not tool_call["id"]
                     or not isinstance(tool_call.get("args"), dict)
+                    or tool_call["id"] in seen_ids
                 ):
                     return {"result": Turn(
                         "UNAVAILABLE",
                         reason="INVALID_TOOL_CALL",
                     )}
+                seen_ids.add(tool_call["id"])
                 operations.append(operation)
                 tool_calls.append(tool_call)
 
@@ -470,6 +475,7 @@ def run_agent(
             )
             if tool is None:
                 return invalid
+            require_time()
             observation = invoke_tool(
                 state, operation, tool_call, tool, registration_for(name),
             )
