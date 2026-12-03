@@ -1,0 +1,130 @@
+{
+  "t0_unix": 1796292771.2758906,
+  "faults": [
+    {
+      "name": "Kestra restart",
+      "start": 90.0,
+      "end": 102.8,
+      "info": {
+        "healthy_after_seconds": 10.7
+      },
+      "error": null
+    },
+    {
+      "name": "cap-process killed mid-command (SIGKILL)",
+      "start": 180.0,
+      "end": 182.9,
+      "info": {
+        "restarted_by": "docker start",
+        "healthy_after_seconds": 0.0
+      },
+      "error": null
+    },
+    {
+      "name": "latency cap-process to Kestra (netem 200 ms on Kestra)",
+      "start": 270.0,
+      "end": 330.8,
+      "info": {
+        "delay_ms": 200,
+        "jitter_ms": 50,
+        "seconds": 60,
+        "interface": "kestra eth0 (all its traffic)"
+      },
+      "error": null
+    },
+    {
+      "name": "latency services to PostgreSQL (netem 50 ms on PostgreSQL)",
+      "start": 360.0,
+      "end": 422.9,
+      "info": {
+        "delay_ms": 50,
+        "jitter_ms": 12,
+        "seconds": 60,
+        "interface": "postgres eth0 (all its traffic)"
+      },
+      "error": null
+    },
+    {
+      "name": "connection resets cap-process to Kestra",
+      "start": 450.0,
+      "end": 472.5,
+      "info": {
+        "seconds": 20,
+        "rule": "cap-process: iptables OUTPUT -p tcp -d 172.20.0.6 --dport 8080 REJECT tcp-reset",
+        "what": "cap-process to Kestra"
+      },
+      "error": null
+    },
+    {
+      "name": "connection resets services to PostgreSQL",
+      "start": 510.0,
+      "end": 522.3,
+      "info": {
+        "seconds": 10,
+        "rule": "postgres: iptables INPUT -p tcp --dport 5432 REJECT tcp-reset",
+        "what": "every service to PostgreSQL"
+      },
+      "error": null
+    }
+  ],
+  "common": {
+    "arrival_rate_per_second": 8,
+    "measure_seconds": 540,
+    "requests_total": 21858,
+    "baseline_latency_ms": {
+      "samples": 1195,
+      "p50": 7.13,
+      "p95": 23.15,
+      "p99": 47.14,
+      "max": 76.75
+    },
+    "five_xx_outside_fault_windows": 2,
+    "generator_cpu_cores": {
+      "mean": 0.05,
+      "max": 0.16,
+      "cpuset": "6,7",
+      "samples": 600,
+      "tool": "pidstat -p <k6 pid> 1"
+    },
+    "generator_saturated": false,
+    "drain_seconds": 223.0,
+    "reset_seconds": 1.9,
+    "peak_memory_mib": {
+      "apisix": 179.4,
+      "authz": 10.7,
+      "cap-hr": 5.6,
+      "cap-process": 13.6,
+      "clamav": 957.4,
+      "hasura": 153.3,
+      "kestra": 1058.6,
+      "keycloak": 649.0,
+      "operator": 9.1,
+      "postgres": 1051.4,
+      "seaweedfs": 132.8,
+      "workspace-ui": 4.8
+    },
+    "invariant_details": {
+      "records": 4352,
+      "command_audits": 4204,
+      "records_audit_mismatch": 0,
+      "events": 4204,
+      "undelivered": 0,
+      "retried_deliveries": 382,
+      "redelivery_attempts": 948,
+      "events_with_last_error": 0,
+      "missing_work_items": 0,
+      "duplicate_work_items": 0,
+      "orphan_work_items": 0,
+      "duplicate_workflow_steps": 0,
+      "ok_commands": 4204,
+      "server_errors": 2
+    }
+  },
+  "invariants": {
+    "server_errors": "FAIL",
+    "audit": "PASS",
+    "outbox": "PASS",
+    "effects_once": "PASS",
+    "orphans": "PASS"
+  }
+}

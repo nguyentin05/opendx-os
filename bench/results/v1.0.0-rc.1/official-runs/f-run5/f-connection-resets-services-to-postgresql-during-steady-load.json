@@ -1,0 +1,140 @@
+{
+  "schema": "opendx-bench-v1",
+  "suite": "F",
+  "target": "connection resets services to PostgreSQL during steady load",
+  "subject": {
+    "tag": "v1.0.0-rc.1",
+    "commit": "8cdf6633b6b47e46d78d90c76d29a1cd0699ea2a",
+    "archive_sha256": "c9370771c5e8b7feebcb8933b9f9948dec83a7a19edc8b53d56f02b0e28d51c7",
+    "archive": "dxos-open-core-1.0.0-rc.1.tar.gz",
+    "archive_note": "published draft-release asset, checked against its .sha256",
+    "published_images": {
+      "ghcr.io/nguyentin05/opendx-operator:1.0.0-rc.1": "sha256:2a7b9ee3d9c5fea5e2bb5be4015494fa61fc962ca63a2b5d9c024640dce1229f",
+      "ghcr.io/nguyentin05/opendx-dxos-controller:1.0.0-rc.1": "sha256:d0b7e6d7a1877ad4fc169071e2838d169179c7d50e1867dc8847f9bfa9af77b4",
+      "ghcr.io/nguyentin05/opendx-dxos-authz:1.0.0-rc.1": "sha256:889c6a66e4ba6070debf49ce9d0c8ad3a720722ec49bcd12d5a4451e773cf260",
+      "ghcr.io/nguyentin05/opendx-cap-process:1.0.0-rc.1": "sha256:31900c659e7de6f581eaf774e1006ddf10fcf521b16913fbee9f00cb187c0c2a",
+      "ghcr.io/nguyentin05/opendx-cap-hr:1.0.0-rc.1": "sha256:60b432b4c942be67b15af92943f131a05526628a556a6686511ea70b7fdc3381",
+      "ghcr.io/nguyentin05/opendx-cap-data:1.0.0-rc.1": "sha256:2c5a22a1539c782edd044092f8ee8e49fe9c6a134c0f774d513d94c828f5c73b",
+      "ghcr.io/nguyentin05/opendx-cap-ai:1.0.0-rc.1": "sha256:aac4f451368a0988a46eff490e4e910fcdef900899a350ac2c2e2b041fe97891",
+      "ghcr.io/nguyentin05/opendx-postgres:1.0.0-rc.1": "sha256:c6ed8276b3518c5a3f384e63353d06c461ff101a05c0765301dd4886a010d862",
+      "ghcr.io/nguyentin05/opendx-workspace-ui:1.0.0-rc.1": "sha256:ef0fa05b9c546c47d24513cd28b99a10ebae453851c28d2d47ebb39bb9f9e346"
+    },
+    "published_images_source": "Images workflow run 47026951904 on the tag; digests from docker buildx imagetools inspect",
+    "images_note": "Compose builds the OpenDX images locally from the release archive (compose.yaml has build: sections and no image override); 'images' holds the local image IDs that were measured, not the GHCR digests",
+    "images": {
+      "cap-process": "sha256:6a683cf4e5c324beda3ea12c8a5a7032818469d01a82c00926cfbd2c20413688",
+      "cap-hr": "sha256:bd58a2dcecb59848a1e73742c062d51f8e15924706b7e9944fd2f85a06f3ef2e",
+      "authz": "sha256:e3f1e95db988cbafef57644d76229b5b016ce3cd338f6b259e2a86526c14bea7",
+      "operator": "sha256:5a73ffe6c0690935ef1b3702d32703c4b2cd1894a0330341d199bab38ee1daff",
+      "postgres": "sha256:9e05221e4dd4011703e4fa4ead8ec1b9884aeaeeb6f64e71a04db4c615e9d8fc",
+      "workspace-ui": "sha256:8491fbf211a56c0cd6ff9756b60f759d29ce84feb2e307a9a6aa098846448766",
+      "nettools": "sha256:c60fd4d017debc6fae0a82835d1e4ec21766ed168b418bdd1948b04a9ca3c22a"
+    }
+  },
+  "environment_digest": "env:d92addc67719",
+  "dataset_digest": "sha256:5ac6e1de15afd1096d2a51c74d089e0c7c3ebbc2716ca34502b9f0d15f280c17",
+  "config_overrides": [
+    "gateway limit-count raised to 1000000 per window on every route (shipped: 1200, 600, 300 and 120 per 60 s",
+    " bench/overrides/gateway-limits.yaml), disposable stack only",
+    "stack containers pinned to cores 0-3 (Compose cpuset override), k6 on cores 6,7"
+  ],
+  "sampling": {
+    "warmup_seconds": 60,
+    "measure_seconds": 540,
+    "repetitions": 1,
+    "model": "constant arrival rate (open model), faults at fixed offsets"
+  },
+  "results": {
+    "arrival_rate_per_second": 8,
+    "measure_seconds": 540,
+    "requests_total": 21921,
+    "baseline_latency_ms": {
+      "samples": 1201,
+      "p50": 8.63,
+      "p95": 26.7,
+      "p99": 55.89,
+      "max": 114.13
+    },
+    "five_xx_outside_fault_windows": 0,
+    "generator_cpu_cores": {
+      "mean": 0.05,
+      "max": 0.16,
+      "cpuset": "6,7",
+      "samples": 600,
+      "tool": "pidstat -p <k6 pid> 1"
+    },
+    "generator_saturated": false,
+    "drain_seconds": 201.5,
+    "reset_seconds": 2.0,
+    "peak_memory_mib": {
+      "apisix": 172.8,
+      "authz": 10.6,
+      "cap-hr": 6.1,
+      "cap-process": 13.3,
+      "clamav": 947.8,
+      "hasura": 146.7,
+      "kestra": 889.8,
+      "keycloak": 572.7,
+      "operator": 9.1,
+      "postgres": 1029.5,
+      "seaweedfs": 131.8,
+      "workspace-ui": 5.4
+    },
+    "invariant_details": {
+      "records": 4367,
+      "command_audits": 4250,
+      "records_audit_mismatch": 0,
+      "events": 4250,
+      "undelivered": 0,
+      "retried_deliveries": 433,
+      "redelivery_attempts": 1110,
+      "events_with_last_error": 0,
+      "missing_work_items": 0,
+      "duplicate_work_items": 0,
+      "orphan_work_items": 0,
+      "duplicate_workflow_steps": 0,
+      "ok_commands": 4250,
+      "server_errors": 0
+    },
+    "fault": "connection resets services to PostgreSQL",
+    "injected_at_seconds": 510.0,
+    "fault_seconds": 10.9,
+    "injector": {
+      "seconds": 10,
+      "rule": "postgres: iptables INPUT -p tcp --dport 5432 REJECT tcp-reset",
+      "what": "every service to PostgreSQL"
+    },
+    "injector_error": null,
+    "requests": 3268,
+    "failed_requests": 83,
+    "five_xx": 0,
+    "failed_by_route": {
+      "gql create": 83
+    },
+    "latency_ms_during_fault": {
+      "samples": 1306,
+      "p50": 10.51,
+      "p95": 23.24,
+      "p99": 104.94,
+      "max": 115.84
+    },
+    "recovery_seconds": 0.0,
+    "last_failure_after_injection_seconds": 10.7,
+    "five_xx_by_route": {}
+  },
+  "invariants": {
+    "server_errors": "PASS",
+    "audit": "PASS",
+    "outbox": "PASS",
+    "effects_once": "PASS",
+    "orphans": "PASS"
+  },
+  "status": "PASS",
+  "dry_run": false,
+  "recorded_at": "2026-12-03T17:08:47+0700",
+  "notes": [
+    "invariants are those of the whole steady run, checked after the drain; failures inside a fault window are expected and reported, 5xx outside every window fail server_errors",
+    "recovery_seconds: last failed request after the fault ended (0 = no failure after the end); failed requests count HTTP errors and GraphQL errors (HTTP 200 with errors)",
+    "one run (time); images built locally from the release archive"
+  ]
+}

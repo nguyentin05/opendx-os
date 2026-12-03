@@ -1,0 +1,15 @@
+{
+  "fields": {
+    "cpu_model": "Intel(R) Core(TM) i5-8265U CPU @ 1.60GHz",
+    "logical_cpus": 8,
+    "memory_gib": 15.5,
+    "disk": "ssd Patriot M.2 P300 256GB (Docker data root /data/docker)",
+    "kernel": "7.0.0-43-generic",
+    "docker": "29.4.3",
+    "compose": "5.1.3",
+    "cpu_governor": "powersave",
+    "instance_type": "none (physical host)",
+    "host": "shared workstation (desktop session), not a dedicated host"
+  },
+  "digest": "env:d92addc67719"
+}

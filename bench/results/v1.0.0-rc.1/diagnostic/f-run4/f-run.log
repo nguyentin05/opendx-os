@@ -1,0 +1,968 @@
+[bench] raised 6 limit-count values (1200, 600, 300, 120 per 60 s) to 1000000 in /home/tin/dxos-bench-rc1/diag/bench-dryrun-8cdf663/apisix-raised-limits.yaml
+ Image dxos-bench-authz Building 
+ Image dxos-bench-operator Building 
+ Image dxos-bench-cap-process Building 
+ Image dxos-bench-postgres:dev Building 
+ Image dxos-bench-workspace-ui Building 
+ Image dxos-bench-cap-hr Building 
+#1 [internal] load local bake definitions
+#1 reading from stdin 3.49kB done
+#1 DONE 0.0s
+
+#2 [cap-process internal] load build definition from Dockerfile
+#2 transferring dockerfile: 1.47kB done
+#2 DONE 0.0s
+
+#3 [workspace-ui internal] load build definition from Dockerfile
+#3 transferring dockerfile: 1.89kB done
+#3 DONE 0.0s
+
+#4 [postgres internal] load build definition from Dockerfile
+#4 transferring dockerfile: 2.51kB done
+#4 DONE 0.0s
+
+#5 [operator internal] load build definition from Dockerfile
+#5 transferring dockerfile: 1.65kB done
+#5 DONE 0.1s
+
+#6 [workspace-ui internal] load metadata for docker.io/library/node:26-alpine
+#6 DONE 0.0s
+
+#7 [workspace-ui internal] load metadata for docker.io/nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+#7 DONE 0.0s
+
+#8 [postgres internal] load metadata for docker.io/library/postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+#8 DONE 0.0s
+
+#9 [operator internal] load metadata for docker.io/library/alpine:3.24
+#9 DONE 0.0s
+
+#10 [cap-hr context legal] load .dockerignore
+#10 transferring legal: 2B done
+#10 DONE 0.0s
+
+#11 [workspace-ui internal] load .dockerignore
+#11 transferring context: 2B done
+#11 DONE 0.0s
+
+#12 [postgres internal] load .dockerignore
+#12 transferring context: 2B done
+#12 DONE 0.0s
+
+#13 [operator internal] load metadata for docker.io/library/golang:1.27.4-alpine
+#13 ...
+
+#14 [workspace-ui builder 1/6] FROM docker.io/library/node:26-alpine
+#14 DONE 0.0s
+
+#15 [workspace-ui runtime 1/5] FROM docker.io/nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+#15 DONE 0.0s
+
+#16 [postgres extensions 4/6] ADD --checksum=sha256:ba8bd2cc4023bfab8a5f02859aaddf7670fad0d3fbb3c39dbb21f8dc275753ff     https://codeload.github.com/pgmq/pgmq/tar.gz/51468f6ba2afeb4a4a9a67e9a532f37b590a0929 /tmp/pgmq.tar.gz
+#16 DONE 0.0s
+
+#17 [postgres extensions 3/6] ADD --checksum=sha256:cac0b10c360f05b2d521200105ba3697e773d4cd3731f5a915a7e37ebe0bea85     https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.7.tar.gz /tmp/pgvector.tar.gz
+#17 DONE 0.0s
+
+#18 [postgres extensions 1/6] FROM docker.io/library/postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+#18 DONE 0.0s
+
+#19 [workspace-ui internal] load build context
+#19 transferring context: 4.58kB done
+#19 DONE 0.0s
+
+#20 [workspace-ui context legal] load from client
+#20 transferring legal: 1.80MB 0.0s done
+#20 DONE 0.0s
+
+#21 [workspace-ui builder 3/6] COPY package*.json ./
+#21 CACHED
+
+#22 [workspace-ui builder 4/6] RUN npm ci
+#22 CACHED
+
+#23 [workspace-ui builder 2/6] WORKDIR /app
+#23 CACHED
+
+#24 [workspace-ui builder 5/6] COPY . .
+#24 CACHED
+
+#25 [workspace-ui runtime 4/5] COPY --from=builder /app/dist /usr/share/nginx/html
+#25 CACHED
+
+#26 [workspace-ui runtime 2/5] RUN apk upgrade --no-cache
+#26 CACHED
+
+#27 [workspace-ui builder 6/6] RUN npm run build
+#27 CACHED
+
+#28 [workspace-ui runtime 3/5] COPY nginx.conf /etc/nginx/templates/default.conf.template
+#28 CACHED
+
+#29 [workspace-ui runtime 5/5] COPY --from=legal LICENSE NOTICE COPYRIGHT.txt THIRD_PARTY_LICENSES.txt /usr/share/licenses/opendx-os/
+#29 CACHED
+
+#30 [postgres extensions 6/6] COPY --from=legal LICENSE NOTICE COPYRIGHT.txt THIRD_PARTY_LICENSES.txt /usr/share/licenses/opendx-os/
+#30 CACHED
+
+#31 [postgres extensions 2/6] RUN apk add --no-cache --virtual .build-deps       build-base     && apk upgrade --no-cache
+#31 CACHED
+
+#32 [postgres extensions 5/6] RUN cd /tmp     && tar -xzf /tmp/pgvector.tar.gz     && make -C /tmp/pgvector-0.8.7 with_llvm=no     && make -C /tmp/pgvector-0.8.7 install with_llvm=no     && tar -xzf /tmp/pgmq.tar.gz --strip-components=2 -C /tmp         pgmq-51468f6ba2afeb4a4a9a67e9a532f37b590a0929/pgmq-extension/pgmq.control         pgmq-51468f6ba2afeb4a4a9a67e9a532f37b590a0929/pgmq-extension/sql/pgmq.sql     && install -m 644 /tmp/pgmq.control "$(pg_config --sharedir)/extension/pgmq.control"     && install -m 644 /tmp/sql/pgmq.sql "$(pg_config --sharedir)/extension/pgmq--1.13.2.sql"     && mkdir -p /usr/share/licenses/pgmq     && tar -xzf /tmp/pgmq.tar.gz --strip-components=1 -C /usr/share/licenses/pgmq         pgmq-51468f6ba2afeb4a4a9a67e9a532f37b590a0929/LICENSE     && rm -rf /tmp/pgvector.tar.gz /tmp/pgvector-0.8.7 /tmp/pgmq.tar.gz /tmp/pgmq.control /tmp/sql     && rm -f /usr/local/bin/gosu /usr/local/bin/gosu.asc     && apk del .build-deps     && rm -rf /var/cache/apk/*
+#32 CACHED
+
+#33 [postgres extensions 4/6] ADD --checksum=sha256:ba8bd2cc4023bfab8a5f02859aaddf7670fad0d3fbb3c39dbb21f8dc275753ff     https://codeload.github.com/pgmq/pgmq/tar.gz/51468f6ba2afeb4a4a9a67e9a532f37b590a0929 /tmp/pgmq.tar.gz
+#33 CACHED
+
+#34 [postgres extensions 3/6] ADD --checksum=sha256:cac0b10c360f05b2d521200105ba3697e773d4cd3731f5a915a7e37ebe0bea85     https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.7.tar.gz /tmp/pgvector.tar.gz
+#34 CACHED
+
+#35 [postgres runtime 1/1] RUN apk upgrade --no-cache
+#35 CACHED
+
+#36 [workspace-ui] exporting to image
+#36 exporting layers done
+#36 writing image sha256:8491fbf211a56c0cd6ff9756b60f759d29ce84feb2e307a9a6aa098846448766 done
+#36 naming to docker.io/library/dxos-bench-workspace-ui done
+#36 DONE 0.0s
+
+#37 [postgres] exporting to image
+#37 exporting layers done
+#37 writing image sha256:9e05221e4dd4011703e4fa4ead8ec1b9884aeaeeb6f64e71a04db4c615e9d8fc done
+#37 naming to docker.io/library/dxos-bench-postgres:dev done
+#37 DONE 0.0s
+
+#38 [workspace-ui] resolving provenance for metadata file
+#38 DONE 0.0s
+
+#39 [postgres] resolving provenance for metadata file
+#39 DONE 0.0s
+
+#13 [operator internal] load metadata for docker.io/library/golang:1.27.4-alpine
+#13 DONE 0.6s
+
+#40 [cap-process internal] load .dockerignore
+#40 transferring context: 43B done
+#40 DONE 0.0s
+
+#41 [operator internal] load .dockerignore
+#41 transferring context: 684B done
+#41 DONE 0.0s
+
+#20 [operator context legal] load from client
+#20 DONE 0.0s
+
+#42 [operator runtime 1/4] FROM docker.io/library/alpine:3.24
+#42 DONE 0.0s
+
+#43 [operator builder 1/6] FROM docker.io/library/golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280
+#43 DONE 0.0s
+
+#44 [operator internal] load build context
+#44 transferring context: 5.99kB done
+#44 DONE 0.0s
+
+#45 [cap-process internal] load build context
+#45 transferring context: 514.90kB 0.0s done
+#45 DONE 0.1s
+
+#46 [operator runtime 3/4] COPY --from=builder /out/ /usr/local/bin/
+#46 CACHED
+
+#47 [operator runtime 2/4] RUN apk upgrade --no-cache && adduser -D -u 10001 dxos
+#47 CACHED
+
+#48 [operator builder 6/6] RUN CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=dev" -o /out/dxos-operator ./cmd/dxos-operator
+#48 CACHED
+
+#49 [operator builder 2/6] WORKDIR /src
+#49 CACHED
+
+#50 [operator builder 4/6] RUN go mod download
+#50 CACHED
+
+#51 [operator builder 3/6] COPY go.mod go.sum ./
+#51 CACHED
+
+#52 [operator builder 5/6] COPY . .
+#52 CACHED
+
+#53 [operator runtime 4/4] COPY --from=legal LICENSE NOTICE COPYRIGHT.txt THIRD_PARTY_LICENSES.txt /usr/share/licenses/opendx-os/
+#53 CACHED
+
+#54 [authz builder 4/6] RUN go mod download
+#54 CACHED
+
+#55 [authz builder 5/6] COPY . .
+#55 CACHED
+
+#56 [authz builder 6/6] RUN CGO_ENABLED=0 go build -o /out/service ./cmd/dxos-authz
+#56 CACHED
+
+#57 [authz runtime 3/4] COPY --from=builder /out/service /usr/local/bin/service
+#57 CACHED
+
+#58 [cap-process runtime 3/4] COPY --from=builder /out/service /usr/local/bin/service
+#58 CACHED
+
+#59 [cap-process builder 4/6] RUN go mod download
+#59 CACHED
+
+#60 [cap-process builder 6/6] RUN CGO_ENABLED=0 go build -o /out/service ./cmd/cap-process
+#60 CACHED
+
+#61 [cap-process builder 5/6] COPY . .
+#61 CACHED
+
+#62 [authz runtime 4/4] COPY --from=legal LICENSE NOTICE COPYRIGHT.txt THIRD_PARTY_LICENSES.txt /usr/share/licenses/opendx-os/
+#62 CACHED
+
+#63 [cap-process runtime 4/4] COPY --from=legal LICENSE NOTICE COPYRIGHT.txt THIRD_PARTY_LICENSES.txt /usr/share/licenses/opendx-os/
+#63 CACHED
+
+#64 [authz builder 3/6] COPY go.mod go.sum ./
+#64 CACHED
+
+#65 [cap-hr runtime 3/4] COPY --from=builder /out/service /usr/local/bin/service
+#65 CACHED
+
+#47 [authz runtime 2/4] RUN apk upgrade --no-cache && adduser -D -u 10001 dxos
+#47 CACHED
+
+#66 [cap-hr builder 6/6] RUN CGO_ENABLED=0 go build -o /out/service ./cmd/cap-hr
+#66 CACHED
+
+#67 [cap-hr builder 5/6] COPY . .
+#67 CACHED
+
+#49 [authz builder 2/6] WORKDIR /src
+#49 CACHED
+
+#68 [cap-hr builder 4/6] RUN go mod download
+#68 CACHED
+
+#69 [cap-hr runtime 4/4] COPY --from=legal LICENSE NOTICE COPYRIGHT.txt THIRD_PARTY_LICENSES.txt /usr/share/licenses/opendx-os/
+#69 CACHED
+
+#70 [cap-process] exporting to image
+#70 exporting layers done
+#70 writing image sha256:6a683cf4e5c324beda3ea12c8a5a7032818469d01a82c00926cfbd2c20413688 0.0s done
+#70 naming to docker.io/library/dxos-bench-cap-process done
+#70 DONE 0.0s
+
+#71 [authz] exporting to image
+#71 exporting layers done
+#71 writing image sha256:e3f1e95db988cbafef57644d76229b5b016ce3cd338f6b259e2a86526c14bea7 0.0s done
+#71 naming to docker.io/library/dxos-bench-authz done
+#71 DONE 0.0s
+
+#72 [cap-hr] exporting to image
+#72 exporting layers done
+#72 writing image sha256:bd58a2dcecb59848a1e73742c062d51f8e15924706b7e9944fd2f85a06f3ef2e 0.0s done
+#72 naming to docker.io/library/dxos-bench-cap-hr 0.0s done
+#72 DONE 0.0s
+
+#73 [operator] exporting to image
+#73 exporting layers done
+#73 writing image sha256:5a73ffe6c0690935ef1b3702d32703c4b2cd1894a0330341d199bab38ee1daff 0.0s done
+#73 naming to docker.io/library/dxos-bench-operator 0.0s done
+#73 DONE 0.1s
+
+#74 [cap-hr] resolving provenance for metadata file
+#74 DONE 0.1s
+
+#75 [operator] resolving provenance for metadata file
+#75 DONE 0.0s
+
+#76 [cap-process] resolving provenance for metadata file
+#76 DONE 0.0s
+
+#77 [authz] resolving provenance for metadata file
+#77 DONE 0.0s
+ Image dxos-bench-cap-hr Built 
+ Image dxos-bench-cap-process Built 
+ Image dxos-bench-operator Built 
+ Image dxos-bench-workspace-ui Built 
+ Image dxos-bench-postgres:dev Built 
+ Image dxos-bench-authz Built 
+ Network dxos-bench_default Creating 
+ Network dxos-bench_default Created 
+ Volume dxos-bench_kestra-data Creating 
+ Volume dxos-bench_kestra-data Created 
+ Volume dxos-bench_pg-data Creating 
+ Volume dxos-bench_pg-data Created 
+ Volume dxos-bench_clamav-data Creating 
+ Volume dxos-bench_clamav-data Created 
+ Volume dxos-bench_keycloak-data Creating 
+ Volume dxos-bench_keycloak-data Created 
+ Volume dxos-bench_seaweedfs-data Creating 
+ Volume dxos-bench_seaweedfs-data Created 
+ Container dxos-bench-seaweedfs-1 Creating 
+ Container dxos-bench-postgres-1 Creating 
+ Container dxos-bench-clamav-1 Creating 
+ Container dxos-bench-seaweedfs-1 Created 
+ Container dxos-bench-postgres-1 Created 
+ Container dxos-bench-keycloak-1 Creating 
+ Container dxos-bench-kestra-1 Creating 
+ Container dxos-bench-clamav-1 Created 
+ Container dxos-bench-kestra-1 Created 
+ Container dxos-bench-keycloak-1 Created 
+ Container dxos-bench-authz-1 Creating 
+ Container dxos-bench-cap-process-1 Creating 
+ Container dxos-bench-cap-hr-1 Creating 
+ Container dxos-bench-keycloak-directory-1 Creating 
+ Container dxos-bench-cap-hr-1 Created 
+ Container dxos-bench-cap-process-1 Created 
+ Container dxos-bench-keycloak-directory-1 Created 
+ Container dxos-bench-authz-1 Created 
+ Container dxos-bench-hasura-1 Creating 
+ Container dxos-bench-hasura-1 Created 
+ Container dxos-bench-operator-1 Creating 
+ Container dxos-bench-apisix-1 Creating 
+ Container dxos-bench-operator-1 Created 
+ Container dxos-bench-apisix-1 Created 
+ Container dxos-bench-workspace-ui-1 Creating 
+ Container dxos-bench-workspace-ui-1 Created 
+ Container dxos-bench-postgres-1 Starting 
+ Container dxos-bench-clamav-1 Starting 
+ Container dxos-bench-seaweedfs-1 Starting 
+ Container dxos-bench-clamav-1 Started 
+ Container dxos-bench-postgres-1 Started 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-seaweedfs-1 Started 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-keycloak-1 Starting 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-kestra-1 Starting 
+ Container dxos-bench-keycloak-1 Started 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-kestra-1 Started 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-clamav-1 Waiting 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-clamav-1 Healthy 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-authz-1 Starting 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-keycloak-directory-1 Starting 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-cap-hr-1 Starting 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-cap-process-1 Starting 
+ Container dxos-bench-authz-1 Started 
+ Container dxos-bench-authz-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-keycloak-directory-1 Started 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-cap-hr-1 Started 
+ Container dxos-bench-cap-process-1 Started 
+ Container dxos-bench-authz-1 Healthy 
+ Container dxos-bench-hasura-1 Starting 
+ Container dxos-bench-hasura-1 Started 
+ Container dxos-bench-kestra-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-hasura-1 Waiting 
+ Container dxos-bench-apisix-1 Starting 
+ Container dxos-bench-apisix-1 Started 
+ Container dxos-bench-workspace-ui-1 Starting 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-kestra-1 Healthy 
+ Container dxos-bench-workspace-ui-1 Started 
+ Container dxos-bench-hasura-1 Healthy 
+ Container dxos-bench-operator-1 Starting 
+ Container dxos-bench-operator-1 Started 
+Demo accounts (password: Demo@2026), sign in at http://localhost:46173
+
+Username   Name               Department        Roles
+---------  -----------------  ----------------  -----------------------------------------------------------------------------------------------------------------------------------
+an.nguyen  Nguyễn Văn An      Phòng Kinh doanh  role_procurement_requester, role_timesheet_employee, role_library_user
+cuong.le   Lê Minh Cường      Phòng Kinh doanh  role_procurement_requester, role_procurement_manager, role_procurement_knowledge_manager, role_timesheet_manager, role_library_user
+binh.tran  Trần Thị Bình      Phòng Kỹ thuật    role_procurement_requester, role_maintenance_technician, role_timesheet_employee, role_library_user
+dung.pham  Phạm Thu Dung      Phòng Kỹ thuật    role_procurement_manager, role_maintenance_manager, role_timesheet_manager, role_library_user
+giang.vo   Võ Hoàng Giang     Phòng Tài chính   role_procurement_finance, role_timesheet_employee, role_library_user
+quan.tri   Quản trị Hệ thống  Phòng Tài chính   role_operator, role_auditor, role_hr_admin
+ Container dxos-bench-postgres-1 Recreate 
+ Container dxos-bench-seaweedfs-1 Recreate 
+ Container dxos-bench-clamav-1 Recreate 
+ Container dxos-bench-postgres-1 Recreated 
+ Container dxos-bench-kestra-1 Recreate 
+ Container dxos-bench-keycloak-1 Recreate 
+ Container dxos-bench-clamav-1 Recreated 
+ Container dxos-bench-kestra-1 Recreated 
+ Container dxos-bench-keycloak-1 Recreated 
+ Container dxos-bench-keycloak-directory-1 Recreate 
+ Container dxos-bench-cap-hr-1 Recreate 
+ Container dxos-bench-authz-1 Recreate 
+ Container dxos-bench-keycloak-directory-1 Recreated 
+ Container dxos-bench-authz-1 Recreated 
+ Container dxos-bench-hasura-1 Recreate 
+ Container dxos-bench-cap-hr-1 Recreated 
+ Container dxos-bench-seaweedfs-1 Recreated 
+ Container dxos-bench-cap-process-1 Recreate 
+ Container dxos-bench-cap-process-1 Recreated 
+ Container dxos-bench-hasura-1 Recreated 
+ Container dxos-bench-apisix-1 Recreate 
+ Container dxos-bench-operator-1 Recreate 
+ Container dxos-bench-operator-1 Recreated 
+ Container dxos-bench-apisix-1 Recreated 
+ Container dxos-bench-workspace-ui-1 Recreate 
+ Container dxos-bench-workspace-ui-1 Recreated 
+ Container dxos-bench-clamav-1 Starting 
+ Container dxos-bench-postgres-1 Starting 
+ Container dxos-bench-seaweedfs-1 Starting 
+ Container dxos-bench-seaweedfs-1 Started 
+ Container dxos-bench-clamav-1 Started 
+ Container dxos-bench-postgres-1 Started 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-keycloak-1 Starting 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-kestra-1 Starting 
+ Container dxos-bench-keycloak-1 Started 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-kestra-1 Started 
+ Container dxos-bench-clamav-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-clamav-1 Healthy 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-keycloak-directory-1 Starting 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-cap-hr-1 Starting 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-authz-1 Starting 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-cap-process-1 Starting 
+ Container dxos-bench-keycloak-directory-1 Started 
+ Container dxos-bench-cap-hr-1 Started 
+ Container dxos-bench-authz-1 Started 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-authz-1 Waiting 
+ Container dxos-bench-cap-process-1 Started 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-authz-1 Healthy 
+ Container dxos-bench-hasura-1 Starting 
+ Container dxos-bench-hasura-1 Started 
+ Container dxos-bench-kestra-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-hasura-1 Waiting 
+ Container dxos-bench-apisix-1 Starting 
+ Container dxos-bench-apisix-1 Started 
+ Container dxos-bench-workspace-ui-1 Starting 
+ Container dxos-bench-kestra-1 Healthy 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-workspace-ui-1 Started 
+ Container dxos-bench-hasura-1 Healthy 
+ Container dxos-bench-operator-1 Starting 
+ Container dxos-bench-operator-1 Started 
+[l] dataset ready in 10.4s: {'cap_hr.org_units': 3, 'cap_hr.staff': 6, 'core.users': 9, 'cap_work.work_items': 6667, 'cap_work.work_items.open': 1668, 'domain.procurement_requests': 10000, 'domain.procurement_requests.DRAFT': 1668, 'domain.procurement_requests.CANCELLED': 1665, 'domain.procurement_requests.BUDGET_REVIEW': 1668, 'domain.procurement_requests.REJECTED': 1665, 'domain.procurement_requests.APPROVED': 1666, 'domain.procurement_requests.SUBMITTED': 1668, 'core.files': 80000}
+[f] Kestra restart: 13.5 s {'healthy_after_seconds': 10.7} 
+[f] cap-process killed mid-command (SIGKILL): 1.9 s {'restarted_by': 'docker start', 'healthy_after_seconds': 0.0} 
+[f] latency cap-process to Kestra (netem 200 ms on Kestra): 60.9 s {'delay_ms': 200, 'jitter_ms': 50, 'seconds': 60, 'interface': 'kestra eth0 (all its traffic)'} 
+[f] latency services to PostgreSQL (netem 50 ms on PostgreSQL): 62.0 s {'delay_ms': 50, 'jitter_ms': 12, 'seconds': 60, 'interface': 'postgres eth0 (all its traffic)'} 
+[f] connection resets cap-process to Kestra: 23.4 s {'seconds': 20, 'rule': 'cap-process: iptables OUTPUT -p tcp -d 172.20.0.6 --dport 8080 REJECT tcp-reset', 'what': 'cap-process to Kestra'} 
+[f] connection resets services to PostgreSQL: 11.0 s {'seconds': 10, 'rule': 'postgres: iptables INPUT -p tcp --dport 5432 REJECT tcp-reset', 'what': 'every service to PostgreSQL'} 
+[bench] FAIL    F Kestra restart during steady load -> /home/tin/dxos-bench-rc1/diag/bench-dryrun-8cdf663/f-kestra-restart-during-steady-load.json
+[bench] FAIL    F cap-process killed mid-command (SIGKILL) during steady load -> /home/tin/dxos-bench-rc1/diag/bench-dryrun-8cdf663/f-cap-process-killed-mid-command-sigkill-during-steady-load.json
+[bench] FAIL    F latency cap-process to Kestra (netem 200 ms on Kestra) during steady load -> /home/tin/dxos-bench-rc1/diag/bench-dryrun-8cdf663/f-latency-cap-process-to-kestra-netem-200-ms-on-kestra-during-steady-load.json
+[bench] FAIL    F latency services to PostgreSQL (netem 50 ms on PostgreSQL) during steady load -> /home/tin/dxos-bench-rc1/diag/bench-dryrun-8cdf663/f-latency-services-to-postgresql-netem-50-ms-on-postgresql-during-steady-load.json
+[bench] FAIL    F connection resets cap-process to Kestra during steady load -> /home/tin/dxos-bench-rc1/diag/bench-dryrun-8cdf663/f-connection-resets-cap-process-to-kestra-during-steady-load.json
+[bench] FAIL    F connection resets services to PostgreSQL during steady load -> /home/tin/dxos-bench-rc1/diag/bench-dryrun-8cdf663/f-connection-resets-services-to-postgresql-during-steady-load.json
+[bench] NOT_RUN F controller pod deleted mid-reconcile -> /home/tin/dxos-bench-rc1/diag/bench-dryrun-8cdf663/f-controller-pod-deleted-mid-reconcile.json
+sha256:c60fd4d017debc6fae0a82835d1e4ec21766ed168b418bdd1948b04a9ca3c22a
+[bench] raised 6 limit-count values (1200, 600, 300, 120 per 60 s) to 1000000 in /home/tin/dxos-bench-rc1/diag/bench-dryrun-8cdf663/apisix-raised-limits.yaml
+ Image dxos-bench-cap-hr Building 
+ Image dxos-bench-authz Building 
+ Image dxos-bench-cap-process Building 
+ Image dxos-bench-postgres:dev Building 
+ Image dxos-bench-workspace-ui Building 
+ Image dxos-bench-operator Building 
+#1 [internal] load local bake definitions
+#1 reading from stdin 3.49kB done
+#1 DONE 0.0s
+
+#2 [operator internal] load build definition from Dockerfile
+#2 transferring dockerfile: 1.65kB done
+#2 DONE 0.0s
+
+#3 [postgres internal] load build definition from Dockerfile
+#3 transferring dockerfile: 2.51kB done
+#3 DONE 0.0s
+
+#4 [workspace-ui internal] load build definition from Dockerfile
+#4 transferring dockerfile: 1.89kB done
+#4 DONE 0.0s
+
+#5 [postgres internal] load metadata for docker.io/library/postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+#5 DONE 0.0s
+
+#6 [workspace-ui internal] load metadata for docker.io/library/node:26-alpine
+#6 DONE 0.0s
+
+#7 [authz internal] load build definition from Dockerfile
+#7 transferring dockerfile: 1.47kB done
+#7 DONE 0.0s
+
+#8 [workspace-ui internal] load metadata for docker.io/nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+#8 DONE 0.0s
+
+#9 [cap-hr internal] load metadata for docker.io/library/alpine:3.24
+#9 DONE 0.0s
+
+#10 [postgres context legal] load .dockerignore
+#10 transferring legal: 2B done
+#10 DONE 0.0s
+
+#11 [postgres internal] load .dockerignore
+#11 transferring context: 2B done
+#11 DONE 0.0s
+
+#12 [workspace-ui internal] load .dockerignore
+#12 transferring context: 2B done
+#12 DONE 0.0s
+
+#13 [postgres extensions 4/6] ADD --checksum=sha256:ba8bd2cc4023bfab8a5f02859aaddf7670fad0d3fbb3c39dbb21f8dc275753ff     https://codeload.github.com/pgmq/pgmq/tar.gz/51468f6ba2afeb4a4a9a67e9a532f37b590a0929 /tmp/pgmq.tar.gz
+#13 DONE 0.0s
+
+#14 [postgres extensions 3/6] ADD --checksum=sha256:cac0b10c360f05b2d521200105ba3697e773d4cd3731f5a915a7e37ebe0bea85     https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.7.tar.gz /tmp/pgvector.tar.gz
+#14 DONE 0.0s
+
+#15 [postgres extensions 1/6] FROM docker.io/library/postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+#15 DONE 0.0s
+
+#16 [postgres context legal] load from client
+#16 transferring legal: 134B done
+#16 DONE 0.0s
+
+#17 [workspace-ui builder 1/6] FROM docker.io/library/node:26-alpine
+#17 DONE 0.0s
+
+#18 [workspace-ui runtime 1/5] FROM docker.io/nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+#18 DONE 0.0s
+
+#19 [postgres extensions 2/6] RUN apk add --no-cache --virtual .build-deps       build-base     && apk upgrade --no-cache
+#19 CACHED
+
+#20 [postgres extensions 3/6] ADD --checksum=sha256:cac0b10c360f05b2d521200105ba3697e773d4cd3731f5a915a7e37ebe0bea85     https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.7.tar.gz /tmp/pgvector.tar.gz
+#20 CACHED
+
+#21 [postgres extensions 4/6] ADD --checksum=sha256:ba8bd2cc4023bfab8a5f02859aaddf7670fad0d3fbb3c39dbb21f8dc275753ff     https://codeload.github.com/pgmq/pgmq/tar.gz/51468f6ba2afeb4a4a9a67e9a532f37b590a0929 /tmp/pgmq.tar.gz
+#21 CACHED
+
+#22 [postgres extensions 6/6] COPY --from=legal LICENSE NOTICE COPYRIGHT.txt THIRD_PARTY_LICENSES.txt /usr/share/licenses/opendx-os/
+#22 CACHED
+
+#23 [postgres extensions 5/6] RUN cd /tmp     && tar -xzf /tmp/pgvector.tar.gz     && make -C /tmp/pgvector-0.8.7 with_llvm=no     && make -C /tmp/pgvector-0.8.7 install with_llvm=no     && tar -xzf /tmp/pgmq.tar.gz --strip-components=2 -C /tmp         pgmq-51468f6ba2afeb4a4a9a67e9a532f37b590a0929/pgmq-extension/pgmq.control         pgmq-51468f6ba2afeb4a4a9a67e9a532f37b590a0929/pgmq-extension/sql/pgmq.sql     && install -m 644 /tmp/pgmq.control "$(pg_config --sharedir)/extension/pgmq.control"     && install -m 644 /tmp/sql/pgmq.sql "$(pg_config --sharedir)/extension/pgmq--1.13.2.sql"     && mkdir -p /usr/share/licenses/pgmq     && tar -xzf /tmp/pgmq.tar.gz --strip-components=1 -C /usr/share/licenses/pgmq         pgmq-51468f6ba2afeb4a4a9a67e9a532f37b590a0929/LICENSE     && rm -rf /tmp/pgvector.tar.gz /tmp/pgvector-0.8.7 /tmp/pgmq.tar.gz /tmp/pgmq.control /tmp/sql     && rm -f /usr/local/bin/gosu /usr/local/bin/gosu.asc     && apk del .build-deps     && rm -rf /var/cache/apk/*
+#23 CACHED
+
+#24 [postgres runtime 1/1] RUN apk upgrade --no-cache
+#24 CACHED
+
+#25 [workspace-ui internal] load build context
+#25 transferring context: 4.58kB done
+#25 DONE 0.0s
+
+#26 [postgres] exporting to image
+#26 exporting layers done
+#26 writing image sha256:9e05221e4dd4011703e4fa4ead8ec1b9884aeaeeb6f64e71a04db4c615e9d8fc done
+#26 naming to docker.io/library/dxos-bench-postgres:dev done
+#26 DONE 0.0s
+
+#27 [workspace-ui builder 5/6] COPY . .
+#27 CACHED
+
+#28 [workspace-ui runtime 4/5] COPY --from=builder /app/dist /usr/share/nginx/html
+#28 CACHED
+
+#29 [workspace-ui builder 3/6] COPY package*.json ./
+#29 CACHED
+
+#30 [workspace-ui runtime 3/5] COPY nginx.conf /etc/nginx/templates/default.conf.template
+#30 CACHED
+
+#31 [workspace-ui builder 2/6] WORKDIR /app
+#31 CACHED
+
+#32 [workspace-ui builder 6/6] RUN npm run build
+#32 CACHED
+
+#33 [workspace-ui builder 4/6] RUN npm ci
+#33 CACHED
+
+#34 [workspace-ui runtime 2/5] RUN apk upgrade --no-cache
+#34 CACHED
+
+#35 [workspace-ui runtime 5/5] COPY --from=legal LICENSE NOTICE COPYRIGHT.txt THIRD_PARTY_LICENSES.txt /usr/share/licenses/opendx-os/
+#35 CACHED
+
+#36 [postgres] resolving provenance for metadata file
+#36 DONE 0.0s
+
+#37 [workspace-ui] exporting to image
+#37 exporting layers done
+#37 writing image sha256:8491fbf211a56c0cd6ff9756b60f759d29ce84feb2e307a9a6aa098846448766 0.0s done
+#37 naming to docker.io/library/dxos-bench-workspace-ui
+#37 naming to docker.io/library/dxos-bench-workspace-ui done
+#37 DONE 0.0s
+
+#38 [workspace-ui] resolving provenance for metadata file
+#38 DONE 0.0s
+
+#39 [authz internal] load metadata for docker.io/library/golang:1.27.4-alpine
+#39 DONE 0.4s
+
+#40 [authz internal] load .dockerignore
+#40 transferring context: 43B done
+#40 DONE 0.0s
+
+#41 [operator internal] load .dockerignore
+#41 transferring context: 684B done
+#41 DONE 0.0s
+
+#42 [cap-hr builder 1/6] FROM docker.io/library/golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280
+#42 DONE 0.0s
+
+#16 [cap-hr context legal] load from client
+#16 DONE 0.0s
+
+#43 [cap-hr runtime 1/4] FROM docker.io/library/alpine:3.24
+#43 DONE 0.0s
+
+#44 [authz internal] load build context
+#44 transferring context: 5.26kB done
+#44 DONE 0.0s
+
+#45 [operator internal] load build context
+#45 transferring context: 5.99kB done
+#45 DONE 0.0s
+
+#46 [cap-hr runtime 3/4] COPY --from=builder /out/service /usr/local/bin/service
+#46 CACHED
+
+#47 [cap-hr builder 5/6] COPY . .
+#47 CACHED
+
+#48 [cap-hr builder 6/6] RUN CGO_ENABLED=0 go build -o /out/service ./cmd/cap-hr
+#48 CACHED
+
+#49 [cap-hr builder 4/6] RUN go mod download
+#49 CACHED
+
+#50 [cap-hr runtime 4/4] COPY --from=legal LICENSE NOTICE COPYRIGHT.txt THIRD_PARTY_LICENSES.txt /usr/share/licenses/opendx-os/
+#50 CACHED
+
+#51 [cap-process builder 4/6] RUN go mod download
+#51 CACHED
+
+#52 [cap-process builder 6/6] RUN CGO_ENABLED=0 go build -o /out/service ./cmd/cap-process
+#52 CACHED
+
+#53 [cap-process builder 5/6] COPY . .
+#53 CACHED
+
+#54 [cap-process runtime 3/4] COPY --from=builder /out/service /usr/local/bin/service
+#54 CACHED
+
+#55 [cap-process runtime 4/4] COPY --from=legal LICENSE NOTICE COPYRIGHT.txt THIRD_PARTY_LICENSES.txt /usr/share/licenses/opendx-os/
+#55 CACHED
+
+#56 [authz builder 6/6] RUN CGO_ENABLED=0 go build -o /out/service ./cmd/dxos-authz
+#56 CACHED
+
+#57 [authz builder 5/6] COPY . .
+#57 CACHED
+
+#58 [authz builder 4/6] RUN go mod download
+#58 CACHED
+
+#59 [authz runtime 3/4] COPY --from=builder /out/service /usr/local/bin/service
+#59 CACHED
+
+#60 [cap-hr builder 3/6] COPY go.mod go.sum ./
+#60 CACHED
+
+#61 [authz runtime 4/4] COPY --from=legal LICENSE NOTICE COPYRIGHT.txt THIRD_PARTY_LICENSES.txt /usr/share/licenses/opendx-os/
+#61 CACHED
+
+#62 [operator builder 5/6] COPY . .
+#62 CACHED
+
+#63 [operator runtime 2/4] RUN apk upgrade --no-cache && adduser -D -u 10001 dxos
+#63 CACHED
+
+#64 [operator builder 3/6] COPY go.mod go.sum ./
+#64 CACHED
+
+#65 [operator runtime 3/4] COPY --from=builder /out/ /usr/local/bin/
+#65 CACHED
+
+#66 [operator builder 2/6] WORKDIR /src
+#66 CACHED
+
+#67 [operator builder 6/6] RUN CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=dev" -o /out/dxos-operator ./cmd/dxos-operator
+#67 CACHED
+
+#68 [operator builder 4/6] RUN go mod download
+#68 CACHED
+
+#69 [operator runtime 4/4] COPY --from=legal LICENSE NOTICE COPYRIGHT.txt THIRD_PARTY_LICENSES.txt /usr/share/licenses/opendx-os/
+#69 CACHED
+
+#70 [operator] exporting to image
+#70 exporting layers done
+#70 writing image sha256:5a73ffe6c0690935ef1b3702d32703c4b2cd1894a0330341d199bab38ee1daff
+#70 writing image sha256:5a73ffe6c0690935ef1b3702d32703c4b2cd1894a0330341d199bab38ee1daff done
+#70 naming to docker.io/library/dxos-bench-operator done
+#70 DONE 0.0s
+
+#71 [cap-hr] exporting to image
+#71 exporting layers done
+#71 writing image sha256:bd58a2dcecb59848a1e73742c062d51f8e15924706b7e9944fd2f85a06f3ef2e done
+#71 naming to docker.io/library/dxos-bench-cap-hr done
+#71 DONE 0.0s
+
+#72 [authz] exporting to image
+#72 exporting layers done
+#72 writing image sha256:e3f1e95db988cbafef57644d76229b5b016ce3cd338f6b259e2a86526c14bea7 done
+#72 naming to docker.io/library/dxos-bench-authz 0.0s done
+#72 DONE 0.0s
+
+#73 [cap-process] exporting to image
+#73 exporting layers done
+#73 writing image sha256:6a683cf4e5c324beda3ea12c8a5a7032818469d01a82c00926cfbd2c20413688 done
+#73 naming to docker.io/library/dxos-bench-cap-process 0.0s done
+#73 DONE 0.0s
+
+#74 [cap-hr] resolving provenance for metadata file
+#74 DONE 0.1s
+
+#75 [operator] resolving provenance for metadata file
+#75 DONE 0.0s
+
+#76 [authz] resolving provenance for metadata file
+#76 DONE 0.0s
+
+#77 [cap-process] resolving provenance for metadata file
+#77 DONE 0.0s
+ Image dxos-bench-cap-hr Built 
+ Image dxos-bench-cap-process Built 
+ Image dxos-bench-workspace-ui Built 
+ Image dxos-bench-operator Built 
+ Image dxos-bench-postgres:dev Built 
+ Image dxos-bench-authz Built 
+ Network dxos-bench_default Creating 
+ Network dxos-bench_default Created 
+ Volume dxos-bench_seaweedfs-data Creating 
+ Volume dxos-bench_seaweedfs-data Created 
+ Volume dxos-bench_keycloak-data Creating 
+ Volume dxos-bench_keycloak-data Created 
+ Volume dxos-bench_pg-data Creating 
+ Volume dxos-bench_pg-data Created 
+ Volume dxos-bench_clamav-data Creating 
+ Volume dxos-bench_clamav-data Created 
+ Volume dxos-bench_kestra-data Creating 
+ Volume dxos-bench_kestra-data Created 
+ Container dxos-bench-seaweedfs-1 Creating 
+ Container dxos-bench-postgres-1 Creating 
+ Container dxos-bench-clamav-1 Creating 
+ Container dxos-bench-postgres-1 Created 
+ Container dxos-bench-keycloak-1 Creating 
+ Container dxos-bench-kestra-1 Creating 
+ Container dxos-bench-seaweedfs-1 Created 
+ Container dxos-bench-clamav-1 Created 
+ Container dxos-bench-kestra-1 Created 
+ Container dxos-bench-keycloak-1 Created 
+ Container dxos-bench-cap-hr-1 Creating 
+ Container dxos-bench-keycloak-directory-1 Creating 
+ Container dxos-bench-cap-process-1 Creating 
+ Container dxos-bench-authz-1 Creating 
+ Container dxos-bench-cap-process-1 Created 
+ Container dxos-bench-cap-hr-1 Created 
+ Container dxos-bench-authz-1 Created 
+ Container dxos-bench-hasura-1 Creating 
+ Container dxos-bench-keycloak-directory-1 Created 
+ Container dxos-bench-hasura-1 Created 
+ Container dxos-bench-apisix-1 Creating 
+ Container dxos-bench-operator-1 Creating 
+ Container dxos-bench-operator-1 Created 
+ Container dxos-bench-apisix-1 Created 
+ Container dxos-bench-workspace-ui-1 Creating 
+ Container dxos-bench-workspace-ui-1 Created 
+ Container dxos-bench-clamav-1 Starting 
+ Container dxos-bench-postgres-1 Starting 
+ Container dxos-bench-seaweedfs-1 Starting 
+ Container dxos-bench-seaweedfs-1 Started 
+ Container dxos-bench-postgres-1 Started 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-clamav-1 Started 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-keycloak-1 Starting 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-kestra-1 Starting 
+ Container dxos-bench-keycloak-1 Started 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-kestra-1 Started 
+ Container dxos-bench-clamav-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-clamav-1 Healthy 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-cap-process-1 Starting 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-cap-hr-1 Starting 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-authz-1 Starting 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-keycloak-directory-1 Starting 
+ Container dxos-bench-cap-process-1 Started 
+ Container dxos-bench-cap-hr-1 Started 
+ Container dxos-bench-authz-1 Started 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-authz-1 Waiting 
+ Container dxos-bench-keycloak-directory-1 Started 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-authz-1 Healthy 
+ Container dxos-bench-hasura-1 Starting 
+ Container dxos-bench-hasura-1 Started 
+ Container dxos-bench-apisix-1 Starting 
+ Container dxos-bench-hasura-1 Waiting 
+ Container dxos-bench-kestra-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-kestra-1 Healthy 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-apisix-1 Started 
+ Container dxos-bench-workspace-ui-1 Starting 
+ Container dxos-bench-workspace-ui-1 Started 
+ Container dxos-bench-hasura-1 Healthy 
+ Container dxos-bench-operator-1 Starting 
+ Container dxos-bench-operator-1 Started 
+Demo accounts (password: Demo@2026), sign in at http://localhost:46173
+
+Username   Name               Department        Roles
+---------  -----------------  ----------------  -----------------------------------------------------------------------------------------------------------------------------------
+an.nguyen  Nguyễn Văn An      Phòng Kinh doanh  role_procurement_requester, role_timesheet_employee, role_library_user
+cuong.le   Lê Minh Cường      Phòng Kinh doanh  role_procurement_requester, role_procurement_manager, role_procurement_knowledge_manager, role_timesheet_manager, role_library_user
+binh.tran  Trần Thị Bình      Phòng Kỹ thuật    role_procurement_requester, role_maintenance_technician, role_timesheet_employee, role_library_user
+dung.pham  Phạm Thu Dung      Phòng Kỹ thuật    role_procurement_manager, role_maintenance_manager, role_timesheet_manager, role_library_user
+giang.vo   Võ Hoàng Giang     Phòng Tài chính   role_procurement_finance, role_timesheet_employee, role_library_user
+quan.tri   Quản trị Hệ thống  Phòng Tài chính   role_operator, role_auditor, role_hr_admin
+ Container dxos-bench-clamav-1 Recreate 
+ Container dxos-bench-postgres-1 Recreate 
+ Container dxos-bench-seaweedfs-1 Recreate 
+ Container dxos-bench-clamav-1 Recreated 
+ Container dxos-bench-postgres-1 Recreated 
+ Container dxos-bench-keycloak-1 Recreate 
+ Container dxos-bench-kestra-1 Recreate 
+ Container dxos-bench-keycloak-1 Recreated 
+ Container dxos-bench-keycloak-directory-1 Recreate 
+ Container dxos-bench-cap-hr-1 Recreate 
+ Container dxos-bench-authz-1 Recreate 
+ Container dxos-bench-keycloak-directory-1 Recreated 
+ Container dxos-bench-authz-1 Recreated 
+ Container dxos-bench-hasura-1 Recreate 
+ Container dxos-bench-cap-hr-1 Recreated 
+ Container dxos-bench-seaweedfs-1 Recreated 
+ Container dxos-bench-kestra-1 Recreated 
+ Container dxos-bench-cap-process-1 Recreate 
+ Container dxos-bench-cap-process-1 Recreated 
+ Container dxos-bench-hasura-1 Recreated 
+ Container dxos-bench-apisix-1 Recreate 
+ Container dxos-bench-operator-1 Recreate 
+ Container dxos-bench-operator-1 Recreated 
+ Container dxos-bench-apisix-1 Recreated 
+ Container dxos-bench-workspace-ui-1 Recreate 
+ Container dxos-bench-workspace-ui-1 Recreated 
+ Container dxos-bench-clamav-1 Starting 
+ Container dxos-bench-seaweedfs-1 Starting 
+ Container dxos-bench-postgres-1 Starting 
+ Container dxos-bench-clamav-1 Started 
+ Container dxos-bench-seaweedfs-1 Started 
+ Container dxos-bench-postgres-1 Started 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-kestra-1 Starting 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-keycloak-1 Starting 
+ Container dxos-bench-kestra-1 Started 
+ Container dxos-bench-keycloak-1 Started 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-clamav-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-clamav-1 Healthy 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-cap-hr-1 Starting 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-authz-1 Starting 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-cap-process-1 Starting 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-keycloak-directory-1 Starting 
+ Container dxos-bench-cap-process-1 Started 
+ Container dxos-bench-authz-1 Started 
+ Container dxos-bench-authz-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-keycloak-directory-1 Started 
+ Container dxos-bench-cap-hr-1 Started 
+ Container dxos-bench-authz-1 Healthy 
+ Container dxos-bench-hasura-1 Starting 
+ Container dxos-bench-hasura-1 Started 
+ Container dxos-bench-apisix-1 Starting 
+ Container dxos-bench-hasura-1 Waiting 
+ Container dxos-bench-kestra-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-apisix-1 Started 
+ Container dxos-bench-workspace-ui-1 Starting 
+ Container dxos-bench-kestra-1 Healthy 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-workspace-ui-1 Started 
+ Container dxos-bench-hasura-1 Healthy 
+ Container dxos-bench-operator-1 Starting 
+ Container dxos-bench-operator-1 Started 
+[l] dataset ready in 12.4s: {'cap_hr.org_units': 3, 'cap_hr.staff': 6, 'core.users': 9, 'cap_work.work_items': 6667, 'cap_work.work_items.open': 1668, 'domain.procurement_requests': 10000, 'domain.procurement_requests.DRAFT': 1668, 'domain.procurement_requests.CANCELLED': 1665, 'domain.procurement_requests.BUDGET_REVIEW': 1668, 'domain.procurement_requests.REJECTED': 1665, 'domain.procurement_requests.APPROVED': 1666, 'domain.procurement_requests.SUBMITTED': 1668, 'core.files': 80000}
+[f] Kestra restart: 18.7 s {'healthy_after_seconds': 15.8} 
+[f] cap-process killed mid-command (SIGKILL): 2.7 s {'restarted_by': 'docker start', 'healthy_after_seconds': 0.0} 
+[f] latency cap-process to Kestra (netem 200 ms on Kestra): 63.0 s {'delay_ms': 200, 'jitter_ms': 50, 'seconds': 60, 'interface': 'kestra eth0 (all its traffic)'} 
+[f] latency services to PostgreSQL (netem 50 ms on PostgreSQL): 62.8 s {'delay_ms': 50, 'jitter_ms': 12, 'seconds': 60, 'interface': 'postgres eth0 (all its traffic)'} 
+[f] connection resets cap-process to Kestra: 22.9 s {'seconds': 20, 'rule': 'cap-process: iptables OUTPUT -p tcp -d 172.20.0.5 --dport 8080 REJECT tcp-reset', 'what': 'cap-process to Kestra'} 
+[f] connection resets services to PostgreSQL: 12.9 s {'seconds': 10, 'rule': 'postgres: iptables INPUT -p tcp --dport 5432 REJECT tcp-reset', 'what': 'every service to PostgreSQL'} 
+[bench] PASS    F Kestra restart during steady load -> /home/tin/dxos-bench-rc1/diag/bench-dryrun-8cdf663/f-kestra-restart-during-steady-load.json
+[bench] PASS    F cap-process killed mid-command (SIGKILL) during steady load -> /home/tin/dxos-bench-rc1/diag/bench-dryrun-8cdf663/f-cap-process-killed-mid-command-sigkill-during-steady-load.json
+[bench] PASS    F latency cap-process to Kestra (netem 200 ms on Kestra) during steady load -> /home/tin/dxos-bench-rc1/diag/bench-dryrun-8cdf663/f-latency-cap-process-to-kestra-netem-200-ms-on-kestra-during-steady-load.json
+[bench] PASS    F latency services to PostgreSQL (netem 50 ms on PostgreSQL) during steady load -> /home/tin/dxos-bench-rc1/diag/bench-dryrun-8cdf663/f-latency-services-to-postgresql-netem-50-ms-on-postgresql-during-steady-load.json
+[bench] PASS    F connection resets cap-process to Kestra during steady load -> /home/tin/dxos-bench-rc1/diag/bench-dryrun-8cdf663/f-connection-resets-cap-process-to-kestra-during-steady-load.json
+[bench] PASS    F connection resets services to PostgreSQL during steady load -> /home/tin/dxos-bench-rc1/diag/bench-dryrun-8cdf663/f-connection-resets-services-to-postgresql-during-steady-load.json
+[bench] NOT_RUN F controller pod deleted mid-reconcile -> /home/tin/dxos-bench-rc1/diag/bench-dryrun-8cdf663/f-controller-pod-deleted-mid-reconcile.json
