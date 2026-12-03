@@ -16,7 +16,7 @@ from pydantic import (
 )
 from sqlalchemy.orm import Session
 
-from dxos_ai.agent.tools import AgentToolContext, ToolItem
+from dxos_ai.agent.tools import AgentToolContext, ToolAvailability, ToolItem, ToolRegistration
 from dxos_ai.database import engine
 from dxos_ai.knowledge.retrieval import Scope, search_knowledge
 from dxos_ai.models.gateway import ModelError
@@ -134,7 +134,7 @@ def knowledge_tool(
             args.query,
             search_scope,
             operation_key=f"{context.key}:search:{calls}",
-            limit=5,
+            limit=context.tool_retrieval_limit,
             sources=sources,
             strict_model_errors=True,
             before_model_call=context.require_time,
@@ -157,3 +157,14 @@ def knowledge_tool(
         for row in rows
     )
     return json.dumps([item.content for item in items], ensure_ascii=False), items
+
+
+def _available(availability: ToolAvailability) -> bool:
+    return knowledge_available(availability.session, availability.model)
+
+
+knowledge_registration = ToolRegistration(
+    tool=knowledge_tool,
+    available=_available,
+    requires_knowledge=True,
+)

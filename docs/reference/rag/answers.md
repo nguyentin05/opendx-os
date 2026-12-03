@@ -34,6 +34,15 @@ a compact stub above that limit. A persisted exchange carries its tool call ID,
 tool name, arguments, source IDs, and a result summary, and loading reconstructs
 the tool call together with its result.
 
+Tools are offered through a registry. Each registration declares its own
+availability predicate over the current session, actor, and LLM binding;
+appearing in the registry only decides what the model is offered. Execution
+still re-checks actor access, source readiness, and the processing policy inside
+the harness. Skills are guidance layers discovered from validated `SKILL.md`
+frontmatter. A skill is appended to the trusted instructions only when its
+trigger matches the current request and every tool it requires is offered for
+this session. Skills never bypass harness authorization or processing policy.
+
 Conversation memory eligibility is evaluated separately from tool selection.
 Under the current policy, both memory and the knowledge tool are available to
 a local LLM, or to a hosted LLM when either hosted knowledge switch is on.
@@ -68,6 +77,8 @@ targets 50% when feasible. History and evidence are packed in complete
 units. Turns are read in sequence order; the saved `content` decides whether a
 turn has an answer, and a failed turn appears as a safe placeholder. History
 fitting removes whole turns, so a tool call and its result are never split.
+The tool-call ceiling, graph recursion ceiling, retrieval result limit, and
+compaction trigger and target ratios are installation settings.
 Answer context fitting includes the tool schemas offered for that
 generation. The compaction call itself has no tools. The current question and
 trusted instructions stay intact. If

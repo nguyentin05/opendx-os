@@ -146,6 +146,29 @@ def test_agent_uses_knowledge_tool(client, actors, admin_db, monkeypatch, allow_
     assert page.status_code == 200 and "safety valve" in page.json()["snippet"]
 
 
+def test_configured_tool_retrieval_limit_reaches_the_search(
+    client, actors, admin_db, monkeypatch, set_retrieval_limit,
+):
+    set_retrieval_limit(3)
+    searches = []
+
+    def search(actor, query, scope, **kwargs):
+        searches.append(kwargs["limit"])
+        return []
+
+    def generate(self, messages, context, **kwargs):
+        if messages[-1]["role"] != "tool":
+            return tool()
+        return final("I can help.")
+
+    monkeypatch.setattr(knowledge, "search_knowledge", search)
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    actor = actors["user"]
+    result = ask(client, actor, create(client, actor))
+    assert result["status"] == "ANSWERED"
+    assert searches == [3]
+
+
 def test_general_after_personal_hit_returns_answer(client, actors, admin_db, monkeypatch):
     library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     active_chunk(client, admin_db, library.app, library.owner, "maintenance procedure")
@@ -720,6 +743,22 @@ def test_search_rechecks_capability_and_pins_binding(
     else:
         assert (result["status"], result["reason"]) == ("UNAVAILABLE", "MODEL_UNAVAILABLE")
         assert len(calls) == 1
+
+
+@pytest.fixture
+def set_retrieval_limit(client, actors, admin_db):
+    with admin_db.connect() as db:
+        previous = db.scalar(text("SELECT tool_retrieval_limit FROM cap_ai.assistant_settings"))
+
+    def set_limit(value):
+        response = client.patch(
+            "/api/cap/ai/admin/assistant-settings", headers=client.actor_headers(actors["admin"]),
+            json={"tool_retrieval_limit": value},
+        )
+        assert response.status_code == 200, response.text
+
+    yield set_limit
+    set_limit(previous)
 
 
 @pytest.fixture

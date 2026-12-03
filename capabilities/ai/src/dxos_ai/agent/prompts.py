@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
 
-from functools import cache
-from importlib.resources import files
+from dxos_ai.agent.skill_registry import active_skills, discover_skills
 
 IDENTITY = """
 You are the OpenDX-OS Assistant, a general-purpose enterprise AI agent.
@@ -74,18 +73,6 @@ QUERY_ONLY_PROMPT = "\n\n".join(
 )
 
 
-@cache
-def _personal_skill() -> str:
-    return (
-        files("dxos_ai.agent")
-        .joinpath(
-            "skills/personal/SKILL.md",
-        )
-        .read_text(encoding="utf-8")
-        .strip()
-    )
-
-
 def query_only_prompt() -> str:
     return QUERY_ONLY_PROMPT
 
@@ -94,7 +81,5 @@ def assistant_prompt(
     query: str,
     tool_names: frozenset[str],
 ) -> str:
-    if "search_knowledge" in tool_names and query.split(maxsplit=1)[:1] == ["/personal"]:
-        return f"{AGENT_PROMPT}\n\n{_personal_skill()}"
-
-    return AGENT_PROMPT
+    skills = active_skills(discover_skills(), query, tool_names)
+    return "\n\n".join((AGENT_PROMPT, *(skill.body for skill in skills)))

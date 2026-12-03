@@ -21,6 +21,7 @@ dependencies = [
     "psycopg[binary]",
     "pydantic-settings",
     "pyjwt[crypto]",
+    "pyyaml",
     "sqlalchemy>=2,<3",
     "torch",
     "torchvision",

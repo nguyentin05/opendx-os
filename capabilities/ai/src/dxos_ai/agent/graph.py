@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from typing import Literal, TypedDict
 
 from langchain_core.messages import AIMessage, ToolCall, ToolMessage
+from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.prebuilt.tool_node import ToolInvocationError
@@ -20,8 +21,6 @@ from dxos_ai.knowledge.retrieval import Evidence
 from dxos_ai.models.gateway import ChatResult, ModelError, ModelGateway
 from dxos_ai.security.identity import Actor
 from dxos_ai.security.processing import ProcessingContext, SourceRef
-
-MAX_TOOL_CALLS = 2
 
 
 @dataclass(frozen=True)
@@ -225,7 +224,10 @@ def run_agent(
     def model(state: State) -> dict:
         observations = state["observations"]
         calls = len(observations)
-        tools = capabilities.tool_schemas if calls < MAX_TOOL_CALLS else None
+        tools = (
+            capabilities.tool_schemas
+            if calls < capabilities.max_tool_calls_per_turn else None
+        )
         messages, evidence, sources, packed = pack_for_generation(
             state, context, query, capabilities, tools,
         )
@@ -285,10 +287,13 @@ def run_agent(
     try:
         state = graph.compile().invoke(
             {"observations": [], "sources": (), "tool_messages": []},
-            context=AgentToolContext(actor, key, revision, require_time),
-            # model/tools/collect twice, then the final model call.
-            config={"recursion_limit": 12},
+            context=AgentToolContext(
+                actor, key, revision, require_time, capabilities.tool_retrieval_limit,
+            ),
+            config={"recursion_limit": capabilities.recursion_limit},
         )
+    except GraphRecursionError:
+        return Turn("UNAVAILABLE", reason="TOOL_CALL_LIMIT")
     except ToolInvocationError:
         return Turn("UNAVAILABLE", reason="INVALID_TOOL_CALL")
     except ModelError as error:

@@ -15,6 +15,14 @@ thực thi chúng qua LangGraph `ToolNode`. Tìm kiếm tri thức là tool tíc
 hiện có. Việc memory có được dùng hay không được đánh giá riêng, không phụ
 thuộc vào tool nào khả dụng.
 
+Tools đến từ một registry. Mỗi đăng ký khai báo predicate khả dụng riêng dựa
+trên session, tác nhân và LLM binding hiện tại, nên registry chỉ quyết định mô
+hình được cung cấp tool nào; khi thực thi vẫn kiểm tra lại quyền truy cập và
+chính sách xử lý. Skills là lớp prompt lưu trong `SKILL.md` với YAML frontmatter
+đã xác thực (`name`, `trigger`, `requires_tools`). Một skill chỉ được thêm khi
+trigger khớp với yêu cầu và mọi tool mà nó yêu cầu đều khả dụng. Skills không
+thể bỏ qua authorization của harness.
+
 Assistant giữ ba loại dữ liệu hội thoại:
 
 - **transcript**: các tin nhắn gốc, chỉ chủ cuộc trò chuyện nhìn thấy
@@ -134,8 +142,9 @@ cho chủ sở hữu.
   context.
 - Với hosted `LLM` khi cả hai công tắc tri thức hosted đều tắt hoặc thiếu dòng
   cài đặt, Assistant chỉ gửi trusted instructions và câu hỏi gốc.
-- Một lượt giữ lease 200 giây trên toàn bộ cuộc gọi mô hình và chạy tối đa hai
-  lần gọi tool. Câu hỏi giới hạn 3.000 ký tự.
+- Một lượt giữ lease 200 giây trên toàn bộ cuộc gọi mô hình. Giới hạn số lần
+  gọi tool, số bước graph, số kết quả truy xuất và tỷ lệ trigger/target của
+  compaction là cài đặt toàn hệ thống. Câu hỏi giới hạn 3.000 ký tự.
 - Mỗi cuộc trò chuyện chỉ chạy một lượt mỗi lần; yêu cầu thứ hai trong khi lượt
   đang chạy bị từ chối.
 - Xóa cuộc trò chuyện loại nó khỏi chế độ xem của chủ sở hữu và xóa summary;

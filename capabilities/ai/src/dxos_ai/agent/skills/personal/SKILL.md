@@ -1,3 +1,10 @@
+---
+name: personal
+trigger:
+  command: /personal
+requires_tools:
+  - search_knowledge
+---
 # Personal library
 
 The user selected their personal library for this turn with `/personal`.

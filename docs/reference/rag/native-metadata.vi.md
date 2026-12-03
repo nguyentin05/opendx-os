@@ -85,6 +85,11 @@ Revision `0011` xóa các bản tóm tắt trích đoạn cũ và khởi tạo c
 singleton `cap_ai.assistant_settings`. Migration giữ nguyên message gốc, ID,
 nguồn gốc và model operation ledger. Revision `0012` bổ sung helper chỉ dùng
 qua API để khóa và xác thực vai trò reader hiện tại khi lưu checkpoint.
+Revision `0016` bổ sung `tool_exchanges` và ngưỡng kết quả tool inline, giữ
+nguyên các dòng transcript hiện có. Revision `0017` bổ sung các giới hạn agent
+đã xác thực — số lần gọi tool mỗi lượt, số bước graph, số kết quả truy xuất và
+tỷ lệ trigger/target của compaction — vào cùng singleton và chỉ cấp quyền cập
+nhật các cột đó cho API.
 
 ## Profile chỉ mục theo ngữ cảnh {#contextual-index-profile}
 

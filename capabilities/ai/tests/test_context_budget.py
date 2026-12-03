@@ -20,6 +20,12 @@ from dxos_ai.agent.context import (
     needs_compaction,
 )
 from dxos_ai.agent.memory import Context, MemoryPair, fit_memory, memory_messages
+from dxos_ai.agent.skill_registry import (
+    SkillConfigurationError,
+    active_skills,
+    build_skills,
+    parse_skill,
+)
 from dxos_ai.agent.tool_history import INLINE, ToolExchange
 from dxos_ai.agent.tools.knowledge import knowledge_tool
 from dxos_ai.models.registry import ModelBinding, ModelPurpose
@@ -198,6 +204,7 @@ def test_personal_skill_requires_current_command_and_tool():
     capabilities = RuntimeCapabilities(
         Budget(16384, 24000, uuid4(), "fake"), tools=(knowledge_tool,),
         memory_allowed=True, requires_knowledge=True,
+        max_tool_calls_per_turn=2, recursion_limit=12, tool_retrieval_limit=5,
     )
     base = context.generation_messages(capabilities, "Docker")[0]["content"]
     query = '/personal "Docker"'
@@ -229,6 +236,7 @@ def test_fit_memory_truncates_whole_turns_with_tool_exchanges():
     roomy = RuntimeCapabilities(
         Budget(100_000, 100_000, uuid4(), "unknown"), tools=(),
         memory_allowed=True, requires_knowledge=False,
+        max_tool_calls_per_turn=2, recursion_limit=12, tool_retrieval_limit=5,
     )
 
     fitted = fit_memory(Context(pairs=(small, huge)), roomy, "next", (), None)
@@ -250,3 +258,85 @@ def test_fit_memory_truncates_whole_turns_with_tool_exchanges():
         message.get("tool_calls") or message["role"] == "tool"
         for message in fitted.messages
     )
+
+
+SKILL_TEXT = """---
+name: demo
+trigger:
+  command: /demo
+requires_tools:
+  - search_knowledge
+---
+Use the demo tool.
+"""
+
+
+def test_skill_frontmatter_is_validated():
+    skill = parse_skill(SKILL_TEXT)
+    assert skill.spec.name == "demo"
+    assert skill.spec.trigger.command == "/demo"
+    assert skill.spec.requires_tools == ("search_knowledge",)
+    assert skill.body == "Use the demo tool."
+    for text in (
+        "No frontmatter.",
+        "---\nname: demo\n---\nBody.",
+        "---\nname: Bad Name\ntrigger:\n  command: /x\n---\nBody.",
+        "---\nname: demo\ntrigger:\n  command: no-slash\n---\nBody.",
+        "---\nname: demo\ntrigger:\n  command: /x\nrequires_tools: [a, a]\n---\nBody.",
+        "---\nname: demo\ntrigger:\n  command: /x\nunknown: true\n---\nBody.",
+    ):
+        with pytest.raises(SkillConfigurationError):
+            parse_skill(text)
+
+
+def test_skill_registry_rejects_duplicate_names_and_triggers():
+    with pytest.raises(SkillConfigurationError):
+        build_skills([SKILL_TEXT, SKILL_TEXT])
+    duplicate_command = SKILL_TEXT.replace("name: demo", "name: other")
+    with pytest.raises(SkillConfigurationError):
+        build_skills([SKILL_TEXT, duplicate_command])
+    other = SKILL_TEXT.replace("name: demo", "name: other").replace("/demo", "/other")
+    assert [skill.spec.name for skill in build_skills([SKILL_TEXT, other])] == [
+        "demo", "other",
+    ]
+
+
+def test_skills_activate_only_for_matching_command_and_available_tools():
+    other = SKILL_TEXT.replace("name: demo", "name: other").replace("/demo", "/other")
+    skills = build_skills([SKILL_TEXT, other])
+    assert [skill.spec.name for skill in active_skills(
+        skills, "/demo go", {"search_knowledge"},
+    )] == ["demo"]
+    assert [skill.spec.name for skill in active_skills(
+        skills, "/other", {"search_knowledge"},
+    )] == ["other"]
+    assert active_skills(skills, "/demo go", set()) == ()
+    assert active_skills(skills, "demo", {"search_knowledge"}) == ()
+    assert active_skills(skills, "/personalized demo", {"search_knowledge"}) == ()
+
+
+def test_configured_compaction_ratios_drive_thresholds(monkeypatch):
+    budget = Budget(
+        100, 200, uuid4(), "unknown",
+        compaction_trigger_ratio=0.6, compaction_target_ratio=0.3,
+    )
+    for tokens, chars, compact in [
+        (59, 119, False),
+        (60, 119, True),
+        (59, 120, True),
+    ]:
+        monkeypatch.setattr(context, "measure_payload", lambda *args: (tokens, chars))
+        assert needs_compaction([], None, budget) == compact
+    target = compaction_target(budget)
+    assert (target.input_tokens, target.input_chars) == (30, 60)
+    assert target.compaction_trigger_ratio == 0.6
+    assert target.compaction_target_ratio == 0.3
+
+
+def test_budget_for_carries_configured_compaction_ratios(monkeypatch, model):
+    monkeypatch.setattr(context, "_model_catalog", lambda: {})
+    budget = budget_for(
+        model, 16384, compaction_trigger_ratio=0.7, compaction_target_ratio=0.4,
+    )
+    assert budget.compaction_trigger_ratio == 0.7
+    assert budget.compaction_target_ratio == 0.4

@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session
 from tiktoken import encoding_name_for_model
 
 from dxos_ai.agent.prompts import assistant_prompt
-from dxos_ai.agent.tools.knowledge import knowledge_tool
+from dxos_ai.agent.skill_registry import SkillConfigurationError, discover_skills
+from dxos_ai.agent.tools import ToolAvailability, resolve_tools
 from dxos_ai.models.registry import (
     AssistantConfigurationError,
     ModelBinding,
@@ -29,6 +30,11 @@ from dxos_ai.security.processing import knowledge_available
 _WINDOW_RESERVE = 256
 _BUNDLED_ENCODINGS = {"cl100k_base", "o200k_base"}
 DEFAULT_TOOL_INLINE_RESULT_MAX_BYTES = 1024
+DEFAULT_COMPACTION_TRIGGER_RATIO = 0.8
+DEFAULT_COMPACTION_TARGET_RATIO = 0.5
+DEFAULT_MAX_TOOL_CALLS_PER_TURN = 2
+DEFAULT_RECURSION_LIMIT = 12
+DEFAULT_TOOL_RETRIEVAL_LIMIT = 5
 
 
 @dataclass(frozen=True)
@@ -38,6 +44,12 @@ class Budget:
     model_revision: UUID
     model_name: str
     output_tokens: int = field(default=1024, kw_only=True)
+    compaction_trigger_ratio: float = field(
+        default=DEFAULT_COMPACTION_TRIGGER_RATIO, kw_only=True,
+    )
+    compaction_target_ratio: float = field(
+        default=DEFAULT_COMPACTION_TARGET_RATIO, kw_only=True,
+    )
     _encoding: str | None = field(default=None, kw_only=True, repr=False)
 
 
@@ -47,6 +59,9 @@ class RuntimeCapabilities:
     tools: tuple[BaseTool, ...]
     memory_allowed: bool
     requires_knowledge: bool
+    max_tool_calls_per_turn: int
+    recursion_limit: int
+    tool_retrieval_limit: int
     tool_inline_result_max_bytes: int = DEFAULT_TOOL_INLINE_RESULT_MAX_BYTES
 
     @cached_property
@@ -78,17 +93,30 @@ def load_capabilities(session: Session, actor: Actor) -> RuntimeCapabilities:
         settings = read_assistant_settings(session)
     except AssistantConfigurationError:
         raise ModelError("ASSISTANT_UNAVAILABLE") from None
+    try:
+        discover_skills()
+    except SkillConfigurationError:
+        raise ModelError("ASSISTANT_UNAVAILABLE") from None
     model = binding(session, ModelPurpose.LLM)
     if model is None:
         raise ModelError("MODEL_UNAVAILABLE")
-    budget = budget_for(model, settings.working_context_limit)
-    knowledge_allowed = knowledge_available(session, model)
-    tools = (knowledge_tool,) if knowledge_allowed else ()
+    budget = budget_for(
+        model, settings.working_context_limit,
+        compaction_trigger_ratio=settings.compaction_trigger_ratio,
+        compaction_target_ratio=settings.compaction_target_ratio,
+    )
+    registrations = resolve_tools(ToolAvailability(session, actor, model))
+    tools = tuple(registration.tool for registration in registrations)
     # Existing hosted policy gates conversation memory even when it has no source references.
-    memory_allowed = knowledge_allowed
+    memory_allowed = knowledge_available(session, model)
     return RuntimeCapabilities(
         budget, tools=tools, memory_allowed=memory_allowed,
-        requires_knowledge=memory_allowed or knowledge_tool in tools,
+        requires_knowledge=memory_allowed or any(
+            registration.requires_knowledge for registration in registrations
+        ),
+        max_tool_calls_per_turn=settings.max_tool_calls_per_turn,
+        recursion_limit=settings.recursion_limit,
+        tool_retrieval_limit=settings.tool_retrieval_limit,
         tool_inline_result_max_bytes=settings.tool_inline_result_max_bytes,
     )
 
@@ -116,7 +144,11 @@ def _direct_openai_endpoint(endpoint: str) -> bool:
         return False
 
 
-def budget_for(model: ModelBinding, working_context_limit: int) -> Budget:
+def budget_for(
+    model: ModelBinding, working_context_limit: int, *,
+    compaction_trigger_ratio: float = DEFAULT_COMPACTION_TRIGGER_RATIO,
+    compaction_target_ratio: float = DEFAULT_COMPACTION_TARGET_RATIO,
+) -> Budget:
     limit = working_context_limit
     encoding = None
     # An OpenAI-compatible endpoint can serve a different model under the same name.
@@ -139,7 +171,10 @@ def budget_for(model: ModelBinding, working_context_limit: int) -> Budget:
                     encoding = name
     return Budget(
         max(0, limit), model.input_chars, model.revision, model.name,
-        output_tokens=model.output_tokens, _encoding=encoding,
+        output_tokens=model.output_tokens,
+        compaction_trigger_ratio=compaction_trigger_ratio,
+        compaction_target_ratio=compaction_target_ratio,
+        _encoding=encoding,
     )
 
 
@@ -185,10 +220,13 @@ def fits(messages: list[dict], tools: list[dict] | None, budget: Budget) -> bool
 
 def needs_compaction(messages: list[dict], tools: list[dict] | None, budget: Budget) -> bool:
     tokens, chars = measure_payload(messages, tools, budget)
-    return tokens * 5 >= budget.input_tokens * 4 or chars * 5 >= budget.input_chars * 4
+    trigger = budget.compaction_trigger_ratio
+    return tokens >= budget.input_tokens * trigger or chars >= budget.input_chars * trigger
 
 
 def compaction_target(budget: Budget) -> Budget:
     return replace(
-        budget, input_tokens=budget.input_tokens // 2, input_chars=budget.input_chars // 2,
+        budget,
+        input_tokens=int(budget.input_tokens * budget.compaction_target_ratio),
+        input_chars=int(budget.input_chars * budget.compaction_target_ratio),
     )

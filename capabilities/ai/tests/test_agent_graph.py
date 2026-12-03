@@ -55,7 +55,7 @@ def harness(monkeypatch):
         )
         return "raw tool content omitted from model input", items
 
-    def run(*replies, tools=(format_label,)):
+    def run(*replies, tools=(format_label,), expect_consumed=True, **limits):
         responses = iter(replies)
 
         def generate(self, messages, context, *, tools=None):
@@ -67,15 +67,23 @@ def harness(monkeypatch):
 
         monkeypatch.setattr(ModelGateway, "generate", generate)
         prior = Context(pairs=(MemoryPair(2, "prior question", "prior response", ()),))
+        capability_limits = {
+            "max_tool_calls_per_turn": 2,
+            "recursion_limit": 12,
+            "tool_retrieval_limit": 5,
+        }
+        capability_limits.update(limits)
         result = run_agent(
             actor, "test-key", "Format my label", prior,
             capabilities=RuntimeCapabilities(
                 Budget(16_000, 16_000, revision, "test"),
                 tools=tools, memory_allowed=False, requires_knowledge=False,
+                **capability_limits,
             ),
             require_time=require_time,
         )
-        assert next(responses, None) is None, "all scripted model responses should be consumed"
+        if expect_consumed:
+            assert next(responses, None) is None, "all scripted model responses should be consumed"
         return result
 
     return run, sends, executions, deadlines, actor, revision, source
@@ -151,6 +159,29 @@ def test_rejects_tool_after_call_limit(harness):
     assert result == Turn("UNAVAILABLE", reason="INVALID_TOOL_CALL")
     assert len(sends) == 3 and sends[-1][2] is None
     assert [row[2] for row in executions] == ["label-0", "label-1"]
+
+
+def test_configured_tool_call_limit_is_enforced(harness):
+    run, sends, executions, _, _, _, _ = harness
+    result = run(
+        tool_reply(call("first", call_id="label-1")),
+        tool_reply(call("second", call_id="label-2")),
+        max_tool_calls_per_turn=1,
+    )
+    assert result == Turn("UNAVAILABLE", reason="INVALID_TOOL_CALL")
+    assert len(sends) == 2 and sends[-1][2] is None
+    assert [row[2] for row in executions] == ["label-1"]
+
+
+def test_configured_recursion_limit_stops_the_loop(harness):
+    run, sends, _, _, _, _, _ = harness
+    result = run(
+        tool_reply(call("first", call_id="label-1")),
+        tool_reply(call("second", call_id="label-2")),
+        recursion_limit=4, expect_consumed=False,
+    )
+    assert result == Turn("UNAVAILABLE", reason="TOOL_CALL_LIMIT")
+    assert 1 <= len(sends) <= 2
 
 
 def test_query_only_path_rejects_unoffered_tool(harness):

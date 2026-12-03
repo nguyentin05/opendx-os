@@ -18,6 +18,15 @@ PREFIX = "/api/cap/ai/admin"
 CONVERSATIONS = "/api/cap/ai/conversations"
 PROVENANCE = '[{"document_id":"00000000-0000-0000-0000-000000000001",' \
              '"version_id":"00000000-0000-0000-0000-000000000002"}]'
+ASSISTANT_DEFAULTS = {
+    "working_context_limit": 16384,
+    "tool_inline_result_max_bytes": 1024,
+    "max_tool_calls_per_turn": 2,
+    "recursion_limit": 12,
+    "tool_retrieval_limit": 5,
+    "compaction_trigger_ratio": 0.8,
+    "compaction_target_ratio": 0.5,
+}
 
 
 @pytest.fixture
@@ -32,7 +41,9 @@ def restore_defaults(admin_db):
         db.execute(text("""
             INSERT INTO cap_ai.assistant_settings(singleton) VALUES (true)
             ON CONFLICT (singleton) DO UPDATE SET working_context_limit=16384,
-                tool_inline_result_max_bytes=1024
+                tool_inline_result_max_bytes=1024, max_tool_calls_per_turn=2,
+                recursion_limit=12, tool_retrieval_limit=5,
+                compaction_trigger_ratio=0.80, compaction_target_ratio=0.50
         """))
         db.execute(text("""
             UPDATE cap_ai.processing_settings SET allow_hosted_personal=:personal,
@@ -45,11 +56,23 @@ def test_registry_exposes_default(client, actors, admin_db):
     page = client.get(f"{PREFIX}/registry", headers=auth)
     assert page.status_code == 200, page.text
     assert page.json()["assistant_settings"] == {
-        "working_context_limit": 16384, "tool_inline_result_max_bytes": 1024,
+        "working_context_limit": 16384,
+        "tool_inline_result_max_bytes": 1024,
+        "max_tool_calls_per_turn": 2,
+        "recursion_limit": 12,
+        "tool_retrieval_limit": 5,
+        "compaction_trigger_ratio": 0.8,
+        "compaction_target_ratio": 0.5,
     }
     with admin_db.connect() as db:
         assert registry.read_assistant_settings(db) == registry.AssistantSettings(
-            working_context_limit=16384, tool_inline_result_max_bytes=1024,
+            working_context_limit=16384,
+            tool_inline_result_max_bytes=1024,
+            max_tool_calls_per_turn=2,
+            recursion_limit=12,
+            tool_retrieval_limit=5,
+            compaction_trigger_ratio=0.8,
+            compaction_target_ratio=0.5,
         )
 
 
@@ -66,9 +89,7 @@ def test_patch_updates_assistant_setting_only(client, actors, admin_db, restore_
         "working_context_limit": 32768,
     })
     assert response.status_code == 200, response.text
-    assert response.json() == {
-        "working_context_limit": 32768, "tool_inline_result_max_bytes": 1024,
-    }
+    assert response.json() == ASSISTANT_DEFAULTS | {"working_context_limit": 32768}
     after = client.get(f"{PREFIX}/registry", headers=auth).json()
     assert after["assistant_settings"] == response.json()
     assert after["processing_settings"] == before
@@ -77,8 +98,8 @@ def test_patch_updates_assistant_setting_only(client, actors, admin_db, restore_
             SELECT action, details FROM cap_ai.model_audit WHERE actor_id=:actor
         """), {"actor": actors["admin"].user_id}).all() == [
             ("SET_ASSISTANT_SETTINGS", {
-                "old": {"working_context_limit": 16384, "tool_inline_result_max_bytes": 1024},
-                "new": {"working_context_limit": 32768, "tool_inline_result_max_bytes": 1024},
+                "old": ASSISTANT_DEFAULTS,
+                "new": ASSISTANT_DEFAULTS | {"working_context_limit": 32768},
             }),
         ]
 
@@ -89,9 +110,24 @@ def test_patch_updates_tool_inline_threshold_only(client, actors, restore_defaul
         "tool_inline_result_max_bytes": 4096,
     })
     assert response.status_code == 200, response.text
-    assert response.json() == {
-        "working_context_limit": 16384, "tool_inline_result_max_bytes": 4096,
+    assert response.json() == ASSISTANT_DEFAULTS | {"tool_inline_result_max_bytes": 4096}
+
+
+def test_patch_updates_agent_limits_and_compaction_ratios(client, actors, restore_defaults):
+    auth = client.actor_headers(actors["admin"])
+    changes = {
+        "max_tool_calls_per_turn": 3,
+        "recursion_limit": 20,
+        "tool_retrieval_limit": 8,
+        "compaction_trigger_ratio": 0.9,
+        "compaction_target_ratio": 0.4,
     }
+    response = client.patch(f"{PREFIX}/assistant-settings", headers=auth, json=changes)
+    assert response.status_code == 200, response.text
+    assert response.json() == ASSISTANT_DEFAULTS | changes
+    assert client.get(f"{PREFIX}/registry", headers=auth).json()[
+        "assistant_settings"
+    ] == response.json()
 
 
 @pytest.mark.parametrize("body", [
@@ -107,6 +143,22 @@ def test_patch_updates_tool_inline_threshold_only(client, actors, restore_defaul
     {"tool_inline_result_max_bytes": True},
     {"tool_inline_result_max_bytes": "1024"},
     {"tool_inline_result_max_bytes": None},
+    {"max_tool_calls_per_turn": 0},
+    {"max_tool_calls_per_turn": 17},
+    {"max_tool_calls_per_turn": True},
+    {"max_tool_calls_per_turn": "2"},
+    {"max_tool_calls_per_turn": None},
+    {"recursion_limit": 3},
+    {"recursion_limit": 41},
+    {"tool_retrieval_limit": 0},
+    {"tool_retrieval_limit": 21},
+    {"compaction_trigger_ratio": 0.49},
+    {"compaction_trigger_ratio": 0.96},
+    {"compaction_trigger_ratio": "0.8"},
+    {"compaction_trigger_ratio": None},
+    {"compaction_target_ratio": 0.19},
+    {"compaction_target_ratio": 0.76},
+    {"compaction_trigger_ratio": 0.6, "compaction_target_ratio": 0.7},
 ])
 def test_invalid_patch_rejected(client, actors, body):
     auth = client.actor_headers(actors["admin"])
@@ -138,6 +190,16 @@ def test_assistant_settings_grants_are_narrow(admin_db):
                   'working_context_limit','UPDATE')
               AND has_column_privilege('dxos_ai_api','cap_ai.assistant_settings',
                   'tool_inline_result_max_bytes','UPDATE')
+              AND has_column_privilege('dxos_ai_api','cap_ai.assistant_settings',
+                  'max_tool_calls_per_turn','UPDATE')
+              AND has_column_privilege('dxos_ai_api','cap_ai.assistant_settings',
+                  'recursion_limit','UPDATE')
+              AND has_column_privilege('dxos_ai_api','cap_ai.assistant_settings',
+                  'tool_retrieval_limit','UPDATE')
+              AND has_column_privilege('dxos_ai_api','cap_ai.assistant_settings',
+                  'compaction_trigger_ratio','UPDATE')
+              AND has_column_privilege('dxos_ai_api','cap_ai.assistant_settings',
+                  'compaction_target_ratio','UPDATE')
               AND NOT has_table_privilege('dxos_ai_api','cap_ai.assistant_settings','UPDATE')
               AND NOT has_table_privilege('dxos_ai_api','cap_ai.assistant_settings','INSERT')
               AND NOT has_table_privilege('dxos_ai_api','cap_ai.assistant_settings','DELETE')
@@ -254,8 +316,10 @@ def test_upgrade_from_0010_preserves_title_transcript_and_resets_memory(monkeypa
                 )
             """))
             assert db.execute(text("""
-                SELECT singleton,working_context_limit,tool_inline_result_max_bytes
+                SELECT singleton,working_context_limit,tool_inline_result_max_bytes,
+                    max_tool_calls_per_turn,recursion_limit,tool_retrieval_limit,
+                    compaction_trigger_ratio::float8,compaction_target_ratio::float8
                 FROM cap_ai.assistant_settings
-            """)).all() == [(True, 16384, 1024)]
+            """)).all() == [(True, 16384, 1024, 2, 12, 5, 0.8, 0.5)]
     finally:
         database.dispose()

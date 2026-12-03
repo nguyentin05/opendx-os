@@ -14,6 +14,14 @@ for each turn and executes them through LangGraph `ToolNode`. Knowledge search
 is the current built-in tool. Memory eligibility is evaluated separately from
 tool availability.
 
+Tools come from a registry. Each registration declares an availability
+predicate over the current session, actor, and LLM binding, so the registry
+decides only what the model is offered; execution still re-checks access and
+the processing policy. Skills are prompt layers stored as `SKILL.md` with
+validated YAML frontmatter (`name`, `trigger`, `requires_tools`). A skill is
+appended only when its trigger matches the request and every required tool is
+available. Skills cannot bypass harness authorization.
+
 The Assistant keeps three kinds of conversation data:
 
 - the **transcript**, the original messages, visible only to the conversation's
@@ -148,8 +156,10 @@ earlier messages to their owner.
   compact stub above it; the original turn always saw the full observation.
 - With a hosted `LLM` and both hosted knowledge switches off or the settings row
   missing, the Assistant sends only trusted instructions and the original question.
-- One turn holds a 200-second lease across all its model calls and runs at most
-  two tool calls. A question is limited to 3,000 characters.
+- One turn holds a 200-second lease across all its model calls. The tool-call
+  and graph-recursion ceilings, the retrieval result limit, and the compaction
+  trigger and target ratios are installation settings. A question is limited
+  to 3,000 characters.
 - Each conversation runs one turn at a time; a second request while a turn is
   running is refused.
 - Deleting a conversation removes it from its owner's view and clears its
