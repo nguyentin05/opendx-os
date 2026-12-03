@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DX-OS Open-Core Contributors
+
+import { Icon, Pill, SectionHead } from './ai-center-ui';
+import { formatNumber, purposes, purposeLabel, slotDisplay } from './ai-center-types';
+import type { Model, Provider, Purpose, Registry } from './ai-center-types';
+
+export function ModelsTab({
+  registry, busy, stale, probeRevision,
+  onAddProvider, onEditProvider, onDeleteProvider, onAddModel, onProbe, onDetail, onDeleteModel, onSlotChange,
+}: {
+  registry: Registry;
+  busy: boolean;
+  stale: boolean;
+  probeRevision?: string;
+  onAddProvider: () => void;
+  onEditProvider: (provider: Provider) => void;
+  onDeleteProvider: (provider: Provider) => void;
+  onAddModel: () => void;
+  onProbe: (model: Model) => void;
+  onDetail: (model: Model) => void;
+  onDeleteModel: (model: Model) => void;
+  onSlotChange: (purpose: Purpose, revision: string) => void;
+}) {
+  const locked = busy || stale;
+  const providerByID = new Map(registry.providers.map(provider => [provider.id, provider]));
+
+  return <div className="ai-panel">
+    <SectionHead
+      title="Models & Providers"
+      description="Quản lý nhà cung cấp và các phiên bản model đã đăng ký."
+    />
+
+    <section>
+      <div className="ai-section-title">
+        <h3>Nhà cung cấp <span className="ai-muted">({registry.providers.length})</span></h3>
+        <button type="button" className="ai-btn ai-btn-primary" onClick={onAddProvider} disabled={locked}>
+          <Icon name="plus" />Thêm provider
+        </button>
+      </div>
+      {registry.providers.length === 0
+        ? <p className="ai-muted">Chưa có provider. Thêm provider trước khi đăng ký model.</p>
+        : <div className="ai-provider-grid">
+          {registry.providers.map(provider => {
+            const modelCount = registry.models.filter(model => model.provider_id === provider.id).length;
+            return <article className="ai-card ai-provider" key={provider.id}>
+              <div className="ai-provider-top">
+                <span className="ai-symbol ai-provider-symbol">{provider.name.slice(0, 1).toUpperCase()}</span>
+                <div className="ai-grow">
+                  <h3>{provider.name}</h3>
+                  <p className="ai-small ai-muted">
+                    {provider.execution === 'HOSTED' ? 'Hosted' : 'Local'} · {provider.protocol}
+                  </p>
+                </div>
+                <Pill tone={provider.enabled ? 'success' : 'off'}>{provider.enabled ? 'Đang bật' : 'Tắt'}</Pill>
+              </div>
+              <p className="ai-endpoint">{provider.endpoint}</p>
+              <div className="ai-provider-foot">
+                <span className="ai-small ai-muted">
+                  <Icon name="key" />{provider.has_api_key ? 'API key đã cấu hình' : 'Chưa cấu hình API key'} · {modelCount} model
+                </span>
+                <div className="ai-actions">
+                  <button type="button" className="ai-btn ai-btn-small" disabled={locked}
+                    onClick={() => onEditProvider(provider)}>Chỉnh sửa</button>
+                  <button type="button" className="ai-btn ai-btn-small ai-btn-danger" disabled={locked}
+                    onClick={() => onDeleteProvider(provider)}>Xóa</button>
+                </div>
+              </div>
+            </article>;
+          })}
+        </div>}
+    </section>
+
+    <article className="ai-card ai-table-card">
+      <div className="ai-table-heading">
+        <div>
+          <h3>Model Registry</h3>
+          <p className="ai-small ai-muted">Mỗi cấu hình là một revision bất biến.</p>
+        </div>
+        <button type="button" className="ai-btn ai-btn-primary" onClick={onAddModel}
+          disabled={locked || registry.providers.length === 0}>
+          <Icon name="plus" />Đăng ký model
+        </button>
+      </div>
+      <div className="ai-table-scroll">
+        <table className="ai-table">
+          <thead>
+            <tr>
+              <th>Model / Revision</th>
+              <th>Provider</th>
+              <th>Mục đích</th>
+              <th className="ai-num">Input chars</th>
+              <th className="ai-num">Output tokens</th>
+              <th className="ai-num">Dimension</th>
+              <th>Slot</th>
+              <th>Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>
+            {registry.models.length === 0
+              ? <tr><td colSpan={8} className="ai-empty-row">Chưa đăng ký model.</td></tr>
+              : registry.models.map(model => {
+                const provider = providerByID.get(model.provider_id);
+                const bound = registry.slots.some(slot => slot.purpose === model.purpose && slot.revision === model.revision);
+                return <tr key={model.revision}>
+                  <td className="ai-model-cell" title={model.revision}>
+                    {model.name}
+                    <span className="ai-subline">{model.revision.slice(0, 8)}</span>
+                  </td>
+                  <td>{provider?.name ?? '—'}</td>
+                  <td>{purposeLabel(model.purpose)}</td>
+                  <td className="ai-num">{formatNumber(model.input_chars)}</td>
+                  <td className="ai-num">{formatNumber(model.output_tokens)}</td>
+                  <td className="ai-num">{formatNumber(model.dimension)}</td>
+                  <td><Pill tone={bound ? 'success' : 'off'}>{bound ? 'Đã gán' : 'Chưa gán'}</Pill></td>
+                  <td>
+                    <div className="ai-actions">
+                      <button type="button" className="ai-btn ai-btn-small" disabled={locked}
+                        onClick={() => onProbe(model)}>
+                        <Icon name="flask" />{probeRevision === model.revision ? 'Đang kiểm tra…' : 'Probe'}
+                      </button>
+                      <button type="button" className="ai-btn ai-btn-small" disabled={locked}
+                        onClick={() => onDetail(model)}>Chi tiết</button>
+                      <button type="button" className="ai-btn ai-btn-small ai-btn-danger" disabled={locked}
+                        onClick={() => onDeleteModel(model)}>Xóa</button>
+                    </div>
+                  </td>
+                </tr>;
+              })}
+          </tbody>
+        </table>
+      </div>
+      <div className="ai-table-footer">{registry.models.length} model revisions</div>
+    </article>
+
+    <section>
+      <div className="ai-section-title">
+        <h3>Model slots</h3>
+        <p className="ai-small ai-muted">Chọn phiên bản đang phục vụ từng mục đích</p>
+      </div>
+      <div className="ai-slots ai-slot-controls">
+        {purposes.map(purpose => {
+          const slot = slotDisplay(registry, purpose);
+          return <article className="ai-card ai-slot" key={purpose}>
+            <div className="ai-slot-top">
+              <strong>{purposeLabel(purpose)}</strong>
+              {slot.model && <Pill tone={slot.active ? 'success' : 'off'}>
+                {slot.active ? 'Đang sử dụng' : 'Không khả dụng'}
+              </Pill>}
+            </div>
+            <label className="ai-form-field">
+              Model đang hoạt động
+              <select
+                value={slot.revision ?? ''}
+                disabled={locked}
+                onChange={event => onSlotChange(purpose, event.target.value)}
+              >
+                <option value="">Tắt</option>
+                {registry.models.filter(model => model.purpose === purpose).map(model =>
+                  <option key={model.revision} value={model.revision}>
+                    {model.name}
+                  </option>)}
+              </select>
+            </label>
+          </article>;
+        })}
+      </div>
+    </section>
+  </div>;
+}

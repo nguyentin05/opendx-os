@@ -49,7 +49,16 @@ function serve(value: object) {
 async function renderSettings(value: object = {}) {
   serve(registry(value));
   render(<ModelManagement token="tok" />);
+  fireEvent.click(screen.getByRole('tab', { name: 'Chính sách' }));
   return screen.findByRole('region', { name: 'Chính sách tri thức' });
+}
+
+function openPolicies() {
+  fireEvent.click(screen.getByRole('tab', { name: 'Chính sách' }));
+}
+
+function openKnowledge() {
+  fireEvent.click(screen.getByRole('tab', { name: 'Knowledge' }));
 }
 
 function toggle(region: HTMLElement, name: string) {
@@ -117,6 +126,7 @@ it('shows the server value and saves the working context limit as an integer', a
     return new Response(null, { status: 500 });
   }));
   render(<ModelManagement token="tok" />);
+  openPolicies();
   const input = await contextInput();
   expect(input.valueAsNumber).toBe(24576);
   expect(within(screen.getByRole('group', { name: 'Cấu hình trợ lý' })).getAllByRole('spinbutton')).toHaveLength(1);
@@ -130,6 +140,7 @@ it('shows the server value and saves the working context limit as an integer', a
 it('rejects out-of-range and fractional working context limits', async () => {
   serve(registry());
   render(<ModelManagement token="tok" />);
+  openPolicies();
   const input = await contextInput();
   const fetch = vi.mocked(globalThis.fetch);
   for (const value of ['4095', '131073', '16384.5']) {
@@ -143,6 +154,7 @@ it('rejects out-of-range and fractional working context limits', async () => {
 it('restores the confirmed working context limit when saving fails', async () => {
   serve(registry());
   render(<ModelManagement token="tok" />);
+  openPolicies();
   const input = await contextInput();
   fireEvent.change(input, { target: { value: '32768' } });
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: saveContextLabel })); });
@@ -164,6 +176,7 @@ it('locks the context limit during a save and a stale registry until it is reloa
     return new Response(null, { status: 500 });
   }));
   render(<ModelManagement token="tok" />);
+  openPolicies();
   const input = await contextInput();
   const submit = screen.getByRole('button', { name: saveContextLabel });
   fireEvent.change(input, { target: { value: '32768' } });
@@ -184,6 +197,7 @@ it('locks the context limit during a save and a stale registry until it is reloa
 it('toggling personal PATCHes one field and rereads the registry', async () => {
   const state = mutableFixture(registry());
   render(<ModelManagement token="tok" />);
+  openPolicies();
   const region = await screen.findByRole('region', { name: 'Chính sách tri thức' });
   await act(async () => { fireEvent.click(toggle(region, 'Tri thức cá nhân')); });
   expect(state.mutations).toEqual([{ allow_hosted_personal: true }]);
@@ -194,6 +208,7 @@ it('toggling personal PATCHes one field and rereads the registry', async () => {
 it('toggling application preserves the confirmed personal state', async () => {
   const state = mutableFixture(registry(settings(true, false)));
   render(<ModelManagement token="tok" />);
+  openPolicies();
   const region = await screen.findByRole('region', { name: 'Chính sách tri thức' });
   expect(toggle(region, 'Tri thức cá nhân').checked).toBe(true);
   await act(async () => { fireEvent.click(toggle(region, 'Tri thức ứng dụng')); });
@@ -210,6 +225,7 @@ it('keeps the last confirmed state when a mutation fails', async () => {
     return new Response(null, { status: 500 });
   }));
   render(<ModelManagement token="tok" />);
+  openPolicies();
   const region = await screen.findByRole('region', { name: 'Chính sách tri thức' });
   await act(async () => { fireEvent.click(toggle(region, 'Tri thức cá nhân')); });
   expect(screen.getByRole('alert').textContent).toBe('Dịch vụ quản trị AI tạm thời không khả dụng.');
@@ -221,6 +237,7 @@ it('marks the registry stale and blocks writes when the write succeeds but reloa
   const state = mutableFixture(registry());
   state.failReload = true;
   render(<ModelManagement token="tok" />);
+  openPolicies();
   const region = await screen.findByRole('region', { name: 'Chính sách tri thức' });
   await act(async () => { fireEvent.click(toggle(region, 'Tri thức cá nhân')); });
   expect(screen.getByRole('alert').textContent).toBe(
@@ -249,6 +266,7 @@ it('does not overlap writes on rapid toggles', async () => {
     return Response.json({ allow_hosted_personal: true, allow_hosted_application: false });
   }));
   render(<ModelManagement token="tok" />);
+  openPolicies();
   const region = await screen.findByRole('region', { name: 'Chính sách tri thức' });
   const box = toggle(region, 'Tri thức cá nhân');
   await act(async () => {
@@ -274,6 +292,7 @@ it('drops responses from a superseded token instead of committing them', async (
   vi.stubGlobal('fetch', fetch);
   const { rerender } = render(<ModelManagement token="tok" />);
   rerender(<ModelManagement token="tok-2" />);
+  openPolicies();
   const region = await screen.findByRole('region', { name: 'Chính sách tri thức' });
   expect(toggle(region, 'Tri thức cá nhân').checked).toBe(true);
   await act(async () => {
@@ -345,6 +364,7 @@ it('shows only application indexing metadata and retries with the listed revisio
     }] });
   }));
   render(<ModelManagement token="tok" />);
+  openKnowledge();
   const button = await screen.findByRole('button', { name: 'Thử lại hr / d' });
   expect(screen.queryByText('Private document text')).toBeNull();
   fireEvent.click(button);
