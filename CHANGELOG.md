@@ -11,8 +11,43 @@ is published; see [Releasing](docs/contribute/releasing.md).
 
 ## [Unreleased]
 
+### Added
+
+- AI: application knowledge is managed at runtime. An application declares
+  `spec.knowledge.application` with `allowedRoles` (read) and `manageRoles`
+  (upload, change access, delete); knowledge managers upload PDF or Markdown
+  documents in the Workspace Knowledge Center (**Trung tâm tri thức**), choose
+  role or per-person access, and follow indexing. Procurement ships a
+  knowledge library and the `role_procurement_knowledge_manager` role (#262).
+- AI: optional LangSmith tracing of Assistant runs, off by default. Traces
+  contain prompts, conversation history and retrieved passages (#275).
+- Documentation: a Vietnamese translation of every page except the performance
+  reference. An untranslated page falls back to English with a notice, and a
+  translation older than its English page says so (#263).
+
+### Changed
+
+- AI: the Assistant is a general-purpose agent. It selects its tools for each
+  turn, may answer without citations (for example to explain a limitation or
+  ask a clarifying question), and records completed replies as `ANSWERED` and
+  failures as `UNAVAILABLE`. New turn responses no longer carry `mode`;
+  `NO_EVIDENCE` appears only in stored history (#275).
+- Documentation: the site is reorganized into Get started, Concepts,
+  Tutorials, Tasks and Reference, and moves to `/opendx-os/docs/` (Vietnamese)
+  and `/opendx-os/docs/en/` (English). Old addresses redirect (#263).
+
+### Removed
+
+- AI: package knowledge (`spec.knowledge.sources`), its publication outbox and
+  the `dxos-knowledge-dispatcher` service. The Operator refuses a manifest that
+  still declares `sources`; follow the upgrade steps in
+  [Application knowledge](docs/tasks/administer/application-knowledge.md)
+  before you upgrade (#262).
+
 ### Fixed
 
+- Images: the Go runtime images upgrade their Alpine packages, so the image
+  scans pass (#272).
 - Licensing: the AI image now carries the CDLA-Permissive-2.0 text for the
   TableFormer model weights it bundles, and no longer ships the `uv` build
   tool. `THIRD_PARTY_LICENSES.txt` lists the bundled model weights and matches
