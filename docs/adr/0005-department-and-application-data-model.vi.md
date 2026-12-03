@@ -79,4 +79,3 @@ Công việc tiếp theo về đặc tả hợp đồng/runtime phải rà soát
 Phải bảo toàn dữ liệu cũ và chặn việc chuyển đổi cho đến khi có các ánh xạ workspace-to-installation/app/department rõ ràng. Tuyệt đối không tự động gộp nhiều tổ chức vào một bản cài đặt. Nội dung đặc tả hợp đồng đã được chấp thuận và mã nguồn đang hoạt động phải được gắn nhãn là legacy/partial cho đến khi các bản cập nhật có phối hợp vượt qua những bước kiểm tra tích hợp thực tế. Issue chỉ liên quan đến tài liệu này không hoàn tất các công việc tiếp theo đó, không cài đặt schema mới và cũng không xác lập cơ chế phân quyền runtime.
 
 ADR 0006 đưa ra quyết định độc lập về logic nghiệp vụ phức tạp của ứng dụng. ADR 0007 độc lập định nghĩa các chính sách về tài nguyên/nguồn RAG và xử lý mô hình; cả hai đều không được xem là đã triển khai hoặc được chấp thuận chỉ bởi ADR này.
-

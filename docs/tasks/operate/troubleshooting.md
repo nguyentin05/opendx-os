@@ -3,7 +3,7 @@ title: Troubleshooting
 description: Diagnose the failures that most often stop an installation or a request.
 diataxis: how-to
 status: active
-last_reviewed: 2026-12-01
+last_reviewed: 2026-12-03
 ---
 
 # Troubleshooting
@@ -102,7 +102,7 @@ before you change anything; a fix without evidence is a guess.
 | `MODEL_CALL_UNCERTAIN` | A call may have reached the provider | Don't resend; confirm and retry through the authorized path |
 | Indexing stays pending | No embedding model, or a denied class | Bind an `EMBEDDING` model and check the switch |
 | Search misses an indexed document | Its index for the active embedding revision is incomplete | Wait for the worker to finish indexing, or retry from the library |
-| Assistant answers `NO_EVIDENCE` | No internal evidence you may read | Check that the document is ready and that you can read it |
+| Assistant says it lacks current evidence | The available evidence does not support an answer | Check that the document is ready and that you can read it |
 | Assistant returns `UNAVAILABLE` with `MODEL_CALL_UNCERTAIN` | A model call, such as the query embedding, may have been sent and its outcome is unknown | Raise `AI_MODEL_TIMEOUT_SECONDS` if the model is slow ([slow providers](../administer/ai-models.md#slow-providers)) |
 | Assistant returns `UNAVAILABLE` with `MODEL_INPUT_TOO_LARGE` | The question and its required context don't fit the working context limit | Raise the limit in **Quản trị AI** ([working context](../administer/ai-models.md#assistant-working-context)) |
 | The synthetic probe ends `UNCERTAIN` | The provider exceeded the timeout | Raise the timeout within its range and recreate `cap-ai` and `cap-ai-worker` |

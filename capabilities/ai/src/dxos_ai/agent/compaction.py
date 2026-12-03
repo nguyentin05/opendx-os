@@ -5,7 +5,6 @@ import json
 from dataclasses import dataclass
 
 from dxos_ai.agent.context import (
-    TOOLS,
     RuntimeCapabilities,
     compaction_target,
     estimate_tokens,
@@ -48,14 +47,15 @@ def compaction_messages(summary: str, prefix: tuple[MemoryPair, ...]) -> list[di
 def select_compaction_prefix(
     snapshot: MemorySnapshot, query: str, capabilities: RuntimeCapabilities,
 ) -> tuple[MemoryPair, ...]:
-    if not capabilities.knowledge_available or snapshot.older_pairs_omitted:
+    if not capabilities.memory_allowed or snapshot.older_pairs_omitted:
         return ()
     budget = capabilities.budget
     target = compaction_target(budget)
+    tools = capabilities.tool_schemas
     pairs = snapshot.pairs
     stop = len(pairs)
     if stop > 1 and not snapshot.newer_pairs_omitted and fits(
-        generation_messages(query, memory_messages("", pairs[-1:])), TOOLS, budget,
+        generation_messages(capabilities, query, memory_messages("", pairs[-1:])), tools, budget,
     ):
         stop -= 1
     prefix = ()
@@ -65,8 +65,10 @@ def select_compaction_prefix(
             break
         prefix = candidate
         if not snapshot.newer_pairs_omitted and fits(
-            generation_messages(query, memory_messages(snapshot.summary, pairs[end:])),
-            TOOLS, target,
+            generation_messages(
+                capabilities, query, memory_messages(snapshot.summary, pairs[end:]),
+            ),
+            tools, target,
         ):
             break
     return prefix
@@ -77,7 +79,7 @@ def compact(
     capabilities: RuntimeCapabilities,
 ) -> SummaryUpdate | None:
     if (
-        not capabilities.knowledge_available or not prefix or snapshot.older_pairs_omitted
+        not capabilities.memory_allowed or not prefix or snapshot.older_pairs_omitted
         or prefix != snapshot.pairs[:len(prefix)]
     ):
         return None
@@ -91,7 +93,8 @@ def compact(
     )))
     result = ModelGateway().generate(messages, ProcessingContext(
         actor, f"{key}:compact", sources=sources,
-        expected_model_revision=budget.model_revision, assistant=True, requires_knowledge=True,
+        expected_model_revision=budget.model_revision, assistant=True,
+        requires_knowledge=capabilities.requires_knowledge,
     ))
     if result.tool_calls or not isinstance(result.text, str):
         return None

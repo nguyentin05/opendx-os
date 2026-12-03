@@ -3,8 +3,8 @@ title: Metadata và job tri thức gốc
 description: Quyền sở hữu metadata cap-ai, job, lease, delegation và migration.
 diataxis: reference
 status: active
-last_reviewed: 2026-11-30
-source_reviewed: 2026-11-30
+last_reviewed: 2026-12-03
+source_reviewed: 2026-12-03
 ---
 
 # Metadata và job tri thức
@@ -67,6 +67,12 @@ thu gọn thành công sẽ kết thúc ở một tin nhắn Assistant đã hoà
 dấu phạm vi được bao phủ ở đầu lịch sử. Một số cặp không còn đủ điều kiện
 trong phạm vi đó có thể đã bị lược bỏ. Runtime quét số lượng cặp giới hạn sau
 con trỏ và có thể lược bỏ lịch sử cũ hơn khỏi ngữ cảnh làm việc.
+
+Bộ nhớ và quá trình rút gọn chỉ nhận các lượt `ANSWERED` hoàn chỉnh có câu trả
+lời không rỗng và nguồn gốc do server ghi lại còn đọc được. Một lượt có thể
+không có tham chiếu nguồn nào khi nó không dùng nội dung lấy từ nguồn. Câu trả
+lời có trích dẫn và câu trả lời grounded cũ bắt buộc có nguồn gốc không rỗng và
+còn đọc được.
 
 Runtime lưu bản tóm tắt đã xác thực, được nén gọn, cùng nguồn gốc và con trỏ
 trong một transaction. Lần ghi kiểm tra chủ sở hữu hiện tại và thẩm quyền tác

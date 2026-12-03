@@ -28,13 +28,15 @@ it("continues a conversation with cited answers and safely handles denied previe
       if (init?.method === "POST")
         return Response.json({
           status: "ANSWERED",
-          answer: "Across apps",
+          answer: "## Across apps",
+          reason: null,
           citations: [
             {
               title: "Policy",
               url: "/api/cap/ai/conversations/c1/citations/k?document_id=d&version_id=v&message_seq=2",
             },
           ],
+          message_seq: 2,
         });
       if (url.endsWith("/c1"))
         return Response.json({ messages: [], next_after_seq: null });
@@ -51,7 +53,7 @@ it("continues a conversation with cited answers and safely handles denied previe
     target: { value: "What changed?" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Gửi" }));
-  await screen.findByText("Across apps");
+  await screen.findByRole("heading", { name: "Across apps" });
   fireEvent.click(screen.getByRole("button", { name: "Policy" }));
   await screen.findByText(/Trích dẫn này không khả dụng/);
   expect(screen.queryByRole("combobox")).toBeNull();
@@ -136,16 +138,13 @@ it("retries a pending or uncertain turn with the same idempotency key", async ()
         tries++;
         if (tries === 1) throw new TypeError("network");
         if (tries === 2)
-          return Response.json({
-            status: "SEARCH_ONLY",
-            answer: null,
-            citations: [],
-            reason: "TURN_PENDING",
-          });
+          return Response.json({ detail: "Turn is pending" }, { status: 409 });
         return Response.json({
           status: "ANSWERED",
           answer: "Hoàn tất",
+          reason: null,
           citations: [],
+          message_seq: 2,
         });
       }
       if (url.endsWith("/c1"))
@@ -165,7 +164,8 @@ it("retries a pending or uncertain turn with the same idempotency key", async ()
   fireEvent.click(screen.getByRole("button", { name: "Gửi" }));
   await screen.findByText(/Chưa xác định/);
   fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
-  await screen.findByText(/Lượt hỏi này đang chờ/);
+  await screen.findByRole("alert", { name: "" });
+  expect(screen.getByRole("alert").textContent).toMatch(/có lượt hỏi đang chờ/);
   fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
   await screen.findByText("Hoàn tất");
   expect(new Set(keys).size).toBe(1);
@@ -273,7 +273,7 @@ it("can create another conversation after deletion", async () => {
     ).toBe(false),
   );
 });
-it("shows the unconfirmed model call without resending automatically", async () => {
+it("shows a stored uncertain model call in the transcript without resending", async () => {
   let sent = 0;
   vi.stubGlobal(
     "fetch",
@@ -281,10 +281,11 @@ it("shows the unconfirmed model call without resending automatically", async () 
       if (init?.method === "POST") {
         sent++;
         return Response.json({
-          status: "SEARCH_ONLY",
+          status: "UNAVAILABLE",
           answer: null,
           citations: [],
           reason: "MODEL_CALL_UNCERTAIN",
+          message_seq: 2,
         });
       }
       if (String(input).endsWith("/c1"))
@@ -303,6 +304,9 @@ it("shows the unconfirmed model call without resending automatically", async () 
   });
   fireEvent.click(screen.getByRole("button", { name: "Gửi" }));
   await screen.findByText(/Chưa xác định/);
+  expect(within(screen.getByRole("region", { name: "Nội dung trao đổi" }))
+    .getByText(/Chưa xác định/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Thử lại" })).toBeNull();
   expect(sent).toBe(1);
 });
 it("shows the public uncertainty HTTP code and does not resubmit on 503", async () => {
@@ -571,17 +575,27 @@ it("preserves two identical sent turns while canonical pages arrive separately",
   expect(screen.getAllByText("Same answer")).toHaveLength(2);
 });
 
-it("keeps a reopened completed turn singular after an uncertain retry", async () => {
-  const result = { status: "ANSWERED", answer: "Stored answer", citations: [], message_seq: 2 };
+const storedResult = { status: "ANSWERED", answer: "Stored answer", reason: null, citations: [], message_seq: 2 };
+it.each([
+  { outcome: "an accepted replay", response: storedResult, denied: false },
+  {
+    outcome: "a replay denied after authorization changes",
+    response: { status: "UNAVAILABLE", answer: null, reason: "AUTHORIZATION_CHANGED", citations: [] },
+    denied: true,
+  },
+])("keeps a reopened completed turn singular after $outcome", async ({ response, denied }) => {
   let finish!: (response: Response) => void;
-  const send = vi.fn(() => new Promise<Response>(resolve => { finish = resolve; }));
+  const keys: (string | null)[] = [];
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (init?.method === "POST") return send();
+    if (init?.method === "POST") {
+      keys.push(new Headers(init.headers).get("Idempotency-Key"));
+      return new Promise<Response>(resolve => { finish = resolve; });
+    }
     if (String(input).endsWith("/c1")) {
       return Response.json({
         messages: [
           { id: "u1", seq: 1, role: "USER", content: "Stored question", status: "COMPLETE" },
-          { id: "a1", seq: 2, role: "ASSISTANT", content: "Stored answer", status: "COMPLETE", response: result },
+          { id: "a1", seq: 2, role: "ASSISTANT", content: "Stored answer", status: "ANSWERED", response: storedResult },
         ],
         next_after_seq: null,
       });
@@ -596,34 +610,70 @@ it("keeps a reopened completed turn singular after an uncertain retry", async ()
   const thread = within(screen.getByRole("region", { name: "Nội dung trao đổi" }));
   expect(thread.getByRole("status", { name: "Đang chờ trợ lý trả lời…" })).toBeTruthy();
   expect(thread.getAllByText("Stored question")).toHaveLength(1);
-  await act(async () => finish(Response.json(result)));
-  expect(send).toHaveBeenCalledOnce();
-  expect(screen.getAllByText("Stored question")).toHaveLength(1);
-  expect(screen.getAllByText("Stored answer")).toHaveLength(1);
+  await act(async () => finish(Response.json(response)));
+  expect(keys).toEqual(["accepted-key"]);
+  expect(thread.getAllByText("Stored question")).toHaveLength(1);
+  expect(thread.getAllByText("Stored answer")).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: "Thử lại" })).toBeNull();
+  if (denied) {
+    expect(screen.getByRole("alert").textContent).toMatch(/Quyền truy cập đã thay đổi/);
+    expect(thread.queryByText(/Quyền truy cập đã thay đổi/)).toBeNull();
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Câu hỏi" }).value).toBe("Stored question");
+    fireEvent.click(screen.getByRole("button", { name: "Gửi" }));
+    expect(keys[1]).toBeTruthy();
+    expect(keys[1]).not.toBe(keys[0]);
+    await act(async () => finish(Response.json({ ...storedResult, answer: "New answer", message_seq: 4 })));
+    expect(thread.getByText("New answer")).toBeTruthy();
+  }
 });
 
 it.each([
   {
-    status: "ANSWERED", mode: "GENERAL", reason: undefined, answer: "Tôi có thể giải thích quy trình chung.",
-    expected: /Tôi có thể giải thích quy trình chung/,
+    example: "a clarifying question",
+    status: "ANSWERED", reason: null, answer: "Bạn muốn xem quy trình của ứng dụng nào?",
+    expected: /Bạn muốn xem quy trình của ứng dụng nào/,
   },
   {
-    status: "UNAVAILABLE", mode: "INSUFFICIENT", reason: "MODEL_INPUT_TOO_LARGE", answer: null,
+    example: "a limitation",
+    status: "ANSWERED", reason: null, answer: "Tôi chỉ có thể giải thích quy trình chung.",
+    expected: /Tôi chỉ có thể giải thích quy trình chung/,
+  },
+  {
+    example: "a context limit failure",
+    status: "UNAVAILABLE", reason: "MODEL_INPUT_TOO_LARGE", answer: null,
     expected: /Hãy đặt câu hỏi ngắn hơn/,
   },
   {
-    status: "UNAVAILABLE", mode: "INSUFFICIENT", reason: "MODEL_PROCESSING_DENIED", answer: null,
+    example: "a processing denial",
+    status: "UNAVAILABLE", reason: "MODEL_PROCESSING_DENIED", answer: null,
     expected: /Hãy hỏi thông tin chung hoặc liên hệ quản trị viên/,
   },
   {
-    status: "NO_EVIDENCE", mode: "INSUFFICIENT", reason: undefined, answer: null,
-    expected: /Hãy hỏi cụ thể hơn hoặc thêm tài liệu/,
+    example: "a malformed model output",
+    status: "UNAVAILABLE", reason: "INVALID_MODEL_OUTPUT", answer: null,
+    expected: /Mô hình đã phản hồi/,
   },
   {
-    status: "UNAVAILABLE", mode: "INSUFFICIENT", reason: "Internal model provider failure", answer: null,
+    example: "an invalid tool call",
+    status: "UNAVAILABLE", reason: "INVALID_TOOL_CALL", answer: null,
+    expected: /yêu cầu gọi công cụ không hợp lệ/,
+  },
+  {
+    example: "a generic Assistant failure",
+    status: "UNAVAILABLE", reason: "ASSISTANT_UNAVAILABLE", answer: null,
     expected: /Chưa có câu trả lời được tạo/,
   },
-])("renders $status $mode $reason safely in the conversation", async ({ expected, ...response }) => {
+  {
+    example: "an unexpected failure reason",
+    status: "UNAVAILABLE", reason: "Internal model provider failure", answer: null,
+    expected: /Chưa có câu trả lời được tạo/,
+  },
+  {
+    example: "an authorization change stored with the turn",
+    status: "UNAVAILABLE", reason: "AUTHORIZATION_CHANGED", answer: null,
+    expected: /Quyền truy cập đã thay đổi/,
+  },
+])("renders $example safely in the conversation", async ({ example: _example, expected, ...response }) => {
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     if (init?.method === "POST")
       return Response.json({ ...response, citations: [], message_seq: 2 });
@@ -637,9 +687,11 @@ it.each([
   fireEvent.change(screen.getByLabelText("Câu hỏi"), { target: { value: "Giải thích giúp tôi" } });
   await waitFor(() => expect((screen.getByRole("button", { name: "Gửi" }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole("button", { name: "Gửi" }));
-  expect(await screen.findByText(expected)).toBeTruthy();
-  expect(screen.queryByRole("button", { name: /Trích dẫn/ })).toBeNull();
-  if (response.reason) expect(screen.queryByText(response.reason)).toBeNull();
+  const thread = within(screen.getByRole("region", { name: "Nội dung trao đổi" }));
+  expect(await thread.findByText(expected)).toBeTruthy();
+  expect(thread.queryByText("Nguồn tham khảo")).toBeNull();
+  expect(Boolean(thread.queryByRole("button", { name: "Sao chép câu trả lời" }))).toBe(response.status === "ANSWERED");
+  if (response.reason) expect(thread.queryByText(response.reason)).toBeNull();
 });
 
 it("shows search outage and partial coverage without implying all sources were searched", async () => {
@@ -648,7 +700,7 @@ it("shows search outage and partial coverage without implying all sources were s
       const common = { role: "ASSISTANT", content: "", status: "COMPLETE" };
       return Response.json({ messages: [
         { ...common, id: "a1", seq: 2, response: { status: "SEARCH_ONLY", reason: "SEARCH_UNAVAILABLE", answer: null, citations: [] } },
-        { ...common, id: "a2", seq: 4, response: { status: "NO_EVIDENCE", warnings: ["SEARCH_INCOMPLETE"], answer: null, citations: [] } },
+        { ...common, id: "a2", seq: 4, response: { status: "NO_EVIDENCE", mode: "INSUFFICIENT", warnings: ["SEARCH_INCOMPLETE"], answer: null, citations: [] } },
       ], next_after_seq: null });
     }
     return Response.json({ conversations: [{id: "c1", title: "Existing"}], next_cursor: null });
@@ -1026,12 +1078,12 @@ it("projects a waiting turn and restores the exact draft for a manual retry", as
   expect(field.value).toBe("");
   expect(thread.getAllByText("Chờ phản hồi")).toHaveLength(1);
   expect(screen.getByRole("status", { name: "Đang chờ trợ lý trả lời…" })).toBeTruthy();
-  await act(async () => finish(Response.json({ status: "SEARCH_ONLY", reason: "TURN_PENDING" })));
+  await act(async () => finish(Response.json({ detail: "Turn is pending" }, { status: 409 })));
   expect(field.value).toBe("  Chờ phản hồi  ");
   expect(thread.queryByText("Chờ phản hồi")).toBeNull();
   fireEvent.click(screen.getByRole("button", {name: "Thử lại"}));
   expect(thread.getAllByText("Chờ phản hồi")).toHaveLength(1);
-  await act(async () => finish(Response.json({ status: "ANSWERED", answer: "Phản hồi", citations: [], message_seq: 2 })));
+  await act(async () => finish(Response.json({ status: "ANSWERED", answer: "Phản hồi", reason: null, citations: [], message_seq: 2 })));
   expect(thread.getAllByText("Chờ phản hồi")).toHaveLength(1);
   expect(thread.getAllByText("Phản hồi")).toHaveLength(1);
   expect(keys).toEqual([keys[0], keys[0]]);
@@ -1073,4 +1125,28 @@ it("preserves a new draft typed while a submitted question is running", async ()
   finish(Response.json({ status: "ANSWERED", answer: "Reply", citations: [] }));
   await screen.findByText("Reply");
   expect(field.value).toBe("Next draft");
+});
+
+
+it("suggests slash skills and inserts the selected command into the draft", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url) => Response.json(String(url).endsWith("/c1")
+    ? { messages: [], next_after_seq: null }
+    : { conversations: [{ id: "c1", title: "Existing" }], next_cursor: null })));
+  render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
+  const input = await screen.findByLabelText<HTMLTextAreaElement>("Câu hỏi");
+  const type = (value: string) => fireEvent.change(input, { target: { value } });
+  type("/");
+  fireEvent.click(screen.getByRole("button", { name: /\/personal Tìm trong thư viện/ }));
+  expect(input.value).toBe("/personal ");
+  expect(document.activeElement).toBe(input);
+  type("/per");
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(screen.queryByRole("group", { name: "Gợi ý kỹ năng" })).toBeNull();
+  type("/pers");
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(input.value).toBe("/personal ");
+  type("giải thích /personal");
+  expect(screen.queryByRole("group", { name: "Gợi ý kỹ năng" })).toBeNull();
 });

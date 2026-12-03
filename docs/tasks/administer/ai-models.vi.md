@@ -3,8 +3,8 @@ title: Mô hình và nhà cung cấp AI
 description: Đăng ký nhà cung cấp mô hình lưu trữ hoặc nội bộ, liên kết các khe mô hình, kiểm soát dữ liệu gửi đi và điều chỉnh thời gian chờ.
 diataxis: how-to
 status: active
-last_reviewed: 2026-11-30
-source_reviewed: 2026-11-30
+last_reviewed: 2026-12-03
+source_reviewed: 2026-12-03
 ---
 
 # Mô hình và nhà cung cấp AI
@@ -182,7 +182,7 @@ dữ liệu của bạn, xem xét ảnh hưởng trước khi tin cậy và xóa
 
 !!! warning "Câu hỏi của người dùng được gửi tới nhà cung cấp ngay khi bạn liên kết mô hình lưu trữ"
     Liên kết mô hình lưu trữ vào một khe là quyết định gửi prompt đến nhà cung
-    cấp đó. Dữ liệu người dùng nhập như câu hỏi và văn bản tìm kiếm (`QUERY`) 
+    cấp đó. Dữ liệu người dùng nhập như câu hỏi và văn bản tìm kiếm (`QUERY`)
     được gửi ngay. Không cần thêm switch hoặc approval. Chỉ nội dung tài liệu
     có switch.
 
@@ -285,7 +285,7 @@ rồi chọn **Lưu giới hạn ngữ cảnh** (save). Mặc định toàn cài
 tokens. Chọn giới hạn còn chỗ cho `output_tokens` đã cấu hình và overhead của
 nhà cung cấp, đặc biệt khi mô hình có context window nhỏ.
 
-Assistant đếm instructions, messages và tools đã serialize bằng model metadata
+Assistant đếm instructions, messages và tool schemas được cung cấp cho lời gọi đó, sau khi serialize, bằng model metadata
 đi kèm và local tokenizer cho mô hình đã xác minh khi có. Nó dành chỗ cho output
 và framing khi biết model window. Còn lại, nó ước lượng từ byte UTF-8 đã serialize
 và framing overhead. Ước lượng có thể khác tokenizer của nhà cung cấp. Giới hạn
@@ -304,7 +304,7 @@ bao giờ gửi lại. Triệu chứng gồm:
 - synthetic probe kết thúc `UNCERTAIN`;
 - indexing dừng với `MODEL_CALL_UNCERTAIN` và chờ authorized retry bằng
   `accept_uncertain`;
-- Assistant trả `UNAVAILABLE` với `MODEL_CALL_UNCERTAIN` nếu query embedding có
+- Assistant trả `UNAVAILABLE` với `MODEL_CALL_UNCERTAIN` nếu một model call có
   thể đã được gửi và kết quả không rõ.
 
 | Tùy chọn | Mặc định | Phạm vi | Áp dụng cho |
@@ -314,8 +314,8 @@ bao giờ gửi lại. Triệu chứng gồm:
 
 !!! note "Probe EMBEDDING thành công không chứng minh search hoạt động"
     Probe EMBEDDING dùng background limit (mặc định 120 giây), nhưng query
-    embedding của mọi lượt search và Assistant dùng interactive limit (mặc định
-    18 giây). Đặt `AI_MODEL_TIMEOUT_SECONDS` trên độ trễ của embedding model:
+    embedding trong search tương tác, kể cả search mà Assistant gọi, dùng
+    interactive limit (mặc định 18 giây). Đặt `AI_MODEL_TIMEOUT_SECONDS` trên độ trễ của embedding model:
     nếu mô hình trả lời trong 45 giây, dùng 60.
 
 Để thay đổi giới hạn:
@@ -639,5 +639,3 @@ Optional visual indexing giới hạn bốn figures mỗi document, mỗi figure
 các kiểm tra format, size và checksum chạy trước parsing. Parser compromise có
 thể lộ worker privileges. Xem
 [ADR 0011](../../adr/0011-python-intelligence-runtime.md).
-
-

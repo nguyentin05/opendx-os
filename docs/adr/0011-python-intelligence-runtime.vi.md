@@ -11,7 +11,8 @@ source_reviewed: 2026-11-30
 
 Đã chấp thuận ngày 2026-11-26.
 
-`cap-ai` chạy FastAPI, cơ chế truy xuất Haystack và một Assistant sử dụng LangGraph.  
+`cap-ai` chạy FastAPI, cơ chế truy xuất Haystack và một Assistant sử dụng LangGraph.
+
 `cap-ai-worker` chạy Celery và Docling trong cùng tiến trình. Cả hai sử dụng chung một Python image đã được khóa phiên bản. PostgreSQL cung cấp chức năng tìm kiếm toàn văn, pgvector và PGMQ. Alembic chạy một lần cho mỗi lần triển khai và chỉ quản lý schema `cap_ai`. Core và Go Operator tiếp tục nắm quyền quản lý định danh, vai trò, tệp và hoạt động công bố.
 
 Docling phân tích cú pháp Markdown và PDF trong worker. Mọi tác vụ nhập dữ liệu đều phải tuân thủ các yêu cầu về kiểm tra và tiếp nhận bằng ClamAV, xác minh tệp, tài sản mô hình ngoại tuyến, giới hạn số trang và giới hạn thời gian của Celery. OCR tiếng Anh sử dụng Tesseract. Việc cô lập parser được hoãn lại trong đợt triển khai này. Nếu parser bị xâm phạm, kẻ tấn công có thể tiếp cận các quyền DB, thông tin đăng nhập broker và master key của mô hình mà worker đang nắm giữ. Chỉ triển khai đợt này tại những môi trường có mức độ tin cậy đối với tài liệu và rủi ro triển khai ở mức có thể chấp nhận được. Cơ chế cô lập parser riêng biệt trước đây và các yêu cầu xác nhận sandbox tương ứng không còn được áp dụng.

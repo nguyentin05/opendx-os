@@ -3,10 +3,10 @@
 import { bearer } from '../../auth';
 export type Citation = { title: string; url: string; snippet?: string };
 export type Result = {
-  status: string;
+  status: "ANSWERED" | "UNAVAILABLE" | "NO_EVIDENCE" | "SEARCH_ONLY";
   answer: string | null;
   citations: Citation[];
-  reason?: string;
+  reason?: string | null;
   warnings?: string[];
   message_seq?: number;
 };

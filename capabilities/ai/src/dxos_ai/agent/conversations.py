@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session
 
 from dxos_ai.agent.compaction import SummaryUpdate, compact, select_compaction_prefix
 from dxos_ai.agent.context import (
-    TOOLS,
     RuntimeCapabilities,
     fits,
     generation_messages,
@@ -23,12 +22,13 @@ from dxos_ai.agent.context import (
 )
 from dxos_ai.agent.graph import Turn, recover_turn, run_agent
 from dxos_ai.agent.memory import (
+    COMPLETED_ASSISTANT,
     Context,
     assemble_context,
     load_memory,
     memory_messages,
     pack_sources,
-    unpack_sources,
+    readable_sources,
     usable,
 )
 from dxos_ai.agent.title import DEFAULT_TITLE, DEFAULT_TITLES, generate_conversation_title
@@ -154,7 +154,7 @@ def store_turn(
             "id": item.citation_id, "title": item.title, "snippet": item.text[:500], "url": url,
         })
     payload = jsonable_encoder({
-        "status": result.status, "mode": result.mode, "answer": result.answer,
+        "status": result.status, "answer": result.answer,
         "reason": result.reason, "citations": citations, "message_seq": seq + 1,
     })
     session.execute(text("""
@@ -212,7 +212,7 @@ def save_summary(
             SELECT cap_ai.lock_summary_reader_roles(:actor,:role,CAST(:sources AS jsonb))
         """), args):
             return False
-    return session.scalar(text("""
+    return session.scalar(text(f"""
         UPDATE cap_ai.conversations SET summary=:summary,summary_sources=CAST(:sources AS jsonb),
             summarized_through_seq=:through
         WHERE id=:id AND owner_id=:actor AND deleted_at IS NULL AND summarized_through_seq=:expected
@@ -224,8 +224,7 @@ def save_summary(
               SELECT FROM cap_ai.messages a
               JOIN cap_ai.messages u ON u.conversation_id=a.conversation_id AND u.seq=a.seq-1
               WHERE a.conversation_id=:id AND a.seq=:through
-                AND a.role='assistant' AND a.status='ANSWERED'
-                AND a.response->>'mode' IN ('GENERAL','GROUNDED')
+                AND {COMPLETED_ASSISTANT}
                 AND u.role='user' AND u.status='RECEIVED'
           )
         RETURNING true
@@ -247,10 +246,11 @@ def prepare_context(
     session: Session, actor: Actor, conversation_id: UUID, active_user_seq: int, key: str,
     query: str, capabilities: RuntimeCapabilities,
 ) -> Context:
-    if not capabilities.knowledge_available:
+    if not capabilities.memory_allowed:
         return Context()
     budget = capabilities.budget
-    if not fits(generation_messages(query), TOOLS, budget):
+    tools = capabilities.tool_schemas
+    if not fits(generation_messages(capabilities, query), tools, budget):
         raise ModelError("MODEL_INPUT_TOO_LARGE")
     # Each pair adds at least two messages' worth of framing to the token estimate.
     bounds = {"limit": max(1, budget.input_tokens // 32), "max_chars": budget.input_chars}
@@ -260,7 +260,8 @@ def prepare_context(
         )
 
     pressure = newest.older_pairs_omitted or needs_compaction(
-        generation_messages(query, memory_messages(newest.summary, newest.pairs)), TOOLS, budget,
+        generation_messages(capabilities, query, memory_messages(newest.summary, newest.pairs)),
+        tools, budget,
     )
     if not pressure or (not newest.pairs and not newest.older_pairs_omitted):
         return assemble_context(newest, query, capabilities)
@@ -305,7 +306,7 @@ def reply(
     """), args).one_or_none()
     if pending is not None and pending.expired:
         store_turn(session, conversation_id, pending.seq, Turn(
-            "UNAVAILABLE", "INSUFFICIENT", reason="MODEL_CALL_UNCERTAIN",
+            "UNAVAILABLE", reason="MODEL_CALL_UNCERTAIN",
         ))
         pending = None
     previous = session.execute(text("""
@@ -319,9 +320,17 @@ def reply(
         if previous.response is None:
             raise HTTPException(409, "Turn is pending")
         payload = previous.response
-        if not usable(session, actor, unpack_sources(previous.sources)):
+        sources = (
+            readable_sources(session, actor, previous.sources)
+            if holds_role(session, actor, lock=True) else None
+        )
+        if (
+            sources is None
+            or not isinstance(payload, dict)
+            or (not sources and (payload.get("mode") == "GROUNDED" or payload.get("citations")))
+        ):
             payload = {
-                "status": "NO_EVIDENCE", "mode": "INSUFFICIENT", "answer": None,
+                "status": "UNAVAILABLE", "answer": None,
                 "citations": [], "reason": "AUTHORIZATION_CHANGED",
             }
         session.commit()
@@ -355,15 +364,15 @@ def reply(
         except ModelError as error:
             if str(error) != "MODEL_PROCESSING_DENIED":
                 raise
-            result = recover_turn(actor, key, query, capabilities, "policy", require_time)
+            result = recover_turn(actor, key, query, capabilities, require_time)
         else:
             result = run_agent(
                 actor, key, query, context, capabilities=capabilities, require_time=require_time,
             )
     except ModelError as error:
-        result = Turn("UNAVAILABLE", "INSUFFICIENT", reason=str(error))
+        result = Turn("UNAVAILABLE", reason=str(error))
     except Exception:
-        result = Turn("UNAVAILABLE", "INSUFFICIENT", reason="ASSISTANT_UNAVAILABLE")
+        result = Turn("UNAVAILABLE", reason="ASSISTANT_UNAVAILABLE")
 
     title = get_conversation(session, actor, conversation_id, lock=True)
     active = session.scalar(text("""
@@ -373,7 +382,7 @@ def reply(
     if not active:
         raise HTTPException(409, "Turn has expired")
     if not holds_role(session, actor, lock=True) or not usable(session, actor, result.sources):
-        result = Turn("NO_EVIDENCE", "INSUFFICIENT", reason="AUTHORIZATION_CHANGED")
+        result = Turn("UNAVAILABLE", reason="AUTHORIZATION_CHANGED")
     payload = store_turn(session, conversation_id, seq, result)
     session.commit()
     if (
@@ -381,8 +390,7 @@ def reply(
         and seq == 1
         and original_title in DEFAULT_TITLES
         and title in DEFAULT_TITLES
-        and result.status != "UNAVAILABLE"
-        and result.reason != "AUTHORIZATION_CHANGED"
+        and result.status == "ANSWERED"
     ):
         try:
             background_tasks.add_task(

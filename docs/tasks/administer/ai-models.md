@@ -3,7 +3,7 @@ title: AI models and providers
 description: Register hosted or local model providers, bind model slots, control what is sent, and tune timeouts.
 diataxis: how-to
 status: active
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-03
 ---
 
 # AI models and providers
@@ -287,7 +287,7 @@ and choose **Lưu giới hạn ngữ cảnh** (save). The installation-wide defa
 `output_tokens` and provider overhead, especially if your model has a smaller
 context window.
 
-The Assistant counts the serialized instructions, messages, and tools
+The Assistant counts the serialized instructions, messages, and tool schemas offered for that call
 using bundled model metadata and a local tokenizer for verified models
 when available. It reserves room for output and framing where it knows
 the model window. Otherwise it estimates from serialized UTF-8 bytes
@@ -309,7 +309,7 @@ follows:
 - indexing stops with `MODEL_CALL_UNCERTAIN` and waits for an authorized
   retry with `accept_uncertain`;
 - the Assistant returns `UNAVAILABLE` with `MODEL_CALL_UNCERTAIN` if a
-  query embedding may have been sent and its outcome is unknown.
+  model call may have been sent and its outcome is unknown.
 
 | Setting | Default | Range | Applies to |
 | --- | --- | --- | --- |
@@ -318,8 +318,8 @@ follows:
 
 !!! note "A passing EMBEDDING probe doesn't prove that search works"
     The EMBEDDING probe uses the background limit (120 seconds by default), but
-    the query embedding of every search and Assistant turn uses the interactive
-    limit (18 seconds by default). Set `AI_MODEL_TIMEOUT_SECONDS` above the
+    query embedding during interactive search, including search the Assistant calls,
+    uses the interactive limit (18 seconds by default). Set `AI_MODEL_TIMEOUT_SECONDS` above the
     embedding model's latency too: for a model that answers in 45 seconds, use
     60.
 

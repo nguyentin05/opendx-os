@@ -12,12 +12,14 @@ import pytest
 from dxos_ai.agent import context
 from dxos_ai.agent.context import (
     Budget,
+    RuntimeCapabilities,
     budget_for,
     compaction_target,
     fits,
     measure_payload,
     needs_compaction,
 )
+from dxos_ai.agent.tools.knowledge import knowledge_tool
 from dxos_ai.models.registry import ModelBinding, ModelPurpose
 
 
@@ -187,3 +189,25 @@ assert long > short + 2000
 assert not blocked, blocked
 """, name, str(expected_limit)], check=False, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+def test_personal_skill_requires_current_command_and_tool():
+    capabilities = RuntimeCapabilities(
+        Budget(16384, 24000, uuid4(), "fake"), tools=(knowledge_tool,),
+        memory_allowed=True, requires_knowledge=True,
+    )
+    base = context.generation_messages(capabilities, "Docker")[0]["content"]
+    query = '/personal "Docker"'
+    messages = context.generation_messages(
+        capabilities, query, observations=[{"role": "tool", "content": "[]"}],
+    )
+    assert messages[0]["content"].startswith(base + "\n\n")
+    assert "scope` to `personal" in messages[0]["content"]
+    assert query not in messages[0]["content"]
+    assert messages[1] == {"role": "user", "content": query}
+    for other in ("Docker", "/personalized Docker", "explain /personal"):
+        assert context.generation_messages(
+            capabilities, other, memory=messages[1:],
+        )[0]["content"] == base
+    without_tools = replace(capabilities, tools=())
+    assert context.generation_messages(without_tools, query)[0]["content"] == base

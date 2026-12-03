@@ -3,7 +3,7 @@ title: Library and Assistant
 description: Upload and search your private documents, and ask the Assistant about them.
 diataxis: how-to
 status: active
-last_reviewed: 2026-12-02
+last_reviewed: 2026-12-03
 ---
 
 # Library and Assistant
@@ -47,7 +47,7 @@ knowledge that you may read, and answer with citations.
 3. When the scan is clean, Workspace registers the document. Registering a
    file that the scan rejected answers `422` with the code `FILE_INFECTED`. A
    file that's still being scanned answers `422` with `FILE_NOT_SCANNED`. The
-   worker extracts text and provenance through Docling, including English OCR
+   worker extracts text and provenance through Docling, including English and Vietnamese OCR
    for scanned PDFs. The list shows **Đang chờ đánh chỉ mục** (waiting for
    indexing), **Đang đánh chỉ mục** (indexing), **Sẵn sàng** (ready), or
    **Đánh chỉ mục thất bại** (indexing failed).
@@ -81,12 +81,10 @@ fenced code, and you can copy the whole answer or one code block. After the
 first answer, the conversation can get a title generated from your first
 question. If the model can't generate one, the default title stays.
 
-- The Assistant can answer a general question directly, or search the current
-  knowledge you may read and cite it.
-- It abstains when internal evidence is missing, rather than inventing a source.
-  If a query embedding may have been sent and its outcome is unknown, the turn
-  returns `UNAVAILABLE` with `MODEL_CALL_UNCERTAIN`. Check the model timeouts in
-  [AI models](../administer/ai-models.md#slow-providers).
+- Ask a general question directly or ask about knowledge you can read. To
+  search only your Personal Library, start the question with `/personal`.
+- An answer may include citations. When evidence is missing, the Assistant can
+  explain the limitation or ask a follow-up question.
 - Citations are checked against your **current** access each time you open one.
   Losing a role removes new access to the cited original, even if the answer is
   still in your transcript.
@@ -96,6 +94,8 @@ question. If the model can't generate one, the default title stays.
     - `MODEL_UNAVAILABLE`: no model is bound, or the model is unavailable.
     - `MODEL_CALL_UNCERTAIN`: a call may have reached the provider, and the
       Assistant doesn't send it again.
+    - `AUTHORIZATION_CHANGED`: access changed before the answer was stored or
+      replayed. Submit a new question to get an answer with your current access.
     - `MODEL_INPUT_TOO_LARGE`: the question and its required context don't fit
       the
       [working context limit](../administer/ai-models.md#assistant-working-context).

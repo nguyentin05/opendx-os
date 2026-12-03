@@ -3,8 +3,8 @@ title: Thư viện và Trợ lý
 description: Tải tài liệu riêng lên, tìm kiếm trong thư viện và đặt câu hỏi cho Trợ lý.
 diataxis: how-to
 status: active
-last_reviewed: 2026-12-02
-source_reviewed: 2026-12-02
+last_reviewed: 2026-12-03
+source_reviewed: 2026-12-03
 ---
 
 # Thư viện và Trợ lý
@@ -46,8 +46,8 @@ lời kèm trích dẫn.
 3. Khi file được quét và xác nhận an toàn, Workspace đăng ký tài liệu. Đăng ký
    file bị bộ quét từ chối sẽ trả về `422` với mã `FILE_INFECTED`. File vẫn
    đang được quét sẽ trả về `422` với mã `FILE_NOT_SCANNED`. Worker dùng
-   Docling trích xuất văn bản và nguồn gốc của nội dung, gồm OCR tiếng Anh cho
-   PDF đã quét. Danh sách hiển thị **Đang chờ đánh chỉ mục**,
+   Docling trích xuất văn bản và nguồn gốc của nội dung, gồm OCR tiếng Anh và
+   tiếng Việt cho PDF đã quét. Danh sách hiển thị **Đang chờ đánh chỉ mục**,
    **Đang đánh chỉ mục**, **Sẵn sàng** hoặc **Đánh chỉ mục thất bại**.
 4. Tìm kiếm bằng **Tìm trong tài liệu của bạn**, mở trích dẫn để xem trước nội
    dung được bảo vệ hoặc tải bản gốc xuống. Chỉ có thể tìm kiếm và mở trích
@@ -81,12 +81,10 @@ khối code. Sau câu trả lời đầu tiên, cuộc trò chuyện có thể �
 dựa trên câu hỏi đầu tiên của bạn. Nếu model không tạo được tiêu đề, tiêu đề
 mặc định vẫn được giữ.
 
-- Trợ lý có thể trả lời trực tiếp câu hỏi thông thường hoặc tìm kiếm trong
-  nguồn tri thức hiện tại mà bạn được đọc và trích dẫn kết quả.
-- Nếu không có bằng chứng nội bộ, Trợ lý sẽ từ chối trả lời thay vì bịa ra
-  nguồn. Nếu embedding của truy vấn có thể đã được gửi nhưng kết quả không xác
-  định, lượt trao đổi trả về `UNAVAILABLE` với `MODEL_CALL_UNCERTAIN`. Xem
-  timeout của model trong [Model AI](../administer/ai-models.md#slow-providers).
+- Hỏi trực tiếp câu hỏi thông thường hoặc hỏi về tri thức bạn được đọc. Để chỉ
+  tìm trong Thư viện cá nhân, bắt đầu câu hỏi bằng `/personal`.
+- Câu trả lời có thể kèm trích dẫn. Khi thiếu bằng chứng, Trợ lý có thể giải
+  thích giới hạn đó hoặc hỏi thêm để làm rõ.
 - Mỗi lần mở trích dẫn, hệ thống kiểm tra quyền truy cập **hiện tại** của bạn.
   Khi mất vai trò, bạn sẽ không còn quyền truy cập mới vào tài liệu được trích
   dẫn, dù câu trả lời vẫn còn trong bản ghi hội thoại.
@@ -96,6 +94,9 @@ mặc định vẫn được giữ.
     - `MODEL_UNAVAILABLE`: chưa kết nối model hoặc model không khả dụng.
     - `MODEL_CALL_UNCERTAIN`: request có thể đã đến provider và Trợ lý sẽ
       không gửi lại.
+    - `AUTHORIZATION_CHANGED`: quyền truy cập đã thay đổi trước khi câu trả lời
+      được lưu hoặc phát lại. Gửi câu hỏi mới để nhận câu trả lời theo quyền
+      hiện tại của bạn.
     - `MODEL_INPUT_TOO_LARGE`: câu hỏi cùng ngữ cảnh cần thiết vượt quá
       [giới hạn ngữ cảnh làm việc](../administer/ai-models.md#assistant-working-context).
 - Kết quả tìm kiếm được phân quyền nhưng không có câu trả lời (`SEARCH_ONLY`)

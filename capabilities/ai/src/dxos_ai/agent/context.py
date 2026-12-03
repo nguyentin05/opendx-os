@@ -4,14 +4,17 @@
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
-from functools import cache
+from functools import cache, cached_property
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from langchain_core.tools import BaseTool
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from sqlalchemy.orm import Session
 from tiktoken import encoding_name_for_model
 
 from dxos_ai.agent.prompts import assistant_prompt
+from dxos_ai.agent.tools.knowledge import knowledge_tool
 from dxos_ai.models.registry import (
     AssistantConfigurationError,
     ModelBinding,
@@ -26,25 +29,6 @@ from dxos_ai.security.processing import knowledge_available
 _WINDOW_RESERVE = 256
 _BUNDLED_ENCODINGS = {"cl100k_base", "o200k_base"}
 
-TOOLS = [{
-    "type": "function",
-    "function": {
-        "name": "search_knowledge",
-        "description": "Search sources the current caller may read.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "query": {"type": "string", "maxLength": 500},
-                "scope": {"type": "string", "enum": ["all", "personal", "application"]},
-                "application_id": {"type": "string"},
-            },
-            "required": ["query"],
-            "additionalProperties": False,
-        },
-    },
-}]
-
-
 @dataclass(frozen=True)
 class Budget:
     input_tokens: int
@@ -58,14 +42,25 @@ class Budget:
 @dataclass(frozen=True)
 class RuntimeCapabilities:
     budget: Budget
-    knowledge_available: bool
+    tools: tuple[BaseTool, ...]
+    memory_allowed: bool
+    requires_knowledge: bool
+
+    @cached_property
+    def tool_schemas(self) -> list[dict] | None:
+        return [convert_to_openai_tool(tool) for tool in self.tools] or None
+
+    @cached_property
+    def tool_names(self) -> frozenset[str]:
+        return frozenset(tool.name for tool in self.tools)
 
 
 def generation_messages(
-    query: str, memory: Sequence[dict] = (), observations: Sequence[dict] = (),
+    capabilities: RuntimeCapabilities, query: str,
+    memory: Sequence[dict] = (), observations: Sequence[dict] = (),
 ) -> list[dict]:
     return [
-        {"role": "system", "content": assistant_prompt(True)}, *memory,
+        {"role": "system", "content": assistant_prompt(query, capabilities.tool_names)}, *memory,
         {"role": "user", "content": query}, *observations,
     ]
 
@@ -84,7 +79,14 @@ def load_capabilities(session: Session, actor: Actor) -> RuntimeCapabilities:
     if model is None:
         raise ModelError("MODEL_UNAVAILABLE")
     budget = budget_for(model, settings.working_context_limit)
-    return RuntimeCapabilities(budget, knowledge_available(session, model))
+    knowledge_allowed = knowledge_available(session, model)
+    tools = (knowledge_tool,) if knowledge_allowed else ()
+    # Existing hosted policy gates conversation memory even when it has no source references.
+    memory_allowed = knowledge_allowed
+    return RuntimeCapabilities(
+        budget, tools=tools, memory_allowed=memory_allowed,
+        requires_knowledge=memory_allowed or knowledge_tool in tools,
+    )
 
 
 @cache

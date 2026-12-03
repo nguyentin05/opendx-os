@@ -21,7 +21,7 @@ from dxos_ai.security import identity
 
 
 def test_owner_transcript_includes_title(client, actors, monkeypatch):
-    monkeypatch.setattr(ModelGateway, "generate", lambda *a, **kw: final("GENERAL", "Answer"))
+    monkeypatch.setattr(ModelGateway, "generate", lambda *a, **kw: final("Answer"))
     actor = actors["user"]
     conversation = create(client, actor)
     ask(client, actor, conversation)
@@ -104,7 +104,7 @@ def test_title_runs_after_response_and_only_once(client, thread, monkeypatch, ll
             assert [message["role"] for message in messages] == ["system", "user"]
             assert messages[-1]["content"] == query
             return ChatResult("Lịch bảo trì van", [], None, None)
-        return final("GENERAL", "Answer")
+        return final("Answer")
 
     # Assert on ASGI send events, since TestClient waits for background tasks.
     async def app(scope, receive, send):
@@ -135,7 +135,7 @@ def test_title_failure_or_changed_eligibility(client, thread, admin_db, monkeypa
 
     def generate(self, messages, context, **kwargs):
         if not context.operation_key.endswith(":title"):
-            return final("GENERAL", "Answer")
+            return final("Answer")
         calls.append(context.operation_key)
         if change == "failure":
             raise ModelError("MODEL_PROCESSING_DENIED")
@@ -176,7 +176,7 @@ def test_title_not_scheduled_on_authorization_changed(client, thread, monkeypatc
     def generate(self, messages, context, **kwargs):
         calls.append(context.operation_key)
         monkeypatch.setattr(identity, "time", SimpleNamespace(time=lambda: actor.expires_at + 1))
-        return final("GENERAL", "Answer")
+        return final("Answer")
 
     monkeypatch.setattr(ModelGateway, "generate", generate)
     assert ask(client, actor, conversation)["reason"] == "AUTHORIZATION_CHANGED"
@@ -213,7 +213,7 @@ def test_competing_first_turn_schedules_one_title(client, thread, monkeypatch):
             return ChatResult("Generated title", [], None, None)
         entered.set()
         assert release.wait(5)
-        return final("GENERAL", "Answer")
+        return final("Answer")
 
     monkeypatch.setattr(ModelGateway, "generate", generate)
     with ThreadPoolExecutor(max_workers=1) as pool:
@@ -243,7 +243,7 @@ def test_first_turn_with_original_custom_title_is_ineligible(client, actors, adm
         with admin_db.begin() as db:
             db.execute(text("UPDATE cap_ai.conversations SET title=:title WHERE id=:id"),
                        {"title": DEFAULT, "id": conversation})
-        return final("GENERAL", "Answer")
+        return final("Answer")
 
     monkeypatch.setattr(ModelGateway, "generate", generate)
     assert ask(client, actor, conversation)["answer"] == "Answer"

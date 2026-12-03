@@ -3,7 +3,7 @@ title: Capability routes
 description: The intended HTTP surface of cap-hr, cap-process, cap-data, and cap-ai.
 diataxis: reference
 status: active
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-03
 ---
 
 # Capability routes
@@ -91,17 +91,21 @@ question to the turn's pinned LLM, subject to the current context limit and
 processing policy. Unavailable turns, replays, and later turns keep the existing
 title. The owner reads the saved title from the conversation list or history.
 
-Turn responses contain `status` (`ANSWERED`, `NO_EVIDENCE`, or `UNAVAILABLE`),
-`mode` (`GENERAL`, `GROUNDED`, or `INSUFFICIENT`), nullable `answer` and
-`reason`, and `citations`. An `ANSWERED` general reply has no citations.
-A stored terminal response carries the durable assistant `message_seq`.
-The matching user message has the sequence one less.
+New turn responses contain `status`, nullable `answer` and `reason`, and
+`citations`. `ANSWERED` carries a nonempty answer and may have an empty citation
+list. A limitation or clarifying question can be an answer. `UNAVAILABLE` carries
+a failure reason and a null answer. A stored terminal response carries the
+durable assistant `message_seq`. The adjacent user sequence is one less.
 
-A retry with the same key and question reuses the stored response
-without another model send. If its sources no longer qualify, the
-retry returns `NO_EVIDENCE` with `AUTHORIZATION_CHANGED` and omits
-the sequence. A pending retry, a competing intent, or different text
-with the same key returns HTTP 409. Unauthenticated calls return 401.
-Foreign conversations and inaccessible citations return 404. Source
-revocation preserves the owner's delivered transcript and restricts
-future citation access and model context. See [Assistant behavior](../rag/answers.md).
+A retry with the same key and question reuses the stored response without
+another model send when its source provenance still qualifies.
+If authorization has changed or the provenance cannot be verified, the retry
+returns `UNAVAILABLE` with `AUTHORIZATION_CHANGED`, a null answer, an empty
+citation list and no sequence. Authorized historical responses can still
+contain `mode` or the historical `NO_EVIDENCE` status.
+
+A pending retry, a competing intent, or different text with the same key
+returns HTTP 409. Unauthenticated calls return 401. Foreign conversations and
+inaccessible citations return 404. Source revocation preserves the owner's
+delivered transcript and restricts future citation access and model context.
+See [Assistant behavior](../rag/answers.md).

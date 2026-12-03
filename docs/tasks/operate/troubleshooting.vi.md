@@ -3,8 +3,8 @@ title: Khắc phục sự cố
 description: Chẩn đoán các lỗi thường khiến bản cài đặt hoặc một request dừng lại.
 diataxis: how-to
 status: active
-last_reviewed: 2026-12-01
-source_reviewed: 2026-12-01
+last_reviewed: 2026-12-03
+source_reviewed: 2026-12-03
 ---
 
 # Khắc phục sự cố
@@ -105,7 +105,7 @@ bằng chứng chỉ là suy đoán.
 | `MODEL_CALL_UNCERTAIN` | Một call có thể đã được gửi tới provider | Không gửi lại; xác nhận rồi retry qua authorized path |
 | Indexing vẫn pending | Không có embedding model, hoặc knowledge class bị từ chối | Bind một model `EMBEDDING` và kiểm tra switch |
 | Search không tìm thấy document đã lập index | Index của nó cho active embedding revision chưa hoàn chỉnh | Chờ worker hoàn tất indexing, hoặc retry từ library |
-| Assistant trả về `NO_EVIDENCE` | Không có internal evidence mà bạn được phép đọc | Kiểm tra document đã sẵn sàng và bạn có thể đọc nó |
+| Assistant nói rằng nó thiếu evidence hiện tại | Evidence hiện có không đủ để trả lời | Kiểm tra document đã sẵn sàng và bạn có thể đọc nó |
 | Assistant trả về `UNAVAILABLE` cùng `MODEL_CALL_UNCERTAIN` | Một model call, chẳng hạn query embedding, có thể đã được gửi và kết quả không rõ | Tăng `AI_MODEL_TIMEOUT_SECONDS` nếu model chạy chậm ([slow providers](../administer/ai-models.md#slow-providers)) |
 | Assistant trả về `UNAVAILABLE` cùng `MODEL_INPUT_TOO_LARGE` | Câu hỏi và required context không vừa working context limit | Tăng limit trong **Quản trị AI** ([working context](../administer/ai-models.md#assistant-working-context)) |
 | Synthetic probe kết thúc `UNCERTAIN` | Provider đã vượt quá timeout | Tăng timeout trong phạm vi cho phép và tạo lại `cap-ai` và `cap-ai-worker` |

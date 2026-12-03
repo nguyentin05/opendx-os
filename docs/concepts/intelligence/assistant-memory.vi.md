@@ -1,23 +1,25 @@
 ---
 title: Bộ nhớ của Assistant
-description: "Cách Assistant giữ working context trong một giới hạn, nén các lượt cũ thành rolling summary có provenance và đưa ra câu trả lời dựa trên evidence kèm trích dẫn."
+description: Cách Assistant dùng tools và memory hội thoại được phép dùng trong một working context có giới hạn.
 diataxis: explanation
 status: active
-last_reviewed: 2026-11-30
-source_reviewed: 2026-11-30
+last_reviewed: 2026-12-03
+source_reviewed: 2026-12-03
 ---
 
 # Bộ nhớ của Assistant
 
-Assistant là công cụ hội thoại có thể trả lời câu hỏi chung và tìm kiếm tri thức
-mà caller được phép đọc. Để theo dõi các lượt trước, Assistant cần memory, và
-memory là nơi dễ mất quy tắc truy cập nhất: một bản tóm tắt được viết khi bạn
-có thể đọc tài liệu không được tồn tại sau khi bạn mất quyền truy cập tài liệu
-đó. Vì thế, Assistant tách ba thứ:
+Assistant là một Agent đa năng: có thể trả lời trực tiếp, hỏi lại để làm rõ
+hoặc dùng tools. Runtime chọn các LangChain tools khả dụng cho từng lượt và
+thực thi chúng qua LangGraph `ToolNode`. Tìm kiếm tri thức là tool tích hợp sẵn
+hiện có. Việc memory có được dùng hay không được đánh giá riêng, không phụ
+thuộc vào tool nào khả dụng.
 
-- **transcript**: các tin nhắn gốc, chỉ chủ cuộc trò chuyện nhìn thấy;
+Assistant giữ ba loại dữ liệu hội thoại:
+
+- **transcript**: các tin nhắn gốc, chỉ chủ cuộc trò chuyện nhìn thấy
 - **working context**: nội dung một cuộc gọi mô hình thực tế nhận, giới hạn bởi
-  một ngưỡng trên toàn cài đặt;
+  một ngưỡng trên toàn cài đặt
 - **rolling summary**: bản thay thế gọn cho các lượt cũ, mang provenance của mọi
   nội dung tạo ra bản tóm tắt.
 
@@ -25,58 +27,36 @@ có thể đọc tài liệu không được tồn tại sau khi bạn mất quy
 
 ```mermaid
 flowchart TD
-    Q["Question<br/>(Idempotency-Key)"] --> L["Load memory<br/>summary + newest turns"]
-    L --> V{"Every source in a<br/>memory item still readable?"}
-    V -->|"no: drop that item"| L2["Usable memory"]
-    V -->|yes| L2
-    L2 --> P{"Over 80% of the<br/>working context?"}
-    P -->|yes, once per turn| S["Compact oldest turns<br/>into the summary"]
-    P -->|no| M
-    S --> M["Model call"]
-    M -->|tool call, at most 2| K["search_knowledge<br/>current READ only"]
-    K --> M
-    M --> A{"Final answer valid?"}
-    A -->|"GENERAL, or GROUNDED with<br/>citations from this turn"| R["ANSWERED"]
-    A -->|no| N["NO_EVIDENCE"]
-    M -->|"uncertain or unavailable"| U["UNAVAILABLE + reason"]
-    R --> F["Recheck access,<br/>store the turn"]
-    N --> F
+    Q["Question"] --> C["Select tools and check memory eligibility"]
+    C --> M["Generate with permitted context"]
+    M -->|"Offered tool call, up to two"| T["ToolNode"]
+    T -->|"Authorized observations"| M
+    M -->|"Valid final answer"| A["ANSWERED"]
+    M -->|"Execution failure"| U["UNAVAILABLE"]
+    A --> F["Recheck access and store the turn"]
     U --> F
 ```
 
 ## Giới hạn ngữ cảnh làm việc {#the-working-context-limit}
 
-Một người vận hành nền tảng (`role_operator`) đặt một **giới hạn working
-context** cho cài đặt, từ 4.096 đến 131.072 input token; mặc định là 16.384.
-Đối với mô hình hosted tại endpoint của chính OpenAI khi cửa sổ được biết từ
-metadata đi kèm, Assistant cũng dành chỗ cho output của mô hình. Mọi cuộc gọi
-còn phải khớp giới hạn `input_chars` của revision mô hình.
-
-Assistant đếm instructions, messages và tool definitions đã serialize trước mỗi
-cuộc gọi, dùng tokenizer nội bộ khi nhận diện được mô hình và dùng ước lượng
-byte bảo thủ trong trường hợp ngược lại. Câu hỏi hiện tại và trusted instructions
-không bao giờ bị cắt. Assistant thêm history và evidence theo đơn vị nguyên
-vẹn, nên mô hình không bao giờ thấy nửa lượt hoặc nửa đoạn. Nếu chỉ câu hỏi và
-instructions đã không khớp, lượt trả lời kết thúc ở `UNAVAILABLE` kèm
-`MODEL_INPUT_TOO_LARGE`.
+Working context gồm câu hỏi hiện tại, trusted instructions, memory được phép
+dùng, cùng tool definitions và observations mà cuộc gọi mô hình đó sử dụng.
+Tool definitions chiếm chỗ trong lúc mô hình còn được gọi các tool đó. Sau lần
+gọi tool thứ hai, mô hình vẫn có thể tổng hợp câu trả lời từ các observations
+đã được cấp quyền. Assistant xếp các tin nhắn và đoạn văn theo đơn vị nguyên
+vẹn để mỗi phần giữ được ý nghĩa và provenance. Xem
+[cài đặt context](../../tasks/administer/ai-models.md#assistant-working-context)
+và [quy tắc xếp context](../../reference/rag/answers.md).
 
 ## Tóm tắt tuần hoàn {#rolling-summaries}
 
-Khi các lượt mới nhất cộng summary sẽ dùng 80% hoặc nhiều hơn ngân sách token
-hoặc character, Assistant có thể nén. Nó lấy các lượt đã hoàn tất cũ nhất sau
-cursor của summary, yêu cầu `LLM` gộp chúng vào summary hiện có và nhằm đưa
-context xuống còn một nửa ngân sách. Việc nén tối đa một lần mỗi lượt và chỉ
-thực hiện khi lượt còn đủ thời gian cho câu trả lời sau đó.
-
-Summary mới chỉ được giữ nếu không rỗng, nằm trong output limit và nhỏ hơn văn
-bản mà nó thay thế. Nó được lưu cùng cursor và hợp nhất provenance của đầu vào
-trong một transaction, transaction này kiểm tra lại caller sở hữu cuộc trò
-chuyện, vẫn giữ vai trò, vẫn đọc được mọi nguồn và không có lượt nào khác di
-chuyển cursor. Nếu có lỗi, memory trước đó vẫn giữ nguyên. Các tin nhắn gốc
-không bao giờ được ghi lại.
-
-Chỉ các lượt đã hoàn tất và có câu trả lời (`GENERAL` hoặc `GROUNDED`) mới trở
-thành memory. Các lượt từ chối hoặc không khả dụng thì không.
+Khi cuộc trò chuyện tiến gần giới hạn context, Assistant có thể gộp các lượt
+cũ được phép dùng vào một rolling summary. Việc này chừa chỗ cho các lượt gần
+đây và kết quả tool. Checkpoint ghi lại các lượt mà nó bao phủ và các nguồn đã
+đóng góp vào nó. Chủ sở hữu vẫn thấy transcript gốc.
+[Hợp đồng memory hội thoại](../../reference/rag/native-metadata.md#assistant-conversation-memory)
+định nghĩa checkpoint và các kiểm tra điều kiện cho câu trả lời hiện tại lẫn
+câu trả lời cũ.
 
 ## Provenance và cấp quyền lại {#provenance-and-re-authorization}
 
@@ -95,56 +75,42 @@ memory như đối với evidence mới.
 
 ## Câu trả lời dựa trên bằng chứng và trích dẫn {#grounded-answers-and-citations}
 
-Assistant có một tool, `search_knowledge`, và có thể gọi tool này tối đa hai lần
-mỗi lượt. Mỗi tìm kiếm trả về tối đa năm đoạn từ các nguồn mà caller có thể đọc
-ngay lúc này. Mô hình phải kết thúc bằng một trong ba mode:
-
-| Mode | Meaning |
-| --- | --- |
-| `GENERAL` | Câu trả lời chung không tuyên bố về tổ chức và không có trích dẫn |
-| `GROUNDED` | Câu trả lời về nội bộ, với từ một đến tám trích dẫn khác nhau lấy từ kết quả tìm kiếm của lượt này |
-| `INSUFFICIENT` | Không đủ evidence; không có văn bản trả lời |
-
-Trích dẫn không đến từ evidence của lượt này, tool calls sai dạng và answers sai
-dạng đều dẫn đến từ chối thay vì trả lời chưa kiểm tra. Mỗi stored citation dẫn
-đến live preview kiểm tra mỗi lần mở rằng reader sở hữu cuộc trò chuyện, tin
-nhắn đã trích dẫn nó và reader vẫn đọc được nguồn.
+Mô hình soạn một câu trả lời không rỗng và có thể trích dẫn evidence mà nó nhận
+được trong bước sinh cuối cùng. Backend ghi lại kết quả thực thi. Một câu hỏi
+làm rõ hoặc một lời giải thích giới hạn vẫn là lượt `ANSWERED`, kể cả khi tool
+không tìm thấy đoạn phù hợp. Tuyên bố nội bộ vẫn phải dựa trên evidence hiện
+hành. Mỗi bản xem trước trích dẫn kiểm tra quyền truy cập hiện tại.
+[Hợp đồng câu trả lời](../../reference/rag/answers.md) định nghĩa định dạng đầu
+ra của mô hình và cách lọc trích dẫn.
 
 ## Kết quả {#outcomes}
 
-| Status | When |
-| --- | --- |
-| `ANSWERED` | Câu trả lời `GENERAL` hoặc `GROUNDED` hợp lệ |
-| `NO_EVIDENCE` | Assistant từ chối hoặc quyền truy cập thay đổi trong lượt (`AUTHORIZATION_CHANGED`) |
-| `UNAVAILABLE` | Lượt không thể hoàn tất; reason nêu lý do, ví dụ `MODEL_UNAVAILABLE`, `MODEL_CALL_UNCERTAIN`, `MODEL_INPUT_TOO_LARGE` hoặc `ASSISTANT_UNAVAILABLE` |
-
-Khi chính sách xử lý từ chối payload hoặc tìm kiếm không có kết quả, Assistant
-thực hiện một lần thử sạch với chỉ trusted instruction và câu hỏi gốc, không có
-tools, history hoặc evidence. Sau đó Assistant có thể đưa ra câu trả lời chung
-hoặc giải thích thông tin cần thiết. Trước khi lưu lượt, Assistant kiểm tra
-quyền truy cập thêm một lần; nếu vai trò hoặc nguồn bị mất trong lượt, Assistant
-thay câu trả lời bằng `NO_EVIDENCE` và `AUTHORIZATION_CHANGED`. Một yêu cầu
-lặp với cùng `Idempotency-Key` trả về response đã lưu sau cùng lần kiểm tra đó.
+Lỗi thực thi trả về `UNAVAILABLE` kèm reason. Khi chính sách xử lý từ chối,
+Assistant có thể thực hiện một lần thử tách biệt chỉ với trusted instructions
+và câu hỏi gốc của caller. Thay đổi quyền truy cập có thể khiến response bị giữ
+lại khi lưu hoặc khi phát lại.
+[Conversation API](../../reference/api/capability-routes.md#owner-conversations)
+định nghĩa cách phát lại và khả năng tương thích với response cũ.
 
 ## Tiêu đề được sinh tự động {#generated-titles}
 
 Cuộc trò chuyện mới bắt đầu với tiêu đề mặc định, **Private conversation** hoặc
-dạng tiếng Việt **Cuộc trò chuyện riêng**. Sau khi lượt đầu tiên kết thúc bằng
-câu trả lời hoặc một lời từ chối, Assistant yêu cầu cùng revision `LLM` chạy
-ngầm để tạo tiêu đề từ câu hỏi đầu tiên bằng ngôn ngữ của câu hỏi. Tiêu đề chỉ
-được chấp nhận khi là một dòng văn bản thuần tối đa 60 ký tự, không markup, không
-địa chỉ email, số dài, identifiers hoặc links, và chỉ khi cuộc trò chuyện vẫn
-giữ tiêu đề mặc định. Nếu không, tiêu đề mặc định được giữ nguyên.
+dạng tiếng Việt **Cuộc trò chuyện riêng**. Sau lượt trả lời đầu tiên đủ điều
+kiện, Assistant yêu cầu cùng revision `LLM` chạy ngầm để tạo tiêu đề từ câu hỏi
+đầu tiên bằng ngôn ngữ của câu hỏi. Tiêu đề chỉ được chấp nhận khi là một dòng
+văn bản thuần tối đa 60 ký tự, không markup, không địa chỉ email, số dài,
+identifiers hoặc links, và chỉ khi cuộc trò chuyện vẫn giữ tiêu đề mặc định.
+Nếu không, tiêu đề mặc định được giữ nguyên.
 
 ## Ví dụ {#example}
 
 Một planner hỏi: "Những nhà cung cấp nào trong danh sách được duyệt giao bạc
 đạn?" Assistant tìm kiếm, trích dẫn danh sách nhà cung cấp được duyệt (nguồn
-ứng dụng) và trả lời `GROUNDED`. Sau mười lượt, cuộc trò chuyện gần giới hạn
-và các lượt đầu được gộp thành một summary ghi danh sách nhà cung cấp là nguồn.
+ứng dụng) và trả lời câu hỏi. Sau mười lượt, cuộc trò chuyện gần giới hạn và
+các lượt đầu được gộp thành một summary ghi danh sách nhà cung cấp là nguồn.
 
 Sau đó planner mất vai trò ứng dụng cấp quyền xem danh sách nhà cung cấp. Trong
-lượt tiếp theo, summary bị bỏ toàn bộ và các lượt đã ghi nhớ trích dẫn danh sách
+lượt tiếp theo, summary bị bỏ toàn bộ và các lượt đã ghi nhớ có dùng danh sách
 cũng bị bỏ qua. Assistant không thể nhớ danh sách nói gì nữa, và trích dẫn cũ
 mở ra với trạng thái "not found". Transcript vẫn hiển thị các tin nhắn trước
 cho chủ sở hữu.
@@ -155,7 +121,8 @@ cho chủ sở hữu.
   không được quyền truy cập.
 - Memory chỉ được tái sử dụng khi mọi nguồn đứng sau vẫn còn đọc được; văn bản
   suy ra không tồn tại lâu hơn quyền truy cập tạo ra nó.
-- Tuyên bố nội bộ yêu cầu trích dẫn từ evidence được truy xuất trong cùng lượt.
+- Tuyên bố nội bộ phải dựa trên evidence hiện hành. Memory vẫn giữ provenance
+  của nguồn kể cả khi câu trả lời không có trích dẫn.
 - Câu hỏi và trusted instructions luôn đến mô hình nguyên vẹn, hoặc lượt kết
   thúc với `MODEL_INPUT_TOO_LARGE` rõ ràng.
 - Cuộc gọi mô hình có thể đã được gửi không được lặp lại; lượt kết thúc ở
@@ -165,13 +132,12 @@ cho chủ sở hữu.
 
 - Summary có mất mát; Assistant không có tool để gọi lại các lượt ngoài working
   context.
-- Với hosted `LLM` và cả hai công tắc tri thức hosted tắt, Assistant không có
-  memory và không có tìm kiếm: mỗi lượt chỉ thấy câu hỏi hiện tại.
+- Với hosted `LLM` khi cả hai công tắc tri thức hosted đều tắt hoặc thiếu dòng
+  cài đặt, Assistant chỉ gửi trusted instructions và câu hỏi gốc.
 - Một lượt giữ lease 200 giây trên toàn bộ cuộc gọi mô hình và chạy tối đa hai
-  tìm kiếm; câu hỏi giới hạn 3.000 ký tự.
+  lần gọi tool. Câu hỏi giới hạn 3.000 ký tự.
 - Mỗi cuộc trò chuyện chỉ chạy một lượt mỗi lần; yêu cầu thứ hai trong khi lượt
   đang chạy bị từ chối.
-- Câu trả lời giới hạn 8.000 ký tự.
 - Xóa cuộc trò chuyện loại nó khỏi chế độ xem của chủ sở hữu và xóa summary;
   các tin nhắn đã lưu vẫn giữ trong cơ sở dữ liệu.
 

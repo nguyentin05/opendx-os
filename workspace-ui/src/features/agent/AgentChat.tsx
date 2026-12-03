@@ -14,6 +14,8 @@ import {
 import { AgentIcon, AgentIconButton } from "./AgentIcons";
 import { CopyButton, MarkdownRenderer } from "./MarkdownRenderer";
 
+const skills = [{ command: "/personal", description: "Tìm trong thư viện cá nhân" }];
+
 export type AgentLayout = "drawer" | "expanded" | "fullscreen";
 export type Pending = { query: string; key: string };
 export type AgentWindowControls = {
@@ -46,6 +48,12 @@ function emptyResultMessage(result: Result, incomplete: boolean) {
       return "Lượt hỏi đang chờ";
     case "SEARCH_UNAVAILABLE":
       return "Tìm kiếm tạm thời không khả dụng.";
+    case "INVALID_MODEL_OUTPUT":
+      return "Mô hình đã phản hồi, nhưng trợ lý không đọc được câu trả lời theo định dạng yêu cầu. Hãy gửi lại câu hỏi.";
+    case "INVALID_TOOL_CALL":
+      return "Mô hình đã gửi yêu cầu gọi công cụ không hợp lệ. Hãy gửi lại câu hỏi.";
+    case "AUTHORIZATION_CHANGED":
+      return "Quyền truy cập đã thay đổi. Hãy gửi lại câu hỏi để nhận câu trả lời mới.";
     case "MODEL_INPUT_TOO_LARGE":
       return "Câu hỏi và ngữ cảnh vượt quá giới hạn xử lý. Hãy đặt câu hỏi ngắn hơn.";
     case "MODEL_PROCESSING_DENIED":
@@ -112,6 +120,10 @@ export function AgentChat({
   const [messages, setMessages] = useState<Message[]>([]);
   const [after, setAfter] = useState<number | null>(null);
   const [question, setQuestion] = useState("");
+  const [showSkills, setShowSkills] = useState(false);
+  const suggestions = showSkills && question.startsWith("/")
+    ? skills.filter(({ command }) => command.startsWith(question))
+    : [];
   const [pending, setPending] = useState<Pending | null>(null);
   const [recoveredKey, setRecoveredKey] = useState<string>();
   const [listLoading, setListLoading] = useState(false);
@@ -131,6 +143,12 @@ export function AgentChat({
   const transcript = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const draftRevision = useRef(0);
+  function selectSkill(command: string) {
+    draftRevision.current++;
+    setQuestion(command + " ");
+    setShowSkills(false);
+    composer.current?.focus();
+  }
   const composing = useRef(false);
   const followLatest = useRef(true);
   const historyID = useId();
@@ -397,7 +415,13 @@ export function AgentChat({
           setError(emptyResultMessage(result, false));
           return;
         }
-        if (result.message_seq === 2 && result.reason !== "AUTHORIZATION_CHANGED"
+        delete pendingByConversation.current[selected];
+        setPending(null);
+        if (result.reason === "AUTHORIZATION_CHANGED" && !result.message_seq) {
+          setError(emptyResultMessage(result, false));
+          return;
+        }
+        if (result.message_seq === 2 && result.status === "ANSWERED"
           && !messages.some((message) => message.seq === 2)
           && isDefaultTitle(activeConversation?.title)) {
           setTitleWindows((current) => selected in current
@@ -422,8 +446,6 @@ export function AgentChat({
             },
           ]),
         );
-        delete pendingByConversation.current[selected];
-        setPending(null);
         accepted = true;
       } catch (e) {
         if (!signal.aborted) {
@@ -667,7 +689,9 @@ export function AgentChat({
                   <p>{preview.snippet}</p>
                 </aside>
               )}
-              <div className="agent-composer">
+              <div className="agent-composer" onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) setShowSkills(false);
+              }}>
                 {pending && !waiting && (
                   <div className="agent-actions">
                     {pending.query !== question.trim() && <button type="button" disabled={busy} onClick={() => {
@@ -680,20 +704,40 @@ export function AgentChat({
                     }}>Bỏ lượt hỏi đang chờ</button>
                   </div>
                 )}
+                {suggestions.length > 0 && (
+                  <div className="agent-skill-suggestions" role="group" aria-label="Gợi ý kỹ năng">
+                    {suggestions.map(({ command, description }) => (
+                      <button key={command} type="button" onClick={() => selectSkill(command)}>
+                        <strong>{command}</strong> {description}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div className="agent-composer-input">
                   <label className="agent-sr-only" htmlFor={questionID}>Câu hỏi</label>
                   <textarea id={questionID} ref={composer} rows={1} maxLength={2000} value={question}
                     placeholder="Hỏi trợ lý bất kỳ điều gì..."
                     onChange={(event) => {
                       draftRevision.current++;
+                      setShowSkills(true);
                       setQuestion(event.target.value);
                     }}
                     onCompositionStart={() => { composing.current = true; }}
                     onCompositionEnd={() => { composing.current = false; }}
                     onBlur={() => { composing.current = false; }}
                     onKeyDown={(event) => {
-                      if (event.key !== "Enter" || event.shiftKey || composing.current
-                        || event.nativeEvent.isComposing || event.keyCode === 229) return;
+                      if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
+                      if (suggestions.length && event.key === "Escape") {
+                        event.stopPropagation();
+                        setShowSkills(false);
+                        return;
+                      }
+                      if (event.shiftKey || event.key !== "Enter") return;
+                      if (suggestions.length) {
+                        event.preventDefault();
+                        if (!event.repeat) selectSkill(suggestions[0].command);
+                        return;
+                      }
                       event.preventDefault();
                       if (!event.repeat) send();
                     }} />

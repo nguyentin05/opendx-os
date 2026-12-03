@@ -1,17 +1,18 @@
 ---
 title: Intelligence
-description: How knowledge sources, models, the processing policy and the Assistant form one path from a document to a cited answer.
+description: How models, processing policy, and knowledge sources support search, application answers, and the Assistant.
 diataxis: explanation
 status: active
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-03
 ---
 
 # Intelligence
 
 Intelligence is optional. An installation can run applications, files, and
 workflows without any model, embedding, or vector index. When it is enabled,
-the `cap-ai` capability turns documents into searchable knowledge and answers
-questions about them with citations. It never widens what a person may read:
+the `cap-ai` capability turns documents into searchable knowledge. The
+Assistant can answer directly or use knowledge search when it needs evidence.
+Intelligence never widens what a person may read:
 every request checks the caller's current access, indexing rechecks that each
 source is still current, and every model call passes one audited gateway
 that decides whether the data may leave the installation.
@@ -82,7 +83,7 @@ them goes through the Model Gateway.
 ```mermaid
 flowchart LR
     subgraph Sources
-        P["Application package<br/>spec.knowledge"]
+        P["Application Knowledge<br/>managed in Workspace"]
         U["Personal library<br/>owner-only upload"]
     end
     P --> A["Admission<br/>ClamAV, size, format, checksum"]
@@ -94,7 +95,7 @@ flowchart LR
     Q["Question"] --> R["Search<br/>lexical + vector, fused, reranked"]
     I --> R
     R --> C["Access recheck"]
-    C --> G["Answer or Assistant turn<br/>with citations"]
+    C --> G["Generate from authorized evidence"]
     G --> C2["Access recheck<br/>before returning"]
     E -.-> GW["Model Gateway<br/>processing policy, operation ledger,<br/>destination checks"]
     R -.-> GW
@@ -112,9 +113,11 @@ flowchart LR
 3. **A question is asked.** Search ranks the caller's readable sources by words
    and by meaning, can reorder the candidates with a reranker, and rechecks
    access before returning anything.
-4. **An answer is generated.** An application answer or an Assistant turn sends
-   the evidence to the model in the `LLM` slot, rechecks access, and returns
-   only citations taken from that evidence.
+4. **An answer is generated.** A fixed-scope application answer uses authorized
+   retrieval evidence. In this example the Assistant uses knowledge search as
+   a tool and synthesizes its reply from the permitted results. See how
+   [Assistant memory](assistant-memory.md) also supports direct answers and
+   follow-up turns.
 
 At steps 2, 3, and 4, the gateway decides whether the payload may go to the
 bound model, as described in [What a hosted model receives](#what-a-hosted-model-receives).
@@ -124,10 +127,9 @@ bound model, as described in [What a hosted model receives](#what-a-hosted-model
 A maintenance technician asks the Assistant, "What torque does the pump housing
 bolt need?"
 
-- The maintenance application ships the pump service manual as a `ROLE`
-  source: a document that only the roles the package names may read, here its
-  technician role. The manual was indexed when the application
-  was installed.
+- A knowledge manager uploads the pump service manual to the maintenance
+  application's knowledge collection. The manual uses `ROLE` access for the
+  technician role. The worker indexes it after upload.
 - The Assistant searches the sources the technician may read now: the manual
   and the technician's own personal library. It finds the torque table and its
   page number.
