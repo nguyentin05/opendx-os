@@ -3,22 +3,22 @@ title: Performance
 description: Benchmark method, environment, and measured results for OpenDX-OS releases.
 diataxis: reference
 status: active
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-03
 ---
 
 # Performance
 
-This page has three parts: the [method](#benchmark-method) every benchmark
-follows, the [measurements made so far](#measured-results) with the commit and
-environment of each, and the [suites still to run](#suites-still-to-run-for-v100)
-for v1.0.0.
+This page has four parts: the [method](#benchmark-method) every benchmark
+follows, the [results for v1.0.0-rc.1](#results-for-v100-rc1) measured under
+that method, the [earlier informal rounds](#measured-results), and the
+[suites still to run](#suites-still-to-run-for-v100) for v1.0.0.
 
-!!! warning "No benchmark suite has been run under the method yet"
-    The measurements below come from pre-release test rounds on one workstation
-    and one small cloud cluster. Each is a single observation on a commit of
-    `main`, not the median of three runs on a release tag, and no load was
-    driven at a controlled arrival rate. Use them as indications of scale, not
-    as capacity figures, and do not compare them with other products.
+!!! warning "One shared workstation, synthetic data"
+    The v1.0.0-rc.1 results come from one shared workstation, not a dedicated
+    host, with the load generator on the same machine and synthetic data. Suites
+    M, P, L and D pass; F fails on two invariants in two of its three runs; W, O
+    and Q are not run. Compare them only with results that carry the same
+    environment digest, and not with other products.
 
 ## Benchmark method
 
@@ -168,7 +168,158 @@ measurement is FAIL or NOT_RUN, never PASS.
 - Counting completed rather than started work, from
   [Camunda](https://blog.bernd-ruecker.com/how-to-benchmark-your-camunda-8-cluster-48ada4b047b6).
 
+## Results for v1.0.0-rc.1
+
+The harness is in `bench/` and every record, plan and log is in
+[`bench/results/v1.0.0-rc.1/`](https://github.com/nguyentin05/opendx-os/tree/main/bench/results/v1.0.0-rc.1),
+with the full report in its `report.md`.
+
+### Subject and environment
+
+- Tag `v1.0.0-rc.1`, commit `8cdf6633b6b47e46d78d90c76d29a1cd0699ea2a`. Archive
+  `dxos-open-core-1.0.0-rc.1.tar.gz` from the release, SHA-256
+  `c9370771c5e8b7feebcb8933b9f9948dec83a7a19edc8b53d56f02b0e28d51c7`, installed
+  with its `scripts/install.sh`. Compose builds the project images from the
+  archive, so the records hold the local image IDs; the GHCR digests of the tag
+  are listed in the report.
+- Environment `env:d92addc67719`, an Intel Core i5-8265U with 8 logical CPUs,
+  15.5 GiB RAM, NVMe SSD for Docker's data root, kernel 7.0.0, Docker 29.4.3,
+  Compose 5.1.3, CPU governor `powersave`. A shared workstation with a desktop
+  session; k6 2.4.0 ran on cores 6–7 and never used more than 0.2 cores.
+- Base stack without the AI overlay. Changed on the disposable stack only:
+  gateway `limit-count` raised on every route, the stack pinned to cores 0–3
+  (4 cores) or 0–1 (2 cores), and benchmark tokens from a temporary
+  direct-grant Keycloak client deleted after each run.
+- Synthetic data from `bench/dataset.py` with seed `20261203`, restored from a
+  snapshot before every run.
+
+| Suite | Status |
+| --- | --- |
+| M Micro | PASS |
+| P Permission overhead | PASS |
+| L Load and sizing | PASS |
+| D Deployment | PASS on Compose; the Kubernetes rows are NOT_RUN |
+| F Correctness under faults | FAIL (two of three runs) |
+| W, O, Q | NOT_RUN (not scheduled for v1.0.0) |
+
+### Micro (suite M)
+
+Median of `go test -bench -benchmem -count=10`; each record also holds an
+allocation ceiling.
+
+| Benchmark | 5 tables | 20 tables | 50 tables |
+| --- | --- | --- | --- |
+| `BuildPlan` | 2.15 ms, 9,085 allocs | 9.03 ms, 35,070 allocs | 24.4 ms, 87,124 allocs |
+| `GenerateDDL` | 0.32 ms | 1.41 ms | 3.79 ms |
+| `GenerateHasuraOperations` | 0.32 ms | 1.32 ms | 3.52 ms |
+
+| Benchmark | Result |
+| --- | --- |
+| `CanSee`, own / department / organization scope | 878 ns / 1.10 µs / 1.05 µs; 952 B and 5 allocs each |
+| `Matches`, flat filter | 162 ns, 0 allocs |
+| `Matches`, nested 2 and 4 levels | 3.58 µs (33 allocs) and 5.86 µs (65 allocs) |
+
+### Permission overhead (suite P)
+
+The same GraphQL list query (a 20-row page) per scope, median of three runs of
+200 requests; p50 / p95 in milliseconds. The `EXPLAIN (ANALYZE, BUFFERS)` plan of
+each case is next to its record.
+
+| Scope (role) | 10,000 rows | 100,000 rows | 1,000,000 rows |
+| --- | --- | --- | --- |
+| Organization (`role_procurement_finance`) | 7.4 / 10.3 | 30.3 / 34.9 | 185 / 206 |
+| Department (`role_procurement_manager`) | 6.9 / 9.0 | 34.8 / 40.3 | 355 / 395 |
+| Own (`role_procurement_requester`) | 5.4 / 6.8 | 21.3 / 26.7 | 112 / 166 |
+
+The cost follows the number of rows the scope can see, not the page size: at
+1,000,000 rows the department scope sees 555,555 rows and sorts them, because
+no index serves the `created_at` ordering.
+
+### Load and sizing (suite L)
+
+Each iteration is five requests through the gateway as a signed-in user:
+create a request, list open requests with a filter, run the next command, read
+the history, and list one's own requests. Capacity is the highest arrival rate
+whose three repetitions all meet the service level (p95 below 500 ms, errors
+below 1 %, invariants hold); latency is the median of those three runs.
+
+| Stack | Dataset | Capacity | p50 / p95 / p99 | Peak PostgreSQL memory |
+| --- | --- | --- | --- | --- |
+| 4 cores | 10,000 requests | 16 it/s (80 req/s) | 8.5 / 30.4 / 75.3 ms | 2,329 MiB |
+| 4 cores | 100,000 requests | 16 it/s (80 req/s) | 21.0 / 86.2 / 145.9 ms | 2,669 MiB |
+| 2 cores | 10,000 requests | 16 it/s (80 req/s) | 10.6 / 58.8 / 177.6 ms | 1,753 MiB |
+| 2 cores | 100,000 requests | 12 it/s (60 req/s) | 38.3 / 199.0 / 308.1 ms | 2,011 MiB |
+
+- Above capacity the first failures are `503` responses from cap-process on
+  submit and history, which cap-process does not log a cause for; CPU was not
+  saturated, and doubling the cores did not raise the capacity. At 4 cores and
+  10,000 requests, 24 it/s passed twice and failed once.
+- Workflow effects of a 180-second run finished 139 to 306 s after the run at or
+  below capacity; audit, outbox, effects-once and orphan checks passed in every
+  L run.
+- Measured apart: 23.5 password sign-ins per second (p95 301 ms) and 495
+  token refreshes per second (p95 18 ms), with no failures.
+
+### Deployment on Compose (suite D)
+
+Median of three runs.
+
+| Measurement | Result |
+| --- | --- |
+| `dxos-operator validate` and `plan` (SQL or Hasura) of `apps/procurement` | About 6 ms each |
+| `dxos-operator apply` of `apps/procurement`, first | 4.17 s |
+| The same, unchanged re-apply | 6.96 s |
+| Archive install to the first `Ready` application, cached images | 111.0 s (102.3 to 146.5 s) |
+| The same, the project images rebuilt without cache | 245.7 s (238.4 to 246.0 s) |
+
+NOT_RUN: `DXApplication` to `Ready`, drift repair time, and 1, 10, and 50
+resources on Kubernetes (the EKS cluster was not upgraded to v1.0.0-rc.1), and
+an install with every image removed (it would remove shared third-party
+images).
+
+### Correctness under faults (suite F)
+
+Three official runs at 8 it/s on the 4-core stack (half of its capacity), each
+injecting the same faults at fixed times: Kestra restart, cap-process killed
+with `SIGKILL`, 200 ms of latency on Kestra and 50 ms on PostgreSQL for 60 s
+each, and TCP resets between cap-process and Kestra (20 s) and on PostgreSQL
+(10 s).
+
+| Run | Drain after the run | Invariants |
+| --- | --- | --- |
+| 2 | 602.6 s, the limit | FAIL `effects_once`: 1,087 submitted requests had no review work item |
+| 5 | 201.5 s | PASS |
+| 6 | 223.0 s | FAIL `server_errors`: two `503` responses 0.3 s after the allowed 30 s recovery |
+
+| Fault (run 2) | Failed requests in the window | Recovery |
+| --- | --- | --- |
+| Kestra restart | 0 | 0 s |
+| cap-process killed | 41 | 29.7 s (29.6 s and 30.3 s in runs 5 and 6) |
+| 200 ms latency on Kestra | 0 | 0 s |
+| 50 ms latency on PostgreSQL | 6 | 0 s |
+| Resets between cap-process and Kestra | 0 | 0 s |
+| Resets on PostgreSQL | 88 GraphQL inserts, no `5xx` | 0 s |
+
+- After cap-process is killed and started again, APISIX keeps the negative DNS
+  answer it got while the container was gone and answers `503` for about 30 s,
+  although cap-process listens again within a second. This is the cause of the
+  run 6 failure.
+- The run 2 failure did not recur in runs 5 and 6 or in two diagnostic runs,
+  which reached zero missing work items in 195 to 205 s. The stack of run 2 was
+  removed, so whether its effects were late or lost is not known. In a
+  diagnostic run that kept its stack, five Kestra executions stayed `RUNNING`
+  after the restart and the effect of each of their events was present.
+- The publisher marks an event delivered when Kestra accepts the webhook, so an
+  execution that Kestra drops before it calls cap-process would leave its effect
+  undone with nothing to send the event again. No run showed this, but no check
+  in the platform would detect it.
+- NOT_RUN: the controller pod deleted mid-reconcile, which needs Kubernetes.
+
 ## Measured results
+
+The rounds below were made before the method existed, on commits of `main`.
+Each is a single observation, and no load was driven at a controlled arrival
+rate: use them as indications of scale, not as capacity figures.
 
 ### Subjects and environments
 
@@ -297,9 +448,10 @@ Hasura closed while the gateway reused them. At normal use no `502` was seen
 
 ## Suites still to run for v1.0.0
 
-!!! note "Planned, not measured"
-    None of these suites has a result record yet; each is NOT_RUN until it has
-    one. The observations above cover parts of D and F informally.
+!!! note "Status for v1.0.0"
+    M, P, L, D and F have records for v1.0.0-rc.1 (see
+    [the results](#results-for-v100-rc1)). Still to run: W, O and Q, and the
+    Kubernetes rows of D and F.
 
 | ID | Suite | What it measures | Runs on | Priority |
 | --- | --- | --- | --- | --- |
@@ -314,8 +466,9 @@ Hasura closed while the gateway reused them. At normal use no `502` was seen
 
 Out of scope for v1.0.0: comparisons with other products, a CI regression gate
 with a pinned control revision, and multi-node or high-availability
-deployments. Benchmark scripts are planned for `bench/`, one directory per
-suite, with result records in `bench/results/<tag>/`.
+deployments. The benchmark scripts are in `bench/`, one directory per suite,
+with result records in `bench/results/<tag>/`; `bench/README.md` explains how
+to run them.
 
 ## Related
 

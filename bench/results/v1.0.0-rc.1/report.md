@@ -150,10 +150,11 @@ NOT_RUN: not scheduled for v1.0.0: agreed reduced benchmark scope (M, P, L, D, F
 - F `Kestra restart during steady load`: effects_once (5xx outside fault windows 0, missing work items 1,087)
 - F `latency cap-process to Kestra (netem 200 ms on Kestra) during steady load`: effects_once (5xx outside fault windows 0, missing work items 1,087)
 - F `latency services to PostgreSQL (netem 50 ms on PostgreSQL) during steady load`: effects_once (5xx outside fault windows 0, missing work items 1,087)
+- F official run 6 (`official-runs/f-run6/`), every fault record: server_errors (5xx outside fault windows 2, missing work items 0)
 - L `load c2-n100000-r16-rep1`: server_errors (5xx outside fault windows 272, missing work items 0)
 - L `load c2-n100000-r16-rep2`: server_errors (5xx outside fault windows 163, missing work items 0)
 - L `load c2-n100000-r16-rep3`: server_errors (5xx outside fault windows 83, missing work items 0)
 - L `load c4-n10000-r24-rep3`: server_errors (5xx outside fault windows 102, missing work items 0)
 
-Other directories: `superseded/` holds runs replaced because of a harness defect (see each record's notes), `diagnostic/` holds extra runs marked `dry_run` that explain a result; neither counts in the tables above.
+Other directories: `official-runs/` holds the official F runs 5 and 6 (the F tables above hold run 2), `superseded/` holds runs replaced because of a harness defect (see each record's notes), `diagnostic/` holds extra runs marked `dry_run` that explain a result; neither counts in the tables above.
 
