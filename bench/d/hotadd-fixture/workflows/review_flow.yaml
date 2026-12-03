@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 DX-OS Open-Core Contributors
+# Deployed by the operator. On a submitted record it asks cap-process to run the
+# create_review effect the manifest declares; the event id makes a retry harmless.
+id: review_flow
+namespace: dxos.apps.bench_hotadd
+triggers:
+  - id: command_webhook
+    type: io.kestra.plugin.core.trigger.Webhook
+    key: "{{ secret('DXOS_WEBHOOK_KEY') }}"
+tasks:
+  - id: submit_only
+    type: io.kestra.plugin.core.flow.If
+    condition: "{{ trigger.body.app_id == 'bench_hotadd' and trigger.body.payload.command == 'submit' }}"
+    then:
+      - id: create_review
+        type: io.kestra.plugin.core.http.Request
+        uri: "{{ secret('DXOS_PROCESS_URL') }}/api/cap/process/effects/work-item"
+        method: POST
+        contentType: application/json
+        headers:
+          Authorization: "Bearer {{ secret('DXOS_WORKFLOW_TOKEN') }}"
+          Idempotency-Key: "{{ trigger.body.event_id }}:create_review"
+        body: |
+          {"event_id":"{{ trigger.body.event_id }}","step_name":"create_review"}
