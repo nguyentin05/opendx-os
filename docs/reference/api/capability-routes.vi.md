@@ -3,8 +3,8 @@ title: Các route của capability
 description: Bề mặt HTTP dự kiến của cap-hr, cap-process, cap-data và cap-ai.
 diataxis: reference
 status: active
-last_reviewed: 2026-12-02
-source_reviewed: 2026-11-30
+last_reviewed: 2026-12-03
+source_reviewed: 2026-12-03
 ---
 
 # Các route của capability
@@ -93,16 +93,22 @@ lượt đó, tùy theo giới hạn context hiện tại và chính sách xử 
 dụng, lượt phát lại và các lượt sau giữ nguyên tiêu đề. Chủ sở hữu đọc tiêu đề
 đã lưu từ danh sách hoặc lịch sử hội thoại.
 
-Phản hồi lượt có `status` (`ANSWERED`, `NO_EVIDENCE` hoặc `UNAVAILABLE`),
-`mode` (`GENERAL`, `GROUNDED` hoặc `INSUFFICIENT`), `answer` và `reason` có
-thể null, cùng `citations`. Câu trả lời tổng quát có trạng thái `ANSWERED`
-không có trích dẫn. Phản hồi kết thúc đã lưu mang `message_seq` bền vững của
-assistant; tin nhắn người dùng tương ứng có sequence nhỏ hơn một.
+Phản hồi lượt mới có `status`, `answer` và `reason` có thể null, cùng
+`citations`. `ANSWERED` mang câu trả lời không rỗng và danh sách trích dẫn có
+thể rỗng. Một lời giải thích giới hạn hoặc một câu hỏi làm rõ cũng có thể là
+câu trả lời. `UNAVAILABLE` mang lý do lỗi và `answer` null. Phản hồi kết thúc
+đã lưu mang `message_seq` bền vững của assistant; tin nhắn người dùng liền kề
+có sequence nhỏ hơn một.
 
 Thử lại cùng key và câu hỏi sẽ dùng lại phản hồi đã lưu mà không gửi thêm đến
-model. Nếu nguồn không còn đủ điều kiện, lượt thử lại trả `NO_EVIDENCE` cùng
-`AUTHORIZATION_CHANGED` và lược bỏ sequence. Lượt thử lại đang chờ, ý định
-cạnh tranh hoặc nội dung khác dùng cùng key trả HTTP 409. Lời gọi chưa xác
+model khi provenance nguồn của nó vẫn đủ điều kiện. Nếu quyền truy cập đã thay
+đổi hoặc không xác minh được provenance, lượt thử lại trả `UNAVAILABLE` cùng
+`AUTHORIZATION_CHANGED`, `answer` null, danh sách trích dẫn rỗng và không có
+sequence. Phản hồi cũ còn được phép đọc vẫn có thể chứa `mode` hoặc trạng thái
+cũ `NO_EVIDENCE`.
+
+Lượt thử lại đang chờ, ý định cạnh tranh hoặc nội dung khác dùng cùng key trả
+HTTP 409. Lời gọi chưa xác
 thực trả 401. Cuộc hội thoại của người khác và trích dẫn không truy cập được
 trả 404. Thu hồi nguồn vẫn giữ transcript đã gửi cho chủ sở hữu nhưng hạn chế
 quyền truy cập trích dẫn trong tương lai và context gửi đến model. Xem

@@ -3,8 +3,8 @@ title: Câu trả lời từ model
 description: Gateway trả lời tùy chọn, trích dẫn và quy tắc xử lý hosted.
 diataxis: reference
 status: active
-last_reviewed: 2026-12-02
-source_reviewed: 2026-11-30
+last_reviewed: 2026-12-03
+source_reviewed: 2026-12-03
 ---
 
 # Câu trả lời từ model và Assistant
@@ -12,30 +12,57 @@ source_reviewed: 2026-11-30
 Câu trả lời ứng dụng dùng phạm vi được yêu cầu và bằng chứng hiện tại. Khi
 không thể tạo câu trả lời, Workspace vẫn có thể hiển thị kết quả truy xuất mà
 người dùng được phép xem. Assistant có thể trả lời câu hỏi tổng quát, yêu cầu
-làm rõ hoặc sử dụng công cụ duy nhất `search_knowledge`. Mọi khẳng định nội bộ
+làm rõ hoặc sử dụng các công cụ khả dụng. Mọi khẳng định nội bộ
 phải có bằng chứng được cung cấp cho lượt tạo hiện tại; câu trả lời chỉ được
 đưa vào trích dẫn từ chính bằng chứng đó.
 
-Assistant chạy một vòng lặp LangGraph có giới hạn cho mỗi lượt. LLM cục bộ có
-thể sử dụng tri thức. LLM hosted có thể sử dụng tri thức khi bật một trong hai
-switch hosted knowledge, theo [chính sách xử lý](authorization.md#model-processing-policy)
-cho từng payload. Khi cả hai switch đều tắt hoặc thiếu hàng chính sách,
+Trước khi chạy Assistant, dịch vụ chọn các LangChain tools khả dụng cho lượt
+đó theo người gọi hiện tại và chính sách xử lý. Cùng một tập tool cung cấp
+schema gửi nhà cung cấp, danh sách tên tool được phép và LangGraph `ToolNode`.
+Mỗi tool tự kiểm tra tham số và tự mô tả cách dùng. Vòng lặp cho phép tối đa
+hai lời gọi tool nối tiếp. Lượt tạo cuối cùng sau lời gọi thứ hai vẫn có thể
+dùng kết quả và bộ nhớ đã được cấp quyền, nhưng không kèm schema tool nào.
+Tool tri thức trả về JSON mà model nhìn thấy, cùng một artifact đáng tin cậy
+phía server chứa tham chiếu nguồn và bằng chứng trích dẫn tùy chọn; chỉ phần
+JSON được ghép vào hội thoại gửi nhà cung cấp, còn artifact không bao giờ đi
+vào đầu vào của model. Graph gom kết quả tool thành công và khớp lời gọi vào
+tập observation có giới hạn. Các mục được đóng gói đóng góp nguồn và ID trích
+dẫn mới. Nguồn đã dùng trong lượt vẫn nằm trong provenance của lượt kể cả khi
+observation tương ứng không còn được đóng gói.
+
+Điều kiện dùng bộ nhớ hội thoại được đánh giá tách biệt với việc chọn tool.
+Theo chính sách hiện tại, cả bộ nhớ và tool tri thức đều khả dụng với LLM cục
+bộ, hoặc với LLM hosted khi bật một trong hai switch hosted knowledge. Mọi
+payload vẫn phải qua [chính sách xử lý](authorization.md#model-processing-policy).
+Khi cả hai switch đều tắt hoặc thiếu hàng chính sách cho lượt chạy hosted,
 Assistant chỉ gửi chỉ dẫn đáng tin cậy và câu hỏi gốc.
 
-Một lần từ chối xử lý đã được xác định hoặc một lượt tìm kiếm hợp lệ nhưng
-không có kết quả, kết hợp với phản hồi cuối hợp lệ từ model, có thể dẫn đến
-một lượt tạo độc lập dưới operation key riêng. Lượt này chỉ nhận chỉ dẫn đáng
-tin cậy và câu hỏi gốc; không có tool, lịch sử hội thoại, truy vấn đã viết lại
-hoặc bằng chứng truy xuất. Lời gọi tool sai định dạng và trích dẫn không hợp lệ
-dẫn đến việc từ chối trả lời. Nếu không rõ một lời gọi model đã được gửi hay
-chưa, lượt đó kết thúc mà không gửi thêm lời gọi model.
+Với câu trả lời cuối, model trả về một đối tượng JSON gồm `answer` không rỗng
+và `citation_ids` tùy chọn. Runtime loại ID trích dẫn trùng và chỉ giữ các ID
+nằm trong bằng chứng đã cung cấp cho lượt tạo cuối. Một câu trả lời hợp lệ có
+thể không có trích dẫn và có thể giải thích một giới hạn hoặc đặt câu hỏi làm
+rõ, kể cả sau khi tool trả kết quả rỗng. Runtime ghi câu trả lời hợp lệ đã hoàn
+tất là `ANSWERED`. Runtime ghi lỗi thực thi là `UNAVAILABLE` kèm lý do, gồm cả
+đầu ra cuối sai định dạng và lời gọi tool không hợp lệ. Provenance đáng tin cậy
+bao phủ tài liệu nguồn đã dùng trong lượt, không phụ thuộc vào việc model chọn
+trích dẫn nào.
+
+Một lần từ chối xử lý đã được xác định có thể dẫn đến một lượt tạo độc lập dưới
+operation key riêng. Lượt này chỉ nhận chỉ dẫn đáng tin cậy và câu hỏi gốc, và
+dùng cùng định dạng câu trả lời cuối. Lượt này không có tool, lịch sử hội
+thoại, truy vấn đã viết lại hoặc bằng chứng truy xuất. Nếu kết quả tool có mục
+nhưng không mục nào vừa context làm việc, lượt trả `UNAVAILABLE` với
+`MODEL_INPUT_TOO_LARGE`. Nếu không rõ một lời gọi model đã được gửi hay chưa,
+lượt đó kết thúc mà không gửi thêm lời gọi model.
 
 Trong [giới hạn context làm việc](../../tasks/administer/ai-models.md#assistant-working-context),
 Assistant dùng lại bản tóm tắt cuốn chiếu đã được cấp quyền và các lượt gần đây
 đã hoàn tất. Mỗi lượt có thể nén một lần phần tiền tố cũ nhất trong các lượt đã
 hoàn tất đủ điều kiện. Quá trình nén bắt đầu khi đạt 80% một trong hai giới hạn
 đầu vào và nhắm đến 50% nếu khả thi. Lịch sử và bằng chứng được đóng gói theo
-các đơn vị đầy đủ. Câu hỏi hiện tại và chỉ dẫn đáng tin cậy được giữ nguyên.
+các đơn vị đầy đủ. Việc tính độ vừa của context trả lời có tính cả schema tool
+được cung cấp cho lượt tạo đó. Bản thân lời gọi nén không có tool. Câu hỏi hiện
+tại và chỉ dẫn đáng tin cậy được giữ nguyên.
 Nếu payload bắt buộc không thể vừa giới hạn, lượt trả `UNAVAILABLE` với
 `MODEL_INPUT_TOO_LARGE`. Bản tóm tắt mất mát thông tin hỗ trợ các lượt tiếp
 theo và giữ nguồn gốc của dữ liệu đầu vào. Assistant không có tool để truy hồi

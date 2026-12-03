@@ -1,19 +1,19 @@
 ---
 title: Trí tuệ
-description: Cách nguồn tri thức, model, chính sách xử lý và Assistant tạo thành một đường đi từ tài liệu đến câu trả lời có trích dẫn.
+description: Cách model, chính sách xử lý và nguồn tri thức hỗ trợ tìm kiếm, câu trả lời ứng dụng và Assistant.
 diataxis: explanation
 status: active
-last_reviewed: 2026-11-30
-source_reviewed: 2026-11-30
+last_reviewed: 2026-12-03
+source_reviewed: 2026-12-03
 ---
 
 # Trí tuệ
 
 Trí tuệ là tùy chọn. Một cài đặt có thể chạy ứng dụng, tệp và quy trình mà không
 có model, embedding hoặc vector index nào. Khi được bật, khả năng `cap-ai`
-chuyển tài liệu thành tri thức có thể tìm kiếm và trả lời câu hỏi về tài liệu
-đó kèm trích dẫn. Nó không bao giờ mở rộng phạm vi những gì một người được phép
-đọc: mọi yêu cầu đều kiểm tra quyền truy cập hiện tại của người gọi, quá trình
+chuyển tài liệu thành tri thức có thể tìm kiếm. Assistant có thể trả lời trực
+tiếp hoặc dùng tìm kiếm tri thức khi cần bằng chứng. Trí tuệ không bao giờ mở
+rộng phạm vi những gì một người được phép đọc: mọi yêu cầu đều kiểm tra quyền truy cập hiện tại của người gọi, quá trình
 lập chỉ mục kiểm tra lại xem mỗi nguồn có còn mới hay không, và mọi lần gọi model
 đều đi qua một gateway được kiểm toán để quyết định dữ liệu có được phép rời khỏi
 cài đặt hay không.
@@ -83,7 +83,7 @@ qua Model Gateway.
 ```mermaid
 flowchart LR
     subgraph Sources
-        P["Application package<br/>spec.knowledge"]
+        P["Application Knowledge<br/>managed in Workspace"]
         U["Personal library<br/>owner-only upload"]
     end
     P --> A["Admission<br/>ClamAV, size, format, checksum"]
@@ -95,7 +95,7 @@ flowchart LR
     Q["Question"] --> R["Search<br/>lexical + vector, fused, reranked"]
     I --> R
     R --> C["Access recheck"]
-    C --> G["Answer or Assistant turn<br/>with citations"]
+    C --> G["Generate from authorized evidence"]
     G --> C2["Access recheck<br/>before returning"]
     E -.-> GW["Model Gateway<br/>processing policy, operation ledger,<br/>destination checks"]
     R -.-> GW
@@ -113,9 +113,11 @@ flowchart LR
 3. **Một câu hỏi được hỏi.** Tìm kiếm xếp hạng các nguồn người gọi có thể đọc
    theo từ và theo ý nghĩa, có thể sắp xếp lại các ứng viên bằng reranker và
    kiểm tra lại quyền truy cập trước khi trả về bất kỳ thứ gì.
-4. **Một câu trả lời được tạo.** Một câu trả lời ứng dụng hoặc lượt Assistant
-   gửi bằng chứng đến model trong slot `LLM`, kiểm tra lại quyền truy cập và
-   chỉ trả về các trích dẫn được lấy từ bằng chứng đó.
+4. **Một câu trả lời được tạo.** Câu trả lời ứng dụng với phạm vi cố định dùng
+   bằng chứng truy xuất đã được cấp quyền. Trong ví dụ này, Assistant dùng tìm
+   kiếm tri thức như một tool và tổng hợp câu trả lời từ các kết quả được phép.
+   Xem thêm cách [bộ nhớ của Assistant](assistant-memory.md) hỗ trợ câu trả lời
+   trực tiếp và các lượt hỏi tiếp theo.
 
 Ở bước 2, 3 và 4, gateway quyết định payload có được phép gửi tới model đã gắn
 hay không, như mô tả trong [Một hosted model nhận gì](#what-a-hosted-model-receives).
@@ -125,9 +127,9 @@ hay không, như mô tả trong [Một hosted model nhận gì](#what-a-hosted-m
 Một kỹ thuật bảo trì hỏi Assistant: "Bu-lông nắp bơm cần lực siết torque bao
 nhiêu?"
 
-- Ứng dụng bảo trì cung cấp sổ tay bảo trì bơm làm nguồn `ROLE`: tài liệu chỉ
-  các vai trò do gói phần mềm nêu tên mới được đọc, ở đây là vai trò kỹ thuật
-  viên. Sổ tay được lập chỉ mục khi ứng dụng được cài đặt.
+- Một người quản lý tri thức tải sổ tay bảo trì bơm lên bộ sưu tập tri thức
+  của ứng dụng bảo trì. Sổ tay dùng quyền truy cập `ROLE` cho vai trò kỹ thuật
+  viên. Worker lập chỉ mục sổ tay sau khi tải lên.
 - Assistant tìm kiếm các nguồn kỹ thuật viên có thể đọc lúc đó: sổ tay và thư
   viện cá nhân của chính kỹ thuật viên. Nó tìm thấy bảng lực siết và số trang.
 - Cài đặt sử dụng model `LLM` local, nên nội dung ứng dụng có thể đến model đó.

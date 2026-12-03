@@ -3,8 +3,8 @@ title: API tri thức
 description: Hợp đồng HTTP cho ingestion và truy xuất tri thức theo phạm vi.
 diataxis: reference
 status: active
-last_reviewed: 2026-11-30
-source_reviewed: 2026-11-30
+last_reviewed: 2026-12-03
+source_reviewed: 2026-12-03
 ---
 
 # API tri thức và Assistant
@@ -59,9 +59,10 @@ kèm `accepted` (`application/pdf`, `text/markdown`) nếu media type không đ�
 hỗ trợ.
 
 Thao tác chưa xác thực, bị cấm, bị che giấu, xung đột hoặc không khả dụng lần
-lượt dùng HTTP 401, 403, 404, 409 và 503 tùy trường hợp. Phản hồi Assistant
-cũng nêu rõ tình trạng không khả dụng và thiếu bằng chứng. Không API nào trả
-về bản ghi hội thoại thô của công cụ. Tải ứng dụng dùng
+lượt dùng HTTP 401, 403, 404, 409 và 503 tùy trường hợp. Xem
+[Hội thoại của chủ sở hữu](../api/capability-routes.md#owner-conversations) để
+biết các trạng thái lượt của Assistant. Không API nào trả về bản ghi hội thoại
+thô của công cụ. Tải ứng dụng dùng
 `POST /api/cap/process/files/knowledge/upload`. Người tải lên truy vấn
 `GET /api/cap/process/files/knowledge/{file_id}/status` để lấy `file_id` và
 `scan_status`, theo quyền MANAGE hiện tại. Trạng thái quét tệp cá nhân tiếp

@@ -3,8 +3,8 @@ title: Phân quyền RAG
 description: Cơ chế phân quyền nguồn tri thức và mô hình định danh cho RAG gốc.
 diataxis: reference
 status: active
-last_reviewed: 2026-11-30
-source_reviewed: 2026-11-30
+last_reviewed: 2026-12-03
+source_reviewed: 2026-12-03
 ---
 
 # Phân quyền RAG và độ tin cậy của nguồn
@@ -43,11 +43,19 @@ Nếu bất kỳ nguồn nào trong bản tóm tắt không còn đủ điều k
 bỏ toàn bộ bản tóm tắt và xem xét các lượt đủ điều kiện sau con trỏ phạm vi bao
 phủ của bản tóm tắt đó. Quá trình tạo câu trả lời thông thường và rút gọn hội
 thoại mang theo nguồn gốc của toàn bộ bộ nhớ được đưa vào. Truy vấn tìm kiếm
-được tạo từ đầu vào của model giữ nguyên nguồn gốc đó; các bước tạo câu trả lời
-tiếp theo giữ nguồn gốc của bằng chứng đã thấy trong lượt hiện tại. Gateway
-cũng kiểm tra lại capability xử lý tri thức hosted cho quá trình tạo câu trả
-lời thông thường, rút gọn và truy xuất dẫn xuất, kể cả khi đầu vào không có
-tham chiếu nguồn. Khi khôi phục sau khi chính sách từ chối, chỉ dùng câu hỏi
+dẫn xuất và các bước tạo câu trả lời sau đó giữ nguồn gốc của các nguồn đã
+từng được cung cấp cho model, kể cả khi observation tương ứng không còn được
+đóng gói.
+
+Capability của lượt quyết định tool nào được gọi và bộ nhớ có được dùng hay
+không. Tool tri thức kiểm tra lại tính khả dụng hiện tại và revision LLM đã ghim
+trước khi truy xuất. Gateway kiểm tra độc lập việc cho phép xử lý trước mỗi lần
+gửi. Gateway áp dụng rào chắn tri thức hosted cho quá trình tạo câu trả lời của
+lượt có bật tìm kiếm tri thức hoặc bộ nhớ, cũng như cho rút gọn và truy xuất dẫn
+xuất, kể cả khi payload không có tham chiếu nguồn. Việc một tool hiển thị với
+model không cấp quyền truy cập nguồn hay quyền xử lý nào. Mọi tool sau này gửi
+dữ liệu nghiệp vụ đến model phải mang nguồn gốc đáng tin cậy và tuân theo chính
+sách xử lý áp dụng. Khi khôi phục sau khi chính sách từ chối, chỉ dùng câu hỏi
 ban đầu của người gọi và chỉ dẫn đáng tin cậy. Xem
 [Hành vi của Assistant](answers.md).
 
