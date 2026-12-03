@@ -1,0 +1,692 @@
+[bench] raised 6 limit-count values (1200, 600, 300, 120 per 60 s) to 1000000 in /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/apisix-raised-limits.yaml
+ Image dxos-bench-cap-process Building 
+ Image dxos-bench-postgres:dev Building 
+ Image dxos-bench-authz Building 
+ Image dxos-bench-operator Building 
+ Image dxos-bench-workspace-ui Building 
+ Image dxos-bench-cap-hr Building 
+#1 [internal] load local bake definitions
+#1 reading from stdin 3.49kB done
+#1 DONE 0.0s
+
+#2 [postgres internal] load build definition from Dockerfile
+#2 transferring dockerfile: 2.51kB 0.0s done
+#2 DONE 0.1s
+
+#3 [operator internal] load build definition from Dockerfile
+#3 transferring dockerfile: 1.65kB 0.0s done
+#3 DONE 0.1s
+
+#4 [cap-process internal] load build definition from Dockerfile
+#4 transferring dockerfile: 1.47kB 0.1s done
+#4 DONE 0.1s
+
+#5 [postgres internal] load metadata for docker.io/library/postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+#5 DONE 0.0s
+
+#6 [workspace-ui internal] load build definition from Dockerfile
+#6 transferring dockerfile: 1.89kB 0.1s done
+#6 DONE 0.1s
+
+#7 [workspace-ui internal] load metadata for docker.io/library/node:26-alpine
+#7 DONE 0.0s
+
+#8 [workspace-ui internal] load metadata for docker.io/nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+#8 DONE 0.0s
+
+#9 [cap-hr internal] load metadata for docker.io/library/alpine:3.24
+#9 DONE 0.0s
+
+#10 [workspace-ui context legal] load .dockerignore
+#10 transferring legal: 2B 0.0s done
+#10 DONE 0.0s
+
+#11 [workspace-ui internal] load .dockerignore
+#11 transferring context: 2B done
+#11 DONE 0.0s
+
+#12 [postgres internal] load .dockerignore
+#12 transferring context: 2B done
+#12 DONE 0.0s
+
+#13 [cap-hr internal] load metadata for docker.io/library/golang:1.27.4-alpine
+#13 ...
+
+#14 [workspace-ui builder 1/6] FROM docker.io/library/node:26-alpine
+#14 DONE 0.0s
+
+#15 [workspace-ui runtime 1/5] FROM docker.io/nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+#15 DONE 0.0s
+
+#16 [postgres extensions 4/6] ADD --checksum=sha256:ba8bd2cc4023bfab8a5f02859aaddf7670fad0d3fbb3c39dbb21f8dc275753ff     https://codeload.github.com/pgmq/pgmq/tar.gz/51468f6ba2afeb4a4a9a67e9a532f37b590a0929 /tmp/pgmq.tar.gz
+#16 DONE 0.0s
+
+#17 [postgres extensions 3/6] ADD --checksum=sha256:cac0b10c360f05b2d521200105ba3697e773d4cd3731f5a915a7e37ebe0bea85     https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.7.tar.gz /tmp/pgvector.tar.gz
+#17 DONE 0.0s
+
+#18 [postgres extensions 1/6] FROM docker.io/library/postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+#18 DONE 0.0s
+
+#13 [cap-hr internal] load metadata for docker.io/library/golang:1.27.4-alpine
+#13 DONE 0.3s
+
+#19 [operator internal] load .dockerignore
+#19 transferring context: 684B done
+#19 DONE 0.0s
+
+#20 [cap-process internal] load .dockerignore
+#20 transferring context: 43B 0.0s done
+#20 DONE 0.0s
+
+#21 [cap-hr builder 1/6] FROM docker.io/library/golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280
+#21 DONE 0.0s
+
+#22 [cap-process runtime 1/4] FROM docker.io/library/alpine:3.24
+#22 DONE 0.0s
+
+#23 [cap-hr context legal] load from client
+#23 transferring legal: 1.80MB 0.1s done
+#23 DONE 0.2s
+
+#24 [postgres extensions 4/6] ADD --checksum=sha256:ba8bd2cc4023bfab8a5f02859aaddf7670fad0d3fbb3c39dbb21f8dc275753ff     https://codeload.github.com/pgmq/pgmq/tar.gz/51468f6ba2afeb4a4a9a67e9a532f37b590a0929 /tmp/pgmq.tar.gz
+#24 CACHED
+
+#25 [postgres extensions 5/6] RUN cd /tmp     && tar -xzf /tmp/pgvector.tar.gz     && make -C /tmp/pgvector-0.8.7 with_llvm=no     && make -C /tmp/pgvector-0.8.7 install with_llvm=no     && tar -xzf /tmp/pgmq.tar.gz --strip-components=2 -C /tmp         pgmq-51468f6ba2afeb4a4a9a67e9a532f37b590a0929/pgmq-extension/pgmq.control         pgmq-51468f6ba2afeb4a4a9a67e9a532f37b590a0929/pgmq-extension/sql/pgmq.sql     && install -m 644 /tmp/pgmq.control "$(pg_config --sharedir)/extension/pgmq.control"     && install -m 644 /tmp/sql/pgmq.sql "$(pg_config --sharedir)/extension/pgmq--1.13.2.sql"     && mkdir -p /usr/share/licenses/pgmq     && tar -xzf /tmp/pgmq.tar.gz --strip-components=1 -C /usr/share/licenses/pgmq         pgmq-51468f6ba2afeb4a4a9a67e9a532f37b590a0929/LICENSE     && rm -rf /tmp/pgvector.tar.gz /tmp/pgvector-0.8.7 /tmp/pgmq.tar.gz /tmp/pgmq.control /tmp/sql     && rm -f /usr/local/bin/gosu /usr/local/bin/gosu.asc     && apk del .build-deps     && rm -rf /var/cache/apk/*
+#25 CACHED
+
+#26 [postgres extensions 3/6] ADD --checksum=sha256:cac0b10c360f05b2d521200105ba3697e773d4cd3731f5a915a7e37ebe0bea85     https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.7.tar.gz /tmp/pgvector.tar.gz
+#26 CACHED
+
+#27 [postgres extensions 2/6] RUN apk add --no-cache --virtual .build-deps       build-base     && apk upgrade --no-cache
+#27 CACHED
+
+#28 [postgres extensions 6/6] COPY --from=legal LICENSE NOTICE COPYRIGHT.txt THIRD_PARTY_LICENSES.txt /usr/share/licenses/opendx-os/
+#28 CACHED
+
+#29 [postgres runtime 1/1] RUN apk upgrade --no-cache
+#29 CACHED
+
+#30 [workspace-ui internal] load build context
+#30 transferring context: 4.58kB 0.2s done
+#30 DONE 0.2s
+
+#31 [postgres] exporting to image
+#31 exporting layers done
+#31 writing image sha256:a954a9334628c26a10ae41d2bc0e63f724e92b945192395c3d8adefef546bfaf done
+#31 naming to docker.io/library/dxos-bench-postgres:dev done
+#31 DONE 0.0s
+
+#32 [cap-process internal] load build context
+#32 ...
+
+#33 [workspace-ui builder 3/6] COPY package*.json ./
+#33 CACHED
+
+#34 [workspace-ui runtime 2/5] RUN apk upgrade --no-cache
+#34 CACHED
+
+#35 [workspace-ui builder 2/6] WORKDIR /app
+#35 CACHED
+
+#36 [workspace-ui builder 6/6] RUN npm run build
+#36 CACHED
+
+#37 [workspace-ui runtime 4/5] COPY --from=builder /app/dist /usr/share/nginx/html
+#37 CACHED
+
+#38 [workspace-ui builder 4/6] RUN npm ci
+#38 CACHED
+
+#39 [workspace-ui runtime 3/5] COPY nginx.conf /etc/nginx/templates/default.conf.template
+#39 CACHED
+
+#40 [workspace-ui builder 5/6] COPY . .
+#40 CACHED
+
+#41 [workspace-ui runtime 5/5] COPY --from=legal LICENSE NOTICE COPYRIGHT.txt THIRD_PARTY_LICENSES.txt /usr/share/licenses/opendx-os/
+#41 CACHED
+
+#42 [workspace-ui] exporting to image
+#42 exporting layers done
+#42 writing image sha256:36b9e0334851db06693dcd66ac139c25ad3516baedd5b46f1ad384534d3aa896 done
+#42 naming to docker.io/library/dxos-bench-workspace-ui done
+#42 DONE 0.0s
+
+#32 [cap-process internal] load build context
+#32 ...
+
+#43 [postgres] resolving provenance for metadata file
+#43 DONE 0.0s
+
+#44 [workspace-ui] resolving provenance for metadata file
+#44 DONE 0.0s
+
+#45 [operator internal] load build context
+#45 transferring context: 5.99kB 0.3s done
+#45 DONE 0.4s
+
+#46 [operator builder 5/6] COPY . .
+#46 CACHED
+
+#47 [operator runtime 3/4] COPY --from=builder /out/ /usr/local/bin/
+#47 CACHED
+
+#48 [operator builder 4/6] RUN go mod download
+#48 CACHED
+
+#49 [operator builder 6/6] RUN CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=dev" -o /out/dxos-operator ./cmd/dxos-operator
+#49 CACHED
+
+#50 [operator builder 2/6] WORKDIR /src
+#50 CACHED
+
+#51 [operator builder 3/6] COPY go.mod go.sum ./
+#51 CACHED
+
+#52 [operator runtime 2/4] RUN apk upgrade --no-cache && adduser -D -u 10001 dxos
+#52 CACHED
+
+#53 [operator runtime 4/4] COPY --from=legal LICENSE NOTICE COPYRIGHT.txt THIRD_PARTY_LICENSES.txt /usr/share/licenses/opendx-os/
+#53 CACHED
+
+#54 [operator] exporting to image
+#54 exporting layers done
+#54 writing image sha256:fe63045c40d1f5514f9cafbd606db40406c7be503d9c0526a507556b58581412
+#54 writing image sha256:fe63045c40d1f5514f9cafbd606db40406c7be503d9c0526a507556b58581412 0.0s done
+#54 naming to docker.io/library/dxos-bench-operator done
+#54 DONE 0.1s
+
+#32 [authz internal] load build context
+#32 transferring context: 514.90kB 0.4s done
+#32 DONE 0.4s
+
+#55 [cap-hr builder 4/6] RUN go mod download
+#55 CACHED
+
+#56 [cap-process builder 4/6] RUN go mod download
+#56 CACHED
+
+#57 [authz builder 3/6] COPY go.mod go.sum ./
+#57 CACHED
+
+#50 [authz builder 2/6] WORKDIR /src
+#50 CACHED
+
+#58 [authz builder 4/6] RUN go mod download
+#58 CACHED
+
+#59 [cap-hr builder 5/6] COPY . .
+#59 DONE 0.1s
+
+#60 [authz builder 5/6] COPY . .
+#60 DONE 0.1s
+
+#61 [cap-process builder 5/6] COPY . .
+#61 DONE 0.1s
+
+#62 [authz builder 6/6] RUN CGO_ENABLED=0 go build -o /out/service ./cmd/dxos-authz
+#62 ...
+
+#63 [operator] resolving provenance for metadata file
+#63 DONE 0.0s
+
+#64 [cap-process builder 6/6] RUN CGO_ENABLED=0 go build -o /out/service ./cmd/cap-process
+#64 ...
+
+#65 [cap-hr builder 6/6] RUN CGO_ENABLED=0 go build -o /out/service ./cmd/cap-hr
+#65 ...
+
+#62 [authz builder 6/6] RUN CGO_ENABLED=0 go build -o /out/service ./cmd/dxos-authz
+#62 DONE 94.4s
+
+#65 [cap-hr builder 6/6] RUN CGO_ENABLED=0 go build -o /out/service ./cmd/cap-hr
+#65 DONE 94.5s
+
+#64 [cap-process builder 6/6] RUN CGO_ENABLED=0 go build -o /out/service ./cmd/cap-process
+#64 DONE 94.6s
+
+#52 [cap-hr runtime 2/4] RUN apk upgrade --no-cache && adduser -D -u 10001 dxos
+#52 CACHED
+
+#66 [cap-hr runtime 3/4] COPY --from=builder /out/service /usr/local/bin/service
+#66 CACHED
+
+#67 [cap-hr runtime 4/4] COPY --from=legal LICENSE NOTICE COPYRIGHT.txt THIRD_PARTY_LICENSES.txt /usr/share/licenses/opendx-os/
+#67 CACHED
+
+#68 [cap-process runtime 3/4] COPY --from=builder /out/service /usr/local/bin/service
+#68 CACHED
+
+#52 [cap-process runtime 2/4] RUN apk upgrade --no-cache && adduser -D -u 10001 dxos
+#52 CACHED
+
+#69 [cap-process runtime 4/4] COPY --from=legal LICENSE NOTICE COPYRIGHT.txt THIRD_PARTY_LICENSES.txt /usr/share/licenses/opendx-os/
+#69 CACHED
+
+#70 [cap-process] exporting to image
+#70 exporting layers done
+#70 writing image sha256:09c3d5cad9efc4d444c2a07e219052ed87956ffc31e3403dfc742a68b1a9b88a done
+#70 naming to docker.io/library/dxos-bench-cap-process done
+#70 DONE 0.0s
+
+#71 [cap-hr] exporting to image
+#71 exporting layers done
+#71 writing image sha256:16884c447b5e897b75451046d983c83218c4bffa9aa74a04facce0f4e03bb7cc done
+#71 naming to docker.io/library/dxos-bench-cap-hr 0.0s done
+#71 DONE 0.0s
+
+#72 [authz runtime 3/4] COPY --from=builder /out/service /usr/local/bin/service
+#72 CACHED
+
+#52 [authz runtime 2/4] RUN apk upgrade --no-cache && adduser -D -u 10001 dxos
+#52 CACHED
+
+#73 [authz runtime 4/4] COPY --from=legal LICENSE NOTICE COPYRIGHT.txt THIRD_PARTY_LICENSES.txt /usr/share/licenses/opendx-os/
+#73 CACHED
+
+#74 [authz] exporting to image
+#74 exporting layers done
+#74 writing image sha256:8d065ccb88d7d9900781e878ce49892f2ec17ee0921071ee7784e45aa647a765 done
+#74 naming to docker.io/library/dxos-bench-authz done
+#74 DONE 0.0s
+
+#75 [cap-hr] resolving provenance for metadata file
+#75 DONE 0.1s
+
+#76 [authz] resolving provenance for metadata file
+#76 DONE 0.1s
+
+#77 [cap-process] resolving provenance for metadata file
+#77 DONE 0.2s
+ Image dxos-bench-authz Built 
+ Image dxos-bench-operator Built 
+ Image dxos-bench-cap-hr Built 
+ Image dxos-bench-cap-process Built 
+ Image dxos-bench-workspace-ui Built 
+ Image dxos-bench-postgres:dev Built 
+ Container dxos-bench-seaweedfs-1 Recreate 
+ Container dxos-bench-clamav-1 Recreate 
+ Container dxos-bench-postgres-1 Recreate 
+ Container dxos-bench-clamav-1 Recreated 
+ Container dxos-bench-postgres-1 Recreated 
+ Container dxos-bench-keycloak-1 Recreate 
+ Container dxos-bench-kestra-1 Recreate 
+ Container dxos-bench-keycloak-1 Recreated 
+ Container dxos-bench-keycloak-directory-1 Recreate 
+ Container dxos-bench-authz-1 Recreate 
+ Container dxos-bench-cap-hr-1 Recreate 
+ Container dxos-bench-keycloak-directory-1 Recreated 
+ Container dxos-bench-cap-hr-1 Recreated 
+ Container dxos-bench-authz-1 Recreated 
+ Container dxos-bench-hasura-1 Recreate 
+ Container dxos-bench-seaweedfs-1 Recreated 
+ Container dxos-bench-kestra-1 Recreated 
+ Container dxos-bench-cap-process-1 Recreate 
+ Container dxos-bench-cap-process-1 Recreated 
+ Container dxos-bench-hasura-1 Recreated 
+ Container dxos-bench-operator-1 Recreate 
+ Container dxos-bench-apisix-1 Recreate 
+ Container dxos-bench-operator-1 Recreated 
+ Container dxos-bench-apisix-1 Recreated 
+ Container dxos-bench-workspace-ui-1 Recreate 
+ Container dxos-bench-workspace-ui-1 Recreated 
+ Container dxos-bench-seaweedfs-1 Starting 
+ Container dxos-bench-clamav-1 Starting 
+ Container dxos-bench-postgres-1 Starting 
+ Container dxos-bench-seaweedfs-1 Started 
+ Container dxos-bench-postgres-1 Started 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-clamav-1 Started 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-kestra-1 Starting 
+ Container dxos-bench-keycloak-1 Starting 
+ Container dxos-bench-keycloak-1 Started 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-kestra-1 Started 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-clamav-1 Waiting 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-clamav-1 Healthy 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-keycloak-directory-1 Starting 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-cap-hr-1 Starting 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-authz-1 Starting 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-cap-process-1 Starting 
+ Container dxos-bench-keycloak-directory-1 Started 
+ Container dxos-bench-cap-hr-1 Started 
+ Container dxos-bench-authz-1 Started 
+ Container dxos-bench-authz-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-cap-process-1 Started 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-authz-1 Healthy 
+ Container dxos-bench-hasura-1 Starting 
+ Container dxos-bench-hasura-1 Started 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-hasura-1 Waiting 
+ Container dxos-bench-kestra-1 Waiting 
+ Container dxos-bench-apisix-1 Starting 
+ Container dxos-bench-apisix-1 Started 
+ Container dxos-bench-workspace-ui-1 Starting 
+ Container dxos-bench-kestra-1 Healthy 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-workspace-ui-1 Started 
+ Container dxos-bench-hasura-1 Healthy 
+ Container dxos-bench-operator-1 Starting 
+ Container dxos-bench-operator-1 Started 
+Demo accounts (password: Demo@2026), sign in at http://localhost:46173
+
+Username   Name               Department        Roles
+---------  -----------------  ----------------  -----------------------------------------------------------------------------------------------------------------------------------
+an.nguyen  Nguyễn Văn An      Phòng Kinh doanh  role_procurement_requester, role_timesheet_employee, role_library_user
+cuong.le   Lê Minh Cường      Phòng Kinh doanh  role_procurement_requester, role_procurement_manager, role_procurement_knowledge_manager, role_timesheet_manager, role_library_user
+binh.tran  Trần Thị Bình      Phòng Kỹ thuật    role_procurement_requester, role_maintenance_technician, role_timesheet_employee, role_library_user
+dung.pham  Phạm Thu Dung      Phòng Kỹ thuật    role_procurement_manager, role_maintenance_manager, role_timesheet_manager, role_library_user
+giang.vo   Võ Hoàng Giang     Phòng Tài chính   role_procurement_finance, role_timesheet_employee, role_library_user
+quan.tri   Quản trị Hệ thống  Phòng Tài chính   role_operator, role_auditor, role_hr_admin
+ Container dxos-bench-clamav-1 Recreate 
+ Container dxos-bench-postgres-1 Recreate 
+ Container dxos-bench-seaweedfs-1 Recreate 
+ Container dxos-bench-postgres-1 Recreated 
+ Container dxos-bench-kestra-1 Recreate 
+ Container dxos-bench-keycloak-1 Recreate 
+ Container dxos-bench-clamav-1 Recreated 
+ Container dxos-bench-keycloak-1 Recreated 
+ Container dxos-bench-authz-1 Recreate 
+ Container dxos-bench-cap-hr-1 Recreate 
+ Container dxos-bench-keycloak-directory-1 Recreate 
+ Container dxos-bench-keycloak-directory-1 Recreated 
+ Container dxos-bench-cap-hr-1 Recreated 
+ Container dxos-bench-authz-1 Recreated 
+ Container dxos-bench-hasura-1 Recreate 
+ Container dxos-bench-seaweedfs-1 Recreated 
+ Container dxos-bench-kestra-1 Recreated 
+ Container dxos-bench-cap-process-1 Recreate 
+ Container dxos-bench-cap-process-1 Recreated 
+ Container dxos-bench-hasura-1 Recreated 
+ Container dxos-bench-operator-1 Recreate 
+ Container dxos-bench-apisix-1 Recreate 
+ Container dxos-bench-operator-1 Recreated 
+ Container dxos-bench-apisix-1 Recreated 
+ Container dxos-bench-workspace-ui-1 Recreate 
+ Container dxos-bench-workspace-ui-1 Recreated 
+ Container dxos-bench-clamav-1 Starting 
+ Container dxos-bench-postgres-1 Starting 
+ Container dxos-bench-seaweedfs-1 Starting 
+ Container dxos-bench-clamav-1 Started 
+ Container dxos-bench-postgres-1 Started 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-seaweedfs-1 Started 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-kestra-1 Starting 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-keycloak-1 Starting 
+ Container dxos-bench-keycloak-1 Started 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-kestra-1 Started 
+ Container dxos-bench-clamav-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-clamav-1 Healthy 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-cap-process-1 Starting 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-cap-hr-1 Starting 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-keycloak-directory-1 Starting 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-authz-1 Starting 
+ Container dxos-bench-cap-process-1 Started 
+ Container dxos-bench-cap-hr-1 Started 
+ Container dxos-bench-keycloak-directory-1 Started 
+ Container dxos-bench-authz-1 Started 
+ Container dxos-bench-authz-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-authz-1 Healthy 
+ Container dxos-bench-hasura-1 Starting 
+ Container dxos-bench-hasura-1 Started 
+ Container dxos-bench-apisix-1 Starting 
+ Container dxos-bench-hasura-1 Waiting 
+ Container dxos-bench-kestra-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-kestra-1 Healthy 
+ Container dxos-bench-apisix-1 Started 
+ Container dxos-bench-workspace-ui-1 Starting 
+ Container dxos-bench-workspace-ui-1 Started 
+ Container dxos-bench-hasura-1 Healthy 
+ Container dxos-bench-operator-1 Starting 
+ Container dxos-bench-operator-1 Started 
+[l] dataset ready in 11.3s: {'cap_hr.org_units': 3, 'cap_hr.staff': 6, 'core.users': 9, 'cap_work.work_items': 6667, 'cap_work.work_items.open': 1668, 'domain.procurement_requests': 10000, 'domain.procurement_requests.DRAFT': 1668, 'domain.procurement_requests.CANCELLED': 1665, 'domain.procurement_requests.BUDGET_REVIEW': 1668, 'domain.procurement_requests.REJECTED': 1665, 'domain.procurement_requests.APPROVED': 1666, 'domain.procurement_requests.SUBMITTED': 1668, 'core.files': 80000}
+[l] c4-n10000-r24-rep1: rate 24/s p95 173.76967619999985 err 0.0000 5xx 0 gen max 0.27 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c4-n10000-r24-rep1 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c4-n10000-r24-rep1.json
+JSON {"pass": true, "p95": 173.77, "err": 0.0}
+[l] c4-n10000-r24-rep2: rate 24/s p95 327.9001000999997 err 0.0000 5xx 0 gen max 0.28 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c4-n10000-r24-rep2 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c4-n10000-r24-rep2.json
+JSON {"pass": true, "p95": 327.9, "err": 0.0}
+[l] c4-n10000-r24-rep3: rate 24/s p95 1229.50195175 err 0.0072 5xx 102 gen max 0.3 pass False inv {'server_errors': 'FAIL', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] FAIL    L load c4-n10000-r24-rep3 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c4-n10000-r24-rep3.json
+JSON {"pass": false, "p95": 1229.5, "err": 0.00718}
+[bench] FAIL    L capacity, 4 cores, 10000 requests -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-capacity-4-cores-10000-requests.json
+[bench 12:09:12] L: c4-n10000 median at 24/s failed; one step lower
+[l] c4-n10000-r16-rep1: rate 16/s p95 30.380622199999937 err 0.0000 5xx 0 gen max 0.2 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c4-n10000-r16-rep1 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c4-n10000-r16-rep1.json
+JSON {"pass": true, "p95": 30.38, "err": 0.0}
+[l] c4-n10000-r16-rep2: rate 16/s p95 22.510786699999997 err 0.0000 5xx 0 gen max 0.16 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c4-n10000-r16-rep2 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c4-n10000-r16-rep2.json
+JSON {"pass": true, "p95": 22.51, "err": 0.0}
+[l] c4-n10000-r16-rep3: rate 16/s p95 49.96689419999992 err 0.0000 5xx 0 gen max 0.16 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c4-n10000-r16-rep3 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c4-n10000-r16-rep3.json
+JSON {"pass": true, "p95": 49.97, "err": 0.0}
+[bench] PASS    L capacity, 4 cores, 10000 requests -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-capacity-4-cores-10000-requests.json
+[l] dataset ready in 23.5s: {'cap_hr.org_units': 3, 'cap_hr.staff': 6, 'core.users': 9, 'cap_work.work_items': 66667, 'cap_work.work_items.open': 16668, 'domain.procurement_requests': 100000, 'core.files': 80000, 'domain.procurement_requests.DRAFT': 16668, 'domain.procurement_requests.CANCELLED': 16665, 'domain.procurement_requests.BUDGET_REVIEW': 16668, 'domain.procurement_requests.REJECTED': 16665, 'domain.procurement_requests.APPROVED': 16666, 'domain.procurement_requests.SUBMITTED': 16668}
+[l] c4-n100000-r16-rep1: rate 16/s p95 87.18609079999995 err 0.0000 5xx 0 gen max 0.16 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c4-n100000-r16-rep1 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c4-n100000-r16-rep1.json
+JSON {"pass": true, "p95": 87.19, "err": 0.0}
+[l] c4-n100000-r16-rep2: rate 16/s p95 77.0581761 err 0.0000 5xx 0 gen max 0.14 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c4-n100000-r16-rep2 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c4-n100000-r16-rep2.json
+JSON {"pass": true, "p95": 77.06, "err": 0.0}
+[l] c4-n100000-r16-rep3: rate 16/s p95 86.19627649999998 err 0.0000 5xx 0 gen max 0.14 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c4-n100000-r16-rep3 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c4-n100000-r16-rep3.json
+JSON {"pass": true, "p95": 86.2, "err": 0.0}
+[bench] PASS    L capacity, 4 cores, 100000 requests -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-capacity-4-cores-100000-requests.json
+[bench] PASS    L sign-in apart: password sign-ins -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-sign-in-apart-password-sign-ins.json
+[bench] PASS    L sign-in apart: token refreshes -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-sign-in-apart-token-refreshes.json
+ Container dxos-bench-seaweedfs-1 Recreate 
+ Container dxos-bench-postgres-1 Recreate 
+ Container dxos-bench-clamav-1 Recreate 
+ Container dxos-bench-clamav-1 Recreated 
+ Container dxos-bench-postgres-1 Recreated 
+ Container dxos-bench-keycloak-1 Recreate 
+ Container dxos-bench-kestra-1 Recreate 
+ Container dxos-bench-keycloak-1 Recreated 
+ Container dxos-bench-keycloak-directory-1 Recreate 
+ Container dxos-bench-authz-1 Recreate 
+ Container dxos-bench-cap-hr-1 Recreate 
+ Container dxos-bench-keycloak-directory-1 Recreated 
+ Container dxos-bench-cap-hr-1 Recreated 
+ Container dxos-bench-authz-1 Recreated 
+ Container dxos-bench-hasura-1 Recreate 
+ Container dxos-bench-seaweedfs-1 Recreated 
+ Container dxos-bench-kestra-1 Recreated 
+ Container dxos-bench-cap-process-1 Recreate 
+ Container dxos-bench-cap-process-1 Recreated 
+ Container dxos-bench-hasura-1 Recreated 
+ Container dxos-bench-operator-1 Recreate 
+ Container dxos-bench-apisix-1 Recreate 
+ Container dxos-bench-operator-1 Recreated 
+ Container dxos-bench-apisix-1 Recreated 
+ Container dxos-bench-workspace-ui-1 Recreate 
+ Container dxos-bench-workspace-ui-1 Recreated 
+ Container dxos-bench-clamav-1 Starting 
+ Container dxos-bench-postgres-1 Starting 
+ Container dxos-bench-seaweedfs-1 Starting 
+ Container dxos-bench-clamav-1 Started 
+ Container dxos-bench-seaweedfs-1 Started 
+ Container dxos-bench-postgres-1 Started 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-kestra-1 Starting 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-keycloak-1 Starting 
+ Container dxos-bench-kestra-1 Started 
+ Container dxos-bench-keycloak-1 Started 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-clamav-1 Waiting 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-keycloak-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-clamav-1 Healthy 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-cap-process-1 Starting 
+ Container dxos-bench-cap-hr-1 Starting 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-keycloak-directory-1 Starting 
+ Container dxos-bench-keycloak-1 Healthy 
+ Container dxos-bench-authz-1 Starting 
+ Container dxos-bench-cap-hr-1 Started 
+ Container dxos-bench-cap-process-1 Started 
+ Container dxos-bench-keycloak-directory-1 Started 
+ Container dxos-bench-authz-1 Started 
+ Container dxos-bench-authz-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-authz-1 Healthy 
+ Container dxos-bench-hasura-1 Starting 
+ Container dxos-bench-hasura-1 Started 
+ Container dxos-bench-apisix-1 Starting 
+ Container dxos-bench-kestra-1 Waiting 
+ Container dxos-bench-postgres-1 Waiting 
+ Container dxos-bench-hasura-1 Waiting 
+ Container dxos-bench-kestra-1 Healthy 
+ Container dxos-bench-postgres-1 Healthy 
+ Container dxos-bench-apisix-1 Started 
+ Container dxos-bench-workspace-ui-1 Starting 
+ Container dxos-bench-workspace-ui-1 Started 
+ Container dxos-bench-hasura-1 Healthy 
+ Container dxos-bench-operator-1 Starting 
+ Container dxos-bench-operator-1 Started 
+[l] c2-n10000-r16-rep1: rate 16/s p95 58.8368629999998 err 0.0000 5xx 0 gen max 0.16 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c2-n10000-r16-rep1 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c2-n10000-r16-rep1.json
+JSON {"pass": true, "p95": 58.84, "err": 0.0}
+[l] c2-n10000-r16-rep2: rate 16/s p95 56.8957635999998 err 0.0000 5xx 0 gen max 0.14 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c2-n10000-r16-rep2 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c2-n10000-r16-rep2.json
+JSON {"pass": true, "p95": 56.9, "err": 0.0}
+[l] c2-n10000-r16-rep3: rate 16/s p95 183.63965839999995 err 0.0000 5xx 0 gen max 0.12 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c2-n10000-r16-rep3 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c2-n10000-r16-rep3.json
+JSON {"pass": true, "p95": 183.64, "err": 0.0}
+[bench] PASS    L capacity, 2 cores, 10000 requests -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-capacity-2-cores-10000-requests.json
+[l] c2-n100000-r16-rep1: rate 16/s p95 2573.305616 err 0.0293 5xx 272 gen max 0.14 pass False inv {'server_errors': 'FAIL', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] FAIL    L load c2-n100000-r16-rep1 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c2-n100000-r16-rep1.json
+JSON {"pass": false, "p95": 2573.31, "err": 0.02932}
+[l] c2-n100000-r16-rep2: rate 16/s p95 2273.755695 err 0.0175 5xx 163 gen max 0.14 pass False inv {'server_errors': 'FAIL', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] FAIL    L load c2-n100000-r16-rep2 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c2-n100000-r16-rep2.json
+JSON {"pass": false, "p95": 2273.76, "err": 0.01747}
+[l] c2-n100000-r16-rep3: rate 16/s p95 1946.786711 err 0.0089 5xx 83 gen max 0.13 pass False inv {'server_errors': 'FAIL', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] FAIL    L load c2-n100000-r16-rep3 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c2-n100000-r16-rep3.json
+JSON {"pass": false, "p95": 1946.79, "err": 0.0089}
+[bench] FAIL    L capacity, 2 cores, 100000 requests -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-capacity-2-cores-100000-requests.json
+[bench 14:05:36] L: c2-n100000 median at 16/s failed; one step lower
+[l] c2-n100000-r12-rep1: rate 12/s p95 200.1829800999999 err 0.0000 5xx 0 gen max 0.12 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c2-n100000-r12-rep1 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c2-n100000-r12-rep1.json
+JSON {"pass": true, "p95": 200.18, "err": 0.0}
+[l] c2-n100000-r12-rep2: rate 12/s p95 199.0066785 err 0.0000 5xx 0 gen max 0.11 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c2-n100000-r12-rep2 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c2-n100000-r12-rep2.json
+JSON {"pass": true, "p95": 199.01, "err": 0.0}
+[l] c2-n100000-r12-rep3: rate 12/s p95 190.27576454999993 err 0.0000 5xx 0 gen max 0.11 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c2-n100000-r12-rep3 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c2-n100000-r12-rep3.json
+JSON {"pass": true, "p95": 190.28, "err": 0.0}
+[bench] PASS    L capacity, 2 cores, 100000 requests -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-capacity-2-cores-100000-requests.json
+ Container dxos-bench-keycloak-directory-1 Stopping 
+ Container dxos-bench-workspace-ui-1 Stopping 
+ Container dxos-bench-operator-1 Stopping 
+ Container dxos-bench-keycloak-directory-1 Stopped 
+ Container dxos-bench-keycloak-directory-1 Removing 
+ Container dxos-bench-keycloak-directory-1 Removed 
+ Container dxos-bench-operator-1 Stopped 
+ Container dxos-bench-operator-1 Removing 
+ Container dxos-bench-workspace-ui-1 Stopped 
+ Container dxos-bench-workspace-ui-1 Removing 
+ Container dxos-bench-operator-1 Removed 
+ Container dxos-bench-workspace-ui-1 Removed 
+ Container dxos-bench-apisix-1 Stopping 
+ Container dxos-bench-apisix-1 Stopped 
+ Container dxos-bench-apisix-1 Removing 
+ Container dxos-bench-apisix-1 Removed 
+ Container dxos-bench-hasura-1 Stopping 
+ Container dxos-bench-cap-process-1 Stopping 
+ Container dxos-bench-cap-hr-1 Stopping 
+ Container dxos-bench-cap-hr-1 Stopped 
+ Container dxos-bench-cap-hr-1 Removing 
+ Container dxos-bench-cap-hr-1 Removed 
+ Container dxos-bench-cap-process-1 Stopped 
+ Container dxos-bench-cap-process-1 Removing 
+ Container dxos-bench-cap-process-1 Removed 
+ Container dxos-bench-clamav-1 Stopping 
+ Container dxos-bench-seaweedfs-1 Stopping 
+ Container dxos-bench-kestra-1 Stopping 
+ Container dxos-bench-clamav-1 Stopped 
+ Container dxos-bench-clamav-1 Removing 
+ Container dxos-bench-clamav-1 Removed 
+ Container dxos-bench-kestra-1 Stopped 
+ Container dxos-bench-kestra-1 Removing 
+ Container dxos-bench-kestra-1 Removed 
+ Container dxos-bench-hasura-1 Stopped 
+ Container dxos-bench-hasura-1 Removing 
+ Container dxos-bench-hasura-1 Removed 
+ Container dxos-bench-authz-1 Stopping 
+ Container dxos-bench-authz-1 Stopped 
+ Container dxos-bench-authz-1 Removing 
+ Container dxos-bench-authz-1 Removed 
+ Container dxos-bench-keycloak-1 Stopping 
+ Container dxos-bench-seaweedfs-1 Stopped 
+ Container dxos-bench-seaweedfs-1 Removing 
+ Container dxos-bench-seaweedfs-1 Removed 
+ Container dxos-bench-keycloak-1 Stopped 
+ Container dxos-bench-keycloak-1 Removing 
+ Container dxos-bench-keycloak-1 Removed 
+ Container dxos-bench-postgres-1 Stopping 
+ Container dxos-bench-postgres-1 Stopped 
+ Container dxos-bench-postgres-1 Removing 
+ Container dxos-bench-postgres-1 Removed 
+ Volume dxos-bench_clamav-data Removing 
+ Volume dxos-bench_kestra-data Removing 
+ Network dxos-bench_default Removing 
+ Volume dxos-bench_pg-data Removing 
+ Volume dxos-bench_keycloak-data Removing 
+ Volume dxos-bench_seaweedfs-data Removing 
+ Volume dxos-bench_clamav-data Removed 
+ Volume dxos-bench_kestra-data Removed 
+ Network dxos-bench_default Removed 
+ Volume dxos-bench_pg-data Removed 
+ Volume dxos-bench_seaweedfs-data Removed 
+ Volume dxos-bench_keycloak-data Removed 

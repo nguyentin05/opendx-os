@@ -1,0 +1,62 @@
+[l] ramp c4-n10000-ramp: highest passing 24, first failing 32, gen max 0.39
+JSON {"best": 24, "first_fail": 32}
+[l] c4-n10000-r24-rep1: rate 24/s p95 173.76967619999985 err 0.0000 5xx 0 gen max 0.27 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c4-n10000-r24-rep1 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c4-n10000-r24-rep1.json
+JSON {"pass": true, "p95": 173.77, "err": 0.0}
+[l] c4-n10000-r24-rep2: rate 24/s p95 327.9001000999997 err 0.0000 5xx 0 gen max 0.28 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c4-n10000-r24-rep2 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c4-n10000-r24-rep2.json
+JSON {"pass": true, "p95": 327.9, "err": 0.0}
+[l] c4-n10000-r24-rep3: rate 24/s p95 1229.50195175 err 0.0072 5xx 102 gen max 0.3 pass False inv {'server_errors': 'FAIL', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] FAIL    L load c4-n10000-r24-rep3 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c4-n10000-r24-rep3.json
+JSON {"pass": false, "p95": 1229.5, "err": 0.00718}
+[l] c4-n10000-r16-rep1: rate 16/s p95 30.380622199999937 err 0.0000 5xx 0 gen max 0.2 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c4-n10000-r16-rep1 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c4-n10000-r16-rep1.json
+JSON {"pass": true, "p95": 30.38, "err": 0.0}
+[l] c4-n10000-r16-rep2: rate 16/s p95 22.510786699999997 err 0.0000 5xx 0 gen max 0.16 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c4-n10000-r16-rep2 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c4-n10000-r16-rep2.json
+JSON {"pass": true, "p95": 22.51, "err": 0.0}
+[l] c4-n10000-r16-rep3: rate 16/s p95 49.96689419999992 err 0.0000 5xx 0 gen max 0.16 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c4-n10000-r16-rep3 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c4-n10000-r16-rep3.json
+JSON {"pass": true, "p95": 49.97, "err": 0.0}
+[l] ramp c4-n100000-ramp: highest passing 16, first failing 24, gen max 0.4
+JSON {"best": 16, "first_fail": 24}
+[l] c4-n100000-r16-rep1: rate 16/s p95 87.18609079999995 err 0.0000 5xx 0 gen max 0.16 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c4-n100000-r16-rep1 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c4-n100000-r16-rep1.json
+JSON {"pass": true, "p95": 87.19, "err": 0.0}
+[l] c4-n100000-r16-rep2: rate 16/s p95 77.0581761 err 0.0000 5xx 0 gen max 0.14 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c4-n100000-r16-rep2 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c4-n100000-r16-rep2.json
+JSON {"pass": true, "p95": 77.06, "err": 0.0}
+[l] c4-n100000-r16-rep3: rate 16/s p95 86.19627649999998 err 0.0000 5xx 0 gen max 0.14 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c4-n100000-r16-rep3 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c4-n100000-r16-rep3.json
+JSON {"pass": true, "p95": 86.2, "err": 0.0}
+[l] ramp c2-n10000-ramp: highest passing 16, first failing 24, gen max 0.19
+JSON {"best": 16, "first_fail": 24}
+[l] c2-n10000-r16-rep1: rate 16/s p95 58.8368629999998 err 0.0000 5xx 0 gen max 0.16 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c2-n10000-r16-rep1 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c2-n10000-r16-rep1.json
+JSON {"pass": true, "p95": 58.84, "err": 0.0}
+[l] c2-n10000-r16-rep2: rate 16/s p95 56.8957635999998 err 0.0000 5xx 0 gen max 0.14 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c2-n10000-r16-rep2 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c2-n10000-r16-rep2.json
+JSON {"pass": true, "p95": 56.9, "err": 0.0}
+[l] c2-n10000-r16-rep3: rate 16/s p95 183.63965839999995 err 0.0000 5xx 0 gen max 0.12 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c2-n10000-r16-rep3 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c2-n10000-r16-rep3.json
+JSON {"pass": true, "p95": 183.64, "err": 0.0}
+[l] ramp c2-n100000-ramp: highest passing 16, first failing 24, gen max 0.17
+JSON {"best": 16, "first_fail": 24}
+[l] c2-n100000-r16-rep1: rate 16/s p95 2573.305616 err 0.0293 5xx 272 gen max 0.14 pass False inv {'server_errors': 'FAIL', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] FAIL    L load c2-n100000-r16-rep1 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c2-n100000-r16-rep1.json
+JSON {"pass": false, "p95": 2573.31, "err": 0.02932}
+[l] c2-n100000-r16-rep2: rate 16/s p95 2273.755695 err 0.0175 5xx 163 gen max 0.14 pass False inv {'server_errors': 'FAIL', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] FAIL    L load c2-n100000-r16-rep2 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c2-n100000-r16-rep2.json
+JSON {"pass": false, "p95": 2273.76, "err": 0.01747}
+[l] c2-n100000-r16-rep3: rate 16/s p95 1946.786711 err 0.0089 5xx 83 gen max 0.13 pass False inv {'server_errors': 'FAIL', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] FAIL    L load c2-n100000-r16-rep3 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c2-n100000-r16-rep3.json
+JSON {"pass": false, "p95": 1946.79, "err": 0.0089}
+[l] c2-n100000-r12-rep1: rate 12/s p95 200.1829800999999 err 0.0000 5xx 0 gen max 0.12 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c2-n100000-r12-rep1 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c2-n100000-r12-rep1.json
+JSON {"pass": true, "p95": 200.18, "err": 0.0}
+[l] c2-n100000-r12-rep2: rate 12/s p95 199.0066785 err 0.0000 5xx 0 gen max 0.11 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c2-n100000-r12-rep2 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c2-n100000-r12-rep2.json
+JSON {"pass": true, "p95": 199.01, "err": 0.0}
+[l] c2-n100000-r12-rep3: rate 12/s p95 190.27576454999993 err 0.0000 5xx 0 gen max 0.11 pass True inv {'server_errors': 'PASS', 'audit': 'PASS', 'outbox': 'PASS', 'effects_once': 'PASS', 'orphans': 'PASS'}
+[bench] PASS    L load c2-n100000-r12-rep3 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/l-load-c2-n100000-r12-rep3.json
+JSON {"pass": true, "p95": 190.28, "err": 0.0}

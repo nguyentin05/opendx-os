@@ -1,0 +1,85 @@
+time="2026-12-03T13:59:15+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:15+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:16+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:16+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:16+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:16+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:16+07:00" level=warning msg="gql create: 200 {\"errors\":[{\"message\":\"connection error\",\"extensions\":{\"path\":\"$\",\"code\":\"postgres-error\"}}]}" source=console
+time="2026-12-03T13:59:16+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:16+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:16+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:16+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:16+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:17+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:17+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:18+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:18+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:18+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:18+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:19+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:19+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:19+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:19+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:19+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:19+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:19+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:19+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:19+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:19+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:19+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:19+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:19+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:19+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:19+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:19+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:19+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:20+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:20+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:20+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:20+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:20+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:20+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:20+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:20+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:20+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:20+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:20+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:20+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:20+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:22+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:22+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:22+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:22+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:22+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:22+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:22+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:22+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:22+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:22+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:22+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:22+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:23+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:23+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:23+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:23+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:25+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:26+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:26+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:26+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:26+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:26+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:26+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:26+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T13:59:26+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T14:00:12+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T14:00:18+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T14:00:18+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T14:00:18+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T14:00:18+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T14:00:19+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T14:00:19+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T14:00:19+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T14:00:19+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T14:00:19+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T14:00:19+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T14:00:21+07:00" level=error msg="thresholds on metrics 'http_req_duration{scenario:measure}' have been crossed"

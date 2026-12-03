@@ -1,0 +1,24 @@
+-- Hasura SQL for role role_procurement_finance (organization scope), user giang.vo
+SELECT  coalesce(json_agg("root" ORDER BY "root.pg.created_at" DESC NULLS FIRST), '[]' ) AS "root" FROM  (SELECT  row_to_json((SELECT  "_e"  FROM  (SELECT  "_root.base"."id" AS "id", "_root.base"."vendor_name" AS "vendor_name", "_root.base"."item_description" AS "item_description", "_root.base"."quoted_amount" AS "quoted_amount", "_root.base"."status" AS "status", "_root.base"."version" AS "version", "_root.base"."updated_at" AS "updated_at"       ) AS "_e"      ) ) AS "root", "_root.base"."created_at" AS "root.pg.created_at" FROM  (SELECT  *  FROM "domain"."procurement_requests"  WHERE (("domain"."procurement_requests"."status") <> (('DRAFT')::text))   ORDER BY "created_at" DESC NULLS FIRST LIMIT 20 ) AS "_root.base"    ORDER BY "root.pg.created_at" DESC NULLS FIRST  ) AS "_root"      
+
+-- EXPLAIN (ANALYZE, BUFFERS)
+Aggregate  (cost=550.26..550.27 rows=1 width=32) (actual time=4.283..4.284 rows=1 loops=1)
+  Buffers: shared hit=206
+  ->  Subquery Scan on "_root.base"  (cost=549.71..550.21 rows=20 width=40) (actual time=4.212..4.260 rows=20 loops=1)
+        Buffers: shared hit=206
+        ->  Limit  (cost=549.71..549.76 rows=20 width=181) (actual time=4.190..4.193 rows=20 loops=1)
+              Buffers: shared hit=206
+              ->  Sort  (cost=549.71..570.54 rows=8332 width=181) (actual time=4.190..4.191 rows=20 loops=1)
+                    Sort Key: procurement_requests.created_at DESC
+                    Sort Method: top-N heapsort  Memory: 29kB
+                    Buffers: shared hit=206
+                    ->  Seq Scan on procurement_requests  (cost=0.00..328.00 rows=8332 width=181) (actual time=0.177..1.830 rows=8332 loops=1)
+                          Filter: (status <> 'DRAFT'::text)
+                          Rows Removed by Filter: 1668
+                          Buffers: shared hit=203
+        SubPlan 1
+          ->  Result  (cost=0.00..0.01 rows=1 width=32) (actual time=0.000..0.000 rows=1 loops=20)
+Planning:
+  Buffers: shared hit=174
+Planning Time: 1.177 ms
+Execution Time: 4.390 ms

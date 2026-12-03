@@ -1,0 +1,17 @@
+[bench 10:58:14] M: go test -bench in operator/./internal/planner (-count=10)
+[bench] PASS    M internal/planner BenchmarkBuildPlan/tables=5 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/m-internal-planner-benchmarkbuildplan-tables-5.json
+[bench] PASS    M internal/planner BenchmarkBuildPlan/tables=20 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/m-internal-planner-benchmarkbuildplan-tables-20.json
+[bench] PASS    M internal/planner BenchmarkBuildPlan/tables=50 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/m-internal-planner-benchmarkbuildplan-tables-50.json
+[bench] PASS    M internal/planner BenchmarkGenerateDDL/tables=5 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/m-internal-planner-benchmarkgenerateddl-tables-5.json
+[bench] PASS    M internal/planner BenchmarkGenerateDDL/tables=20 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/m-internal-planner-benchmarkgenerateddl-tables-20.json
+[bench] PASS    M internal/planner BenchmarkGenerateDDL/tables=50 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/m-internal-planner-benchmarkgenerateddl-tables-50.json
+[bench] PASS    M internal/planner BenchmarkGenerateHasuraOperations/tables=5 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/m-internal-planner-benchmarkgeneratehasuraoperations-tables-5.json
+[bench] PASS    M internal/planner BenchmarkGenerateHasuraOperations/tables=20 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/m-internal-planner-benchmarkgeneratehasuraoperations-tables-20.json
+[bench] PASS    M internal/planner BenchmarkGenerateHasuraOperations/tables=50 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/m-internal-planner-benchmarkgeneratehasuraoperations-tables-50.json
+[bench 11:00:12] M: go test -bench in capabilities/./internal/registry (-count=10)
+[bench] PASS    M internal/registry BenchmarkCanSee/scope=own -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/m-internal-registry-benchmarkcansee-scope-own.json
+[bench] PASS    M internal/registry BenchmarkCanSee/scope=department -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/m-internal-registry-benchmarkcansee-scope-department.json
+[bench] PASS    M internal/registry BenchmarkCanSee/scope=organization -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/m-internal-registry-benchmarkcansee-scope-organization.json
+[bench] PASS    M internal/registry BenchmarkMatches/flat -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/m-internal-registry-benchmarkmatches-flat.json
+[bench] PASS    M internal/registry BenchmarkMatches/nested=2 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/m-internal-registry-benchmarkmatches-nested-2.json
+[bench] PASS    M internal/registry BenchmarkMatches/nested=4 -> /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/m-internal-registry-benchmarkmatches-nested-4.json

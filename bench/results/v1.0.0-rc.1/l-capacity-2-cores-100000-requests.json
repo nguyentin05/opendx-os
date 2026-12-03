@@ -1,0 +1,223 @@
+{
+  "schema": "opendx-bench-v1",
+  "suite": "L",
+  "target": "capacity, 2 cores, 100000 requests",
+  "subject": {
+    "tag": "v1.0.0-rc.1",
+    "commit": "8cdf6633b6b47e46d78d90c76d29a1cd0699ea2a",
+    "archive_sha256": "c9370771c5e8b7feebcb8933b9f9948dec83a7a19edc8b53d56f02b0e28d51c7",
+    "archive": "dxos-open-core-1.0.0-rc.1.tar.gz",
+    "archive_note": "published draft-release asset, checked against its .sha256",
+    "published_images": {
+      "ghcr.io/nguyentin05/opendx-operator:1.0.0-rc.1": "sha256:2a7b9ee3d9c5fea5e2bb5be4015494fa61fc962ca63a2b5d9c024640dce1229f",
+      "ghcr.io/nguyentin05/opendx-dxos-controller:1.0.0-rc.1": "sha256:d0b7e6d7a1877ad4fc169071e2838d169179c7d50e1867dc8847f9bfa9af77b4",
+      "ghcr.io/nguyentin05/opendx-dxos-authz:1.0.0-rc.1": "sha256:889c6a66e4ba6070debf49ce9d0c8ad3a720722ec49bcd12d5a4451e773cf260",
+      "ghcr.io/nguyentin05/opendx-cap-process:1.0.0-rc.1": "sha256:31900c659e7de6f581eaf774e1006ddf10fcf521b16913fbee9f00cb187c0c2a",
+      "ghcr.io/nguyentin05/opendx-cap-hr:1.0.0-rc.1": "sha256:60b432b4c942be67b15af92943f131a05526628a556a6686511ea70b7fdc3381",
+      "ghcr.io/nguyentin05/opendx-cap-data:1.0.0-rc.1": "sha256:2c5a22a1539c782edd044092f8ee8e49fe9c6a134c0f774d513d94c828f5c73b",
+      "ghcr.io/nguyentin05/opendx-cap-ai:1.0.0-rc.1": "sha256:aac4f451368a0988a46eff490e4e910fcdef900899a350ac2c2e2b041fe97891",
+      "ghcr.io/nguyentin05/opendx-postgres:1.0.0-rc.1": "sha256:c6ed8276b3518c5a3f384e63353d06c461ff101a05c0765301dd4886a010d862",
+      "ghcr.io/nguyentin05/opendx-workspace-ui:1.0.0-rc.1": "sha256:ef0fa05b9c546c47d24513cd28b99a10ebae453851c28d2d47ebb39bb9f9e346"
+    },
+    "published_images_source": "Images workflow run 47026951904 on the tag; digests from docker buildx imagetools inspect",
+    "images_note": "Compose builds the OpenDX images locally from the release archive (compose.yaml has build: sections and no image override); 'images' holds the local image IDs that were measured, not the GHCR digests",
+    "images": {
+      "nettools": "sha256:c60fd4d017debc6fae0a82835d1e4ec21766ed168b418bdd1948b04a9ca3c22a",
+      "cap-process": "sha256:09c3d5cad9efc4d444c2a07e219052ed87956ffc31e3403dfc742a68b1a9b88a",
+      "authz": "sha256:8d065ccb88d7d9900781e878ce49892f2ec17ee0921071ee7784e45aa647a765",
+      "cap-hr": "sha256:16884c447b5e897b75451046d983c83218c4bffa9aa74a04facce0f4e03bb7cc",
+      "operator": "sha256:fe63045c40d1f5514f9cafbd606db40406c7be503d9c0526a507556b58581412",
+      "workspace-ui": "sha256:36b9e0334851db06693dcd66ac139c25ad3516baedd5b46f1ad384534d3aa896",
+      "postgres": "sha256:a954a9334628c26a10ae41d2bc0e63f724e92b945192395c3d8adefef546bfaf",
+      "knowledge-dispatcher": "sha256:59dfd06958ffced2c71ec77420f1378b58bb4a2d627684e761a9647d03270199",
+      "ai": "sha256:412ff19415ded0c589aba3aa446f93d490637796a1bfff897510c10772302b21"
+    }
+  },
+  "environment_digest": "env:d92addc67719",
+  "dataset_digest": "sha256:54bd870023978d2191860661d31e91e0edbd257b88cf70e1aa899340735f3652",
+  "config_overrides": [
+    "gateway limit-count raised to 1000000 per window on every route (shipped: 1200, 600, 300 and 120 per 60 s",
+    " bench/overrides/gateway-limits.yaml), disposable stack only",
+    "stack containers pinned to cores 0-1 (Compose cpuset override), k6 on cores 6,7"
+  ],
+  "sampling": {
+    "warmup_seconds": 60,
+    "measure_seconds": 120,
+    "repetitions": 3,
+    "model": "ramping-arrival-rate; step ramp to find the rate, then constant rate repetitions"
+  },
+  "results": {
+    "config": "2 cores, 100000 requests",
+    "capacity_iterations_per_second": 12,
+    "arrival_rate_per_second": 12,
+    "requests_per_iteration": 5,
+    "capacity_requests_per_second": 60,
+    "latency_ms": {
+      "p50": 38.27,
+      "p95": 199.01,
+      "p99": 308.11,
+      "max": 671.53,
+      "samples": 21590
+    },
+    "latency_spread_ms": {
+      "p50": [
+        36.5,
+        40.14
+      ],
+      "p95": [
+        190.28,
+        200.18
+      ],
+      "p99": [
+        297.1,
+        315.06
+      ]
+    },
+    "error_rate": 0.0,
+    "error_rate_spread": [
+      0.0,
+      0.0
+    ],
+    "dropped": 0,
+    "throughput_rps": 60.0,
+    "generator_cpu_cores": {
+      "max": 0.12,
+      "cpuset": "6,7"
+    },
+    "generator_saturated": false,
+    "peak_memory_mib": {
+      "apisix": 146.7,
+      "authz": 21.0,
+      "cap-hr": 12.4,
+      "cap-process": 18.3,
+      "clamav": 135.1,
+      "hasura": 129.2,
+      "kestra": 756.3,
+      "keycloak": 401.8,
+      "operator": 14.2,
+      "postgres": 2011.2,
+      "seaweedfs": 52.3,
+      "workspace-ui": 7.9
+    },
+    "repetitions": [
+      "load c2-n100000-r12-rep1",
+      "load c2-n100000-r12-rep2",
+      "load c2-n100000-r12-rep3"
+    ],
+    "repetition_status": [
+      "PASS",
+      "PASS",
+      "PASS"
+    ],
+    "drain_seconds": [
+      188.1,
+      147.0,
+      150.0
+    ],
+    "ramp": {
+      "stages": "2:60,4:60,6:60,8:60,12:60,16:60,24:60,32:60",
+      "steps": [
+        {
+          "rate": 2,
+          "seconds": 60,
+          "requests": 595,
+          "p50": 12.592356,
+          "p95": 36.29725069999998,
+          "p99": 56.46545149999998,
+          "error_rate": 0.0,
+          "status_5xx": 0,
+          "pass": true
+        },
+        {
+          "rate": 4,
+          "seconds": 60,
+          "requests": 1185,
+          "p50": 16.518026,
+          "p95": 77.54737199999994,
+          "p99": 150.52814212000033,
+          "error_rate": 0.0,
+          "status_5xx": 0,
+          "pass": true
+        },
+        {
+          "rate": 6,
+          "seconds": 60,
+          "requests": 1785,
+          "p50": 18.939883,
+          "p95": 68.84191599999998,
+          "p99": 119.82675072000012,
+          "error_rate": 0.0,
+          "status_5xx": 0,
+          "pass": true
+        },
+        {
+          "rate": 8,
+          "seconds": 60,
+          "requests": 2385,
+          "p50": 22.284851,
+          "p95": 99.0108327999998,
+          "p99": 179.43645987999943,
+          "error_rate": 0.0,
+          "status_5xx": 0,
+          "pass": true
+        },
+        {
+          "rate": 12,
+          "seconds": 60,
+          "requests": 3570,
+          "p50": 29.582905,
+          "p95": 127.49440895,
+          "p99": 194.40128959999996,
+          "error_rate": 0.0,
+          "status_5xx": 0,
+          "pass": true
+        },
+        {
+          "rate": 16,
+          "seconds": 60,
+          "requests": 4770,
+          "p50": 71.906806,
+          "p95": 276.04496815000005,
+          "p99": 425.25982360000125,
+          "error_rate": 0.0,
+          "status_5xx": 0,
+          "pass": true
+        },
+        {
+          "rate": 24,
+          "seconds": 60,
+          "requests": 923,
+          "p50": 147.261022,
+          "p95": 2076.4774641,
+          "p99": 2238.731249,
+          "error_rate": 0.02275,
+          "status_5xx": 21,
+          "pass": false
+        },
+        {
+          "rate": 32,
+          "seconds": 60,
+          "requests": 0,
+          "reached": false
+        }
+      ],
+      "highest_passing_step": 16,
+      "first_failing_step": 24
+    }
+  },
+  "invariants": {
+    "server_errors": "PASS",
+    "audit": "PASS",
+    "outbox": "PASS",
+    "effects_once": "PASS",
+    "orphans": "PASS"
+  },
+  "status": "PASS",
+  "dry_run": false,
+  "recorded_at": "2026-12-03T14:24:24+0700",
+  "notes": [
+    "latency and error rate are the median of the repetitions; spread is [min, max]",
+    "capacity: highest arrival rate (iterations/s, 5 requests each) whose median of three repetitions has p95 < 500 ms and errors < 1%",
+    "images built locally from the release archive (see subject.images_note)"
+  ]
+}

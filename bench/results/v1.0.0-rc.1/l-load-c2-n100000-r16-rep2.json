@@ -1,0 +1,132 @@
+{
+  "schema": "opendx-bench-v1",
+  "suite": "L",
+  "target": "load c2-n100000-r16-rep2",
+  "subject": {
+    "tag": "v1.0.0-rc.1",
+    "commit": "8cdf6633b6b47e46d78d90c76d29a1cd0699ea2a",
+    "archive_sha256": "c9370771c5e8b7feebcb8933b9f9948dec83a7a19edc8b53d56f02b0e28d51c7",
+    "archive": "dxos-open-core-1.0.0-rc.1.tar.gz",
+    "archive_note": "published draft-release asset, checked against its .sha256",
+    "published_images": {
+      "ghcr.io/nguyentin05/opendx-operator:1.0.0-rc.1": "sha256:2a7b9ee3d9c5fea5e2bb5be4015494fa61fc962ca63a2b5d9c024640dce1229f",
+      "ghcr.io/nguyentin05/opendx-dxos-controller:1.0.0-rc.1": "sha256:d0b7e6d7a1877ad4fc169071e2838d169179c7d50e1867dc8847f9bfa9af77b4",
+      "ghcr.io/nguyentin05/opendx-dxos-authz:1.0.0-rc.1": "sha256:889c6a66e4ba6070debf49ce9d0c8ad3a720722ec49bcd12d5a4451e773cf260",
+      "ghcr.io/nguyentin05/opendx-cap-process:1.0.0-rc.1": "sha256:31900c659e7de6f581eaf774e1006ddf10fcf521b16913fbee9f00cb187c0c2a",
+      "ghcr.io/nguyentin05/opendx-cap-hr:1.0.0-rc.1": "sha256:60b432b4c942be67b15af92943f131a05526628a556a6686511ea70b7fdc3381",
+      "ghcr.io/nguyentin05/opendx-cap-data:1.0.0-rc.1": "sha256:2c5a22a1539c782edd044092f8ee8e49fe9c6a134c0f774d513d94c828f5c73b",
+      "ghcr.io/nguyentin05/opendx-cap-ai:1.0.0-rc.1": "sha256:aac4f451368a0988a46eff490e4e910fcdef900899a350ac2c2e2b041fe97891",
+      "ghcr.io/nguyentin05/opendx-postgres:1.0.0-rc.1": "sha256:c6ed8276b3518c5a3f384e63353d06c461ff101a05c0765301dd4886a010d862",
+      "ghcr.io/nguyentin05/opendx-workspace-ui:1.0.0-rc.1": "sha256:ef0fa05b9c546c47d24513cd28b99a10ebae453851c28d2d47ebb39bb9f9e346"
+    },
+    "published_images_source": "Images workflow run 47026951904 on the tag; digests from docker buildx imagetools inspect",
+    "images_note": "Compose builds the OpenDX images locally from the release archive (compose.yaml has build: sections and no image override); 'images' holds the local image IDs that were measured, not the GHCR digests",
+    "images": {
+      "nettools": "sha256:c60fd4d017debc6fae0a82835d1e4ec21766ed168b418bdd1948b04a9ca3c22a",
+      "cap-hr": "sha256:16884c447b5e897b75451046d983c83218c4bffa9aa74a04facce0f4e03bb7cc",
+      "cap-process": "sha256:09c3d5cad9efc4d444c2a07e219052ed87956ffc31e3403dfc742a68b1a9b88a",
+      "authz": "sha256:8d065ccb88d7d9900781e878ce49892f2ec17ee0921071ee7784e45aa647a765",
+      "operator": "sha256:fe63045c40d1f5514f9cafbd606db40406c7be503d9c0526a507556b58581412",
+      "workspace-ui": "sha256:36b9e0334851db06693dcd66ac139c25ad3516baedd5b46f1ad384534d3aa896",
+      "postgres": "sha256:a954a9334628c26a10ae41d2bc0e63f724e92b945192395c3d8adefef546bfaf",
+      "knowledge-dispatcher": "sha256:59dfd06958ffced2c71ec77420f1378b58bb4a2d627684e761a9647d03270199",
+      "ai": "sha256:412ff19415ded0c589aba3aa446f93d490637796a1bfff897510c10772302b21"
+    }
+  },
+  "environment_digest": "env:d92addc67719",
+  "dataset_digest": "sha256:54bd870023978d2191860661d31e91e0edbd257b88cf70e1aa899340735f3652",
+  "config_overrides": [
+    "gateway limit-count raised to 1000000 per window on every route (shipped: 1200, 600, 300 and 120 per 60 s",
+    " bench/overrides/gateway-limits.yaml), disposable stack only",
+    "stack containers pinned to cores 0-1 (Compose cpuset override), k6 on cores 6,7"
+  ],
+  "sampling": {
+    "warmup_seconds": 60,
+    "measure_seconds": 120,
+    "repetitions": 1,
+    "model": "ramping-arrival-rate (warm-up ramp, then constant)"
+  },
+  "results": {
+    "config": "2 cores, 100000 requests",
+    "arrival_rate_per_second": 16,
+    "requests_per_iteration": 5,
+    "iterations": 1867,
+    "requests": 9331,
+    "throughput_rps": 77.8,
+    "latency_ms": {
+      "p50": 179.7,
+      "p95": 2273.76,
+      "p99": 2787.4,
+      "max": 3283.61,
+      "samples": 9331
+    },
+    "error_rate": 0.01747,
+    "dropped": 52,
+    "status_502": 0,
+    "status_5xx": 163,
+    "generator_cpu_cores": {
+      "mean": 0.06,
+      "max": 0.14,
+      "cpuset": "6,7",
+      "samples": 183,
+      "tool": "pidstat -p <k6 pid> 1"
+    },
+    "generator_saturated": false,
+    "service_level_pass": false,
+    "k6_exit": 99,
+    "peak_memory_mib": {
+      "apisix": 143.2,
+      "authz": 20.7,
+      "cap-hr": 12.0,
+      "cap-process": 20.5,
+      "clamav": 265.9,
+      "hasura": 134.4,
+      "kestra": 666.7,
+      "keycloak": 393.8,
+      "operator": 13.7,
+      "postgres": 2192.9,
+      "seaweedfs": 57.5,
+      "workspace-ui": 7.9
+    },
+    "reset_seconds": 9.1,
+    "drain_seconds": 280.1,
+    "wall_seconds": 183.9,
+    "invariant_details": {
+      "records": 2600,
+      "command_audits": 2497,
+      "records_audit_mismatch": 0,
+      "events": 2497,
+      "undelivered": 0,
+      "retried_deliveries": 11,
+      "redelivery_attempts": 11,
+      "events_with_last_error": 0,
+      "missing_work_items": 0,
+      "duplicate_work_items": 0,
+      "orphan_work_items": 0,
+      "duplicate_workflow_steps": 0,
+      "ok_commands": 2497,
+      "server_errors": 163
+    },
+    "k6": "k6 v2.4.0 (commit/dd9395906d, go1.26.11, linux/amd64)",
+    "failed_requests": 166,
+    "error_rate_incl_graphql": 0.01779
+  },
+  "invariants": {
+    "server_errors": "FAIL",
+    "audit": "PASS",
+    "outbox": "PASS",
+    "effects_once": "PASS",
+    "orphans": "PASS"
+  },
+  "status": "FAIL",
+  "dry_run": false,
+  "recorded_at": "2026-12-03T13:57:08+0700",
+  "reason": "service level not met (p95 < 500 ms, errors < 1%)",
+  "notes": [
+    "one repetition; the configuration's summary record holds the median of three",
+    "dataset restored from a pg_dump -Fc snapshot before the run; quote files are pre-seeded CLEAN metadata rows",
+    "tokens from a temporary Keycloak client with direct grants, deleted after; nobody signs in inside the loop",
+    "images built locally from the release archive (see subject.images_note)",
+    "failed_requests and error_rate_incl_graphql added after the run from the raw k6 summary: error_rate counts HTTP failures only; failed_requests also counts GraphQL errors (HTTP 200 with errors)"
+  ]
+}

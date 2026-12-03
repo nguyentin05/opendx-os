@@ -1,0 +1,27 @@
+-- Hasura SQL for role role_procurement_requester (own scope), user an.nguyen
+SELECT  coalesce(json_agg("root" ORDER BY "root.pg.created_at" DESC NULLS FIRST), '[]' ) AS "root" FROM  (SELECT  row_to_json((SELECT  "_e"  FROM  (SELECT  "_root.base"."id" AS "id", "_root.base"."vendor_name" AS "vendor_name", "_root.base"."item_description" AS "item_description", "_root.base"."quoted_amount" AS "quoted_amount", "_root.base"."status" AS "status", "_root.base"."version" AS "version", "_root.base"."updated_at" AS "updated_at"       ) AS "_e"      ) ) AS "root", "_root.base"."created_at" AS "root.pg.created_at" FROM  (SELECT  *  FROM "domain"."procurement_requests"  WHERE (("domain"."procurement_requests"."created_by") = (('8b65f5b4-926d-497d-96f1-5ed7dcd289d9')::uuid))   ORDER BY "created_at" DESC NULLS FIRST LIMIT 20 ) AS "_root.base"    ORDER BY "root.pg.created_at" DESC NULLS FIRST  ) AS "_root"      
+
+-- EXPLAIN (ANALYZE, BUFFERS)
+Aggregate  (cost=376.07..376.08 rows=1 width=32) (actual time=2.194..2.195 rows=1 loops=1)
+  Buffers: shared hit=210
+  ->  Subquery Scan on "_root.base"  (cost=375.52..376.02 rows=20 width=40) (actual time=2.126..2.172 rows=20 loops=1)
+        Buffers: shared hit=210
+        ->  Limit  (cost=375.52..375.57 rows=20 width=181) (actual time=2.110..2.112 rows=20 loops=1)
+              Buffers: shared hit=210
+              ->  Sort  (cost=375.52..383.85 rows=3334 width=181) (actual time=2.109..2.110 rows=20 loops=1)
+                    Sort Key: procurement_requests.created_at DESC
+                    Sort Method: top-N heapsort  Memory: 29kB
+                    Buffers: shared hit=210
+                    ->  Bitmap Heap Scan on procurement_requests  (cost=42.12..286.80 rows=3334 width=181) (actual time=0.112..1.151 rows=3334 loops=1)
+                          Recheck Cond: (created_by = '8b65f5b4-926d-497d-96f1-5ed7dcd289d9'::uuid)
+                          Heap Blocks: exact=203
+                          Buffers: shared hit=207
+                          ->  Bitmap Index Scan on idx_procurement_requests_created_by  (cost=0.00..41.29 rows=3334 width=0) (actual time=0.089..0.089 rows=3334 loops=1)
+                                Index Cond: (created_by = '8b65f5b4-926d-497d-96f1-5ed7dcd289d9'::uuid)
+                                Buffers: shared hit=4
+        SubPlan 1
+          ->  Result  (cost=0.00..0.01 rows=1 width=32) (actual time=0.000..0.000 rows=1 loops=20)
+Planning:
+  Buffers: shared hit=172
+Planning Time: 1.186 ms
+Execution Time: 2.321 ms

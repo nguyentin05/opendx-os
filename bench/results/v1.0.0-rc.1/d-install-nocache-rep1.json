@@ -1,0 +1,7 @@
+{
+  "extract_seconds": 0.1,
+  "install_sh_seconds": 6.2,
+  "build_seconds": 147.6,
+  "compose_up_seconds": 75.3,
+  "ready_seconds": 246.0
+}

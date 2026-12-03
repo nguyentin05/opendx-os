@@ -1,0 +1,67 @@
+go version go1.27.4 linux/amd64
+goos: linux
+goarch: amd64
+pkg: github.com/opendx-os/opendx-os/capabilities/internal/registry
+cpu: Intel(R) Core(TM) i5-8265U CPU @ 1.60GHz
+BenchmarkCanSee/scope=own-8         	 1364589	       878.5 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=own-8         	 1374265	       862.7 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=own-8         	 1345135	       877.8 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=own-8         	 1402297	       856.7 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=own-8         	 1411309	       859.7 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=own-8         	 1334984	       906.9 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=own-8         	 1342327	       894.5 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=own-8         	 1330218	       898.8 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=own-8         	 1343456	       886.4 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=own-8         	 1392271	       866.4 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=department-8  	 1000000	      1125 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=department-8  	 1000000	      1094 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=department-8  	 1000000	      1080 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=department-8  	 1114912	      1082 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=department-8  	 1000000	      1110 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=department-8  	 1000000	      1104 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=department-8  	 1000000	      1127 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=department-8  	 1000000	      1081 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=department-8  	 1000000	      1151 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=department-8  	  992514	      1090 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=organization-8         	 1000000	      1026 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=organization-8         	 1000000	      1049 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=organization-8         	 1000000	      1060 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=organization-8         	 1000000	      1039 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=organization-8         	 1000000	      1045 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=organization-8         	 1000000	      1055 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=organization-8         	 1000000	      1052 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=organization-8         	 1000000	      1064 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=organization-8         	 1000000	      1017 ns/op	     952 B/op	       5 allocs/op
+BenchmarkCanSee/scope=organization-8         	 1000000	      1023 ns/op	     952 B/op	       5 allocs/op
+BenchmarkMatches/flat-8                      	 7234202	       162.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMatches/flat-8                      	 7323468	       164.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMatches/flat-8                      	 7433376	       160.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMatches/flat-8                      	 7396687	       168.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMatches/flat-8                      	 7244230	       161.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMatches/flat-8                      	 7528328	       161.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMatches/flat-8                      	 7503720	       161.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMatches/flat-8                      	 7421211	       159.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMatches/flat-8                      	 7258660	       167.6 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMatches/flat-8                      	 7563836	       161.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMatches/nested=2-8                  	  336058	      3541 ns/op	     688 B/op	      33 allocs/op
+BenchmarkMatches/nested=2-8                  	  341318	      3706 ns/op	     688 B/op	      33 allocs/op
+BenchmarkMatches/nested=2-8                  	  296043	      3566 ns/op	     688 B/op	      33 allocs/op
+BenchmarkMatches/nested=2-8                  	  318891	      3594 ns/op	     688 B/op	      33 allocs/op
+BenchmarkMatches/nested=2-8                  	  322508	      3570 ns/op	     688 B/op	      33 allocs/op
+BenchmarkMatches/nested=2-8                  	  334497	      3729 ns/op	     688 B/op	      33 allocs/op
+BenchmarkMatches/nested=2-8                  	  326340	      3588 ns/op	     688 B/op	      33 allocs/op
+BenchmarkMatches/nested=2-8                  	  322797	      3533 ns/op	     688 B/op	      33 allocs/op
+BenchmarkMatches/nested=2-8                  	  338644	      3674 ns/op	     688 B/op	      33 allocs/op
+BenchmarkMatches/nested=2-8                  	  337245	      3532 ns/op	     688 B/op	      33 allocs/op
+BenchmarkMatches/nested=4-8                  	  214839	      5672 ns/op	    1360 B/op	      65 allocs/op
+BenchmarkMatches/nested=4-8                  	  191080	      5860 ns/op	    1360 B/op	      65 allocs/op
+BenchmarkMatches/nested=4-8                  	  201411	      5917 ns/op	    1360 B/op	      65 allocs/op
+BenchmarkMatches/nested=4-8                  	  215523	      5756 ns/op	    1360 B/op	      65 allocs/op
+BenchmarkMatches/nested=4-8                  	  216432	      5794 ns/op	    1360 B/op	      65 allocs/op
+BenchmarkMatches/nested=4-8                  	  199988	      5975 ns/op	    1360 B/op	      65 allocs/op
+BenchmarkMatches/nested=4-8                  	  183043	      5984 ns/op	    1360 B/op	      65 allocs/op
+BenchmarkMatches/nested=4-8                  	  194498	      5840 ns/op	    1360 B/op	      65 allocs/op
+BenchmarkMatches/nested=4-8                  	  209236	      5868 ns/op	    1360 B/op	      65 allocs/op
+BenchmarkMatches/nested=4-8                  	  203433	      5854 ns/op	    1360 B/op	      65 allocs/op
+PASS
+ok  	github.com/opendx-os/opendx-os/capabilities/internal/registry	69.322s

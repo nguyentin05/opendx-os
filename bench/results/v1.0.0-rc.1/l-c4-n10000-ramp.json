@@ -1,0 +1,118 @@
+{
+  "config": "4 cores, 10000 requests",
+  "stages": "4:60,8:60,12:60,16:60,24:60,32:60,40:60,48:60,64:60",
+  "steps": [
+    {
+      "rate": 4,
+      "seconds": 60,
+      "requests": 1195,
+      "p50": 14.413119,
+      "p95": 42.33575649999997,
+      "p99": 74.23201459999981,
+      "error_rate": 0.0,
+      "status_5xx": 0,
+      "pass": true
+    },
+    {
+      "rate": 8,
+      "seconds": 60,
+      "requests": 2370,
+      "p50": 9.0964195,
+      "p95": 30.948756499999995,
+      "p99": 65.60887834,
+      "error_rate": 0.0,
+      "status_5xx": 0,
+      "pass": true
+    },
+    {
+      "rate": 12,
+      "seconds": 60,
+      "requests": 3570,
+      "p50": 9.665320999999999,
+      "p95": 42.644521199999936,
+      "p99": 113.56807034999996,
+      "error_rate": 0.0,
+      "status_5xx": 0,
+      "pass": true
+    },
+    {
+      "rate": 16,
+      "seconds": 60,
+      "requests": 4770,
+      "p50": 11.0209425,
+      "p95": 49.32222195000006,
+      "p99": 104.31459619000043,
+      "error_rate": 0.0,
+      "status_5xx": 0,
+      "pass": true
+    },
+    {
+      "rate": 24,
+      "seconds": 60,
+      "requests": 7140,
+      "p50": 22.096962,
+      "p95": 255.71166089999997,
+      "p99": 428.44675156999955,
+      "error_rate": 0.0,
+      "status_5xx": 0,
+      "pass": true
+    },
+    {
+      "rate": 32,
+      "seconds": 60,
+      "requests": 575,
+      "p50": 394.84792,
+      "p95": 2450.9776008,
+      "p99": 2674.28041958,
+      "error_rate": 0.03652,
+      "status_5xx": 21,
+      "pass": false
+    },
+    {
+      "rate": 40,
+      "seconds": 60,
+      "requests": 0,
+      "reached": false
+    },
+    {
+      "rate": 48,
+      "seconds": 60,
+      "requests": 0,
+      "reached": false
+    },
+    {
+      "rate": 64,
+      "seconds": 60,
+      "requests": 0,
+      "reached": false
+    }
+  ],
+  "highest_passing_step": 24,
+  "first_failing_step": 32,
+  "dropped": 13,
+  "generator_cpu_cores": {
+    "mean": 0.09,
+    "max": 0.39,
+    "cpuset": "6,7",
+    "samples": 308,
+    "tool": "pidstat -p <k6 pid> 1"
+  },
+  "generator_saturated": false,
+  "peak_memory_mib": {
+    "apisix": 180.5,
+    "authz": 9.9,
+    "cap-hr": 5.4,
+    "cap-process": 13.0,
+    "clamav": 959.4,
+    "hasura": 172.0,
+    "kestra": 775.3,
+    "keycloak": 652.9,
+    "operator": 8.5,
+    "postgres": 1157.4,
+    "seaweedfs": 133.7,
+    "workspace-ui": 4.8
+  },
+  "reset_seconds": 2.7,
+  "drain_seconds": 179.6,
+  "wall_seconds": 309.0
+}

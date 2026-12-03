@@ -1,0 +1,41 @@
+-- Hasura SQL for role role_procurement_manager (department scope), user cuong.le
+SELECT  coalesce(json_agg("root" ORDER BY "root.pg.created_at" DESC NULLS FIRST), '[]' ) AS "root" FROM  (SELECT  row_to_json((SELECT  "_e"  FROM  (SELECT  "_root.base"."id" AS "id", "_root.base"."vendor_name" AS "vendor_name", "_root.base"."item_description" AS "item_description", "_root.base"."quoted_amount" AS "quoted_amount", "_root.base"."status" AS "status", "_root.base"."version" AS "version", "_root.base"."updated_at" AS "updated_at"       ) AS "_e"      ) ) AS "root", "_root.base"."created_at" AS "root.pg.created_at" FROM  (SELECT  *  FROM "domain"."procurement_requests"  WHERE ((EXISTS  (SELECT  1  FROM "cap_hr"."org_units" AS "__be_0_cap_hr_org_units" WHERE (((("__be_0_cap_hr_org_units"."id") = ("domain"."procurement_requests"."org_unit_id")) AND ('true')) AND (('true') AND ((EXISTS  (SELECT  1  FROM "cap_hr"."staff" AS "__be_1_cap_hr_staff" WHERE (((("__be_1_cap_hr_staff"."org_unit_id") = ("__be_0_cap_hr_org_units"."id")) AND ('true')) AND (('true') AND (((("__be_1_cap_hr_staff"."user_id") = (('3c935ae1-07ad-4fcd-90df-290c039619a1')::uuid)) AND ('true')) AND ('true'))))     )) AND ('true'))))     )) AND (("domain"."procurement_requests"."status") <> (('DRAFT')::text)))   ORDER BY "created_at" DESC NULLS FIRST LIMIT 20 ) AS "_root.base"    ORDER BY "root.pg.created_at" DESC NULLS FIRST  ) AS "_root"      
+
+-- EXPLAIN (ANALYZE, BUFFERS)
+Aggregate  (cost=15464.63..15464.64 rows=1 width=32) (actual time=491.605..491.608 rows=1 loops=1)
+  Buffers: shared hit=103 read=21405 written=2
+  ->  Subquery Scan on "_root.base"  (cost=15464.08..15464.58 rows=20 width=40) (actual time=491.514..491.569 rows=20 loops=1)
+        Buffers: shared hit=103 read=21405 written=2
+        ->  Limit  (cost=15464.08..15464.13 rows=20 width=183) (actual time=491.486..491.490 rows=20 loops=1)
+              Buffers: shared hit=103 read=21405 written=2
+              ->  Sort  (cost=15464.08..15474.47 rows=4155 width=183) (actual time=491.485..491.488 rows=20 loops=1)
+                    Sort Key: procurement_requests.created_at DESC
+                    Sort Method: top-N heapsort  Memory: 30kB
+                    Buffers: shared hit=103 read=21405 written=2
+                    ->  Nested Loop  (cost=16.79..15353.52 rows=4155 width=183) (actual time=40.132..315.685 rows=555555 loops=1)
+                          Join Filter: (procurement_requests.org_unit_id = __be_1_cap_hr_staff.org_unit_id)
+                          Buffers: shared hit=100 read=21405 written=2
+                          ->  HashAggregate  (cost=16.36..16.37 rows=1 width=32) (actual time=0.041..0.043 rows=1 loops=1)
+                                Group Key: __be_0_cap_hr_org_units.id
+                                Batches: 1  Memory Usage: 24kB
+                                Buffers: shared hit=4
+                                ->  Nested Loop  (cost=0.30..16.36 rows=1 width=32) (actual time=0.038..0.039 rows=1 loops=1)
+                                      Buffers: shared hit=4
+                                      ->  Index Scan using staff_pkey on staff __be_1_cap_hr_staff  (cost=0.15..8.17 rows=1 width=16) (actual time=0.009..0.010 rows=1 loops=1)
+                                            Index Cond: (user_id = '3c935ae1-07ad-4fcd-90df-290c039619a1'::uuid)
+                                            Buffers: shared hit=2
+                                      ->  Index Only Scan using org_units_pkey on org_units __be_0_cap_hr_org_units  (cost=0.15..8.17 rows=1 width=16) (actual time=0.026..0.026 rows=1 loops=1)
+                                            Index Cond: (id = __be_1_cap_hr_staff.org_unit_id)
+                                            Heap Fetches: 1
+                                            Buffers: shared hit=2
+                          ->  Index Scan using idx_procurement_requests_org_unit_id on procurement_requests  (cost=0.42..10143.18 rows=415517 width=103) (actual time=40.086..220.247 rows=555555 loops=1)
+                                Index Cond: (org_unit_id = __be_0_cap_hr_org_units.id)
+                                Filter: (status <> 'DRAFT'::text)
+                                Rows Removed by Filter: 111112
+                                Buffers: shared hit=96 read=21405 written=2
+        SubPlan 1
+          ->  Result  (cost=0.00..0.01 rows=1 width=32) (actual time=0.000..0.000 rows=1 loops=20)
+Planning:
+  Buffers: shared hit=356 read=6
+Planning Time: 3.278 ms
+Execution Time: 491.791 ms

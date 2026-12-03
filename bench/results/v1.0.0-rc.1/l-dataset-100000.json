@@ -1,0 +1,26 @@
+{
+  "requests": 100000,
+  "seed": 20261203,
+  "counts": {
+    "cap_hr.org_units": 3,
+    "cap_hr.staff": 6,
+    "core.users": 9,
+    "cap_work.work_items": 66667,
+    "cap_work.work_items.open": 16668,
+    "domain.procurement_requests": 100000,
+    "core.files": 80000,
+    "domain.procurement_requests.DRAFT": 16668,
+    "domain.procurement_requests.CANCELLED": 16665,
+    "domain.procurement_requests.BUDGET_REVIEW": 16668,
+    "domain.procurement_requests.REJECTED": 16665,
+    "domain.procurement_requests.APPROVED": 16666,
+    "domain.procurement_requests.SUBMITTED": 16668
+  },
+  "digest": "sha256:54bd870023978d2191860661d31e91e0edbd257b88cf70e1aa899340735f3652",
+  "generate_seconds": 4.6,
+  "snapshot_seconds": 3.0,
+  "snapshot_bytes": 10346835,
+  "restore_seconds": 6.8,
+  "quote_file_pool": 80000,
+  "seconds": 23.5
+}

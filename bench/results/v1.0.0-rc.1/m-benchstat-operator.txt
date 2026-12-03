@@ -1,0 +1,42 @@
+goos: linux
+goarch: amd64
+pkg: github.com/opendx-os/opendx-os/operator/internal/planner
+cpu: Intel(R) Core(TM) i5-8265U CPU @ 1.60GHz
+                                     │ /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/m-raw-operator.txt │
+                                     │                                           sec/op                                           │
+BuildPlan/tables=5-8                                                                                                  2.148m ± 2%
+BuildPlan/tables=20-8                                                                                                 9.034m ± 2%
+BuildPlan/tables=50-8                                                                                                 24.41m ± 3%
+GenerateDDL/tables=5-8                                                                                                317.4µ ± 1%
+GenerateDDL/tables=20-8                                                                                               1.408m ± 3%
+GenerateDDL/tables=50-8                                                                                               3.794m ± 2%
+GenerateHasuraOperations/tables=5-8                                                                                   318.8µ ± 5%
+GenerateHasuraOperations/tables=20-8                                                                                  1.319m ± 2%
+GenerateHasuraOperations/tables=50-8                                                                                  3.523m ± 5%
+geomean                                                                                                               2.196m
+
+                                     │ /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/m-raw-operator.txt │
+                                     │                                            B/op                                            │
+BuildPlan/tables=5-8                                                                                                 693.2Ki ± 0%
+BuildPlan/tables=20-8                                                                                                2.654Mi ± 0%
+BuildPlan/tables=50-8                                                                                                6.596Mi ± 0%
+GenerateDDL/tables=5-8                                                                                               128.9Ki ± 0%
+GenerateDDL/tables=20-8                                                                                              583.2Ki ± 0%
+GenerateDDL/tables=50-8                                                                                              1.396Mi ± 0%
+GenerateHasuraOperations/tables=5-8                                                                                  172.8Ki ± 0%
+GenerateHasuraOperations/tables=20-8                                                                                 544.4Ki ± 0%
+GenerateHasuraOperations/tables=50-8                                                                                 1.294Mi ± 0%
+geomean                                                                                                              821.5Ki
+
+                                     │ /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/m-raw-operator.txt │
+                                     │                                         allocs/op                                          │
+BuildPlan/tables=5-8                                                                                                  9.085k ± 0%
+BuildPlan/tables=20-8                                                                                                 35.07k ± 0%
+BuildPlan/tables=50-8                                                                                                 87.12k ± 0%
+GenerateDDL/tables=5-8                                                                                                1.052k ± 0%
+GenerateDDL/tables=20-8                                                                                               4.558k ± 0%
+GenerateDDL/tables=50-8                                                                                               11.56k ± 0%
+GenerateHasuraOperations/tables=5-8                                                                                   1.471k ± 0%
+GenerateHasuraOperations/tables=20-8                                                                                  4.763k ± 0%
+GenerateHasuraOperations/tables=50-8                                                                                  11.32k ± 0%
+geomean                                                                                                               7.916k

@@ -1,0 +1,35 @@
+goos: linux
+goarch: amd64
+pkg: github.com/opendx-os/opendx-os/capabilities/internal/registry
+cpu: Intel(R) Core(TM) i5-8265U CPU @ 1.60GHz
+                            │ /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/m-raw-capabilities.txt │
+                            │                                             sec/op                                             │
+CanSee/scope=own-8                                                                                               878.1n ± 2%
+CanSee/scope=department-8                                                                                        1.099µ ± 3%
+CanSee/scope=organization-8                                                                                      1.047µ ± 2%
+Matches/flat-8                                                                                                   161.6n ± 4%
+Matches/nested=2-8                                                                                               3.579µ ± 4%
+Matches/nested=4-8                                                                                               5.857µ ± 2%
+geomean                                                                                                          1.228µ
+
+                            │ /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/m-raw-capabilities.txt │
+                            │                                              B/op                                              │
+CanSee/scope=own-8                                                                                              952.0 ± 0%
+CanSee/scope=department-8                                                                                       952.0 ± 0%
+CanSee/scope=organization-8                                                                                     952.0 ± 0%
+Matches/flat-8                                                                                                  0.000 ± 0%
+Matches/nested=2-8                                                                                              688.0 ± 0%
+Matches/nested=4-8                                                                                            1.328Ki ± 0%
+geomean                                                                                                                    ¹
+¹ summaries must be >0 to compute geomean
+
+                            │ /home/tin/Project/current/opendx-os-bench-rc1/bench/results/v1.0.0-rc.1/m-raw-capabilities.txt │
+                            │                                           allocs/op                                            │
+CanSee/scope=own-8                                                                                              5.000 ± 0%
+CanSee/scope=department-8                                                                                       5.000 ± 0%
+CanSee/scope=organization-8                                                                                     5.000 ± 0%
+Matches/flat-8                                                                                                  0.000 ± 0%
+Matches/nested=2-8                                                                                              33.00 ± 0%
+Matches/nested=4-8                                                                                              65.00 ± 0%
+geomean                                                                                                                    ¹
+¹ summaries must be >0 to compute geomean

@@ -1,0 +1,122 @@
+{
+  "config": "2 cores, 10000 requests",
+  "stages": "2:60,4:60,6:60,8:60,12:60,16:60,24:60,32:60",
+  "steps": [
+    {
+      "rate": 2,
+      "seconds": 60,
+      "requests": 595,
+      "p50": 7.518219,
+      "p95": 23.334752299999998,
+      "p99": 40.12127561999996,
+      "error_rate": 0.0,
+      "status_5xx": 0,
+      "pass": true
+    },
+    {
+      "rate": 4,
+      "seconds": 60,
+      "requests": 1185,
+      "p50": 6.479338,
+      "p95": 20.494081799999993,
+      "p99": 30.32225048000003,
+      "error_rate": 0.0,
+      "status_5xx": 0,
+      "pass": true
+    },
+    {
+      "rate": 6,
+      "seconds": 60,
+      "requests": 1785,
+      "p50": 7.761872,
+      "p95": 25.2784424,
+      "p99": 60.97270964000049,
+      "error_rate": 0.0,
+      "status_5xx": 0,
+      "pass": true
+    },
+    {
+      "rate": 8,
+      "seconds": 60,
+      "requests": 2385,
+      "p50": 11.05728,
+      "p95": 41.08131699999989,
+      "p99": 87.15615819999987,
+      "error_rate": 0.0,
+      "status_5xx": 0,
+      "pass": true
+    },
+    {
+      "rate": 12,
+      "seconds": 60,
+      "requests": 3570,
+      "p50": 13.3483925,
+      "p95": 60.44982229999998,
+      "p99": 127.58454500999993,
+      "error_rate": 0.0,
+      "status_5xx": 0,
+      "pass": true
+    },
+    {
+      "rate": 16,
+      "seconds": 60,
+      "requests": 4770,
+      "p50": 20.025084999999997,
+      "p95": 124.90212485000005,
+      "p99": 263.0969737000002,
+      "error_rate": 0.0,
+      "status_5xx": 0,
+      "pass": true
+    },
+    {
+      "rate": 24,
+      "seconds": 60,
+      "requests": 7009,
+      "p50": 50.651688,
+      "p95": 1691.9404809999994,
+      "p99": 2245.34787016,
+      "error_rate": 0.02154,
+      "status_5xx": 151,
+      "pass": false
+    },
+    {
+      "rate": 32,
+      "seconds": 60,
+      "requests": 161,
+      "p50": 169.945822,
+      "p95": 1884.318441,
+      "p99": 1915.0323012000001,
+      "error_rate": 0.18012,
+      "status_5xx": 29,
+      "pass": false
+    }
+  ],
+  "highest_passing_step": 16,
+  "first_failing_step": 24,
+  "dropped": 31,
+  "generator_cpu_cores": {
+    "mean": 0.04,
+    "max": 0.19,
+    "cpuset": "6,7",
+    "samples": 424,
+    "tool": "pidstat -p <k6 pid> 1"
+  },
+  "generator_saturated": false,
+  "peak_memory_mib": {
+    "apisix": 188.1,
+    "authz": 16.9,
+    "cap-hr": 12.0,
+    "cap-process": 20.0,
+    "clamav": 1076.8,
+    "hasura": 184.7,
+    "kestra": 890.1,
+    "keycloak": 699.4,
+    "operator": 12.6,
+    "postgres": 1313.5,
+    "seaweedfs": 168.1,
+    "workspace-ui": 8.3
+  },
+  "reset_seconds": 2.8,
+  "drain_seconds": 226.5,
+  "wall_seconds": 424.8
+}

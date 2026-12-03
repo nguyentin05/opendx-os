@@ -1,0 +1,39 @@
+time="2026-12-03T11:36:35+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T11:36:36+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T11:36:36+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T11:36:36+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T11:36:36+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T11:36:36+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T11:36:36+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T11:36:36+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T11:36:36+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T11:36:36+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T11:36:36+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T11:36:37+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T11:36:38+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T11:36:38+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T11:36:38+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T11:36:38+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T11:36:38+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T11:36:38+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T11:36:38+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T11:36:38+07:00" level=warning msg="history: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T11:36:39+07:00" level=warning msg="command submit: 503 {\"error\":{\"code\":\"Service Unavailable\",\"message\":\"Service Unavailable\"}}\n" source=console
+time="2026-12-03T11:36:39+07:00" level=warning msg="gql list open: 0 null" source=console
+time="2026-12-03T11:36:39+07:00" level=warning msg="command submit: 0 null" source=console
+time="2026-12-03T11:36:39+07:00" level=warning msg="history: 0 null" source=console
+time="2026-12-03T11:36:39+07:00" level=warning msg="gql own list: 0 null" source=console
+time="2026-12-03T11:36:39+07:00" level=warning msg="gql list open: 0 null" source=console
+time="2026-12-03T11:36:39+07:00" level=warning msg="gql own list: 0 null" source=console
+time="2026-12-03T11:36:39+07:00" level=warning msg="command submit: 0 null" source=console
+time="2026-12-03T11:36:39+07:00" level=warning msg="command submit: 0 null" source=console
+time="2026-12-03T11:36:39+07:00" level=warning msg="gql create: 0 null" source=console
+time="2026-12-03T11:36:39+07:00" level=warning msg="gql create: 0 null" source=console
+time="2026-12-03T11:36:39+07:00" level=warning msg="gql create: 0 null" source=console
+time="2026-12-03T11:36:39+07:00" level=warning msg="gql create: 0 null" source=console
+time="2026-12-03T11:36:39+07:00" level=warning msg="gql create: 0 null" source=console
+time="2026-12-03T11:36:39+07:00" level=warning msg="gql create: 0 null" source=console
+time="2026-12-03T11:36:39+07:00" level=warning msg="gql create: 0 null" source=console
+time="2026-12-03T11:36:39+07:00" level=warning msg="gql create: 0 null" source=console
+time="2026-12-03T11:36:39+07:00" level=warning msg="command submit: 0 null" source=console
+time="2026-12-03T11:36:39+07:00" level=error msg="thresholds on metrics 'http_req_duration{step:5}' were crossed; at least one has abortOnFail enabled, stopping test prematurely"

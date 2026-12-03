@@ -1,0 +1,134 @@
+{
+  "schema": "opendx-bench-v1",
+  "suite": "F",
+  "target": "cap-process killed mid-command (SIGKILL) during steady load",
+  "subject": {
+    "tag": "v1.0.0-rc.1",
+    "commit": "8cdf6633b6b47e46d78d90c76d29a1cd0699ea2a",
+    "archive_sha256": "c9370771c5e8b7feebcb8933b9f9948dec83a7a19edc8b53d56f02b0e28d51c7",
+    "archive": "dxos-open-core-1.0.0-rc.1.tar.gz",
+    "archive_note": "release archive",
+    "images": {
+      "cap-process": "sha256:6a683cf4e5c324beda3ea12c8a5a7032818469d01a82c00926cfbd2c20413688",
+      "cap-hr": "sha256:bd58a2dcecb59848a1e73742c062d51f8e15924706b7e9944fd2f85a06f3ef2e",
+      "authz": "sha256:e3f1e95db988cbafef57644d76229b5b016ce3cd338f6b259e2a86526c14bea7",
+      "operator": "sha256:5a73ffe6c0690935ef1b3702d32703c4b2cd1894a0330341d199bab38ee1daff",
+      "postgres": "sha256:9e05221e4dd4011703e4fa4ead8ec1b9884aeaeeb6f64e71a04db4c615e9d8fc",
+      "workspace-ui": "sha256:8491fbf211a56c0cd6ff9756b60f759d29ce84feb2e307a9a6aa098846448766",
+      "nettools": "sha256:c60fd4d017debc6fae0a82835d1e4ec21766ed168b418bdd1948b04a9ca3c22a"
+    }
+  },
+  "environment_digest": "env:d92addc67719",
+  "dataset_digest": "sha256:5ac6e1de15afd1096d2a51c74d089e0c7c3ebbc2716ca34502b9f0d15f280c17",
+  "config_overrides": [
+    "gateway limit-count raised to 1000000 per window on every route (shipped: 1200, 600, 300 and 120 per 60 s",
+    " bench/overrides/gateway-limits.yaml), disposable stack only",
+    "stack containers pinned to cores 0-3 (Compose cpuset override), k6 on cores 6,7"
+  ],
+  "sampling": {
+    "warmup_seconds": 60,
+    "measure_seconds": 540,
+    "repetitions": 1,
+    "model": "constant arrival rate (open model), faults at fixed offsets"
+  },
+  "results": {
+    "arrival_rate_per_second": 8,
+    "measure_seconds": 540,
+    "requests_total": 21881,
+    "baseline_latency_ms": {
+      "samples": 1195,
+      "p50": 7.9,
+      "p95": 23.26,
+      "p99": 51.75,
+      "max": 91.91
+    },
+    "five_xx_outside_fault_windows": 1,
+    "generator_cpu_cores": {
+      "mean": 0.05,
+      "max": 0.2,
+      "cpuset": "6,7",
+      "samples": 600,
+      "tool": "pidstat -p <k6 pid> 1"
+    },
+    "generator_saturated": false,
+    "drain_seconds": 204.5,
+    "reset_seconds": 2.0,
+    "peak_memory_mib": {
+      "apisix": 182.0,
+      "authz": 10.5,
+      "cap-hr": 5.7,
+      "cap-process": 12.8,
+      "clamav": 947.9,
+      "hasura": 155.4,
+      "kestra": 951.5,
+      "keycloak": 666.3,
+      "operator": 9.0,
+      "postgres": 936.6,
+      "seaweedfs": 132.7,
+      "workspace-ui": 4.7
+    },
+    "invariant_details": {
+      "records": 4359,
+      "command_audits": 4273,
+      "records_audit_mismatch": 0,
+      "events": 4273,
+      "undelivered": 0,
+      "retried_deliveries": 421,
+      "redelivery_attempts": 1072,
+      "events_with_last_error": 0,
+      "missing_work_items": 0,
+      "duplicate_work_items": 0,
+      "orphan_work_items": 0,
+      "duplicate_workflow_steps": 0,
+      "ok_commands": 4273,
+      "server_errors": 1
+    },
+    "fault": "cap-process killed mid-command (SIGKILL)",
+    "injected_at_seconds": 180.0,
+    "fault_seconds": 1.9,
+    "injector": {
+      "restarted_by": "docker start",
+      "healthy_after_seconds": 0.0
+    },
+    "injector_error": null,
+    "requests": 3600,
+    "failed_requests": 167,
+    "five_xx": 167,
+    "failed_by_route": {
+      "command submit": 86,
+      "history": 81
+    },
+    "latency_ms_during_fault": {
+      "samples": 1275,
+      "p50": 8.93,
+      "p95": 30.66,
+      "p99": 111.89,
+      "max": 2003.28
+    },
+    "recovery_seconds": 30.1,
+    "last_failure_after_injection_seconds": 31.9,
+    "five_xx_by_route": {
+      "command submit 502": 4,
+      "history 502": 3,
+      "command submit 503": 78,
+      "history 503": 78,
+      "command submit 504": 4
+    }
+  },
+  "invariants": {
+    "server_errors": "FAIL",
+    "audit": "PASS",
+    "outbox": "PASS",
+    "effects_once": "PASS",
+    "orphans": "PASS"
+  },
+  "status": "FAIL",
+  "dry_run": true,
+  "recorded_at": "2026-12-03T15:55:57+0700",
+  "notes": [
+    "invariants are those of the whole steady run, checked after the drain; failures inside a fault window are expected and reported, 5xx outside every window fail server_errors",
+    "recovery_seconds: last failed request after the fault ended (0 = no failure after the end); failed requests count HTTP errors and GraphQL errors (HTTP 200 with errors)",
+    "one run (time); images built locally from the release archive"
+  ],
+  "reason": "invariant failed: server_errors"
+}

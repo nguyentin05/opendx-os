@@ -1,0 +1,292 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 DX-OS Open-Core Contributors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Authenticated JSON answers are never content-sniffed or kept in a cache.
+global_rules:
+  - id: api-response-headers
+    plugins:
+      response-rewrite:
+        vars:
+          - ["uri", "~~", "^/(api/|v1/graphql$)"]
+        headers:
+          set:
+            X-Content-Type-Options: nosniff
+            Cache-Control: no-store
+
+# Upstream timeouts (seconds): connect 2 everywhere, so a stopped service fails
+# fast; send and read per route. No retries: a command must not run twice.
+routes:
+  - id: hasura-graphql
+    uri: /v1/graphql
+    # GraphQL subscriptions (live updates) use a WebSocket on the same path.
+    enable_websocket: true
+    plugins:
+      opentelemetry:
+        sampler: {name: "${{OTEL_APISIX_SAMPLER:=always_off}}"}
+      prometheus: {}
+      cors:
+        allow_origins: "${{DXOS_APP_URL:=http://localhost:5173}}"
+        allow_methods: "GET,POST,PUT,OPTIONS"
+        allow_headers: "Authorization,Content-Type,X-Hasura-Role,Idempotency-Key"
+      client-control:
+        max_body_size: 262144
+      limit-count:
+        count: 1000000
+        time_window: 60
+        # Per client address (see nginx_config in config.yaml), whatever the
+        # request carries.
+        key_type: var
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+      serverless-pre-function:
+        phase: rewrite
+        functions:
+          - |
+            return function(conf, ctx)
+              if ngx.req.get_method() == "POST" then
+                ngx.req.read_body()
+                local body = ngx.req.get_body_data()
+                if not body then
+                  -- A body over the in-memory buffer is spooled to a file (at most 256 KiB here).
+                  local path = ngx.req.get_body_file()
+                  local f = path and io.open(path, "rb")
+                  if f then body = f:read("*a"); f:close() end
+                end
+                if body and body:match("^%s*%[") then
+                  return 400, { error = { code = "Bad Request", message = "Bad Request" } }
+                end
+                -- Hasura CE has no depth or node limit: count the selection sets
+                -- ({ ... }) outside strings, comments and argument lists.
+                local req = body and require("cjson.safe").decode(body)
+                local query = type(req) == "table" and type(req.query) == "string" and req.query
+                -- Hasura cuts text at a NUL character: refuse it in variables
+                -- and as a \u0000 escape in the query, never store it shortened.
+                local function nul(value, path)
+                  if type(value) == "string" then
+                    return value:find("\0", 1, true) and path
+                  elseif type(value) == "table" then
+                    for key, item in pairs(value) do
+                      local found = nul(key, path) or nul(item, path .. "." .. tostring(key))
+                      if found then return found end
+                    end
+                  end
+                end
+                local field = type(req) == "table" and nul(req.variables, "variables")
+                if not field and query and (query:find("\0", 1, true) or query:gsub('"""(.-)"""', "")
+                    :gsub("\\\\", ""):find("\\u0000")) then
+                  field = "query"
+                end
+                if field then
+                  return 422, { error = { code = "INVALID_CHARACTER", field = field,
+                    message = "Text must not contain the NUL character" } }
+                end
+                if query then
+                  local _, sets = query:gsub("\\.", ""):gsub('"""(.-)"""', ""):gsub('"[^"]*"', "")
+                    :gsub("#[^\n]*", ""):gsub("%b()", ""):gsub("{", "")
+                  if sets > 100 then
+                    return 400, { error = { code = "Bad Request", message = "Too many selections in one request" } }
+                  end
+                end
+              end
+            end
+      proxy-rewrite:
+        headers:
+          remove:
+            - X-Hasura-Admin-Secret
+            - X-Hasura-User-Id
+            - X-Hasura-Workspace-Id
+    upstream:
+      type: roundrobin
+      retries: 0
+      # Queries are bounded by the 10 s statement timeout of Hasura's database role.
+      timeout: {connect: 2, send: 30, read: 20}
+      # Well under Hasura's idle timeout (it closes a connection idle for 30 to
+      # 60 s): reusing a connection Hasura has just closed answers 502.
+      keepalive_pool: {idle_timeout: 5}
+      nodes:
+        "hasura:8080": 1
+
+  # Workflow effects are called by the workflow engine inside the network,
+  # never through the gateway: answered here, never forwarded.
+  - id: cap-process-effects-closed
+    uri: /api/cap/process/effects/*
+    priority: 10
+    plugins:
+      opentelemetry:
+        sampler: {name: "${{OTEL_APISIX_SAMPLER:=always_off}}"}
+      prometheus: {}
+      serverless-pre-function:
+        phase: rewrite
+        functions:
+          - |
+            return function(conf, ctx)
+              ngx.header["Content-Type"] = "application/json"
+              return 404, { error = { code = "Not Found", message = "Not Found" } }
+            end
+    upstream:
+      type: roundrobin
+      nodes:
+        "cap-process:8081": 1
+
+  - id: cap-process-commands
+    uri: /api/cap/process/*
+    plugins:
+      opentelemetry:
+        sampler: {name: "${{OTEL_APISIX_SAMPLER:=always_off}}"}
+      prometheus: {}
+      cors:
+        allow_origins: "${{DXOS_APP_URL:=http://localhost:5173}}"
+        allow_methods: "GET,POST,PUT,OPTIONS"
+        allow_headers: "Authorization,Content-Type,X-Hasura-Role,Idempotency-Key"
+      limit-count:
+        count: 1000000
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+      proxy-rewrite:
+        headers:
+          remove:
+            - X-Hasura-Admin-Secret
+            - X-Hasura-User-Id
+            - X-Hasura-Workspace-Id
+    upstream:
+      type: roundrobin
+      retries: 0
+      # Uploads of up to 20 MiB, downloads, and commands that take longer.
+      timeout: {connect: 2, send: 60, read: 120}
+      nodes:
+        "cap-process:8081": 1
+
+  - id: cap-ai
+    uri: /api/cap/ai/*
+    plugins:
+      opentelemetry:
+        sampler: {name: "${{OTEL_APISIX_SAMPLER:=always_off}}"}
+      prometheus: {}
+      cors:
+        allow_origins: "${{DXOS_APP_URL:=http://localhost:5173}}"
+        allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+        allow_headers: "Authorization,Content-Type,X-Hasura-Role,Idempotency-Key,If-Match"
+      limit-count:
+        count: 1000000
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+      proxy-rewrite:
+        headers:
+          remove:
+            - X-Hasura-Admin-Secret
+            - X-Hasura-User-Id
+            - X-Hasura-Workspace-Id
+            - X-Hasura-Allowed-Roles
+            - X-Hasura-Default-Role
+            - X-Source-Delegation
+    upstream:
+      type: roundrobin
+      retries: 0
+      # Assistant answers and document uploads wait for the model.
+      timeout: {connect: 2, send: 60, read: 480}
+      # uvicorn closes a connection idle for 5 s.
+      keepalive_pool: {idle_timeout: 4}
+      nodes:
+        "cap-ai:8084": 1
+
+  # The caller's identity and the roles they hold (dxos-authz, ADR 0007).
+  - id: cap-hr
+    uri: /api/cap/hr/*
+    plugins:
+      opentelemetry:
+        sampler: {name: "${{OTEL_APISIX_SAMPLER:=always_off}}"}
+      prometheus: {}
+      cors:
+        allow_origins: "${{DXOS_APP_URL:=http://localhost:5173}}"
+        allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+        allow_headers: "Authorization,Content-Type"
+      limit-count:
+        count: 1000000
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+      proxy-rewrite:
+        headers:
+          remove:
+            - X-Hasura-Admin-Secret
+            - X-Hasura-User-Id
+            - X-Hasura-Workspace-Id
+    upstream:
+      type: roundrobin
+      retries: 0
+      # With the KEDA component a first request waits for a pod to start.
+      timeout: {connect: 2, send: 10, read: 60}
+      nodes:
+        "cap-hr:8083": 1
+
+  - id: authz-me
+    uri: /api/auth/*
+    plugins:
+      opentelemetry:
+        sampler: {name: "${{OTEL_APISIX_SAMPLER:=always_off}}"}
+      prometheus: {}
+      cors:
+        allow_origins: "${{DXOS_APP_URL:=http://localhost:5173}}"
+        allow_methods: "GET,PUT,DELETE,OPTIONS"
+        allow_headers: "Authorization,Content-Type"
+      limit-count:
+        count: 1000000
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+    upstream:
+      type: roundrobin
+      retries: 0
+      timeout: {connect: 2, send: 10, read: 10}
+      nodes:
+        "authz:8090": 1
+
+  # Only the platform realm (discovery, keys, tokens). Any other realm, master
+  # included, and the admin console get 404 here: the console answers on
+  # Keycloak's own port only. Sign-in pages are served on KEYCLOAK_HOSTNAME.
+  - id: keycloak-oidc
+    uris:
+      - /realms/dxos
+      - /realms/dxos/*
+    plugins:
+      opentelemetry:
+        sampler: {name: "${{OTEL_APISIX_SAMPLER:=always_off}}"}
+      prometheus: {}
+      limit-count:
+        count: 1000000
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+    upstream:
+      type: roundrobin
+      retries: 0
+      timeout: {connect: 2, send: 10, read: 30}
+      nodes:
+        "keycloak:8085": 1
+
+#END

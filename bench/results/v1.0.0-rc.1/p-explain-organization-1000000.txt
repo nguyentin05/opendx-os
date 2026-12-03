@@ -1,0 +1,30 @@
+-- Hasura SQL for role role_procurement_finance (organization scope), user giang.vo
+SELECT  coalesce(json_agg("root" ORDER BY "root.pg.created_at" DESC NULLS FIRST), '[]' ) AS "root" FROM  (SELECT  row_to_json((SELECT  "_e"  FROM  (SELECT  "_root.base"."id" AS "id", "_root.base"."vendor_name" AS "vendor_name", "_root.base"."item_description" AS "item_description", "_root.base"."quoted_amount" AS "quoted_amount", "_root.base"."status" AS "status", "_root.base"."version" AS "version", "_root.base"."updated_at" AS "updated_at"       ) AS "_e"      ) ) AS "root", "_root.base"."created_at" AS "root.pg.created_at" FROM  (SELECT  *  FROM "domain"."procurement_requests"  WHERE (("domain"."procurement_requests"."status") <> (('DRAFT')::text))   ORDER BY "created_at" DESC NULLS FIRST LIMIT 20 ) AS "_root.base"    ORDER BY "root.pg.created_at" DESC NULLS FIRST  ) AS "_root"      
+
+-- EXPLAIN (ANALYZE, BUFFERS)
+Aggregate  (cost=36399.15..36399.16 rows=1 width=32) (actual time=166.480..173.021 rows=1 loops=1)
+  Buffers: shared hit=15364 read=5684
+  ->  Subquery Scan on "_root.base"  (cost=36396.32..36399.10 rows=20 width=40) (actual time=166.360..172.972 rows=20 loops=1)
+        Buffers: shared hit=15364 read=5684
+        ->  Limit  (cost=36396.32..36398.65 rows=20 width=183) (actual time=166.320..172.869 rows=20 loops=1)
+              Buffers: shared hit=15364 read=5684
+              ->  Gather Merge  (cost=36396.32..117196.89 rows=692528 width=183) (actual time=166.319..172.864 rows=20 loops=1)
+                    Workers Planned: 2
+                    Workers Launched: 2
+                    Buffers: shared hit=15364 read=5684
+                    ->  Sort  (cost=35396.29..36261.95 rows=346264 width=183) (actual time=162.504..162.506 rows=17 loops=3)
+                          Sort Key: procurement_requests.created_at DESC
+                          Sort Method: top-N heapsort  Memory: 29kB
+                          Buffers: shared hit=15364 read=5684
+                          Worker 0:  Sort Method: top-N heapsort  Memory: 29kB
+                          Worker 1:  Sort Method: top-N heapsort  Memory: 29kB
+                          ->  Parallel Seq Scan on procurement_requests  (cost=0.00..26182.33 rows=346264 width=183) (actual time=6.450..71.727 rows=277777 loops=3)
+                                Filter: (status <> 'DRAFT'::text)
+                                Rows Removed by Filter: 55556
+                                Buffers: shared hit=15290 read=5684
+        SubPlan 1
+          ->  Result  (cost=0.00..0.01 rows=1 width=32) (actual time=0.000..0.000 rows=1 loops=20)
+Planning:
+  Buffers: shared hit=171 read=3
+Planning Time: 1.464 ms
+Execution Time: 173.216 ms

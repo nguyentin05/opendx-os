@@ -1,0 +1,37 @@
+{
+  "schema": "opendx-bench-v1",
+  "suite": "F",
+  "target": "controller pod deleted mid-reconcile",
+  "subject": {
+    "tag": "v1.0.0-rc.1",
+    "commit": "8cdf6633b6b47e46d78d90c76d29a1cd0699ea2a",
+    "archive_sha256": "c9370771c5e8b7feebcb8933b9f9948dec83a7a19edc8b53d56f02b0e28d51c7",
+    "archive": "dxos-open-core-1.0.0-rc.1.tar.gz",
+    "archive_note": "release archive",
+    "images": {
+      "cap-process": "sha256:6a683cf4e5c324beda3ea12c8a5a7032818469d01a82c00926cfbd2c20413688",
+      "cap-hr": "sha256:bd58a2dcecb59848a1e73742c062d51f8e15924706b7e9944fd2f85a06f3ef2e",
+      "authz": "sha256:e3f1e95db988cbafef57644d76229b5b016ce3cd338f6b259e2a86526c14bea7",
+      "operator": "sha256:5a73ffe6c0690935ef1b3702d32703c4b2cd1894a0330341d199bab38ee1daff",
+      "postgres": "sha256:9e05221e4dd4011703e4fa4ead8ec1b9884aeaeeb6f64e71a04db4c615e9d8fc",
+      "workspace-ui": "sha256:8491fbf211a56c0cd6ff9756b60f759d29ce84feb2e307a9a6aa098846448766",
+      "nettools": "sha256:c60fd4d017debc6fae0a82835d1e4ec21766ed168b418bdd1948b04a9ca3c22a"
+    }
+  },
+  "environment_digest": "env:d92addc67719",
+  "dataset_digest": "none",
+  "config_overrides": [],
+  "sampling": {},
+  "results": {},
+  "invariants": {
+    "server_errors": "NOT_RUN",
+    "audit": "NOT_RUN",
+    "outbox": "NOT_RUN",
+    "effects_once": "NOT_RUN",
+    "orphans": "NOT_RUN"
+  },
+  "status": "NOT_RUN",
+  "dry_run": true,
+  "recorded_at": "2026-12-03T15:55:59+0700",
+  "reason": "needs Kubernetes: the EKS cluster is not upgraded to v1.0.0-rc.1 and must not be touched (live demo); no kind cluster was created"
+}

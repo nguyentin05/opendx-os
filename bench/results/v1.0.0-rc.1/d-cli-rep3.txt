@@ -1,0 +1,50 @@
+$ dxos-operator validate /home/tin/dxos-bench-rc1/stack/apps/procurement/manifest.yaml
+rc=0
+Valid manifest: procurement (v0.3.0)
+
+
+$ dxos-operator plan /home/tin/dxos-bench-rc1/stack/apps/procurement/manifest.yaml
+rc=0
+ader;
+GRANT USAGE ON SCHEMA "cap_hr" TO dxos_hasura;
+GRANT SELECT ON "cap_hr"."org_units" TO dxos_hasura;
+GRANT SELECT ON "cap_hr"."staff" TO dxos_hasura;
+GRANT USAGE ON SCHEMA "cap_work" TO dxos_hasura;
+GRANT SELECT ON "cap_work"."work_items" TO dxos_hasura;
+GRANT USAGE ON SCHEMA "core" TO dxos_hasura;
+GRANT SELECT ON "core"."files" TO dxos_hasura;
+GRANT SELECT ON "core"."users" TO dxos_hasura;
+
+
+
+$ dxos-operator plan -format hasura /home/tin/dxos-bench-rc1/stack/apps/procurement/manifest.yaml
+rc=0
+           "source_procurement_vendors": {},
+                  "source_type": {
+                    "_eq": "domain.procurement_vendors"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "role": "role_procurement_manager",
+      "source": "default",
+      "table": {
+        "schema": "cap_work",
+        "name": "work_items"
+      }
+    }
+  }
+]
+
+
+$ dxos-operator apply /home/tin/dxos-bench-rc1/stack/apps/procurement/manifest.yaml
+rc=0
+Applied application procurement (v0.3.0)
+
+
+$ dxos-operator apply /home/tin/dxos-bench-rc1/stack/apps/procurement/manifest.yaml
+rc=0
+Applied application procurement (v0.3.0)

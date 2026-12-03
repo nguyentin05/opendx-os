@@ -1,0 +1,26 @@
+{
+  "validate": {
+    "seconds": 0.32,
+    "rc": 0
+  },
+  "plan sql": {
+    "seconds": 0.023,
+    "rc": 0
+  },
+  "plan hasura": {
+    "seconds": 0.016,
+    "rc": 0
+  },
+  "first apply": {
+    "seconds": 4.255,
+    "rc": 0,
+    "status_before": "absent",
+    "status_after": "Ready"
+  },
+  "unchanged re-apply": {
+    "seconds": 7.828,
+    "rc": 0,
+    "status_before": "Ready",
+    "status_after": "Ready"
+  }
+}

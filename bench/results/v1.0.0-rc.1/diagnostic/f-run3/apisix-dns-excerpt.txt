@@ -1,0 +1,2 @@
+2026/12/03 08:45:25 [error] 49#49: *8542 [lua] resolver.lua:80: parse_domain(): failed to parse domain: cap-process, error: failed to query the DNS server: dns server error: 3 name error, client: 172.20.0.1, server: _, request: "POST /api/cap/process/commands/
+2026/12/03 08:45:25 [error] 49#49: *8542 [lua] init.lua:541: handle_upstream(): failed to set upstream: no valid upstream node, client: 172.20.0.1, server: _, request: "POST /api/cap/process/commands/procurement/submit HTTP/1.1", host: "localhost:46980"

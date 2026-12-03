@@ -1,0 +1,66 @@
+{
+  "schema": "opendx-bench-v1",
+  "suite": "M",
+  "target": "internal/planner BenchmarkGenerateHasuraOperations/tables=5",
+  "subject": {
+    "tag": "v1.0.0-rc.1",
+    "commit": "8cdf6633b6b47e46d78d90c76d29a1cd0699ea2a",
+    "archive_sha256": "c9370771c5e8b7feebcb8933b9f9948dec83a7a19edc8b53d56f02b0e28d51c7",
+    "archive": "dxos-open-core-1.0.0-rc.1.tar.gz",
+    "archive_note": "published draft-release asset, checked against its .sha256",
+    "published_images": {
+      "ghcr.io/nguyentin05/opendx-operator:1.0.0-rc.1": "sha256:2a7b9ee3d9c5fea5e2bb5be4015494fa61fc962ca63a2b5d9c024640dce1229f",
+      "ghcr.io/nguyentin05/opendx-dxos-controller:1.0.0-rc.1": "sha256:d0b7e6d7a1877ad4fc169071e2838d169179c7d50e1867dc8847f9bfa9af77b4",
+      "ghcr.io/nguyentin05/opendx-dxos-authz:1.0.0-rc.1": "sha256:889c6a66e4ba6070debf49ce9d0c8ad3a720722ec49bcd12d5a4451e773cf260",
+      "ghcr.io/nguyentin05/opendx-cap-process:1.0.0-rc.1": "sha256:31900c659e7de6f581eaf774e1006ddf10fcf521b16913fbee9f00cb187c0c2a",
+      "ghcr.io/nguyentin05/opendx-cap-hr:1.0.0-rc.1": "sha256:60b432b4c942be67b15af92943f131a05526628a556a6686511ea70b7fdc3381",
+      "ghcr.io/nguyentin05/opendx-cap-data:1.0.0-rc.1": "sha256:2c5a22a1539c782edd044092f8ee8e49fe9c6a134c0f774d513d94c828f5c73b",
+      "ghcr.io/nguyentin05/opendx-cap-ai:1.0.0-rc.1": "sha256:aac4f451368a0988a46eff490e4e910fcdef900899a350ac2c2e2b041fe97891",
+      "ghcr.io/nguyentin05/opendx-postgres:1.0.0-rc.1": "sha256:c6ed8276b3518c5a3f384e63353d06c461ff101a05c0765301dd4886a010d862",
+      "ghcr.io/nguyentin05/opendx-workspace-ui:1.0.0-rc.1": "sha256:ef0fa05b9c546c47d24513cd28b99a10ebae453851c28d2d47ebb39bb9f9e346"
+    },
+    "published_images_source": "Images workflow run 47026951904 on the tag; digests from docker buildx imagetools inspect",
+    "images_note": "Compose builds the OpenDX images locally from the release archive (compose.yaml has build: sections and no image override); 'images' holds the local image IDs that were measured, not the GHCR digests",
+    "images": {
+      "cap-process": "sha256:46459ffd12c36fb2430d900e726af7aad9a5faac28b5fbad096a09f702270bdb",
+      "authz": "sha256:f012a20321b67f9eb7ed0d21a017393cbe378aa57dd3b68a7c55037b1a09cee3",
+      "cap-hr": "sha256:3f926fdd20df79df59881d7ccce34e24485d1aade9228f10e3f9f0567f083759",
+      "knowledge-dispatcher": "sha256:59dfd06958ffced2c71ec77420f1378b58bb4a2d627684e761a9647d03270199",
+      "operator": "sha256:04f8bf5a5dd255a40decbcd6f564db32fc7dfa5bbebec280f381557292e1d76c",
+      "workspace-ui": "sha256:5f0b8b6256ac500457a19bac49fa5578ceeaa211e2712279b8d5d41f65ef1c3c",
+      "postgres": "sha256:1f00361bc1fd62586947074255c70e1af81143fa894c585c9108c63f77d42671",
+      "ai": "sha256:412ff19415ded0c589aba3aa446f93d490637796a1bfff897510c10772302b21"
+    }
+  },
+  "environment_digest": "env:d92addc67719",
+  "dataset_digest": "none",
+  "config_overrides": [],
+  "sampling": {
+    "model": "go test -bench",
+    "repetitions": 10,
+    "warmup": "go benchmark framework"
+  },
+  "results": {
+    "runs": 10,
+    "ns_per_op": {
+      "median": 318832.5,
+      "min": 311055.0,
+      "max": 349651.0
+    },
+    "bytes_per_op": 176975.0,
+    "allocs_per_op": 1471.0,
+    "alloc_ceiling": 1471,
+    "go": "go1.27.4",
+    "raw": "m-raw-operator.txt",
+    "benchstat": "m-benchstat-operator.txt"
+  },
+  "invariants": {
+    "allocations_within_ceiling": "PASS"
+  },
+  "status": "PASS",
+  "dry_run": false,
+  "recorded_at": "2026-12-03T11:00:12+0700",
+  "notes": [
+    "environment_digest corrected after the run from env:91e5b56e4d51: the disk field first named the root file system's HDD; the stack's volumes are on the NVMe SSD of Docker's data root (/data/docker). Host and settings did not change."
+  ]
+}
