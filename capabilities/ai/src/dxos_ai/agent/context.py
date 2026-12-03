@@ -15,7 +15,7 @@ from tiktoken import encoding_name_for_model
 
 from dxos_ai.agent.prompts import assistant_prompt
 from dxos_ai.agent.skill_registry import SkillConfigurationError, discover_skills
-from dxos_ai.agent.tools import ToolAvailability, resolve_tools
+from dxos_ai.agent.tools import ToolAvailability, ToolRegistration, resolve_tools
 from dxos_ai.models.registry import (
     AssistantConfigurationError,
     ModelBinding,
@@ -63,6 +63,7 @@ class RuntimeCapabilities:
     recursion_limit: int = DEFAULT_RECURSION_LIMIT
     tool_retrieval_limit: int = DEFAULT_TOOL_RETRIEVAL_LIMIT
     tool_inline_result_max_bytes: int = DEFAULT_TOOL_INLINE_RESULT_MAX_BYTES
+    tool_registrations: tuple[ToolRegistration, ...] = ()
 
     @cached_property
     def tool_schemas(self) -> list[dict] | None:
@@ -118,6 +119,7 @@ def load_capabilities(session: Session, actor: Actor) -> RuntimeCapabilities:
         recursion_limit=settings.recursion_limit,
         tool_retrieval_limit=settings.tool_retrieval_limit,
         tool_inline_result_max_bytes=settings.tool_inline_result_max_bytes,
+        tool_registrations=registrations,
     )
 
 

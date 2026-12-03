@@ -89,7 +89,7 @@ def exchange_from_observation(
         return ToolExchange(
             call_id, tool_name, args, (), (), INLINE,
             content=json.dumps(observation.error, ensure_ascii=False),
-            is_error=True,
+            is_error=True, ledger_id=observation.ledger_id,
         )
     sources = tuple(dict.fromkeys(
         source for item in observation.items for source in item.sources
@@ -101,11 +101,12 @@ def exchange_from_observation(
     if is_error or len(content.encode("utf-8")) <= max_inline_bytes:
         return ToolExchange(
             call_id, tool_name, args, sources, refs, INLINE, content=content,
-            is_error=is_error,
+            is_error=is_error, ledger_id=observation.ledger_id,
         )
     return ToolExchange(
         call_id, tool_name, args, sources, refs, COMPACT_STUB,
         summary={"item_count": len(observation.items), "titles": _item_titles(observation)},
+        ledger_id=observation.ledger_id,
     )
 
 

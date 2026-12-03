@@ -21,7 +21,10 @@ hình được cung cấp tool nào; khi thực thi vẫn kiểm tra lại quy�
 chính sách xử lý. Skills là lớp prompt lưu trong `SKILL.md` với YAML frontmatter
 đã xác thực (`name`, `trigger`, `requires_tools`). Một skill chỉ được thêm khi
 trigger khớp với yêu cầu và mọi tool mà nó yêu cầu đều khả dụng. Skills không
-thể bỏ qua authorization của harness.
+thể bỏ qua authorization của harness. Một tìm kiếm tri thức chỉ đọc có thể tái
+sử dụng entry khớp chính xác từ tool-call ledger sau khi kiểm tra lại quyền,
+active version, readiness và citation; mọi miss đều fallback sang tìm kiếm
+trực tiếp.
 
 Assistant giữ ba loại dữ liệu hội thoại:
 
@@ -61,7 +64,9 @@ và [quy tắc xếp context](../../reference/rag/answers.md).
 Khi cuộc trò chuyện tiến gần giới hạn context, Assistant có thể gộp các lượt
 cũ được phép dùng vào một rolling summary. Việc này chừa chỗ cho các lượt gần
 đây và kết quả tool. Checkpoint ghi lại các lượt mà nó bao phủ và các nguồn đã
-đóng góp vào nó. Chủ sở hữu vẫn thấy transcript gốc.
+đóng góp vào nó. Chủ sở hữu vẫn thấy transcript gốc. Compaction chạy nền sau
+khi lượt được lưu, dưới lock theo từng cuộc trò chuyện và compare-and-set trên
+con trỏ summary; `fit_memory` đồng bộ vẫn giới hạn lượt tiếp theo.
 [Hợp đồng memory hội thoại](../../reference/rag/native-metadata.md#assistant-conversation-memory)
 định nghĩa checkpoint và các kiểm tra điều kiện cho câu trả lời hiện tại lẫn
 câu trả lời cũ.

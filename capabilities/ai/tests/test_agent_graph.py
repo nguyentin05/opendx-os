@@ -154,21 +154,80 @@ def test_rejects_invalid_calls_before_tool_execution(harness, calls):
     assert executions == []
 
 
-def test_multiple_calls_execute_only_the_first(harness):
+def test_multiple_calls_execute_in_one_step(harness):
     run, sends, executions, _, _, _, _ = harness
     result = run(
         tool_reply(call("first", call_id="label-1"), call("second", call_id="label-2")),
         answer("Done."),
     )
     assert (result.status, result.answer) == ("ANSWERED", "Done.")
-    assert [row[2] for row in executions] == ["label-1"]
-    assert [exchange.tool_call_id for exchange in result.tool_exchanges] == ["label-1"]
+    assert [row[2] for row in executions] == ["label-1", "label-2"]
+    assert [exchange.tool_call_id for exchange in result.tool_exchanges] == [
+        "label-1", "label-2",
+    ]
+    assert len(sends) == 2
     next_messages = sends[1][0]
     assistant_calls = [m for m in next_messages if m.get("tool_calls")]
     tool_results = [m for m in next_messages if m["role"] == "tool"]
-    assert [m["tool_calls"][0]["id"] for m in assistant_calls] == ["label-1"]
-    assert [m["tool_call_id"] for m in tool_results] == ["label-1"]
-    assert "label-2" not in json.dumps(next_messages)
+    assert [m["tool_calls"][0]["id"] for m in assistant_calls] == ["label-1", "label-2"]
+    assert [m["tool_call_id"] for m in tool_results] == ["label-1", "label-2"]
+    assert json.loads(tool_results[0]["content"]) == [{"label": "FIRST"}]
+    assert json.loads(tool_results[1]["content"]) == [{"label": "SECOND"}]
+
+
+def test_dependent_calls_span_model_steps(harness):
+    run, sends, executions, _, _, _, _ = harness
+    result = run(
+        tool_reply(call("first", call_id="label-1")),
+        tool_reply(call("second", call_id="label-2")),
+        answer("Done."),
+    )
+    assert (result.status, result.answer) == ("ANSWERED", "Done.")
+    assert [row[2] for row in executions] == ["label-1", "label-2"]
+    assert [exchange.tool_call_id for exchange in result.tool_exchanges] == [
+        "label-1", "label-2",
+    ]
+    assert len(sends) == 3
+
+
+def test_excess_calls_are_truncated(harness):
+    run, sends, executions, _, _, _, _ = harness
+    result = run(
+        tool_reply(
+            call("first", call_id="label-1"),
+            call("second", call_id="label-2"),
+            call("third", call_id="label-3"),
+        ),
+        answer("Done."),
+        max_tool_calls_per_turn=2,
+    )
+    assert (result.status, result.answer) == ("ANSWERED", "Done.")
+    assert [row[2] for row in executions] == ["label-1", "label-2"]
+    assert [exchange.tool_call_id for exchange in result.tool_exchanges] == [
+        "label-1", "label-2",
+    ]
+    assert len(sends) == 2 and sends[1][2] is None
+    assert "label-3" not in json.dumps(sends[1][0])
+
+
+def test_batch_isolates_recoverable_errors(harness):
+    run, sends, executions, _, _, _, _ = harness
+    result = run(
+        tool_reply(
+            call("first", call_id="label-1"),
+            call(value={"bad": "argument"}, call_id="label-2"),
+            call("third", call_id="label-3"),
+        ),
+        answer("Done."),
+        max_tool_calls_per_turn=3,
+    )
+    assert (result.status, result.answer) == ("ANSWERED", "Done.")
+    assert [row[2] for row in executions] == ["label-1", "label-3"]
+    first, error, third = result.tool_exchanges
+    assert (first.tool_call_id, first.is_error) == ("label-1", False)
+    assert (error.tool_call_id, error.is_error) == ("label-2", True)
+    assert (third.tool_call_id, third.is_error) == ("label-3", False)
+    assert len(sends) == 2
 
 
 def test_recoverable_argument_error_is_fed_back_to_the_model(harness):

@@ -169,7 +169,7 @@ def test_configured_tool_retrieval_limit_reaches_the_search(
     assert searches == [3]
 
 
-def test_multiple_tool_calls_execute_the_first_only(client, actors, admin_db, monkeypatch):
+def test_multiple_tool_calls_execute_in_one_step(client, actors, admin_db, monkeypatch):
     searches, calls = [], []
 
     def search(actor, query, scope, **kwargs):
@@ -183,22 +183,70 @@ def test_multiple_tool_calls_execute_the_first_only(client, actors, admin_db, mo
             second = tool("second", call_id="call-2").tool_calls[0]
             return ChatResult(None, [first, second], None, None)
         assert messages[-1]["role"] == "tool"
-        assert "call-2" not in json.dumps(messages)
-        return final("Only the first search ran.")
+        assert "call-1" in json.dumps(messages) and "call-2" in json.dumps(messages)
+        return final("Both searches ran.")
 
     monkeypatch.setattr(knowledge, "search_knowledge", search)
     monkeypatch.setattr(ModelGateway, "generate", generate)
     actor = actors["user"]
     conversation = create(client, actor)
     result = ask(client, actor, conversation)
-    assert (result["status"], result["answer"]) == ("ANSWERED", "Only the first search ran.")
-    assert searches == ["first"]
+    assert (result["status"], result["answer"]) == ("ANSWERED", "Both searches ran.")
+    assert searches == ["first", "second"]
+    assert len(calls) == 2
     with admin_db.connect() as db:
         exchanges = db.scalar(text("""
             SELECT tool_exchanges FROM cap_ai.messages
             WHERE conversation_id=:id AND role='assistant'
         """), {"id": conversation})
-    assert [exchange["tool_call_id"] for exchange in exchanges] == ["call-1"]
+    assert [exchange["tool_call_id"] for exchange in exchanges] == ["call-1", "call-2"]
+    assert all(exchange["ledger_id"] for exchange in exchanges)
+
+
+def test_exact_match_ledger_reuses_without_search(client, actors, admin_db, monkeypatch):
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
+    doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance valve")
+    evidence = Evidence(
+        citation_id=UUID(doc["chunk_id"]),
+        document_id=UUID(doc["document_id"]),
+        version_id=UUID(doc["version_id"]),
+        title="Maintenance",
+        text="maintenance valve",
+        provenance={"pages": [1], "section_path": ["Safety"], "element_ids": ["e1"]},
+    )
+    searches, calls = [], []
+
+    def search(actor, query, scope, **kwargs):
+        searches.append(query)
+        return [evidence]
+
+    def generate(self, messages, context, **kwargs):
+        calls.append(context.operation_key)
+        if messages[-1]["role"] != "tool":
+            return tool("valve")
+        return final("Inspect the valve.", [doc["chunk_id"]])
+
+    monkeypatch.setattr(knowledge, "search_knowledge", search)
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    actor = library.owner
+    conversation = create(client, actor)
+    assert ask(client, actor, conversation)["status"] == "ANSWERED"
+    assert searches == ["valve"]
+    assert ask(client, actor, conversation)["status"] == "ANSWERED"
+    assert searches == ["valve"]
+    assert len(calls) == 4
+    with admin_db.connect() as db:
+        rows = db.execute(text("""
+            SELECT tool_exchanges FROM cap_ai.messages
+            WHERE conversation_id=:id AND role='assistant' ORDER BY seq
+        """), {"id": conversation}).scalars().all()
+    first_exchange, second_exchange = rows[0][0], rows[1][0]
+    assert first_exchange["ledger_id"]
+    assert second_exchange["ledger_id"] == first_exchange["ledger_id"]
+    with admin_db.connect() as db:
+        assert db.scalar(text("""
+            SELECT turn_seq FROM cap_ai.tool_calls WHERE id=:id
+        """), {"id": first_exchange["ledger_id"]}) == 2
 
 
 def test_tool_argument_error_is_recoverable(client, actors, admin_db, monkeypatch):

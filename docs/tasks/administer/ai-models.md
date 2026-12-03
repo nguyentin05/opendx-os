@@ -316,6 +316,13 @@ each tool call costs two graph supersteps, so the minimum is
 consistent, and the database and API enforce the invariant. The assistant
 settings record is writable only through its narrow column grants.
 
+Compaction runs in the background after a turn is persisted, under a
+per-conversation lock and a compare-and-set on the summary cursor; the next
+turn still fits its context synchronously. A read-only knowledge search can
+reuse a metadata-only ledger entry for one hour after the runtime revalidates
+current access, the active document version, embedding readiness, and every
+citation.
+
 ## Slow providers
 
 Each model call has a time limit. A hosted model can be much slower than

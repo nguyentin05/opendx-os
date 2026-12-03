@@ -19,10 +19,12 @@ Before running the Assistant, the service selects the turn's available
 LangChain tools for the current actor and processing policy. The same
 collection supplies the provider schemas, the allowed tool names and the
 harness execution path. Each tool owns its argument validation and usage
-description. The harness executes at most one tool call per graph step, up to
-the configured `max_tool_calls_per_turn`. If the model emits several calls in
-one message, only the first is executed and recorded; the model sees that call
-paired with its result and decides whether to continue. The final generation
+description. The harness executes the valid calls emitted in one assistant
+message sequentially in one graph step, up to the remaining
+`max_tool_calls_per_turn`; calls beyond that budget are not executed.
+Independent calls therefore cost one decision call and one synthesis call,
+while a call whose arguments depend on an earlier result waits for the next
+step. Each executed call is paired 1:1 with its result. The final generation
 after the last allowed call can still use authorized results and memory with no
 tool schemas attached. The knowledge tool returns model-visible JSON plus a
 trusted server-side artifact containing source references and optional citation
@@ -31,6 +33,14 @@ artifacts never enter model input. The harness collects a successful, matching
 tool result into its bounded observations. Packed items contribute new sources
 and citation IDs. Sources already used in the turn stay in its provenance when
 the corresponding observations are no longer packed.
+
+A read-only knowledge search can reuse an exact-match entry from the tool-call
+ledger. The harness rechecks current `can_read`, the active document version,
+embedding readiness, and every citation before rehydrating the items; any
+failed check falls back to a live search. Reused items carry their sources into
+the same processing policy as fresh evidence. The harness never reuses failed
+or expired entries, and the ledger stores metadata and references, never raw
+chunks.
 
 A recoverable tool argument or execution error is returned to the model as a
 structured `TOOL_EXECUTION_ERROR` tool result and counts toward the call limit,
@@ -42,7 +52,10 @@ that limit. A persisted exchange carries its tool call ID, tool name, arguments,
 source IDs, the error marker, and a result summary, and loading reconstructs the
 tool call together with its result. Tool exchanges are attached to the turn even
 when a later model step fails, unless an authorization change withholds the
-response.
+response. Compaction runs in the background after the turn is persisted, under a
+per-conversation lock and a compare-and-set on the summary cursor; synchronous
+context fitting still bounds the next turn if the background summary is not
+ready.
 
 Tools are offered through a registry. Each registration declares its own
 availability predicate over the current session, actor, and LLM binding;

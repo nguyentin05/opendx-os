@@ -313,6 +313,12 @@ Cặp mặc định (2 lần gọi, 12 bước) nhất quán, và cơ sở dữ 
 thi bất biến này. Bản ghi assistant settings chỉ ghi được qua các cột được cấp
 quyền hẹp.
 
+Compaction chạy nền sau khi lượt được lưu, dưới lock theo từng cuộc trò chuyện
+và compare-and-set trên con trỏ summary; lượt tiếp theo vẫn được `fit_memory`
+đồng bộ giới hạn. Một tìm kiếm tri thức chỉ đọc có thể tái sử dụng ledger entry
+metadata trong một giờ sau khi kiểm tra lại quyền, active version, readiness và
+citation.
+
 ## Nhà cung cấp chậm {#slow-providers}
 
 Mỗi model call có time limit. Mô hình lưu trữ có thể chậm hơn đáng kể so với

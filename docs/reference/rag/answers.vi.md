@@ -20,11 +20,13 @@ Trước khi chạy Assistant, dịch vụ chọn các LangChain tools khả d�
 đó theo người gọi hiện tại và chính sách xử lý. Cùng một tập tool cung cấp
 schema gửi nhà cung cấp, danh sách tên tool được phép và đường thực thi của
 harness. Mỗi tool tự kiểm tra tham số và tự mô tả cách dùng. Harness thực thi
-tối đa một lời gọi tool mỗi bước graph, tối đa `max_tool_calls_per_turn`. Nếu
-model trả nhiều lời gọi trong một tin nhắn, chỉ lời gọi đầu được thực thi và
-ghi nhận; model thấy lời gọi đó ghép với kết quả rồi tự quyết định bước tiếp
-theo. Lượt tạo cuối cùng sau lần gọi được phép cuối vẫn có thể dùng kết quả và
-bộ nhớ đã được cấp quyền, nhưng không kèm schema tool nào.
+tuần tự các lời gọi hợp lệ trong cùng một tin nhắn assistant trong một bước
+graph, tối đa phần còn lại của `max_tool_calls_per_turn`; các lời gọi vượt ngân
+sách không được thực thi. Vì vậy các lời gọi độc lập chỉ tốn một lần gọi quyết
+định và một lần gọi tổng hợp, còn lời gọi phụ thuộc kết quả trước sẽ chờ bước
+tiếp theo. Mỗi lời gọi được thực thi ghép 1:1 với kết quả. Lượt tạo cuối cùng
+sau lần gọi được phép cuối vẫn có thể dùng kết quả và bộ nhớ đã được cấp
+quyền, nhưng không kèm schema tool nào.
 Tool tri thức trả về JSON mà model nhìn thấy, cùng một artifact đáng tin cậy
 phía server chứa tham chiếu nguồn và bằng chứng trích dẫn tùy chọn; chỉ phần
 JSON được ghép vào hội thoại gửi nhà cung cấp, còn artifact không bao giờ đi
@@ -32,6 +34,14 @@ vào đầu vào của model. Harness gom kết quả tool thành công và kh�
 tập observation có giới hạn. Các mục được đóng gói đóng góp nguồn và ID trích
 dẫn mới. Nguồn đã dùng trong lượt vẫn nằm trong provenance của lượt kể cả khi
 observation tương ứng không còn được đóng gói.
+
+Một tìm kiếm tri thức chỉ đọc có thể tái sử dụng entry khớp chính xác từ
+tool-call ledger. Harness kiểm tra lại `can_read` hiện tại, active version của
+tài liệu, trạng thái sẵn sàng của embedding và từng citation trước khi dựng
+lại items; bất kỳ kiểm tra nào thất bại sẽ fallback sang tìm kiếm trực tiếp.
+Items tái sử dụng mang nguồn của chúng vào cùng chính sách xử lý như evidence
+mới. Harness không tái sử dụng entry thất bại hoặc hết hạn; ledger chỉ lưu
+metadata và tham chiếu, không bao giờ lưu raw chunk.
 
 Lỗi tham số hoặc thực thi tool có thể phục hồi được trả lại model dưới dạng
 kết quả tool `TOOL_EXECUTION_ERROR` có cấu trúc và vẫn tính vào giới hạn gọi
@@ -42,7 +52,9 @@ observation được lưu khi lượt hoàn tất: nguyên văn nếu không vư
 tool call ID, tên tool, tham số, source ID, dấu `is_error` và tóm tắt kết quả;
 loading dựng lại lời gọi tool cùng kết quả. Các exchange đã chạy trước khi một
 bước model sau đó thất bại vẫn được gắn vào lượt, trừ khi thay đổi quyền truy
-cập khiến response bị giữ lại.
+cập khiến response bị giữ lại. Compaction chạy nền sau khi lượt được lưu, dưới
+lock theo từng cuộc trò chuyện và compare-and-set trên con trỏ summary;
+`fit_memory` đồng bộ vẫn giới hạn lượt tiếp theo nếu summary nền chưa sẵn sàng.
 
 Tools được cung cấp qua một registry. Mỗi đăng ký khai báo predicate khả dụng
 riêng dựa trên session, tác nhân và LLM binding hiện tại; việc nằm trong registry

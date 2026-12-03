@@ -79,6 +79,17 @@ Mỗi tool exchange hoàn tất được lưu nguyên văn nếu không vượt
 có thể phục hồi được lưu dưới dạng inline với `is_error`; các exchange đã chạy
 trước khi một bước model sau đó thất bại vẫn được gắn vào lượt `UNAVAILABLE`.
 
+Revision `0019` thêm `cap_ai.tool_calls`, ledger chỉ chứa metadata cho việc tái
+sử dụng tool chỉ đọc. Mỗi hàng lưu cuộc trò chuyện, tool call ID, tên và version
+của tool, tham số đã chuẩn hóa, hash SHA-256 của tham số, result refs có cấu
+trúc, source IDs, status và TTL; không bao giờ lưu raw chunk. Composite index
+theo `(conversation_id, tool_name, args_hash, tool_version, expires_at)` giữ
+việc tái sử dụng tách biệt theo cuộc trò chuyện. API chỉ nhận `SELECT`,
+`INSERT` và `UPDATE (turn_seq)`. Tái sử dụng khớp chính xác kiểm tra lại quyền
+truy cập hiện tại, active version của tài liệu, trạng thái sẵn sàng của
+embedding và từng citation trước khi dựng lại items; mọi miss đều fallback
+sang tìm kiếm trực tiếp.
+
 Runtime lưu bản tóm tắt đã xác thực, được nén gọn, cùng nguồn gốc và con trỏ
 trong một transaction. Lần ghi kiểm tra chủ sở hữu hiện tại và thẩm quyền tác
 nhân, trạng thái sẵn sàng và READ của nguồn, lease của lượt đang chạy cùng
@@ -96,7 +107,8 @@ nguyên các dòng transcript hiện có. Revision `0017` bổ sung các giới 
 tỷ lệ trigger/target của compaction — vào cùng singleton và chỉ cấp quyền cập
 nhật các cột đó cho API. Revision `0018` thực thi
 `recursion_limit >= 2 * max_tool_calls_per_turn + 2`, giới hạn tương thích cho
-vòng lặp một tool tuần tự.
+vòng lặp một tool tuần tự. Revision `0019` thêm ledger `cap_ai.tool_calls` chỉ
+chứa metadata như mô tả ở trên.
 
 ## Profile chỉ mục theo ngữ cảnh {#contextual-index-profile}
 

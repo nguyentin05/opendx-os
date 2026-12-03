@@ -30,6 +30,7 @@ class ToolObservation:
     call: dict
     items: tuple[ToolItem, ...]
     error: dict | None = None
+    ledger_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -54,11 +55,17 @@ class ToolAvailability:
 
 @dataclass(frozen=True)
 class ToolRegistration:
-    """One tool with its declarative availability and knowledge metadata."""
+    """One tool with its declarative availability and ledger metadata."""
 
     tool: BaseTool
     available: Callable[[ToolAvailability], bool]
     requires_knowledge: bool = False
+    ledger_version: str | None = None
+    normalize_args: Callable[[dict], dict] | None = None
+    result_refs: Callable[[tuple[ToolItem, ...]], list[dict] | None] | None = None
+    rehydrate: (
+        Callable[[Session, Actor, list[dict]], tuple[ToolItem, ...] | None] | None
+    ) = None
 
 
 def resolve_tools(

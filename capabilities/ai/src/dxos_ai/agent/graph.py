@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Literal, TypedDict
+from uuid import UUID
 
 from langchain_core.messages import ToolCall, ToolMessage
 from langchain_core.tools import ToolException
@@ -13,12 +14,20 @@ from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolRuntime
 from pydantic import ValidationError
+from sqlalchemy.orm import Session
 
+from dxos_ai.agent import tool_ledger
 from dxos_ai.agent.context import RuntimeCapabilities, fits, generation_messages
 from dxos_ai.agent.memory import Context, fit_memory
 from dxos_ai.agent.prompts import query_only_prompt
 from dxos_ai.agent.tool_history import ToolExchange, exchange_from_observation
-from dxos_ai.agent.tools import AgentToolContext, ToolItem, ToolObservation
+from dxos_ai.agent.tools import (
+    AgentToolContext,
+    ToolItem,
+    ToolObservation,
+    ToolRegistration,
+)
+from dxos_ai.database import engine
 from dxos_ai.knowledge.retrieval import Evidence
 from dxos_ai.models.gateway import ChatResult, ModelError, ModelGateway
 from dxos_ai.security.identity import Actor
@@ -40,8 +49,8 @@ class Turn:
 class State(TypedDict, total=False):
     observations: list[ToolObservation]
     sources: tuple[SourceRef, ...]
-    operation: dict
-    tool_call: ToolCall
+    operations: list[dict]
+    tool_calls: list[ToolCall]
     result: Turn
 
 
@@ -243,7 +252,7 @@ def _with_exchanges(
 
 def run_agent(
     actor: Actor, key: str, query: str, context: Context, *, capabilities: RuntimeCapabilities,
-    require_time: Callable[[], None],
+    require_time: Callable[[], None], conversation_id: UUID | None = None,
 ) -> Turn:
     if not capabilities.tools and not capabilities.memory_allowed:
         return _generate_clean(
@@ -255,72 +264,60 @@ def run_agent(
     revision = capabilities.budget.model_revision
     executed: list[ToolObservation] = []
 
-    def model(state: State) -> dict:
-        observations = state["observations"]
-        calls = len(observations)
-        tools = (
-            capabilities.tool_schemas
-            if calls < capabilities.max_tool_calls_per_turn else None
-        )
-        messages, evidence, sources, packed = pack_for_generation(
-            state, context, query, capabilities, tools,
-        )
-        if any(observation.items for observation in observations) and not packed:
-            return {"result": Turn(
-                "UNAVAILABLE",
-                reason="MODEL_INPUT_TOO_LARGE",
-            )}
-        require_time()
-
-        result = gateway.generate(messages, ProcessingContext(
-            actor, f"{key}:generate:{calls}", sources=sources,
-            expected_model_revision=revision, assistant=True,
-            requires_knowledge=capabilities.requires_knowledge,
-        ), tools=tools)
-
-        if result.tool_calls:
-            if not tools or calls >= capabilities.max_tool_calls_per_turn:
-                return {"result": Turn(
-                    "UNAVAILABLE",
-                    reason="INVALID_TOOL_CALL",
-                )}
-            try:
-                operation, tool_call = decode_tool_call(
-                    result.tool_calls[0], capabilities.tool_names,
-                )
-            except ValueError:
-                return {"result": Turn(
-                    "UNAVAILABLE",
-                    reason="INVALID_TOOL_CALL",
-                )}
-
-            return {
-                "operation": operation,
-                "tool_call": tool_call,
-                "sources": sources,
-            }
-
-        return {"result": _final_answer(result, evidence, sources)}
-
-    def execute_tool(state: State) -> dict:
-        operation = state.get("operation")
-        tool_call = state.get("tool_call")
-        observations = state["observations"]
-        if (
-            not isinstance(operation, dict)
-            or not isinstance(tool_call, dict)
-            or not isinstance(tool_call.get("name"), str)
-            or tool_call["name"] not in capabilities.tool_names
-            or len(observations) >= capabilities.max_tool_calls_per_turn
-        ):
-            return {"result": Turn("UNAVAILABLE", reason="INVALID_TOOL_CALL")}
-        tool = next(
-            (candidate for candidate in capabilities.tools
-             if candidate.name == tool_call["name"]),
+    def registration_for(name: str) -> ToolRegistration | None:
+        return next(
+            (item for item in capabilities.tool_registrations if item.tool.name == name),
             None,
         )
-        if tool is None:
-            return {"result": Turn("UNAVAILABLE", reason="INVALID_TOOL_CALL")}
+
+    def normalized_args(registration: ToolRegistration | None, args: dict) -> dict | None:
+        if registration is None or registration.ledger_version is None:
+            return None
+        try:
+            if registration.normalize_args is not None:
+                return registration.normalize_args(args)
+        except (ValidationError, ValueError, TypeError):
+            return None
+        return dict(args)
+
+    def reused(
+        registration: ToolRegistration | None, normalized: dict | None,
+    ) -> tuple[UUID, tuple[ToolItem, ...]] | None:
+        if conversation_id is None or registration is None or normalized is None:
+            return None
+        try:
+            with Session(engine()) as ledger, ledger.begin():
+                return tool_ledger.lookup(
+                    ledger, actor, conversation_id, registration, normalized,
+                )
+        except Exception:
+            logger.warning("tool_ledger_lookup_failed tool=%s", registration.tool.name)
+            return None
+
+    def record(
+        registration: ToolRegistration | None, tool_call: ToolCall,
+        normalized: dict | None, items: tuple[ToolItem, ...],
+    ) -> UUID | None:
+        if conversation_id is None or registration is None or normalized is None:
+            return None
+        try:
+            with Session(engine()) as ledger, ledger.begin():
+                return tool_ledger.record(
+                    ledger, conversation_id, tool_call["id"], registration, normalized, items,
+                )
+        except Exception:
+            logger.warning("tool_ledger_record_failed tool=%s", registration.tool.name)
+            return None
+
+    def invoke_tool(
+        state: State, operation: dict, tool_call: ToolCall, tool,
+        registration: ToolRegistration | None,
+    ) -> ToolObservation:
+        normalized = normalized_args(registration, tool_call["args"])
+        hit = reused(registration, normalized)
+        if hit is not None:
+            ledger_id, items = hit
+            return ToolObservation(operation, items, ledger_id=ledger_id)
 
         runtime = ToolRuntime(
             state=state,
@@ -352,30 +349,18 @@ def run_agent(
                 config={},
             )
         except (ValidationError, ToolException) as error:
-            observation = ToolObservation(
+            return ToolObservation(
                 operation, (), error=_tool_error_payload(tool_call["name"], error),
             )
-            executed.append(observation)
-            return {
-                "observations": [*observations, observation],
-                "operation": {},
-                "tool_call": {},
-            }
 
         if isinstance(message, ToolMessage) and message.status == "error":
             detail = (
                 message.content if isinstance(message.content, str)
                 else json.dumps(message.content, ensure_ascii=False)
             )
-            observation = ToolObservation(
+            return ToolObservation(
                 operation, (), error=_error_payload(tool_call["name"], detail),
             )
-            executed.append(observation)
-            return {
-                "observations": [*observations, observation],
-                "operation": {},
-                "tool_call": {},
-            }
 
         if (
             not isinstance(message, ToolMessage)
@@ -385,18 +370,121 @@ def run_agent(
             or not all(isinstance(item, ToolItem) for item in message.artifact)
         ):
             raise RuntimeError("INVALID_TOOL_RESULT")
-        observation = ToolObservation(operation, message.artifact)
-        executed.append(observation)
+        ledger_id = record(registration, tool_call, normalized, message.artifact)
+        return ToolObservation(operation, message.artifact, ledger_id=ledger_id)
+
+    def model(state: State) -> dict:
+        observations = state["observations"]
+        calls = len(observations)
+        tools = (
+            capabilities.tool_schemas
+            if calls < capabilities.max_tool_calls_per_turn else None
+        )
+        messages, evidence, sources, packed = pack_for_generation(
+            state, context, query, capabilities, tools,
+        )
+        if any(observation.items for observation in observations) and not packed:
+            return {"result": Turn(
+                "UNAVAILABLE",
+                reason="MODEL_INPUT_TOO_LARGE",
+            )}
+        require_time()
+
+        result = gateway.generate(messages, ProcessingContext(
+            actor, f"{key}:generate:{calls}", sources=sources,
+            expected_model_revision=revision, assistant=True,
+            requires_knowledge=capabilities.requires_knowledge,
+        ), tools=tools)
+
+        if result.tool_calls:
+            if not tools or calls >= capabilities.max_tool_calls_per_turn:
+                return {"result": Turn(
+                    "UNAVAILABLE",
+                    reason="INVALID_TOOL_CALL",
+                )}
+            remaining = capabilities.max_tool_calls_per_turn - calls
+            operations: list[dict] = []
+            tool_calls: list[ToolCall] = []
+            for call in result.tool_calls[:remaining]:
+                try:
+                    operation, tool_call = decode_tool_call(call, capabilities.tool_names)
+                except ValueError:
+                    return {"result": Turn(
+                        "UNAVAILABLE",
+                        reason="INVALID_TOOL_CALL",
+                    )}
+                if (
+                    not isinstance(tool_call.get("id"), str)
+                    or not tool_call["id"]
+                    or not isinstance(tool_call.get("args"), dict)
+                ):
+                    return {"result": Turn(
+                        "UNAVAILABLE",
+                        reason="INVALID_TOOL_CALL",
+                    )}
+                operations.append(operation)
+                tool_calls.append(tool_call)
+
+            return {
+                "operations": operations,
+                "tool_calls": tool_calls,
+                "sources": sources,
+            }
+
+        return {"result": _final_answer(result, evidence, sources)}
+
+    def execute_tool(state: State) -> dict:
+        operations = state.get("operations")
+        tool_calls = state.get("tool_calls")
+        observations = list(state["observations"])
+        invalid = {
+            "observations": observations,
+            "operations": [],
+            "tool_calls": [],
+            "result": Turn("UNAVAILABLE", reason="INVALID_TOOL_CALL"),
+        }
+        if (
+            not isinstance(operations, list)
+            or not isinstance(tool_calls, list)
+            or len(operations) != len(tool_calls)
+        ):
+            return invalid
+        for operation, tool_call in zip(operations, tool_calls, strict=True):
+            if len(observations) >= capabilities.max_tool_calls_per_turn:
+                break
+            if (
+                not isinstance(operation, dict)
+                or not isinstance(tool_call, dict)
+                or not isinstance(tool_call.get("id"), str)
+                or not tool_call["id"]
+                or not isinstance(tool_call.get("args"), dict)
+            ):
+                return invalid
+            name = tool_call.get("name")
+            if not isinstance(name, str) or name not in capabilities.tool_names:
+                return invalid
+            tool = next(
+                (candidate for candidate in capabilities.tools
+                 if candidate.name == name),
+                None,
+            )
+            if tool is None:
+                return invalid
+            observation = invoke_tool(
+                state, operation, tool_call, tool, registration_for(name),
+            )
+            observations.append(observation)
+            executed.append(observation)
         return {
-            "observations": [*observations, observation],
-            "operation": {},
-            "tool_call": {},
+            "observations": observations,
+            "operations": [],
+            "tool_calls": [],
         }
 
     def next_step(state: State) -> Literal["execute_tool", "model", "__end__"]:
         if "result" in state:
             return END
-        if state.get("tool_call"):
+        if state.get("tool_calls"):
             return "execute_tool"
         return "model"
 

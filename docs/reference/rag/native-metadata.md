@@ -98,6 +98,16 @@ a tool call is never separated from its result. A recoverable tool error is
 persisted as an inline exchange with `is_error` set, and exchanges recorded
 before a later model failure stay attached to the `UNAVAILABLE` turn.
 
+Revision `0019` adds `cap_ai.tool_calls`, a metadata-only ledger for read-only
+tool reuse. A row stores the conversation, tool call ID, tool name and version,
+normalized arguments, a SHA-256 argument hash, structured result references,
+source IDs, status, and a TTL; it never stores raw chunk content. The composite
+index on `(conversation_id, tool_name, args_hash, tool_version, expires_at)`
+keeps reuse isolated by conversation. The API receives only `SELECT`, `INSERT`,
+and `UPDATE (turn_seq)`. Exact-match reuse rechecks current access, the active
+document version, embedding readiness, and every citation before rehydrating
+items; any miss falls back to a live search.
+
 The runtime saves a validated, space-saving summary and its provenance
 and cursor in one transaction. The write checks current owner and
 actor authority, source readiness and READ, the active turn's lease, and
@@ -116,7 +126,8 @@ per turn, graph recursion, tool retrieval, and compaction trigger and target
 ratios — to the same singleton and grants only their columns to the API.
 Revision `0018` enforces
 `recursion_limit >= 2 * max_tool_calls_per_turn + 2`, the compatibility bound
-for the sequential single-tool loop.
+for the sequential single-tool loop. Revision `0019` adds the metadata-only
+`cap_ai.tool_calls` ledger described above.
 
 ## Contextual index profile
 

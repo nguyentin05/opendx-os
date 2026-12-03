@@ -3,6 +3,7 @@
 
 import json
 from typing import Any, Literal
+from uuid import UUID
 
 from langchain_core.tools import tool
 from langgraph.prebuilt import ToolRuntime
@@ -18,7 +19,8 @@ from sqlalchemy.orm import Session
 
 from dxos_ai.agent.tools import AgentToolContext, ToolAvailability, ToolItem, ToolRegistration
 from dxos_ai.database import engine
-from dxos_ai.knowledge.retrieval import Scope, search_knowledge
+from dxos_ai.knowledge.access import can_read
+from dxos_ai.knowledge.retrieval import Scope, resolve_citation, search_knowledge
 from dxos_ai.models.gateway import ModelError
 from dxos_ai.models.registry import (
     AssistantConfigurationError,
@@ -27,7 +29,7 @@ from dxos_ai.models.registry import (
     model_lock,
     read_assistant_settings,
 )
-from dxos_ai.security.identity import holds_role
+from dxos_ai.security.identity import Actor, holds_role
 from dxos_ai.security.processing import SourceRef, knowledge_available
 
 
@@ -163,8 +165,66 @@ def _available(availability: ToolAvailability) -> bool:
     return knowledge_available(availability.session, availability.model)
 
 
+def _normalize_args(args: dict) -> dict:
+    parsed = SearchKnowledgeArgs.model_validate(args)
+    normalized = {"query": parsed.query, "scope": parsed.scope}
+    if parsed.application_id is not None:
+        normalized["application_id"] = parsed.application_id
+    return normalized
+
+
+def _result_refs(items: tuple[ToolItem, ...]) -> list[dict] | None:
+    refs = []
+    for item in items:
+        if item.citation is None:
+            return None
+        refs.append({
+            "citation_id": str(item.citation.citation_id),
+            "document_id": str(item.citation.document_id),
+            "version_id": str(item.citation.version_id),
+        })
+    return refs
+
+
+def _rehydrate(
+    session: Session, actor: Actor, refs: list[dict],
+) -> tuple[ToolItem, ...] | None:
+    items = []
+    for ref in refs:
+        if not isinstance(ref, dict):
+            return None
+        try:
+            citation_id = UUID(ref["citation_id"])
+            document_id = UUID(ref["document_id"])
+            version_id = UUID(ref["version_id"])
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return None
+        if not can_read(session, actor, document_id, version_id):
+            return None
+        evidence = resolve_citation(
+            session, actor, citation_id,
+            document_id=document_id, version_id=version_id,
+        )
+        if evidence is None:
+            return None
+        items.append(ToolItem(
+            content={
+                "citation_id": str(evidence.citation_id),
+                "title": evidence.title,
+                "text": evidence.text,
+            },
+            sources=(evidence.source,),
+            citation=evidence,
+        ))
+    return tuple(items)
+
+
 knowledge_registration = ToolRegistration(
     tool=knowledge_tool,
     available=_available,
     requires_knowledge=True,
+    ledger_version="1",
+    normalize_args=_normalize_args,
+    result_refs=_result_refs,
+    rehydrate=_rehydrate,
 )

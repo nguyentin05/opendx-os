@@ -37,6 +37,10 @@ Answer general questions directly when no tool is needed.
 Use available tools when they can help answer or act.
 Follow each tool's description and argument requirements.
 Evaluate tool results before deciding whether to call another tool.
+When several independent tool calls are needed and their arguments are already
+known, emit them together in one assistant turn. When a later call depends on
+an earlier result, emit only the prerequisite calls first and continue after
+the results.
 If information is insufficient, explain the limitation or ask
 a useful clarifying question.
 """.strip()

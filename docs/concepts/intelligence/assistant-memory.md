@@ -66,14 +66,21 @@ its normalized arguments, a short summary of the retrieved items, and source
 references. The size limit is the installation setting
 `tool_inline_result_max_bytes` (default 1,024 bytes). During the turn that calls
 the tool, the model still receives the full observation; the stub only affects
-later turns.
+later turns. A read-only knowledge search can also reuse an exact-match entry
+from the metadata-only tool-call ledger; the runtime rechecks current access,
+the active document version, embedding readiness, and every citation before
+using it, and falls back to a live search on any miss.
 
 ## Rolling summaries
 
 As the conversation approaches the context limit, the Assistant can fold older
 eligible turns into a rolling summary. This leaves room for recent turns and
 tool results. The checkpoint records which turns it covers and which sources
-contributed to it. The owner still sees the original transcript. The
+contributed to it. The owner still sees the original transcript. Compaction is
+scheduled after the turn is persisted and runs in the background under a
+per-conversation lock with a compare-and-set on the summary cursor; the next
+turn still fits its context synchronously, so a summary that is not ready cannot
+exceed the working limit. The
 [conversation memory contract](../../reference/rag/native-metadata.md#assistant-conversation-memory)
 defines the checkpoint and the eligibility checks for current and historical
 replies.
