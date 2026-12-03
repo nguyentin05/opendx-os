@@ -18,18 +18,31 @@ phải có bằng chứng được cung cấp cho lượt tạo hiện tại; c�
 
 Trước khi chạy Assistant, dịch vụ chọn các LangChain tools khả dụng cho lượt
 đó theo người gọi hiện tại và chính sách xử lý. Cùng một tập tool cung cấp
-schema gửi nhà cung cấp, danh sách tên tool được phép và LangGraph `ToolNode`.
-Mỗi tool tự kiểm tra tham số và tự mô tả cách dùng. Số lần gọi tool nối tiếp là
-cài đặt toàn hệ thống (mặc định hai). Lượt tạo cuối cùng sau lần gọi cuối vẫn
-có thể dùng kết quả và bộ nhớ đã được cấp quyền, nhưng không kèm schema tool
-nào.
+schema gửi nhà cung cấp, danh sách tên tool được phép và đường thực thi của
+harness. Mỗi tool tự kiểm tra tham số và tự mô tả cách dùng. Harness thực thi
+tối đa một lời gọi tool mỗi bước graph, tối đa `max_tool_calls_per_turn`. Nếu
+model trả nhiều lời gọi trong một tin nhắn, chỉ lời gọi đầu được thực thi và
+ghi nhận; model thấy lời gọi đó ghép với kết quả rồi tự quyết định bước tiếp
+theo. Lượt tạo cuối cùng sau lần gọi được phép cuối vẫn có thể dùng kết quả và
+bộ nhớ đã được cấp quyền, nhưng không kèm schema tool nào.
 Tool tri thức trả về JSON mà model nhìn thấy, cùng một artifact đáng tin cậy
 phía server chứa tham chiếu nguồn và bằng chứng trích dẫn tùy chọn; chỉ phần
 JSON được ghép vào hội thoại gửi nhà cung cấp, còn artifact không bao giờ đi
-vào đầu vào của model. Graph gom kết quả tool thành công và khớp lời gọi vào
+vào đầu vào của model. Harness gom kết quả tool thành công và khớp lời gọi vào
 tập observation có giới hạn. Các mục được đóng gói đóng góp nguồn và ID trích
 dẫn mới. Nguồn đã dùng trong lượt vẫn nằm trong provenance của lượt kể cả khi
 observation tương ứng không còn được đóng gói.
+
+Lỗi tham số hoặc thực thi tool có thể phục hồi được trả lại model dưới dạng
+kết quả tool `TOOL_EXECUTION_ERROR` có cấu trúc và vẫn tính vào giới hạn gọi
+tool, để model sửa tham số hoặc trả lời an toàn. Lỗi model, policy,
+authorization, pairing và recursion vẫn kết thúc lượt ở `UNAVAILABLE`. Mỗi
+observation được lưu khi lượt hoàn tất: nguyên văn nếu không vượt
+`tool_inline_result_max_bytes`, hoặc stub gọn nếu lớn hơn. Exchange đã lưu mang
+tool call ID, tên tool, tham số, source ID, dấu `is_error` và tóm tắt kết quả;
+loading dựng lại lời gọi tool cùng kết quả. Các exchange đã chạy trước khi một
+bước model sau đó thất bại vẫn được gắn vào lượt, trừ khi thay đổi quyền truy
+cập khiến response bị giữ lại.
 
 Tools được cung cấp qua một registry. Mỗi đăng ký khai báo predicate khả dụng
 riêng dựa trên session, tác nhân và LLM binding hiện tại; việc nằm trong registry

@@ -85,6 +85,12 @@ def exchange_from_observation(
 ) -> ToolExchange:
     """Classify one completed observation as an inline result or a compact stub."""
     call_id, tool_name, args = _call_parts(observation.call)
+    if observation.error is not None:
+        return ToolExchange(
+            call_id, tool_name, args, (), (), INLINE,
+            content=json.dumps(observation.error, ensure_ascii=False),
+            is_error=True,
+        )
     sources = tuple(dict.fromkeys(
         source for item in observation.items for source in item.sources
     ))

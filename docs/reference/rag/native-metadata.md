@@ -94,7 +94,9 @@ source IDs, and a nullable `ledger_id` reserved for a later tool-call ledger.
 The active turn always receives the full observation so the model can synthesize
 from it; only cross-turn history uses the compact stub. Loading always emits a
 tool call together with its result, and context fitting removes whole turns, so
-a tool call is never separated from its result.
+a tool call is never separated from its result. A recoverable tool error is
+persisted as an inline exchange with `is_error` set, and exchanges recorded
+before a later model failure stay attached to the `UNAVAILABLE` turn.
 
 The runtime saves a validated, space-saving summary and its provenance
 and cursor in one transaction. The write checks current owner and
@@ -112,6 +114,9 @@ validate current reader roles when saving a checkpoint. Revision `0016` adds
 transcript rows. Revision `0017` adds the validated agent limits — tool calls
 per turn, graph recursion, tool retrieval, and compaction trigger and target
 ratios — to the same singleton and grants only their columns to the API.
+Revision `0018` enforces
+`recursion_limit >= 2 * max_tool_calls_per_turn + 2`, the compatibility bound
+for the sequential single-tool loop.
 
 ## Contextual index profile
 

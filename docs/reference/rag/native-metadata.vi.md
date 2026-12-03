@@ -74,6 +74,11 @@ không có tham chiếu nguồn nào khi nó không dùng nội dung lấy từ 
 lời có trích dẫn và câu trả lời grounded cũ bắt buộc có nguồn gốc không rỗng và
 còn đọc được.
 
+Mỗi tool exchange hoàn tất được lưu nguyên văn nếu không vượt
+`tool_inline_result_max_bytes`, hoặc dưới dạng stub gọn nếu lớn hơn. Lỗi tool
+có thể phục hồi được lưu dưới dạng inline với `is_error`; các exchange đã chạy
+trước khi một bước model sau đó thất bại vẫn được gắn vào lượt `UNAVAILABLE`.
+
 Runtime lưu bản tóm tắt đã xác thực, được nén gọn, cùng nguồn gốc và con trỏ
 trong một transaction. Lần ghi kiểm tra chủ sở hữu hiện tại và thẩm quyền tác
 nhân, trạng thái sẵn sàng và READ của nguồn, lease của lượt đang chạy cùng
@@ -89,7 +94,9 @@ Revision `0016` bổ sung `tool_exchanges` và ngưỡng kết quả tool inline
 nguyên các dòng transcript hiện có. Revision `0017` bổ sung các giới hạn agent
 đã xác thực — số lần gọi tool mỗi lượt, số bước graph, số kết quả truy xuất và
 tỷ lệ trigger/target của compaction — vào cùng singleton và chỉ cấp quyền cập
-nhật các cột đó cho API.
+nhật các cột đó cho API. Revision `0018` thực thi
+`recursion_limit >= 2 * max_tool_calls_per_turn + 2`, giới hạn tương thích cho
+vòng lặp một tool tuần tự.
 
 ## Profile chỉ mục theo ngữ cảnh {#contextual-index-profile}
 

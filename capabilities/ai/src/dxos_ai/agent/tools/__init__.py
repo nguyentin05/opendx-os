@@ -29,6 +29,7 @@ class ToolObservation:
 
     call: dict
     items: tuple[ToolItem, ...]
+    error: dict | None = None
 
 
 @dataclass(frozen=True)

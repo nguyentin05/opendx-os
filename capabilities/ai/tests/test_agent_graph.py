@@ -6,14 +6,14 @@ import time
 from uuid import uuid4
 
 import pytest
-from langchain_core.tools import tool
+from langchain_core.tools import ToolException, tool
 from langgraph.prebuilt import ToolRuntime
 
 from dxos_ai.agent.context import Budget, RuntimeCapabilities
-from dxos_ai.agent.graph import Turn, run_agent
+from dxos_ai.agent.graph import Turn, _collected_exchanges, run_agent
 from dxos_ai.agent.memory import Context, MemoryPair
-from dxos_ai.agent.tools import AgentToolContext, ToolItem
-from dxos_ai.models.gateway import ChatResult, ModelGateway
+from dxos_ai.agent.tools import AgentToolContext, ToolItem, ToolObservation
+from dxos_ai.models.gateway import ChatResult, ModelError, ModelGateway
 from dxos_ai.security.identity import Actor
 from dxos_ai.security.processing import SourceRef
 
@@ -60,7 +60,10 @@ def harness(monkeypatch):
 
         def generate(self, messages, context, *, tools=None):
             sends.append((messages, context, tools))
-            return next(responses)
+            response = next(responses)
+            if isinstance(response, Exception):
+                raise response
+            return response
 
         def require_time():
             deadlines.append("checked")
@@ -142,8 +145,6 @@ def test_generic_tool_dispatch_and_synthesis_without_knowledge_or_memory(harness
     ({"type": "function", "id": "label-1", "function": {
         "name": "format_label", "arguments": "{",
     }},),
-    (call(value={"bad": "argument"}),),
-    (call(), call(call_id="label-2")),
 ])
 def test_rejects_invalid_calls_before_tool_execution(harness, calls):
     run, sends, executions, _, _, _, _ = harness
@@ -153,10 +154,142 @@ def test_rejects_invalid_calls_before_tool_execution(harness, calls):
     assert executions == []
 
 
+def test_multiple_calls_execute_only_the_first(harness):
+    run, sends, executions, _, _, _, _ = harness
+    result = run(
+        tool_reply(call("first", call_id="label-1"), call("second", call_id="label-2")),
+        answer("Done."),
+    )
+    assert (result.status, result.answer) == ("ANSWERED", "Done.")
+    assert [row[2] for row in executions] == ["label-1"]
+    assert [exchange.tool_call_id for exchange in result.tool_exchanges] == ["label-1"]
+    next_messages = sends[1][0]
+    assistant_calls = [m for m in next_messages if m.get("tool_calls")]
+    tool_results = [m for m in next_messages if m["role"] == "tool"]
+    assert [m["tool_calls"][0]["id"] for m in assistant_calls] == ["label-1"]
+    assert [m["tool_call_id"] for m in tool_results] == ["label-1"]
+    assert "label-2" not in json.dumps(next_messages)
+
+
+def test_recoverable_argument_error_is_fed_back_to_the_model(harness):
+    run, sends, executions, _, _, _, _ = harness
+    result = run(
+        tool_reply(call(value={"bad": "argument"}, call_id="label-1")),
+        answer("What label should I format?"),
+    )
+    assert (result.status, result.answer) == ("ANSWERED", "What label should I format?")
+    assert executions == []
+    [exchange] = result.tool_exchanges
+    assert exchange.is_error is True
+    assert exchange.tool_call_id == "label-1"
+    payload = json.loads(exchange.content)
+    assert payload["error"] == "TOOL_EXECUTION_ERROR"
+    assert payload["tool"] == "format_label"
+    [tool_message] = [m for m in sends[1][0] if m["role"] == "tool"]
+    assert json.loads(tool_message["content"])["error"] == "TOOL_EXECUTION_ERROR"
+
+
+def test_tool_exception_is_recoverable(harness):
+    run, sends, executions, _, _, _, _ = harness
+
+    @tool(response_format="content_and_artifact")
+    def failing(value: str):
+        """Fail with a domain error."""
+        raise ToolException("domain failure")
+
+    result = run(
+        tool_reply(call("x", name="failing", call_id="fail-1")),
+        answer("The tool failed; I can still help."),
+        tools=(failing,),
+    )
+    assert result.status == "ANSWERED"
+    [exchange] = result.tool_exchanges
+    assert exchange.is_error is True
+    assert exchange.tool_call_id == "fail-1"
+    assert "domain failure" in exchange.content
+    assert executions == []
+
+
+def test_handled_tool_error_message_is_recoverable(harness):
+    run, sends, executions, _, _, _, _ = harness
+
+    @tool(response_format="content_and_artifact")
+    def handled(value: str):
+        """Fail with a handled error."""
+        raise ToolException("handled failure")
+
+    handled.handle_tool_error = True
+
+    result = run(
+        tool_reply(call("x", name="handled", call_id="handled-1")),
+        answer("The handled tool failed; I can still help."),
+        tools=(handled,),
+    )
+    assert result.status == "ANSWERED"
+    [exchange] = result.tool_exchanges
+    assert exchange.is_error is True
+    assert exchange.tool_call_id == "handled-1"
+    assert "handled failure" in exchange.content
+    assert executions == []
+
+
+def test_tool_errors_count_toward_the_call_limit(harness):
+    run, sends, executions, _, _, _, _ = harness
+    result = run(
+        tool_reply(call(value={"bad": "argument"}, call_id="label-1")),
+        tool_reply(call("second", call_id="label-2")),
+        max_tool_calls_per_turn=1,
+    )
+    assert (result.status, result.reason) == ("UNAVAILABLE", "INVALID_TOOL_CALL")
+    assert len(sends) == 2 and sends[-1][2] is None
+    assert executions == []
+    [exchange] = result.tool_exchanges
+    assert exchange.is_error is True
+
+
+def test_failed_synthesis_keeps_executed_tool_exchanges(harness):
+    run, sends, executions, _, _, _, _ = harness
+    result = run(
+        tool_reply(call("badge", call_id="label-1")),
+        ModelError("MODEL_UNAVAILABLE"),
+    )
+    assert (result.status, result.reason) == ("UNAVAILABLE", "MODEL_UNAVAILABLE")
+    [exchange] = result.tool_exchanges
+    assert exchange.tool_call_id == "label-1"
+    assert len(executions) == 1
+
+
+def test_recursion_limit_keeps_executed_tool_exchanges(harness):
+    run, sends, _, _, _, _, _ = harness
+    result = run(
+        tool_reply(call("badge", call_id="label-1")),
+        tool_reply(call("second", call_id="label-2")),
+        recursion_limit=3, expect_consumed=False,
+    )
+    assert (result.status, result.reason) == ("UNAVAILABLE", "TOOL_CALL_LIMIT")
+    assert [exchange.tool_call_id for exchange in result.tool_exchanges] == ["label-1"]
+
+
+def test_malformed_observation_is_logged(caplog):
+    capabilities = RuntimeCapabilities(
+        Budget(100, 100, uuid4(), "test"), tools=(),
+        memory_allowed=False, requires_knowledge=False,
+    )
+    observation = ToolObservation(
+        {"id": "tool-1", "type": "function",
+         "function": {"name": "bad", "arguments": "{"}},
+        (),
+    )
+    with caplog.at_level("WARNING"):
+        exchanges = _collected_exchanges({"observations": [observation]}, capabilities)
+    assert exchanges == ()
+    assert "tool_exchange_skipped" in caplog.text
+
+
 def test_rejects_tool_after_call_limit(harness):
     run, sends, executions, _, _, _, _ = harness
     result = run(*(tool_reply(call(call_id=f"label-{i}")) for i in range(3)))
-    assert result == Turn("UNAVAILABLE", reason="INVALID_TOOL_CALL")
+    assert (result.status, result.reason) == ("UNAVAILABLE", "INVALID_TOOL_CALL")
     assert len(sends) == 3 and sends[-1][2] is None
     assert [row[2] for row in executions] == ["label-0", "label-1"]
 
@@ -168,7 +301,7 @@ def test_configured_tool_call_limit_is_enforced(harness):
         tool_reply(call("second", call_id="label-2")),
         max_tool_calls_per_turn=1,
     )
-    assert result == Turn("UNAVAILABLE", reason="INVALID_TOOL_CALL")
+    assert (result.status, result.reason) == ("UNAVAILABLE", "INVALID_TOOL_CALL")
     assert len(sends) == 2 and sends[-1][2] is None
     assert [row[2] for row in executions] == ["label-1"]
 
@@ -180,7 +313,7 @@ def test_configured_recursion_limit_stops_the_loop(harness):
         tool_reply(call("second", call_id="label-2")),
         recursion_limit=4, expect_consumed=False,
     )
-    assert result == Turn("UNAVAILABLE", reason="TOOL_CALL_LIMIT")
+    assert (result.status, result.reason) == ("UNAVAILABLE", "TOOL_CALL_LIMIT")
     assert 1 <= len(sends) <= 2
 
 

@@ -2,15 +2,17 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 
 import json
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Literal, TypedDict
 
-from langchain_core.messages import AIMessage, ToolCall, ToolMessage
+from langchain_core.messages import ToolCall, ToolMessage
+from langchain_core.tools import ToolException
 from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, START, StateGraph
-from langgraph.prebuilt import ToolNode
-from langgraph.prebuilt.tool_node import ToolInvocationError
+from langgraph.prebuilt import ToolRuntime
+from pydantic import ValidationError
 
 from dxos_ai.agent.context import RuntimeCapabilities, fits, generation_messages
 from dxos_ai.agent.memory import Context, fit_memory
@@ -21,6 +23,8 @@ from dxos_ai.knowledge.retrieval import Evidence
 from dxos_ai.models.gateway import ChatResult, ModelError, ModelGateway
 from dxos_ai.security.identity import Actor
 from dxos_ai.security.processing import ProcessingContext, SourceRef
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -37,7 +41,7 @@ class State(TypedDict, total=False):
     observations: list[ToolObservation]
     sources: tuple[SourceRef, ...]
     operation: dict
-    tool_messages: list[AIMessage | ToolMessage]
+    tool_call: ToolCall
     result: Turn
 
 
@@ -148,9 +152,13 @@ def pack_for_generation(
     tool_messages = []
     for observation in observations:
         call = observation.call
+        content = (
+            json.dumps(observation.error, ensure_ascii=False)
+            if observation.error is not None else "[]"
+        )
         tool_messages.extend([
             {"role": "assistant", "content": None, "tool_calls": [call]},
-            {"role": "tool", "tool_call_id": call["id"], "content": "[]"},
+            {"role": "tool", "tool_call_id": call["id"], "content": content},
         ])
     budget = capabilities.budget
     messages = generation_messages(capabilities, query, observations=tool_messages)
@@ -184,28 +192,53 @@ def pack_for_generation(
     return messages, evidence, sources, packed
 
 
-def collect(state: State) -> dict:
-    """Validate ToolNode output and append its trusted artifact to the observations."""
-    operation = state.get("operation")
-    messages = state.get("tool_messages", [])
-    if (
-        not isinstance(operation, dict)
-        or not isinstance(messages, list)
-        or len(messages) != 1
-        or not isinstance(messages[0], ToolMessage)
-        or messages[0].status != "success"
-        or messages[0].tool_call_id != operation.get("id")
-        or not isinstance(messages[0].artifact, tuple)
-        or not all(isinstance(item, ToolItem) for item in messages[0].artifact)
-    ):
-        raise RuntimeError("INVALID_TOOL_RESULT")
+def _error_payload(tool_name: str, detail: str) -> dict:
+    detail = detail.replace("\x00", "").strip()
+    detail = detail.encode("utf-8", errors="replace").decode("utf-8")[:500]
     return {
-        "observations": [*state["observations"], ToolObservation(
-            operation, messages[0].artifact,
-        )],
-        "tool_messages": [],
-        "operation": {},
+        "error": "TOOL_EXECUTION_ERROR",
+        "tool": tool_name,
+        "detail": detail or "TOOL_EXECUTION_ERROR",
     }
+
+
+def _tool_error_payload(tool_name: str, error: Exception) -> dict:
+    if isinstance(error, ValidationError):
+        detail = "; ".join(
+            f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}"
+            for item in error.errors(include_url=False)
+        )
+    else:
+        detail = str(error)
+    return _error_payload(tool_name, detail)
+
+
+def _collected_exchanges(
+    state: State, capabilities: RuntimeCapabilities,
+) -> tuple[ToolExchange, ...]:
+    exchanges = []
+    for observation in state.get("observations") or ():
+        try:
+            exchanges.append(exchange_from_observation(
+                observation, capabilities.tool_inline_result_max_bytes,
+                is_error=observation.error is not None,
+            ))
+        except (ValueError, TypeError, KeyError) as error:
+            call = observation.call if isinstance(observation.call, dict) else {}
+            function = call.get("function")
+            tool_name = function.get("name") if isinstance(function, dict) else None
+            logger.warning(
+                "tool_exchange_skipped call_id=%s tool=%s reason=%s",
+                call.get("id"), tool_name, type(error).__name__,
+            )
+    return tuple(exchanges)
+
+
+def _with_exchanges(
+    turn: Turn, observations: list[ToolObservation], capabilities: RuntimeCapabilities,
+) -> Turn:
+    exchanges = _collected_exchanges({"observations": observations}, capabilities)
+    return replace(turn, tool_exchanges=exchanges) if exchanges else turn
 
 
 def run_agent(
@@ -220,6 +253,7 @@ def run_agent(
         context = Context()
     gateway = ModelGateway()
     revision = capabilities.budget.model_revision
+    executed: list[ToolObservation] = []
 
     def model(state: State) -> dict:
         observations = state["observations"]
@@ -245,7 +279,7 @@ def run_agent(
         ), tools=tools)
 
         if result.tool_calls:
-            if not tools or len(result.tool_calls) != 1:
+            if not tools or calls >= capabilities.max_tool_calls_per_turn:
                 return {"result": Turn(
                     "UNAVAILABLE",
                     reason="INVALID_TOOL_CALL",
@@ -262,52 +296,135 @@ def run_agent(
 
             return {
                 "operation": operation,
-                "tool_messages": [AIMessage(content="", tool_calls=[tool_call])],
+                "tool_call": tool_call,
                 "sources": sources,
             }
 
         return {"result": _final_answer(result, evidence, sources)}
 
-    def next_step(state: State) -> Literal["tools", "__end__"]:
-        return END if "result" in state else "tools"
+    def execute_tool(state: State) -> dict:
+        operation = state.get("operation")
+        tool_call = state.get("tool_call")
+        observations = state["observations"]
+        if (
+            not isinstance(operation, dict)
+            or not isinstance(tool_call, dict)
+            or not isinstance(tool_call.get("name"), str)
+            or tool_call["name"] not in capabilities.tool_names
+            or len(observations) >= capabilities.max_tool_calls_per_turn
+        ):
+            return {"result": Turn("UNAVAILABLE", reason="INVALID_TOOL_CALL")}
+        tool = next(
+            (candidate for candidate in capabilities.tools
+             if candidate.name == tool_call["name"]),
+            None,
+        )
+        if tool is None:
+            return {"result": Turn("UNAVAILABLE", reason="INVALID_TOOL_CALL")}
 
-    graph = StateGraph(State, context_schema=AgentToolContext)
+        runtime = ToolRuntime(
+            state=state,
+            context=AgentToolContext(
+                actor, key, revision, require_time, capabilities.tool_retrieval_limit,
+            ),
+            config={},
+            # Registry tools do not stream; no writer is required.
+            stream_writer=None,
+            tool_call_id=tool_call["id"],
+            store=None,
+            tools=list(capabilities.tools),
+        )
+        injected = getattr(tool, "_injected_args_keys", frozenset())
+        args = {
+            name: value for name, value in tool_call["args"].items()
+            if name not in injected
+        }
+        if "runtime" in injected:
+            args["runtime"] = runtime
+        try:
+            message = tool.invoke(
+                {
+                    "name": tool_call["name"],
+                    "args": args,
+                    "id": tool_call["id"],
+                    "type": "tool_call",
+                },
+                config={},
+            )
+        except (ValidationError, ToolException) as error:
+            observation = ToolObservation(
+                operation, (), error=_tool_error_payload(tool_call["name"], error),
+            )
+            executed.append(observation)
+            return {
+                "observations": [*observations, observation],
+                "operation": {},
+                "tool_call": {},
+            }
+
+        if isinstance(message, ToolMessage) and message.status == "error":
+            detail = (
+                message.content if isinstance(message.content, str)
+                else json.dumps(message.content, ensure_ascii=False)
+            )
+            observation = ToolObservation(
+                operation, (), error=_error_payload(tool_call["name"], detail),
+            )
+            executed.append(observation)
+            return {
+                "observations": [*observations, observation],
+                "operation": {},
+                "tool_call": {},
+            }
+
+        if (
+            not isinstance(message, ToolMessage)
+            or message.status != "success"
+            or message.tool_call_id != tool_call["id"]
+            or not isinstance(message.artifact, tuple)
+            or not all(isinstance(item, ToolItem) for item in message.artifact)
+        ):
+            raise RuntimeError("INVALID_TOOL_RESULT")
+        observation = ToolObservation(operation, message.artifact)
+        executed.append(observation)
+        return {
+            "observations": [*observations, observation],
+            "operation": {},
+            "tool_call": {},
+        }
+
+    def next_step(state: State) -> Literal["execute_tool", "model", "__end__"]:
+        if "result" in state:
+            return END
+        if state.get("tool_call"):
+            return "execute_tool"
+        return "model"
+
+    graph = StateGraph(State)
     graph.add_node("model", model)
     graph.add_edge(START, "model")
     if capabilities.tools:
-        graph.add_node("tools", ToolNode(
-            capabilities.tools, messages_key="tool_messages", handle_tool_errors=False,
-        ))
-        graph.add_node("collect", collect)
+        graph.add_node("execute_tool", execute_tool)
         graph.add_conditional_edges("model", next_step)
-        graph.add_edge("tools", "collect")
-        graph.add_edge("collect", "model")
+        graph.add_conditional_edges("execute_tool", next_step)
     else:
         graph.add_edge("model", END)
     try:
         state = graph.compile().invoke(
-            {"observations": [], "sources": (), "tool_messages": []},
-            context=AgentToolContext(
-                actor, key, revision, require_time, capabilities.tool_retrieval_limit,
-            ),
+            {"observations": [], "sources": ()},
             config={"recursion_limit": capabilities.recursion_limit},
         )
     except GraphRecursionError:
-        return Turn("UNAVAILABLE", reason="TOOL_CALL_LIMIT")
-    except ToolInvocationError:
-        return Turn("UNAVAILABLE", reason="INVALID_TOOL_CALL")
+        return _with_exchanges(
+            Turn("UNAVAILABLE", reason="TOOL_CALL_LIMIT"), executed, capabilities,
+        )
     except ModelError as error:
         if str(error) == "MODEL_PROCESSING_DENIED":
-            return recover_turn(actor, key, query, capabilities, require_time)
-        return Turn("UNAVAILABLE", reason=str(error))
-    result = state["result"]
-    if result.status == "ANSWERED" and state.get("observations"):
-        try:
-            exchanges = tuple(
-                exchange_from_observation(observation, capabilities.tool_inline_result_max_bytes)
-                for observation in state["observations"]
-            )
-        except (ValueError, TypeError, KeyError):
-            exchanges = ()
-        result = replace(result, tool_exchanges=exchanges)
-    return result
+            recovered = recover_turn(actor, key, query, capabilities, require_time)
+            return _with_exchanges(recovered, executed, capabilities)
+        return _with_exchanges(
+            Turn("UNAVAILABLE", reason=str(error)), executed, capabilities,
+        )
+    return _with_exchanges(
+        state["result"], state.get("observations", []), capabilities,
+    )

@@ -274,6 +274,16 @@ class AssistantSettings(BaseModel):
             raise ValueError("Compaction target must be below the trigger ratio")
         return self
 
+    @model_validator(mode="after")
+    def valid_recursion_for_tool_calls(self):
+        minimum = 2 * self.max_tool_calls_per_turn + 2
+        if self.recursion_limit < minimum:
+            raise ValueError(
+                "recursion_limit must be at least "
+                f"2 * max_tool_calls_per_turn + 2 ({minimum})"
+            )
+        return self
+
 
 class AssistantSettingsPatch(Input):
     working_context_limit: Annotated[int | None, Field(strict=True, ge=4096, le=131072)] = None
@@ -305,6 +315,19 @@ class AssistantSettingsPatch(Input):
         target = self.compaction_target_ratio
         if trigger is not None and target is not None and not target < trigger:
             raise ValueError("Compaction target must be below the trigger ratio")
+        return self
+
+    @model_validator(mode="after")
+    def valid_recursion_pair(self):
+        maximum = self.max_tool_calls_per_turn
+        recursion = self.recursion_limit
+        if maximum is not None and recursion is not None:
+            minimum = 2 * maximum + 2
+            if recursion < minimum:
+                raise ValueError(
+                    "recursion_limit must be at least "
+                    f"2 * max_tool_calls_per_turn + 2 ({minimum})"
+                )
         return self
 
 
@@ -487,10 +510,10 @@ def update_assistant_settings(
     changes = {name: getattr(body, name) for name in body.model_fields_set}
     try:
         updated = AssistantSettings(**(current.model_dump() | changes))
-    except ValidationError:
-        raise HTTPException(
-            422, "Compaction target must be below the trigger ratio",
-        ) from None
+    except ValidationError as error:
+        errors = error.errors(include_url=False)
+        detail = errors[0]["msg"] if errors else "Invalid assistant settings"
+        raise HTTPException(422, detail.removeprefix("Value error, ")) from None
     values = updated.model_dump()
     for name in ("compaction_trigger_ratio", "compaction_target_ratio"):
         values[name] = Decimal(str(values[name]))

@@ -303,17 +303,18 @@ agent limits:
 | Setting | Default | Range | Effect |
 | --- | --- | --- | --- |
 | `tool_inline_result_max_bytes` | 1,024 | 128–65,536 | A completed tool result at or below this size is reused verbatim; a larger result is stored as a compact stub |
-| `max_tool_calls_per_turn` | 2 | 1–16 | Tool calls offered before the model must answer without tool schemas |
+| `max_tool_calls_per_turn` | 2 | 1–16 | Tool calls offered and executed one per graph step before the model must answer without tool schemas |
 | `recursion_limit` | 12 | 4–40 | LangGraph supersteps allowed for one turn; a lower limit stops the loop earlier |
 | `tool_retrieval_limit` | 5 | 1–20 | Passages a knowledge search may return |
 | `compaction_trigger_ratio` | 0.80 | 0.50–0.95 | Fraction of either input limit that starts compaction |
 | `compaction_target_ratio` | 0.50 | 0.20–0.75 | Fraction of either input limit targeted after compaction; it must be below the trigger ratio |
 
-The current turn always receives the full tool result. Set `recursion_limit`
-high enough for the tool-call ceiling: each tool call costs roughly three graph
-steps, so use at least `3 × max_tool_calls_per_turn + 1`. The default pair
-(2 calls, 12 steps) is consistent. The assistant settings record is writable
-only through its narrow column grants.
+The current turn always receives the full tool result, and tool calls execute
+one at a time. Set `recursion_limit` high enough for the tool-call ceiling:
+each tool call costs two graph supersteps, so the minimum is
+`2 × max_tool_calls_per_turn + 2`. The default pair (2 calls, 12 steps) is
+consistent, and the database and API enforce the invariant. The assistant
+settings record is writable only through its narrow column grants.
 
 ## Slow providers
 

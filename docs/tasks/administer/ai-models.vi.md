@@ -300,16 +300,18 @@ Cùng bản ghi `PATCH /api/cap/ai/admin/assistant-settings` lưu các giới h�
 | Cài đặt | Mặc định | Phạm vi | Tác dụng |
 | --- | --- | --- | --- |
 | `tool_inline_result_max_bytes` | 1.024 | 128–65.536 | Kết quả tool đã hoàn tất ở mức này hoặc nhỏ hơn được tái sử dụng nguyên văn; kết quả lớn hơn được lưu dưới dạng stub gọn |
-| `max_tool_calls_per_turn` | 2 | 1–16 | Số lần gọi tool được cung cấp trước khi model phải trả lời không kèm schema tool |
+| `max_tool_calls_per_turn` | 2 | 1–16 | Số lần gọi tool được cung cấp và thực thi tuần tự, mỗi bước một lần, trước khi model phải trả lời không kèm schema tool |
 | `recursion_limit` | 12 | 4–40 | Số superstep LangGraph cho một lượt; giới hạn thấp hơn dừng vòng lặp sớm hơn |
 | `tool_retrieval_limit` | 5 | 1–20 | Số đoạn mà một tìm kiếm tri thức có thể trả về |
 | `compaction_trigger_ratio` | 0,80 | 0,50–0,95 | Tỷ lệ của một trong hai giới hạn đầu vào bắt đầu compaction |
 | `compaction_target_ratio` | 0,50 | 0,20–0,75 | Tỷ lệ của một trong hai giới hạn đầu vào nhắm tới sau compaction; phải nhỏ hơn trigger |
 
-Lượt hiện tại luôn nhận toàn bộ kết quả tool. Đặt `recursion_limit` đủ cao cho
-giới hạn gọi tool: mỗi lần gọi tool tốn khoảng ba bước graph, nên dùng ít nhất
-`3 × max_tool_calls_per_turn + 1`. Cặp mặc định (2 lần gọi, 12 bước) nhất quán.
-Bản ghi assistant settings chỉ ghi được qua các cột được cấp quyền hẹp.
+Lượt hiện tại luôn nhận toàn bộ kết quả tool, và các lần gọi tool được thực thi
+tuần tự. Đặt `recursion_limit` đủ cao cho giới hạn gọi tool: mỗi lần gọi tool
+tốn hai bước graph, nên mức tối thiểu là `2 × max_tool_calls_per_turn + 2`.
+Cặp mặc định (2 lần gọi, 12 bước) nhất quán, và cơ sở dữ liệu cùng API thực
+thi bất biến này. Bản ghi assistant settings chỉ ghi được qua các cột được cấp
+quyền hẹp.
 
 ## Nhà cung cấp chậm {#slow-providers}
 

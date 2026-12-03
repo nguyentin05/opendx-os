@@ -18,21 +18,31 @@ from that evidence can appear in the answer.
 Before running the Assistant, the service selects the turn's available
 LangChain tools for the current actor and processing policy. The same
 collection supplies the provider schemas, the allowed tool names and the
-LangGraph `ToolNode`. Each tool owns its argument validation and usage
-description. The loop permits up to two sequential tool calls. The final
-generation after the second call can still use authorized results and memory
-with no tool schemas attached. The knowledge tool returns
-model-visible JSON plus a trusted server-side artifact containing source
-references and optional citation evidence; only the JSON content is
-paired into the provider conversation, and artifacts never enter model
-input. The graph collects a successful, matching tool result into its
-bounded observations. Packed items contribute new sources and citation IDs.
-Sources already used in the turn stay in its provenance when the corresponding
-observations are no longer packed. When the turn completes, each observation is
-persisted for later turns: verbatim up to `tool_inline_result_max_bytes`, or as
-a compact stub above that limit. A persisted exchange carries its tool call ID,
-tool name, arguments, source IDs, and a result summary, and loading reconstructs
-the tool call together with its result.
+harness execution path. Each tool owns its argument validation and usage
+description. The harness executes at most one tool call per graph step, up to
+the configured `max_tool_calls_per_turn`. If the model emits several calls in
+one message, only the first is executed and recorded; the model sees that call
+paired with its result and decides whether to continue. The final generation
+after the last allowed call can still use authorized results and memory with no
+tool schemas attached. The knowledge tool returns model-visible JSON plus a
+trusted server-side artifact containing source references and optional citation
+evidence; only the JSON content is paired into the provider conversation, and
+artifacts never enter model input. The harness collects a successful, matching
+tool result into its bounded observations. Packed items contribute new sources
+and citation IDs. Sources already used in the turn stay in its provenance when
+the corresponding observations are no longer packed.
+
+A recoverable tool argument or execution error is returned to the model as a
+structured `TOOL_EXECUTION_ERROR` tool result and counts toward the call limit,
+so the model can correct its arguments or answer safely. Fatal model, policy,
+authorization, pairing, and recursion errors still end the turn as
+`UNAVAILABLE`. When the turn completes, each observation is persisted for later
+turns: verbatim up to `tool_inline_result_max_bytes`, or as a compact stub above
+that limit. A persisted exchange carries its tool call ID, tool name, arguments,
+source IDs, the error marker, and a result summary, and loading reconstructs the
+tool call together with its result. Tool exchanges are attached to the turn even
+when a later model step fails, unless an authorization change withholds the
+response.
 
 Tools are offered through a registry. Each registration declares its own
 availability predicate over the current session, actor, and LLM binding;

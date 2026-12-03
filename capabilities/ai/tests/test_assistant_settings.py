@@ -8,6 +8,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import IntegrityError
 from test_agent import ask, create
 
 from dxos_ai.database import postgres_url
@@ -130,6 +131,37 @@ def test_patch_updates_agent_limits_and_compaction_ratios(client, actors, restor
     ] == response.json()
 
 
+def test_recursion_limit_boundary_is_accepted(client, actors, restore_defaults):
+    auth = client.actor_headers(actors["admin"])
+    response = client.patch(f"{PREFIX}/assistant-settings", headers=auth, json={
+        "max_tool_calls_per_turn": 3,
+        "recursion_limit": 8,
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()["recursion_limit"] == 8
+
+
+def test_incompatible_recursion_limit_reports_the_constraint(client, actors, restore_defaults):
+    auth = client.actor_headers(actors["admin"])
+    response = client.patch(f"{PREFIX}/assistant-settings", headers=auth, json={
+        "max_tool_calls_per_turn": 6,
+    })
+    assert response.status_code == 422, response.text
+    detail = response.json()["detail"]
+    assert "recursion_limit" in detail
+    assert "2 * max_tool_calls_per_turn + 2" in detail
+
+
+def test_database_rejects_incompatible_recursion_limit(admin_db):
+    with pytest.raises(IntegrityError):
+        with admin_db.begin() as db:
+            db.execute(text("""
+                UPDATE cap_ai.assistant_settings
+                SET max_tool_calls_per_turn=16, recursion_limit=12
+                WHERE singleton
+            """))
+
+
 @pytest.mark.parametrize("body", [
     {},
     {"working_context_limit": 4095},
@@ -159,6 +191,9 @@ def test_patch_updates_agent_limits_and_compaction_ratios(client, actors, restor
     {"compaction_target_ratio": 0.19},
     {"compaction_target_ratio": 0.76},
     {"compaction_trigger_ratio": 0.6, "compaction_target_ratio": 0.7},
+    {"max_tool_calls_per_turn": 16},
+    {"max_tool_calls_per_turn": 6},
+    {"recursion_limit": 6, "max_tool_calls_per_turn": 3},
 ])
 def test_invalid_patch_rejected(client, actors, body):
     auth = client.actor_headers(actors["admin"])
