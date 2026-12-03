@@ -4,7 +4,6 @@
 from functools import cache
 from importlib.resources import files
 
-
 IDENTITY = """
 You are the OpenDX-OS Assistant, a general-purpose enterprise AI agent.
 Reply in the user's language.

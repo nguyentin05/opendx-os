@@ -992,8 +992,8 @@ def test_agent_requests_markdown_and_preserves_grounding(client, actors, admin_d
     assert result["answer"] == answer
     assert [row["id"] for row in result["citations"]] == [doc["chunk_id"]]
     for prompt in prompts:
-        assert "Markdown" in prompt and "Do not include raw HTML" in " ".join(prompt.split())
-        assert "only JSON" in prompt and "citation_ids" in prompt
+        assert "Markdown" in prompt and "Do not use raw HTML" in prompt
+        assert "exactly one valid JSON object" in prompt and "citation_ids" in prompt
 
 
 def test_agent_passes_expanded_neighbor_to_the_existing_packer(
