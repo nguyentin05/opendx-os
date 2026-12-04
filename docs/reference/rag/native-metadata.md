@@ -121,9 +121,9 @@ preserves original messages, their IDs and provenance, and the model
 operation ledger. Revision `0012` adds an API-only helper to lock and
 validate current reader roles when saving a checkpoint. Revision `0016` adds
 `tool_exchanges` and the inline-result threshold; it preserves existing
-transcript rows. Revision `0017` adds the validated agent limits — tool calls
+transcript rows. Revision `0017` adds the validated agent limits (tool calls
 per turn, graph recursion, tool retrieval, and compaction trigger and target
-ratios — to the same singleton and grants only their columns to the API.
+ratios) to the same singleton and grants only their columns to the API.
 Revision `0018` enforces
 `recursion_limit >= 2 * max_tool_calls_per_turn + 2`, the compatibility bound
 for the sequential single-tool loop. Revision `0019` adds the metadata-only

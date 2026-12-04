@@ -103,8 +103,8 @@ nguồn gốc và model operation ledger. Revision `0012` bổ sung helper chỉ
 qua API để khóa và xác thực vai trò reader hiện tại khi lưu checkpoint.
 Revision `0016` bổ sung `tool_exchanges` và ngưỡng kết quả tool inline, giữ
 nguyên các dòng transcript hiện có. Revision `0017` bổ sung các giới hạn agent
-đã xác thực — số lần gọi tool mỗi lượt, số bước graph, số kết quả truy xuất và
-tỷ lệ trigger/target của compaction — vào cùng singleton và chỉ cấp quyền cập
+đã xác thực (số lần gọi tool mỗi lượt, số bước graph, số kết quả truy xuất và
+tỷ lệ trigger/target của compaction) vào cùng singleton và chỉ cấp quyền cập
 nhật các cột đó cho API. Revision `0018` thực thi
 `recursion_limit >= 2 * max_tool_calls_per_turn + 2`, giới hạn tương thích cho
 vòng lặp một tool tuần tự. Revision `0019` thêm ledger `cap_ai.tool_calls` chỉ
