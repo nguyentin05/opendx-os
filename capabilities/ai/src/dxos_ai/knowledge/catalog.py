@@ -9,6 +9,7 @@ the assistant prompt as untrusted data. It is never stored in conversation
 history.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from re import fullmatch
 from uuid import UUID
@@ -24,6 +25,7 @@ from dxos_ai.security.processing import SourceRef
 MAX_CATALOG_CHARS = 1600
 MAX_TITLES_PER_SCOPE = 5
 MAX_TITLE_CHARS = 80
+MAX_HINTS_CHARS = 800
 
 CATALOG_QUERY = """
     SELECT d.id,d.active_version,d.owner_id,d.app_id,d.title
@@ -57,6 +59,35 @@ def clean_title(title: str) -> str:
     if len(cleaned) > MAX_TITLE_CHARS:
         return cleaned[: MAX_TITLE_CHARS - 1].rstrip() + "…"
     return cleaned
+
+
+@dataclass(frozen=True)
+class KnowledgeHint:
+    """One metadata-only pre-retrieval candidate for a document."""
+
+    scope_id: str
+    document_id: UUID
+    version_id: UUID
+    title: str
+    similarity: float
+
+    @property
+    def source(self) -> SourceRef:
+        return SourceRef(self.document_id, self.version_id)
+
+
+def render_knowledge_hints(hints: Sequence[KnowledgeHint]) -> str:
+    """Render bounded hint metadata; never include chunk body text."""
+    lines: list[str] = []
+    for hint in hints:
+        line = (
+            f'- {hint.scope_id} / "{clean_title(hint.title)}" '
+            f"(score {hint.similarity:.2f})"
+        )
+        if len("\n".join((*lines, line))) > MAX_HINTS_CHARS:
+            break
+        lines.append(line)
+    return "\n".join(lines)
 
 
 @dataclass(frozen=True)
