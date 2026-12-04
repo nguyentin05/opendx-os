@@ -21,12 +21,24 @@ spec:
   - cap-process
   - cap-hr
   - cap-work
+  - cap-ai
   displayName: Mua sắm vật tư
+  knowledge:
+    application:
+      allowedRoles:
+      - role_procurement_requester
+      - role_procurement_manager
+      - role_procurement_finance
+      manageRoles:
+      - role_procurement_knowledge_manager
+    version: 1
   roles:
   - description: Tạo và gửi yêu cầu mua sắm
     name: role_procurement_requester
   - description: Duyệt yêu cầu mua sắm của phòng ban mình
     name: role_procurement_manager
+  - description: Quản lý tài liệu tri thức của ứng dụng mua sắm
+    name: role_procurement_knowledge_manager
   - description: Xem xét ngân sách của các yêu cầu đã được phòng ban duyệt
     name: role_procurement_finance
   sharedAccess:
@@ -79,58 +91,21 @@ spec:
         - item_description
         - quoted_amount
         - quote_file_id
-        - vendor_id
         role: role_procurement_requester
       select:
       - columns:
-        - id
-        - created_by
-        - org_unit_id
-        - vendor_name
-        - item_description
-        - quoted_amount
-        - quote_file_id
-        - rejection_reason
-        - vendor_id
-        - status
-        - version
-        - created_at
-        - updated_at
+        - '*'
         role: role_procurement_requester
         scope: own
       - columns:
-        - id
-        - created_by
-        - org_unit_id
-        - vendor_name
-        - item_description
-        - quoted_amount
-        - quote_file_id
-        - rejection_reason
-        - vendor_id
-        - status
-        - version
-        - created_at
-        - updated_at
+        - '*'
         recordFilter:
           status:
             _neq: DRAFT
         role: role_procurement_manager
         scope: department
       - columns:
-        - id
-        - created_by
-        - org_unit_id
-        - vendor_name
-        - item_description
-        - quoted_amount
-        - quote_file_id
-        - rejection_reason
-        - vendor_id
-        - status
-        - version
-        - created_at
-        - updated_at
+        - '*'
         recordFilter:
           status:
             _neq: DRAFT
@@ -142,7 +117,6 @@ spec:
         - item_description
         - quoted_amount
         - quote_file_id
-        - vendor_id
         role: role_procurement_requester
         scope: own
     attachments:

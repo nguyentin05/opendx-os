@@ -3,7 +3,7 @@ title: Requests
 description: Create, submit, and follow a purchase request in the Workspace UI.
 diataxis: how-to
 status: active
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-04
 ---
 
 # Requests
@@ -42,7 +42,6 @@ for both ([Set up the procurement approval chain](../administer/users-and-roles.
     | **Mô tả hàng hoá** | Required | Required | What you want to buy |
     | **Số tiền báo giá** | Required | Required | The quoted amount, greater than zero |
     | **Tệp báo giá của nhà cung cấp** | Optional | Required, scanned clean | The vendor's quote, a file ([Attach the quote](#attach-the-quote)) |
-    | **Nhà cung cấp** | Optional | Optional | A vendor from the application's vendor list |
 
 3. Choose **Lưu hồ sơ** (save record).
 

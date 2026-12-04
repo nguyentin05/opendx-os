@@ -262,9 +262,9 @@ can and can't provide, see
       shows what the user may do before and after.
     - `scripts/seed-demo.py org` has an HR administrator add a department and
       move someone into it.
-    - `scripts/seed-demo.py lines` files a request with a vendor from the
-      application's vendor list and line items, and shows who may read and
-      change them before and after it's submitted.
+    - `scripts/seed-demo.py lines` has finance add a vendor to the
+      application's vendor list, files a request with line items, and shows
+      who may read and change them before and after it's submitted.
 
     Use them on local stacks only. Never seed an installation that holds real
     data or real accounts: every demo account has the same known password.
