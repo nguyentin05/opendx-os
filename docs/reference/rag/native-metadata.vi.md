@@ -3,8 +3,8 @@ title: Metadata và job tri thức gốc
 description: Quyền sở hữu metadata cap-ai, job, lease, delegation và migration.
 diataxis: reference
 status: active
-last_reviewed: 2026-12-03
-source_reviewed: 2026-12-03
+last_reviewed: 2026-12-04
+source_reviewed: 2026-12-04
 ---
 
 # Metadata và job tri thức
@@ -40,6 +40,26 @@ tức ẩn các chỉ mục không tương thích khỏi toàn bộ truy xuất 
 Dispatcher xếp lại các version mong muốn hiện tại và tái sử dụng văn bản đã
 staging. Tắt slot sẽ tạm dừng dispatch. Bật lại cùng revision có thể lập tức
 khôi phục các version đã công bố tương thích.
+
+## Danh mục tri thức cho định tuyến {#knowledge-catalog-for-routing}
+
+Assistant suy ra một danh mục định tuyến từ `cap_ai.documents` cho mỗi lượt.
+Một tài liệu chỉ được đưa vào khi active version tồn tại,
+`cap_ai.can_search_source` cho phép tác nhân hiện tại và vai trò đang thực hiện
+trên tài liệu và version đó, và `cap_ai.embedding_ready` chấp nhận active
+version. ID danh mục là `personal` cho tài liệu có chủ sở hữu và
+`app_<application_id>` cho tài liệu ứng dụng. Tài liệu được nhóm theo phạm vi
+với tổng số lượng và tối đa năm tiêu đề đã làm sạch mỗi phạm vi; một bản render
+danh mục bị giới hạn ở 1600 ký tự. Danh mục cũng mang một `SourceRef` cho mỗi
+tài liệu được hiển thị.
+
+Danh mục là metadata cho prompt, không phải bảng mới. Nó được dựng lại mỗi lượt
+và không bao giờ được lưu trong `cap_ai.messages`. Grant mới, việc gỡ vai trò,
+kích hoạt version hoặc đổi revision embedding sẽ thay đổi danh mục của lượt kế
+tiếp mà không cần migrate dữ liệu. Vì các tiêu đề trong bản render được suy ra
+từ những tài liệu được hiển thị, Assistant thêm các tham chiếu nguồn của danh
+mục vào processing context của mỗi lượt tạo. Chỉ các đoạn do tool trả về mới
+đóng góp provenance được lưu của lượt; metadata danh mục thì không.
 
 Alembic revision `0008` giữ lại tệp gốc, ID tài liệu/version, grant, message,
 chunk và model ledger. Revision này giữ các chỉ mục tương thích, đầy đủ ở trạng
@@ -88,7 +108,9 @@ việc tái sử dụng tách biệt theo cuộc trò chuyện. API chỉ nhận
 `INSERT` và `UPDATE (turn_seq)`. Tái sử dụng khớp chính xác kiểm tra lại quyền
 truy cập hiện tại, active version của tài liệu, trạng thái sẵn sàng của
 embedding và từng citation trước khi dựng lại items; mọi miss đều fallback
-sang tìm kiếm trực tiếp.
+sang tìm kiếm trực tiếp. Tool `search_knowledge` dùng ledger version `2`; tham
+số chuẩn hóa gồm truy vấn, các scope ID duy nhất đã sắp xếp và giới hạn truy
+xuất hiện tại, nên thứ tự và scope trùng lặp quy về một entry.
 
 Runtime lưu bản tóm tắt đã xác thực, được nén gọn, cùng nguồn gốc và con trỏ
 trong một transaction. Lần ghi kiểm tra chủ sở hữu hiện tại và thẩm quyền tác

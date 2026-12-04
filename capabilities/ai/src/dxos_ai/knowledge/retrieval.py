@@ -4,7 +4,7 @@
 import logging
 import math
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 from uuid import UUID, uuid4
@@ -56,6 +56,7 @@ class Evidence:
     provenance: dict
     index_text: str | None = None
     chunk_type: str = "TEXT"
+    scope_id: str = ""
 
     @property
     def source(self) -> SourceRef:
@@ -81,17 +82,21 @@ class Evidence:
 
 AUTHORIZED = """
 WITH eligible AS MATERIALIZED (
-    SELECT d.id,d.title,d.active_version FROM cap_ai.documents d
+    SELECT d.id,d.title,d.active_version,d.owner_id,d.app_id FROM cap_ai.documents d
     WHERE d.active_version IS NOT NULL
-      AND (:scope <> 'PERSONAL' OR d.owner_id=:actor)
-      AND (:scope <> 'APP' OR (d.owner_id IS NULL AND d.app_id=:app))
+      AND (
+          CAST(:scope_all AS boolean)
+          OR (CAST(:scope_personal AS boolean) AND d.owner_id=:actor)
+          OR (d.owner_id IS NULL AND d.app_id=ANY(CAST(:scope_apps AS text[])))
+      )
       AND cap_ai.can_search_source(:actor,:role,d.id,d.active_version)
       AND cap_ai.embedding_ready(d.active_version)
 )
 """
 COLUMNS = """
     c.id AS citation_id,d.id AS document_id,c.version_id,d.title,c.body AS text,c.provenance,
-    COALESCE(c.index_text,c.body) AS index_text,c.chunk_type
+    COALESCE(c.index_text,c.body) AS index_text,c.chunk_type,
+    CASE WHEN d.owner_id IS NULL THEN 'app_'||d.app_id ELSE 'personal' END AS scope_id
 """
 # ts_rank_cd takes weights in {D,C,B,A} order; a title match outranks a heading match,
 # which outranks a body match.
@@ -152,7 +157,7 @@ VECTOR = AUTHORIZED + f"""
         JOIN cap_ai.model_providers p ON p.id=m.provider_id AND p.enabled
         WHERE c.model_revision=:revision AND c.dimension=:dimension
     )
-    SELECT citation_id,document_id,version_id,title,text,provenance,index_text,chunk_type
+    SELECT citation_id,document_id,version_id,title,text,provenance,index_text,chunk_type,scope_id
     FROM compatible
     ORDER BY embedding OPERATOR(public.<=>) CAST(:vector AS public.vector),citation_id LIMIT 32
 """
@@ -163,10 +168,13 @@ WITH anchors AS (
     FROM cap_ai.document_chunks a
     WHERE a.id = ANY(CAST(:anchor_ids AS uuid[]))
 ),eligible AS MATERIALIZED (
-    SELECT d.id,d.title,d.active_version FROM cap_ai.documents d
+    SELECT d.id,d.title,d.active_version,d.owner_id,d.app_id FROM cap_ai.documents d
     WHERE d.active_version IS NOT NULL
-      AND (:scope <> 'PERSONAL' OR d.owner_id=:actor)
-      AND (:scope <> 'APP' OR (d.owner_id IS NULL AND d.app_id=:app))
+      AND (
+          CAST(:scope_all AS boolean)
+          OR (CAST(:scope_personal AS boolean) AND d.owner_id=:actor)
+          OR (d.owner_id IS NULL AND d.app_id=ANY(CAST(:scope_apps AS text[])))
+      )
       AND cap_ai.can_search_source(:actor,:role,d.id,d.active_version)
       AND cap_ai.embedding_ready(d.active_version)
 )
@@ -181,9 +189,16 @@ ORDER BY a.anchor_id,abs(c.ordinal-a.ordinal),c.ordinal
 """
 
 
-def resolve_sources(actor: Actor, scope: Scope) -> dict:
+def resolve_sources(actor: Actor, scopes: Sequence[Scope]) -> dict:
     return {
-        "actor": actor.user_id, "role": actor.role, "scope": scope.kind, "app": scope.app_id,
+        "actor": actor.user_id,
+        "role": actor.role,
+        "scope_all": any(scope.kind == "ALL" for scope in scopes),
+        "scope_personal": any(scope.kind == "PERSONAL" for scope in scopes),
+        "scope_apps": sorted({
+            scope.app_id for scope in scopes
+            if scope.kind == "APP" and scope.app_id is not None
+        }),
     }
 
 
@@ -308,7 +323,8 @@ def deduplicate(evidence: list[Evidence]) -> list[Evidence]:
 
 
 def expand_neighbors(
-    session: Session, actor: Actor, scope: Scope, anchors: list[Evidence], *, limit: int,
+    session: Session, actor: Actor, scopes: Sequence[Scope], anchors: list[Evidence], *,
+    limit: int,
 ) -> list[Evidence]:
     """Interleave bounded adjacent evidence with the strongest anchors, capped at ``limit``.
 
@@ -319,7 +335,7 @@ def expand_neighbors(
     if limit <= 0 or not anchors:
         return []
     rows = session.execute(
-        text(NEIGHBORS), resolve_sources(actor, scope) | {
+        text(NEIGHBORS), resolve_sources(actor, scopes) | {
             "anchor_ids": [item.citation_id for item in anchors],
         },
     ).mappings().all()
@@ -354,11 +370,15 @@ def expand_neighbors(
 
 
 def search_knowledge(
-    actor: Actor, query: str, scope: Scope, *, operation_key: str, limit: int = 10,
+    actor: Actor, query: str, scope: Scope | None = None, *,
+    scopes: Sequence[Scope] | None = None, operation_key: str, limit: int = 10,
     hybrid: bool = True, sources: tuple[SourceRef, ...] = (),
     strict_model_errors: bool = False, before_model_call: Callable[[], None] | None = None,
 ) -> list[Evidence]:
-    scope_params = resolve_sources(actor, scope)
+    if (scope is None) == (scopes is None):
+        raise ValueError("Pass exactly one of scope or scopes")
+    selected_scopes = (scope,) if scope is not None else tuple(scopes)
+    scope_params = resolve_sources(actor, selected_scopes)
     context_sources = tuple(dict.fromkeys(sources))
     model = ModelGateway()
     embedding = None
@@ -435,7 +455,9 @@ def search_knowledge(
             item for item in evidence
             if can_read(session, actor, item.document_id, item.version_id)
         ])[:limit]
-        expanded = expand_neighbors(session, actor, scope, anchors, limit=limit)
+        expanded = expand_neighbors(
+            session, actor, selected_scopes, anchors, limit=limit,
+        )
         return deduplicate([
             item for item in expanded
             if can_read(session, actor, item.document_id, item.version_id)

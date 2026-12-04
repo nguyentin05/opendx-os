@@ -212,7 +212,7 @@ def test_personal_skill_requires_current_command_and_tool():
         capabilities, query, observations=[{"role": "tool", "content": "[]"}],
     )
     assert messages[0]["content"].startswith(base + "\n\n")
-    assert "scope` to `personal" in messages[0]["content"]
+    assert '`scopes` to `["personal"]`' in messages[0]["content"]
     assert query not in messages[0]["content"]
     assert messages[1] == {"role": "user", "content": query}
     for other in ("Docker", "/personalized Docker", "explain /personal"):

@@ -16,6 +16,7 @@ from tiktoken import encoding_name_for_model
 from dxos_ai.agent.prompts import assistant_prompt
 from dxos_ai.agent.skill_registry import SkillConfigurationError, discover_skills
 from dxos_ai.agent.tools import ToolAvailability, ToolRegistration, resolve_tools
+from dxos_ai.knowledge.catalog import KnowledgeCatalog, build_knowledge_catalog
 from dxos_ai.models.registry import (
     AssistantConfigurationError,
     ModelBinding,
@@ -64,6 +65,7 @@ class RuntimeCapabilities:
     tool_retrieval_limit: int = DEFAULT_TOOL_RETRIEVAL_LIMIT
     tool_inline_result_max_bytes: int = DEFAULT_TOOL_INLINE_RESULT_MAX_BYTES
     tool_registrations: tuple[ToolRegistration, ...] = ()
+    knowledge_catalog: KnowledgeCatalog | None = None
 
     @cached_property
     def tool_schemas(self) -> list[dict] | None:
@@ -79,7 +81,12 @@ def generation_messages(
     memory: Sequence[dict] = (), observations: Sequence[dict] = (),
 ) -> list[dict]:
     return [
-        {"role": "system", "content": assistant_prompt(query, capabilities.tool_names)}, *memory,
+        {
+            "role": "system",
+            "content": assistant_prompt(
+                query, capabilities.tool_names, capabilities.knowledge_catalog,
+            ),
+        }, *memory,
         {"role": "user", "content": query}, *observations,
     ]
 
@@ -110,6 +117,11 @@ def load_capabilities(session: Session, actor: Actor) -> RuntimeCapabilities:
     tools = tuple(registration.tool for registration in registrations)
     # Existing hosted policy gates conversation memory even when it has no source references.
     memory_allowed = knowledge_available(session, model)
+    catalog = (
+        build_knowledge_catalog(session, actor)
+        if any(registration.requires_knowledge for registration in registrations)
+        else None
+    )
     return RuntimeCapabilities(
         budget, tools=tools, memory_allowed=memory_allowed,
         requires_knowledge=memory_allowed or any(
@@ -120,6 +132,7 @@ def load_capabilities(session: Session, actor: Actor) -> RuntimeCapabilities:
         tool_retrieval_limit=settings.tool_retrieval_limit,
         tool_inline_result_max_bytes=settings.tool_inline_result_max_bytes,
         tool_registrations=registrations,
+        knowledge_catalog=catalog,
     )
 
 

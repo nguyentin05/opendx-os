@@ -3,7 +3,7 @@ title: Model answers
 description: The optional answer gateway, citations, and hosted-processing rules.
 diataxis: reference
 status: active
-last_reviewed: 2026-12-03
+last_reviewed: 2026-12-04
 ---
 
 # Model answers and Assistant
@@ -34,13 +34,39 @@ tool result into its bounded observations. Packed items contribute new sources
 and citation IDs. Sources already used in the turn stay in its provenance when
 the corresponding observations are no longer packed.
 
+Before each generation, the runtime rebuilds a live knowledge catalog for the
+current actor. A document enters only when it has an active version,
+`cap_ai.can_search_source` authorizes the caller and acting role for that
+document and version, and `cap_ai.embedding_ready` accepts the active version.
+The catalog groups documents into scopes: `personal` for the caller's personal
+library and `app_<application_id>` for an application. It reports each scope's
+document count and at most five sanitized sample titles within a bounded
+rendered catalog, and carries one source reference per surfaced document. The
+rendered catalog is untrusted metadata inside the trusted instructions. Its
+source references join the processing context of every Assistant generation,
+but the catalog itself is never written to `cap_ai.messages`.
+
+When the catalog is present, the trusted instructions tell the model to call
+`search_knowledge` for a request that relates to a catalog topic, even when the
+model already knows a general answer. The tool accepts one or more scope IDs
+from the live catalog. Empty, unknown, or unauthorized IDs fail closed as a
+recoverable `TOOL_EXECUTION_ERROR` that lists the exact scopes valid for the
+turn; the runtime never trusts an actor or role supplied by the model. A result
+labels every passage with its scope ID and document title. An empty result names
+the scopes searched and the authorized scopes not yet tried, so the model can
+retry before answering from general knowledge. The REST `/search` and
+`/answers` endpoints keep their fixed `Scope` shape (`ALL`, `PERSONAL`, or
+`APP`).
+
 A read-only knowledge search can reuse an exact-match entry from the tool-call
 ledger. The harness rechecks current `can_read`, the active document version,
 embedding readiness, and every citation before rehydrating the items; any
 failed check falls back to a live search. Reused items carry their sources into
 the same processing policy as fresh evidence. The harness never reuses failed
 or expired entries, and the ledger stores metadata and references, never raw
-chunks.
+chunks. The knowledge tool uses ledger version `2`: its normalized arguments
+are the query, the sorted unique scope IDs, and the current retrieval limit, so
+scope order and duplicates resolve to one entry.
 
 A recoverable tool argument or execution error is returned to the model as a
 structured `TOOL_EXECUTION_ERROR` tool result and counts toward the call limit,

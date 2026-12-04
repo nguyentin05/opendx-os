@@ -161,10 +161,12 @@ def pack_for_generation(
     tool_messages = []
     for observation in observations:
         call = observation.call
-        content = (
-            json.dumps(observation.error, ensure_ascii=False)
-            if observation.error is not None else "[]"
-        )
+        if observation.error is not None:
+            content = json.dumps(observation.error, ensure_ascii=False)
+        elif observation.content is not None and not observation.items:
+            content = observation.content
+        else:
+            content = "[]"
         tool_messages.extend([
             {"role": "assistant", "content": None, "tool_calls": [call]},
             {"role": "tool", "tool_call_id": call["id"], "content": content},
@@ -248,6 +250,14 @@ def _with_exchanges(
 ) -> Turn:
     exchanges = _collected_exchanges({"observations": observations}, capabilities)
     return replace(turn, tool_exchanges=exchanges) if exchanges else turn
+
+
+def _catalog_processing_sources(
+    capabilities: RuntimeCapabilities, sources: tuple[SourceRef, ...],
+) -> tuple[SourceRef, ...]:
+    """Attach catalog metadata sources to a model call without changing turn provenance."""
+    catalog = capabilities.knowledge_catalog
+    return tuple(dict.fromkeys((*(catalog.sources if catalog is not None else ()), *sources)))
 
 
 def run_agent(
@@ -373,7 +383,17 @@ def run_agent(
         ):
             raise RuntimeError("INVALID_TOOL_RESULT")
         ledger_id = record(registration, tool_call, normalized, message.artifact)
-        return ToolObservation(operation, message.artifact, ledger_id=ledger_id)
+        content = (
+            message.content
+            if isinstance(message.content, str)
+            and not message.artifact
+            and registration is not None
+            and registration.content_when_empty
+            else None
+        )
+        return ToolObservation(
+            operation, message.artifact, ledger_id=ledger_id, content=content,
+        )
 
     def model(state: State) -> dict:
         observations = state["observations"]
@@ -393,7 +413,8 @@ def run_agent(
         require_time()
 
         result = gateway.generate(messages, ProcessingContext(
-            actor, f"{key}:generate:{calls}", sources=sources,
+            actor, f"{key}:generate:{calls}",
+            sources=_catalog_processing_sources(capabilities, sources),
             expected_model_revision=revision, assistant=True,
             requires_knowledge=capabilities.requires_knowledge,
         ), tools=tools)

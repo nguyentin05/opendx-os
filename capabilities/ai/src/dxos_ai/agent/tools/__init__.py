@@ -31,6 +31,7 @@ class ToolObservation:
     items: tuple[ToolItem, ...]
     error: dict | None = None
     ledger_id: UUID | None = None
+    content: str | None = None
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,7 @@ class ToolRegistration:
     rehydrate: (
         Callable[[Session, Actor, list[dict]], tuple[ToolItem, ...] | None] | None
     ) = None
+    content_when_empty: bool = False
 
 
 def resolve_tools(
