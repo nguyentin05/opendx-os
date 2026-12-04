@@ -14,7 +14,7 @@ import logging
 import time
 from dataclasses import dataclass
 from unicodedata import category
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -53,10 +53,17 @@ EXCERPT_QUERY = """
     ORDER BY c.ordinal
     LIMIT 16
 """
-STORE = """
+STORE_READY = """
     UPDATE cap_ai.document_versions
-    SET summary=:summary,topics=CAST(:topics AS jsonb),metadata_status=:status,
+    SET summary=:summary,topics=CAST(:topics AS jsonb),metadata_status='READY',
         metadata_updated_at=clock_timestamp()
+    WHERE id=:ver AND document_id=:doc AND status='READY'
+      AND indexed_embedding_revision=:rev
+"""
+# A failed or denied attempt must never erase metadata an earlier attempt stored.
+STORE_STATUS = """
+    UPDATE cap_ai.document_versions
+    SET metadata_status=:status,metadata_updated_at=clock_timestamp()
     WHERE id=:ver AND document_id=:doc AND status='READY'
       AND indexed_embedding_revision=:rev
 """
@@ -105,14 +112,23 @@ def sanitize_topics(value: object) -> tuple[str, ...]:
     return tuple(topics)
 
 
+def _unfenced(raw: str) -> str:
+    """Accept one optional Markdown code fence around an otherwise strict JSON body."""
+    value = raw.strip()
+    if value.startswith("```"):
+        _, _, value = value.partition("\n")
+        value = value.rsplit("```", 1)[0]
+    return value.strip()
+
+
 def parse_metadata(raw: str | None) -> ParsedMetadata | None:
     if not isinstance(raw, str) or not raw.strip():
         return None
     try:
-        value = json.loads(raw)
+        value = json.loads(_unfenced(raw))
     except (TypeError, ValueError, RecursionError):
         return None
-    if not isinstance(value, dict) or value.keys() - {"summary", "topics"}:
+    if not isinstance(value, dict):
         return None
     summary = sanitize_summary(value.get("summary"))
     topics = sanitize_topics(value.get("topics"))
@@ -174,10 +190,14 @@ def store_metadata(
     session: Session, document_id: UUID, version_id: UUID, expected_revision: UUID,
     status: str, summary: str | None = None, topics: tuple[str, ...] = (),
 ) -> bool:
-    result = session.execute(text(STORE), {
-        "doc": document_id, "ver": version_id, "rev": expected_revision,
-        "status": status, "summary": summary, "topics": json.dumps(list(topics)),
-    })
+    params = {"doc": document_id, "ver": version_id, "rev": expected_revision}
+    if status == "READY":
+        statement = text(STORE_READY)
+        params |= {"summary": summary, "topics": json.dumps(list(topics))}
+    else:
+        statement = text(STORE_STATUS)
+        params["status"] = status
+    result = session.execute(statement, params)
     return result.rowcount == 1
 
 
@@ -225,10 +245,12 @@ def generate_document_metadata(
         return _record(document_id, version_id, expected_revision, "SKIPPED")
 
     actor = Actor(source.uploader_id, None, time.time() + 300)
+    # A fresh key per attempt: a rebuild or redelivery of the same version must not
+    # collide with the operation ledger of an earlier attempt.
     context = ProcessingContext(
-        actor, f"knowledge-metadata:{version_id}",
+        actor, f"knowledge-metadata:{version_id}:{uuid4()}",
         sources=(SourceRef(document_id, version_id),),
-        assistant=False, requires_knowledge=True,
+        assistant=False, requires_knowledge=True, background=True,
     )
     messages = [
         {"role": "system", "content": SYSTEM},

@@ -3,7 +3,7 @@ title: Knowledge sources
 description: "Where knowledge comes from, how a source is indexed and searched, and who may read it: application knowledge and the personal library."
 diataxis: explanation
 status: active
-last_reviewed: 2026-12-01
+last_reviewed: 2026-12-04
 ---
 
 # Knowledge sources
@@ -112,7 +112,7 @@ short summary and a few topics for the Assistant's routing catalog. The call is
 bounded to the title, headings, and leading text, follows the same
 model-processing policy as indexing, and never delays readiness. A denied or
 failed call leaves the version searchable and records `SKIPPED` or `FAILED`; a
-later ingestion or rebuild may try again.
+later ingestion or rebuild may try again when policy allows it.
 
 ## How search works
 

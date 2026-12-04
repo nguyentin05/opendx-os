@@ -15,11 +15,18 @@ def upgrade() -> None:
     op.execute("""
         ALTER TABLE cap_ai.document_versions
             ADD COLUMN summary text,
-            ADD COLUMN topics jsonb NOT NULL DEFAULT '[]'::jsonb
-                CHECK (jsonb_typeof(topics) = 'array'),
-            ADD COLUMN metadata_status text NOT NULL DEFAULT 'PENDING'
-                CHECK (metadata_status IN ('PENDING','READY','SKIPPED','FAILED')),
+            ADD COLUMN topics jsonb NOT NULL DEFAULT '[]'::jsonb,
+            ADD COLUMN metadata_status text NOT NULL DEFAULT 'PENDING',
             ADD COLUMN metadata_updated_at timestamptz NOT NULL DEFAULT now();
+        ALTER TABLE cap_ai.document_versions
+            ADD CONSTRAINT document_versions_topics_array
+                CHECK (jsonb_typeof(topics) = 'array') NOT VALID,
+            ADD CONSTRAINT document_versions_metadata_status
+                CHECK (metadata_status IN ('PENDING','READY','SKIPPED','FAILED')) NOT VALID;
+        ALTER TABLE cap_ai.document_versions
+            VALIDATE CONSTRAINT document_versions_topics_array;
+        ALTER TABLE cap_ai.document_versions
+            VALIDATE CONSTRAINT document_versions_metadata_status;
 
         GRANT SELECT (summary,topics,metadata_status,metadata_updated_at)
             ON cap_ai.document_versions TO dxos_ai_api, dxos_ai_worker;

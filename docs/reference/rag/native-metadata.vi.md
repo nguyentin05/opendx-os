@@ -72,7 +72,10 @@ hoàn tất một version READY, nó dựng một đoạn trích có giới hạ
 gán trả về một đối tượng JSON gồm tóm tắt và chủ đề. Lời gọi dùng danh tính người
 tải tài liệu với `can_read` trên version và chính sách xử lý model thông thường;
 không thêm mục đích model mới. Kết quả không hợp lệ ghi `FAILED`; bị từ chối bởi
-chính sách ghi `SKIPPED`; cả hai đều không ném lỗi.
+chính sách ghi `SKIPPED`; cả hai đều không ném lỗi. Danh tính người tải phải hiện
+được phép đọc version. Người tải không đọc được version, ví dụ người quản lý tải
+cho một vai trò họ không giữ, sẽ để metadata ở `SKIPPED` thay vì suy ra nội dung
+mà người tải không được phép đọc.
 
 Lần ghi là một `UPDATE` có điều kiện fenced theo version ID, `status='READY'` và
 `indexed_embedding_revision` mà đoạn trích được tạo cho. Một version bị rebuild

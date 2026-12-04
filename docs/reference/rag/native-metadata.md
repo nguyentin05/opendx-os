@@ -71,7 +71,10 @@ headings, and leading 2,500 characters of the staged chunks, and asks the bound
 `LLM` for one JSON object with a summary and topics. The call uses the document
 uploader's identity with `can_read` on the version and the normal model
 processing policy; no new model purpose is added. Invalid output records
-`FAILED`; a processing denial records `SKIPPED`; neither raises.
+`FAILED`; a processing denial records `SKIPPED`; neither raises. The uploader
+identity must currently be able to read the version. An uploader who cannot read
+it, for example a manager who uploaded for a role they do not hold, leaves the
+metadata `SKIPPED` rather than deriving content the uploader may not read.
 
 The write is one conditional `UPDATE` fenced on the version ID, `status='READY'`,
 and the `indexed_embedding_revision` the excerpt was generated for. A version

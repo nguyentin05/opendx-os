@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     ai_model_master_key: SecretStr | None = None
     # Interactive calls: an Assistant turn holds its lease for 200 s across several calls.
     ai_model_timeout_seconds: Annotated[float, Field(gt=0, le=120)] = 18.0
-    # Worker calls: a task stops at 240 s, after parsing and up to a 45 s embedding slice.
+    # Worker calls: a task stops at 240 s, after parsing, embedding, and catalog metadata.
     ai_model_background_timeout_seconds: Annotated[float, Field(gt=0, le=180)] = 120.0
     # Optional rerank qualification, keyed by the immutable reranker revision. Empty
     # until the owner calibrates and enables a model; scores alone never filter.

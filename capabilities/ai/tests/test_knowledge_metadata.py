@@ -117,6 +117,15 @@ def test_parse_metadata_caps_summary_topics_and_rejects_bad_shapes():
         assert parse_metadata(raw) is None
 
 
+def test_parse_metadata_ignores_extra_keys_and_strips_a_json_fence():
+    parsed = parse_metadata(
+        '```json\n{"summary": "Payroll policy.", "topics": ["Payroll"], "extra": 1}\n```'
+    )
+
+    assert parsed is not None
+    assert parsed.summary == "Payroll policy." and parsed.topics == ("payroll",)
+
+
 def test_sanitizers_remove_control_characters_and_bound_lengths():
     assert sanitize_summary("a\x00b\nc") == "a b c"
     assert len(sanitize_summary("x" * 500)) == 300
@@ -149,6 +158,7 @@ def test_generate_propagates_the_document_source_and_policy(harness):
     assert "First body" in messages[1]["content"]
     assert context.sources == (SourceRef(harness.document_id, harness.version_id),)
     assert context.assistant is False and context.requires_knowledge is True
+    assert context.background is True
     assert context.actor is not None and context.actor.user_id == harness.uploader
     [(_, _, revision, recorded, summary, topics)] = harness.record
     assert (revision, recorded) == (harness.revision, "READY")
@@ -229,6 +239,15 @@ def test_generate_requires_the_expected_revision(harness):
     assert harness.calls == [] and harness.record == []
 
 
+def test_generate_uses_a_fresh_operation_key_per_attempt(harness):
+    generate_document_metadata(harness.document_id, harness.version_id, harness.revision)
+    generate_document_metadata(harness.document_id, harness.version_id, harness.revision)
+
+    keys = [context.operation_key for _, context in harness.calls]
+    assert keys[0] != keys[1]
+    assert all(key.startswith(f"knowledge-metadata:{harness.version_id}:") for key in keys)
+
+
 def test_process_ingestion_runs_metadata_only_after_finalization(monkeypatch):
     from dxos_ai.knowledge import ingestion
 
@@ -276,9 +295,11 @@ def test_store_metadata_fences_on_ready_status_and_embedding_revision():
         def __init__(self, count):
             self.count = count
             self.params = None
+            self.statement = ""
 
         def execute(self, statement, params):
             self.params = params
+            self.statement = str(statement)
             return Result(self.count)
 
     document_id, version_id, revision = uuid4(), uuid4(), uuid4()
@@ -287,8 +308,18 @@ def test_store_metadata_fences_on_ready_status_and_embedding_revision():
         accepted, document_id, version_id, revision, "READY", "Summary", ("topic",),
     ) is True
     assert accepted.params["rev"] == revision
-    assert accepted.params["status"] == "READY"
     assert json.loads(accepted.params["topics"]) == ["topic"]
+    assert "summary=:summary" in accepted.statement
+    assert "metadata_status='READY'" in accepted.statement
+
+    failed = FakeSession(1)
+    assert store_metadata(
+        failed, document_id, version_id, revision, "FAILED",
+    ) is True
+    assert "summary=" not in failed.statement
+    assert "metadata_status=:status" in failed.statement
+    assert "summary" not in failed.params and "topics" not in failed.params
+
     assert store_metadata(FakeSession(0), document_id, version_id, revision, "FAILED") is False
 
 

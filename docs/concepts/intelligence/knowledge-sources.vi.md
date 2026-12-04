@@ -3,8 +3,8 @@ title: Nguồn tri thức
 description: "Nguồn tri thức, cách lập chỉ mục và tìm kiếm, cùng những người được phép đọc: tri thức ứng dụng và thư viện cá nhân."
 diataxis: explanation
 status: active
-last_reviewed: 2026-12-01
-source_reviewed: 2026-12-01
+last_reviewed: 2026-12-04
+source_reviewed: 2026-12-04
 ---
 
 # Nguồn tri thức
@@ -112,7 +112,7 @@ một tóm tắt ngắn và vài chủ đề cho danh mục định tuyến củ
 chỉ dùng tiêu đề, các tiêu đề mục và phần văn bản đầu, tuân theo cùng chính sách
 xử lý model như lập chỉ mục, và không bao giờ làm chậm khả năng sẵn sàng. Lời
 gọi bị từ chối hoặc thất bại để version vẫn tìm kiếm được và ghi `SKIPPED` hoặc
-`FAILED`; một lần ingest hoặc rebuild sau đó có thể thử lại.
+`FAILED`; một lần ingest hoặc rebuild sau đó có thể thử lại khi chính sách cho phép.
 
 ## Cách hoạt động của tìm kiếm {#how-search-works}
 

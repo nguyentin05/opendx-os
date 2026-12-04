@@ -404,7 +404,9 @@ class ModelGateway:
                         raise
                     sent = True
 
-                limit = background_call.set(context.ingestion_job_id is not None)
+                limit = background_call.set(
+                    context.ingestion_job_id is not None or context.background
+                )
                 try:
                     result = invoke(model, payload, before_send)
                 finally:

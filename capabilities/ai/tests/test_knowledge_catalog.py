@@ -277,7 +277,40 @@ def test_render_compacts_scopes_to_fit_the_character_budget():
     rendered = catalog.render()
 
     assert len(rendered) <= 400
-    assert "docs)" in rendered
+    assert "documents)" in rendered
+    assert all(
+        line.startswith(("- personal (", "- app_")) for line in rendered.splitlines()[1:]
+    )
+
+
+def test_render_keeps_the_personal_scope_under_budget_pressure():
+    older = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    newer = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    rows = [
+        catalog_row(title="My notes", updated=older),
+        *[
+            catalog_row(
+                scope=f"app_{index}", title=f"Application {index} " + ("x" * 180),
+                summary="y" * 180, updated=newer,
+            )
+            for index in range(20)
+        ],
+    ]
+
+    rendered = aggregate_catalog(rows, max_chars=400).render()
+
+    assert any(line.startswith("- personal (") for line in rendered.splitlines())
+
+
+def test_render_honors_the_configured_topic_limit():
+    topics = [f"topic {index}" for index in range(15)]
+    catalog = aggregate_catalog([catalog_row(title="Doc", topics=topics)], max_topics=15)
+
+    rendered = catalog.render()
+
+    assert "[topics: " in rendered
+    topics_line = rendered.split("[topics: ", 1)[1].split("]", 1)[0]
+    assert topics_line.count(", ") == 14
 
 
 def test_catalog_personal_scope_precedes_application_scopes():
