@@ -49,9 +49,10 @@ Một tài liệu chỉ được đưa vào khi active version tồn tại,
 trên tài liệu và version đó, và `cap_ai.embedding_ready` chấp nhận active
 version. ID danh mục là `personal` cho tài liệu có chủ sở hữu và
 `app_<application_id>` cho tài liệu ứng dụng. Tài liệu được nhóm theo phạm vi
-với tổng số lượng và tối đa năm tiêu đề đã làm sạch mỗi phạm vi; một bản render
-danh mục bị giới hạn ở 1600 ký tự. Danh mục cũng mang một `SourceRef` cho mỗi
-tài liệu được hiển thị.
+với số lượng chính xác được phép đọc, tối đa năm tiêu đề đã làm sạch, các chủ
+đề xếp theo tần suất và tối đa hai tóm tắt ngắn; một bản render danh mục bị giới
+hạn bởi `ai_kb_catalog_max_chars` (mặc định 2000 ký tự). Danh mục cũng mang một
+`SourceRef` cho mỗi tài liệu được hiển thị.
 
 Danh mục là metadata cho prompt, không phải bảng mới. Nó được dựng lại mỗi lượt
 và không bao giờ được lưu trong `cap_ai.messages`. Grant mới, việc gỡ vai trò,
@@ -60,6 +61,26 @@ tiếp mà không cần migrate dữ liệu. Vì các tiêu đề trong bản re
 từ những tài liệu được hiển thị, Assistant thêm các tham chiếu nguồn của danh
 mục vào processing context của mỗi lượt tạo. Chỉ các đoạn do tool trả về mới
 đóng góp provenance được lưu của lượt; metadata danh mục thì không.
+
+### Metadata khi ingest
+
+Revision `0020` thêm `summary`, `topics`, `metadata_status` và
+`metadata_updated_at` vào `cap_ai.document_versions`. Các cột này được suy ra từ
+một version bất biến và không bao giờ là điều kiện để tìm kiếm. Sau khi worker
+hoàn tất một version READY, nó dựng một đoạn trích có giới hạn từ tiêu đề, tiêu
+đề các mục và 2.500 ký tự đầu của các chunk đã staging, rồi yêu cầu `LLM` được
+gán trả về một đối tượng JSON gồm tóm tắt và chủ đề. Lời gọi dùng danh tính người
+tải tài liệu với `can_read` trên version và chính sách xử lý model thông thường;
+không thêm mục đích model mới. Kết quả không hợp lệ ghi `FAILED`; bị từ chối bởi
+chính sách ghi `SKIPPED`; cả hai đều không ném lỗi.
+
+Lần ghi là một `UPDATE` có điều kiện fenced theo version ID, `status='READY'` và
+`indexed_embedding_revision` mà đoạn trích được tạo cho. Một version bị rebuild
+reset hoặc được lập chỉ mục lại sang revision khác sẽ khiến lần ghi thành no-op.
+Vai trò worker nhận `UPDATE` trên bốn cột metadata và `EXECUTE` trên
+`cap_ai.source_uploader`; vai trò API giữ `SELECT` và cũng có thể ghi các cột
+này. Không có backfill và không có job metadata riêng: các version cũ vẫn ở
+`PENDING` cho đến khi một lần ingest hoặc rebuild hoàn tất lại chúng.
 
 Alembic revision `0008` giữ lại tệp gốc, ID tài liệu/version, grant, message,
 chunk và model ledger. Revision này giữ các chỉ mục tương thích, đầy đủ ở trạng

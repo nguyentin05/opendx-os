@@ -79,6 +79,7 @@ kiểm tra đích đến và bảo vệ khỏi replay vẫn phải được áp 
 | Call | Classes in the payload |
 | --- | --- |
 | Indexing: embedding a chunk, describing a picture | Chỉ lớp của nguồn (`PERSONAL` hoặc `APPLICATION`) |
+| Indexing: metadata tài liệu | Chỉ lớp của nguồn (`PERSONAL` hoặc `APPLICATION`) |
 | Search: embedding the question | `QUERY`, cộng provenance của mọi memory hoặc evidence đã định hình truy vấn |
 | Search: reranking candidates | `QUERY` và các lớp của các đoạn ứng viên |
 | Application answer | `QUERY` và các lớp của evidence |
@@ -109,6 +110,9 @@ Evidence thu được chỉ mang các nguồn tác nhân được phép đọc, 
 sau đó gồm lớp của chúng cùng câu hỏi. Bản thân danh mục không bao giờ được lưu
 trong lịch sử hội thoại.
 
+Chủ đề và tóm tắt ngắn của danh mục đến từ metadata được lưu khi version trở
+thành READY; việc dựng lại danh mục không gọi model.
+
 ## Việc từ chối có tác dụng gì {#what-a-denial-does}
 
 Một lời từ chối là kết quả rõ ràng, không bao giờ âm thầm đổi mô hình:
@@ -117,6 +121,8 @@ Một lời từ chối là kết quả rõ ràng, không bao giờ âm thầm �
   chờ ở trạng thái pending với `MODEL_PROCESSING_DENIED`. Văn bản staged và
   ledger được giữ lại, và lập chỉ mục tiếp tục qua dispatcher khi lớp được bật.
   Mô tả ảnh thất bại không chặn lập chỉ mục.
+- **Metadata khi ingest** là tùy chọn: bị từ chối bởi chính sách ghi `SKIPPED`,
+  lỗi tạm thời ghi `FAILED`, và version vẫn READY.
 - **Tìm kiếm** giữ thứ hạng không cần cuộc gọi bị từ chối; vector đã lập chỉ mục
   vẫn có thể tìm được vì thứ hạng chạy trong PostgreSQL.
 - **Câu trả lời ứng dụng** trả về `SEARCH_ONLY`: các kết quả đã được cấp quyền

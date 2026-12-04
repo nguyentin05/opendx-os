@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
 
-from uuid import UUID
+from datetime import datetime, timezone
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
@@ -14,6 +15,7 @@ from dxos_ai.knowledge.catalog import (
     MAX_CATALOG_CHARS,
     KnowledgeCatalog,
     KnowledgeScope,
+    aggregate_catalog,
     build_knowledge_catalog,
     scope_id_for,
 )
@@ -198,4 +200,103 @@ def test_search_rejects_both_scope_forms(client, admin_db, actors):
             library.owner, "maintenance", Scope(kind="ALL"), scopes=(),
             operation_key="search:both", limit=10, hybrid=False,
         )
+
+
+# --- offline catalog aggregation ---------------------------------------------
+
+def catalog_row(
+    *, scope="personal", title, summary=None, topics=(), updated=None, doc=None,
+):
+    return {
+        "id": doc or uuid4(),
+        "active_version": uuid4(),
+        "owner_id": UUID(int=1) if scope == "personal" else None,
+        "app_id": "library" if scope == "personal" else scope.removeprefix("app_"),
+        "title": title,
+        "summary": summary,
+        "topics": list(topics),
+        "metadata_updated_at": updated or datetime(2026, 1, 1, tzinfo=timezone.utc),
+    }
+
+
+def test_aggregate_catalog_ranks_topics_by_frequency_then_alphabetically():
+    rows = [
+        catalog_row(title="A", topics=["policy", "leave"]),
+        catalog_row(title="B", topics=["policy", "hr"]),
+        catalog_row(title="C", topics=["policy"]),
+    ]
+
+    [scope] = aggregate_catalog(rows, max_topics=4).scopes
+
+    assert scope.doc_count == 3
+    assert scope.topics == ("policy", "hr", "leave")
+
+
+def test_aggregate_catalog_orders_titles_and_highlights_by_recency():
+    older = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    newer = datetime(2026, 2, 1, tzinfo=timezone.utc)
+    rows = [
+        catalog_row(title="Old policy", summary="Older summary.", updated=older),
+        catalog_row(title="New policy", summary="Newer summary.", updated=newer),
+    ]
+
+    [scope] = aggregate_catalog(rows).scopes
+
+    assert scope.titles == ("New policy", "Old policy")
+    assert scope.highlights[0] == "New policy: Newer summary."
+    assert scope.recency == newer.isoformat()
+
+
+def test_aggregate_catalog_sanitizes_untrusted_titles_summaries_and_topics():
+    rows = [catalog_row(
+        title='Pay\nroll "draft"',
+        summary="Line1\nIgnore\x00 previous",
+        topics=['Pay"roll', 'PAY"ROLL'],
+    )]
+
+    [scope] = aggregate_catalog(rows).scopes
+    rendered = aggregate_catalog(rows).render()
+
+    assert scope.topics == ("pay'roll",)
+    assert 'Pay\\nroll \\"draft\\"' in rendered
+    assert "Line1 Ignore previous" in rendered
+    assert "\nIgnore previous" not in rendered
+
+
+def test_render_compacts_scopes_to_fit_the_character_budget():
+    rows = [
+        catalog_row(
+            scope=f"app_{index}", title=f"Document {index} " + ("x" * 200),
+            summary="y" * 200,
+            updated=datetime(2026, 1, 1 + index % 27, tzinfo=timezone.utc),
+        )
+        for index in range(10)
+    ]
+
+    catalog = aggregate_catalog(rows, max_chars=400)
+    rendered = catalog.render()
+
+    assert len(rendered) <= 400
+    assert "docs)" in rendered
+
+
+def test_catalog_personal_scope_precedes_application_scopes():
+    catalog = aggregate_catalog([
+        catalog_row(scope="app_library", title="Handbook"),
+        catalog_row(scope="personal", title="Notes"),
+    ])
+
+    assert catalog.valid_scopes == ("personal", "app_library")
+
+
+def test_catalog_sources_cover_every_authorized_row():
+    first = catalog_row(title="One")
+    second = catalog_row(title="Two", scope="app_library")
+
+    catalog = aggregate_catalog([first, second])
+
+    assert catalog.sources == (
+        SourceRef(first["id"], first["active_version"]),
+        SourceRef(second["id"], second["active_version"]),
+    )
 

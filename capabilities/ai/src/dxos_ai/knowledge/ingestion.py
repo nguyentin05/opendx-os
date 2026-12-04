@@ -2,6 +2,7 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 
 import json
+import logging
 import time
 from dataclasses import dataclass
 from hashlib import sha256
@@ -27,6 +28,7 @@ from dxos_ai.models.gateway import EmbeddingResult, ModelError, ModelGateway, pa
 from dxos_ai.models.registry import ModelPurpose, binding, model_lock
 from dxos_ai.security.processing import ProcessingContext
 
+logger = logging.getLogger(__name__)
 LEASE_SECONDS = 300
 MAX_ATTEMPTS = 3
 BATCH_SIZE = 8
@@ -332,13 +334,13 @@ def persist_embedding_batch(claim: Claim, ordinals: list[int], result: Embedding
         ])
 
 
-def finalize_embedding(claim: Claim) -> None:
+def finalize_embedding(claim: Claim) -> tuple[UUID, UUID] | None:
     with Session(engine()) as session, session.begin():
         row = locked_claim(session, claim)
         _, code = ingestion_eligibility(session, row.version_id)
         if code is not None:
             defer_ingestion(session, row.id, row.version_id, code)
-            return
+            return None
         args = {
             "ver": row.version_id, "count": row.chunk_count, "rev": claim.target_revision,
             "dim": claim.dimension, "doc": row.doc, "job": row.id,
@@ -362,6 +364,7 @@ def finalize_embedding(claim: Claim) -> None:
             UPDATE cap_ai.ingestion_jobs SET state='READY',error_code=:warning,
                 lease_token=NULL,lease_until=NULL,delegation_hash=NULL WHERE id=:job
         """), args | {"warning": warning})
+        return row.doc, row.version_id
 
 
 def settle_job(session: Session, row, state: str, code: str, *, failure=0, generation=0):
@@ -406,6 +409,7 @@ def process_ingestion(job_id: UUID) -> None:
     claim = claim_job(job_id)
     if claim is None:
         return
+    target = None
     try:
         with Session(engine()) as session, session.begin():
             row = locked_claim(session, claim)
@@ -415,7 +419,7 @@ def process_ingestion(job_id: UUID) -> None:
                 "parse": {"claim": claim, "pictures": pictures}, "caption": {"claim": claim},
             })["caption"]
             stage_chunks(claim, captioned["chunks"], captioned["figure_status"])
-        embed_staged(claim)
+        target = embed_staged(claim)
     except ClaimLost:
         return
     except TargetChanged:
@@ -424,9 +428,17 @@ def process_ingestion(job_id: UUID) -> None:
         release_claim(claim, "SOURCE_OR_PARSE_UNAVAILABLE", failure=True, retry=False)
     except Exception:
         release_claim(claim, "INGESTION_UNAVAILABLE", failure=True)
+    if target is not None:
+        # Searchability was committed by finalization; metadata is late and optional.
+        from dxos_ai.knowledge.metadata import generate_document_metadata
+
+        try:
+            generate_document_metadata(target[0], target[1], claim.target_revision)
+        except Exception:
+            logger.warning("Document metadata generation failed")
 
 
-def embed_staged(claim: Claim) -> None:
+def embed_staged(claim: Claim) -> tuple[UUID, UUID] | None:
     with Session(engine()) as session, session.begin():
         row = locked_claim(session, claim)
         chunks = session.execute(text("""
@@ -442,7 +454,7 @@ def embed_staged(claim: Claim) -> None:
             continue
         if time.monotonic() >= deadline:
             release_claim(claim, None)
-            return
+            return None
         key = embedding_key(claim.job_id, claim.target_revision, claim.embedding_attempt, offset)
         with Session(engine()) as session, session.begin():
             locked_claim(session, claim)
@@ -454,7 +466,7 @@ def embed_staged(claim: Claim) -> None:
         if state is None and payload_size(payload) > limit:
             # A batch this revision cannot accept is terminal and never sent.
             release_claim(claim, "EMBEDDING_INPUT_TOO_LARGE", failure=True, retry=False)
-            return
+            return None
         if state is None:
             try:
                 result = ModelGateway().embed(
@@ -465,7 +477,7 @@ def embed_staged(claim: Claim) -> None:
             except TargetChanged:
                 # A returned response rejected by the revision fence is a known discard.
                 release_claim(claim, "MODEL_UNAVAILABLE", new_attempt=True)
-                return
+                return None
             except ModelError as error:
                 with Session(engine()) as session:
                     state = operation_state(session, key)
@@ -476,12 +488,12 @@ def embed_staged(claim: Claim) -> None:
                     release_claim(
                         claim, wait or "MODEL_UNAVAILABLE", new_attempt=state == "FAILED_UNSENT",
                     )
-                    return
+                    return None
                 if str(error) == "MODEL_CALL_UNCERTAIN":
                     state = "UNCERTAIN"
         if state == "FAILED_UNSENT":
             release_claim(claim, "INGESTION_UNAVAILABLE", failure=True, new_attempt=True)
         else:
             release_claim(claim, "MODEL_CALL_UNCERTAIN", failure=True, retry=False)
-        return
-    finalize_embedding(claim)
+        return None
+    return finalize_embedding(claim)

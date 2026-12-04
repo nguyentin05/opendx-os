@@ -105,6 +105,15 @@ Indexing waits instead of failing when the environment is not ready:
 The [metadata and jobs reference](../../reference/rag/native-metadata.md)
 describes leases, attempts, and finalization.
 
+### Catalog metadata
+
+When a version becomes READY, the service may also derive search metadata: a
+short summary and a few topics for the Assistant's routing catalog. The call is
+bounded to the title, headings, and leading text, follows the same
+model-processing policy as indexing, and never delays readiness. A denied or
+failed call leaves the version searchable and records `SKIPPED` or `FAILED`; a
+later ingestion or rebuild may try again.
+
 ## How search works
 
 Ranking runs inside PostgreSQL over the sources the caller may read now and
@@ -186,6 +195,8 @@ the role is removed.
 - Each input is limited to 20 MiB, each PDF to 100 pages, and each document to
   512 chunks; a larger document fails to index.
 - The `VLM` describes at most four figures per document.
+- Catalog summaries and topics are best-effort; a version stays searchable when
+  they are skipped or failed.
 - Full-text search uses the language-neutral `simple` configuration: it matches
   words as written, without stemming.
 - Vector search compares the question with every compatible chunk of the

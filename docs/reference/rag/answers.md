@@ -46,6 +46,18 @@ rendered catalog is untrusted metadata inside the trusted instructions. Its
 source references join the processing context of every Assistant generation,
 but the catalog itself is never written to `cap_ai.messages`.
 
+The catalog reports each scope's authorized document count, its
+frequency-ranked topics, and up to two short summaries from the most recently
+updated documents. Those fields are derived when a document becomes READY: a
+bounded LLM call reads only the title, section headings, and the leading 2,500
+characters of the version, then stores a 300-character summary and at most six
+topics on the document version. The call is policy-checked and fenced on the
+version and its embedding revision; a denial records `SKIPPED` and a failure
+records `FAILED` without affecting readiness. The catalog aggregates only rows
+the current actor may read, makes no model call of its own, and caps topics and
+rendered characters with `ai_kb_catalog_max_topics_per_source` and
+`ai_kb_catalog_max_chars`.
+
 When the catalog is present, the trusted instructions tell the model to call
 `search_knowledge` for a request that relates to a catalog topic, even when the
 model already knows a general answer. The tool accepts one or more scope IDs

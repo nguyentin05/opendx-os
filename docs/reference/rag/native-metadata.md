@@ -48,9 +48,10 @@ A document is included only when its active version exists,
 that document and version, and `cap_ai.embedding_ready` accepts the active
 version. The catalog ID is `personal` for an owned document and
 `app_<application_id>` for an application document. Documents are grouped by
-scope with a total count and at most five sanitized titles per scope; a
-rendered catalog is capped at 1600 characters. The catalog also carries one
-`SourceRef` per surfaced document.
+scope with an exact authorized count, at most five sanitized titles, topics
+ranked by frequency, and up to two short summaries; a rendered catalog is
+capped by `ai_kb_catalog_max_chars` (default 2000 characters). The catalog
+also carries one `SourceRef` per surfaced document.
 
 The catalog is prompt metadata, not a new table. It is rebuilt on every turn
 and never stored in `cap_ai.messages`. A later grant, role removal, version
@@ -59,6 +60,27 @@ migrating data. Because the rendered titles are derived from the surfaced
 documents, the Assistant adds the catalog's source references to each
 generation's processing context. Only passages returned by a tool contribute
 persisted turn provenance; catalog metadata does not.
+
+### Ingest metadata
+
+Revision `0020` adds `summary`, `topics`, `metadata_status`, and
+`metadata_updated_at` to `cap_ai.document_versions`. The columns are derived from
+an immutable version and are never required for search. After the worker
+finalizes a READY version, it builds a bounded excerpt from the title, section
+headings, and leading 2,500 characters of the staged chunks, and asks the bound
+`LLM` for one JSON object with a summary and topics. The call uses the document
+uploader's identity with `can_read` on the version and the normal model
+processing policy; no new model purpose is added. Invalid output records
+`FAILED`; a processing denial records `SKIPPED`; neither raises.
+
+The write is one conditional `UPDATE` fenced on the version ID, `status='READY'`,
+and the `indexed_embedding_revision` the excerpt was generated for. A version
+that a rebuild reset, or that was re-indexed to another revision, makes the
+write a no-op. The worker role receives `UPDATE` on the four metadata columns
+and `EXECUTE` on `cap_ai.source_uploader`; the API role keeps `SELECT` and may
+also write the same columns. There is no backfill and no standalone metadata
+job: existing versions stay `PENDING` until an ingestion or rebuild finalizes
+them again.
 
 Alembic revision `0008` preserves the originals, document/version IDs,
 grants, messages, chunks, and model ledger. It keeps complete compatible

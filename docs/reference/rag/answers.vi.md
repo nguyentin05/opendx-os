@@ -48,6 +48,17 @@ chiếu nguồn của danh mục được thêm vào processing context của m�
 Assistant, nhưng bản thân danh mục không bao giờ được ghi vào
 `cap_ai.messages`.
 
+Danh mục báo số tài liệu được phép đọc của từng phạm vi, các chủ đề xếp theo tần
+suất và tối đa hai tóm tắt ngắn từ những tài liệu được cập nhật gần nhất. Các
+trường này được suy ra khi tài liệu trở thành READY: một lời gọi LLM có giới hạn
+chỉ đọc tiêu đề, các tiêu đề mục và 2.500 ký tự đầu của version, rồi lưu một tóm
+tắt 300 ký tự và tối đa sáu chủ đề trên version tài liệu. Lời gọi được kiểm tra
+chính sách và fenced theo version cùng revision embedding; việc bị từ chối ghi
+`SKIPPED` và lỗi ghi `FAILED` mà không ảnh hưởng khả năng sẵn sàng. Danh mục chỉ
+tổng hợp các dòng người gọi hiện tại được phép đọc, không tự gọi model, và giới
+hạn chủ đề cùng ký tự render bằng `ai_kb_catalog_max_topics_per_source` và
+`ai_kb_catalog_max_chars`.
+
 Khi danh mục hiện diện, trusted instructions yêu cầu model gọi
 `search_knowledge` cho yêu cầu liên quan đến chủ đề trong danh mục, kể cả khi
 model đã biết câu trả lời tổng quát. Tool nhận một hoặc nhiều scope ID từ danh

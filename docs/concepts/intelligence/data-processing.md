@@ -77,6 +77,7 @@ destination checks, and replay protection all still apply.
 | Call | Classes in the payload |
 | --- | --- |
 | Indexing: embedding a chunk, describing a picture | The source's class only (`PERSONAL` or `APPLICATION`) |
+| Indexing: document metadata | The source's class only (`PERSONAL` or `APPLICATION`) |
 | Search: embedding the question | `QUERY`, plus the provenance of any memory or evidence that shaped it |
 | Search: reranking candidates | `QUERY` and the classes of the candidate passages |
 | Application answer | `QUERY` and the classes of the evidence |
@@ -107,6 +108,9 @@ carries only sources the actor may read, and a later model payload includes
 their classes together with the question. The catalog itself is never persisted
 in conversation history.
 
+Catalog topics and short summaries come from metadata stored when a version
+became READY; rebuilding the catalog calls no model.
+
 ## What a denial does
 
 A denial is an explicit outcome, never a silent change of model:
@@ -115,6 +119,8 @@ A denial is an explicit outcome, never a silent change of model:
   waits as pending with `MODEL_PROCESSING_DENIED`. Staged text and the ledger
   are kept, and indexing resumes through the dispatcher when the class is
   enabled. A failed picture description does not block indexing.
+- **Ingest metadata** is optional: a processing denial records `SKIPPED`, a
+  transient failure records `FAILED`, and the version stays READY.
 - **Search** keeps the ranking that does not need the denied call; already
   indexed vectors stay searchable because ranking runs in PostgreSQL.
 - **An application answer** returns `SEARCH_ONLY`: the authorized results
