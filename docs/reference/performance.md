@@ -177,7 +177,7 @@ give every run, the setup, and the limits.
 | Suite | Verdict | Headline |
 | --- | --- | --- |
 | M Micro | PASS | A plan for 50 tables in 24 ms; a permission check in about 1 µs |
-| P Permission overhead | PASS | 95th percentile at most 395 ms on 1,000,000 rows, in every scope |
+| P Permission overhead | PASS | p95 latency at most 395 ms on 1,000,000 rows, in every scope |
 | L Load and sizing | PASS | 80 requests per second on 4 cores and on 2 cores (60 on 2 cores with 100,000 requests) |
 | D Deployment | PASS on Compose | Apply in 4.2 s; install to the first `Ready` application in 111 s with cached images |
 | F Correctness under faults | FAIL | Two of three runs broke an invariant |

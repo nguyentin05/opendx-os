@@ -178,7 +178,7 @@ nào là FAIL hoặc NOT_RUN, không bao giờ là PASS.
 | Bộ đo | Kết luận | Điểm chính |
 | --- | --- | --- |
 | M Micro | PASS | Lập kế hoạch cho 50 bảng trong 24 ms; một lần kiểm tra quyền khoảng 1 µs |
-| P Chi phí phân quyền | PASS | Phân vị 95 tối đa 395 ms trên 1.000.000 dòng, ở mọi phạm vi |
+| P Chi phí phân quyền | PASS | Độ trễ p95 tối đa 395 ms trên 1.000.000 dòng, ở mọi phạm vi |
 | L Tải và năng lực | PASS | 80 request mỗi giây trên 4 nhân và trên 2 nhân (60 trên 2 nhân với 100.000 đề nghị) |
 | D Triển khai | PASS trên Compose | Apply trong 4,2 s; từ cài đặt tới ứng dụng `Ready` đầu tiên trong 111 s khi đã có sẵn image |
 | F Tính đúng khi có lỗi | FAIL | Hai trong ba lần chạy vi phạm một bất biến |
