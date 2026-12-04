@@ -3,6 +3,7 @@
 
 import json
 import re
+from decimal import Decimal
 from enum import StrEnum
 from ipaddress import ip_address, ip_network
 from typing import Annotated, Literal
@@ -17,6 +18,7 @@ from pydantic import (
     ConfigDict,
     Field,
     SecretStr,
+    ValidationError,
     field_validator,
     model_validator,
 )
@@ -259,10 +261,74 @@ class AssistantSettings(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     working_context_limit: int
+    tool_inline_result_max_bytes: int
+    max_tool_calls_per_turn: int
+    recursion_limit: int
+    tool_retrieval_limit: int
+    compaction_trigger_ratio: float
+    compaction_target_ratio: float
+
+    @model_validator(mode="after")
+    def valid_compaction_ratios(self):
+        if not self.compaction_target_ratio < self.compaction_trigger_ratio:
+            raise ValueError("Compaction target must be below the trigger ratio")
+        return self
+
+    @model_validator(mode="after")
+    def valid_recursion_for_tool_calls(self):
+        minimum = 2 * self.max_tool_calls_per_turn + 2
+        if self.recursion_limit < minimum:
+            raise ValueError(
+                "recursion_limit must be at least "
+                f"2 * max_tool_calls_per_turn + 2 ({minimum})"
+            )
+        return self
 
 
 class AssistantSettingsPatch(Input):
-    working_context_limit: Annotated[int, Field(strict=True, ge=4096, le=131072)]
+    working_context_limit: Annotated[int | None, Field(strict=True, ge=4096, le=131072)] = None
+    tool_inline_result_max_bytes: Annotated[
+        int | None, Field(strict=True, ge=128, le=65536)
+    ] = None
+    max_tool_calls_per_turn: Annotated[int | None, Field(strict=True, ge=1, le=16)] = None
+    recursion_limit: Annotated[int | None, Field(strict=True, ge=4, le=40)] = None
+    tool_retrieval_limit: Annotated[int | None, Field(strict=True, ge=1, le=20)] = None
+    compaction_trigger_ratio: Annotated[
+        float | None, Field(strict=True, ge=0.5, le=0.95)
+    ] = None
+    compaction_target_ratio: Annotated[
+        float | None, Field(strict=True, ge=0.2, le=0.75)
+    ] = None
+
+    @model_validator(mode="after")
+    def require_setting_change(self):
+        provided = self.model_fields_set
+        if not provided:
+            raise ValueError("At least one assistant setting is required")
+        if any(getattr(self, name) is None for name in provided):
+            raise ValueError("Assistant settings must be set")
+        return self
+
+    @model_validator(mode="after")
+    def valid_compaction_pair(self):
+        trigger = self.compaction_trigger_ratio
+        target = self.compaction_target_ratio
+        if trigger is not None and target is not None and not target < trigger:
+            raise ValueError("Compaction target must be below the trigger ratio")
+        return self
+
+    @model_validator(mode="after")
+    def valid_recursion_pair(self):
+        maximum = self.max_tool_calls_per_turn
+        recursion = self.recursion_limit
+        if maximum is not None and recursion is not None:
+            minimum = 2 * maximum + 2
+            if recursion < minimum:
+                raise ValueError(
+                    "recursion_limit must be at least "
+                    f"2 * max_tool_calls_per_turn + 2 ({minimum})"
+                )
+        return self
 
 
 class AssistantConfigurationError(RuntimeError):
@@ -270,12 +336,15 @@ class AssistantConfigurationError(RuntimeError):
 
 
 def read_assistant_settings(session: Session) -> AssistantSettings:
-    limit = session.scalar(text("""
-        SELECT working_context_limit FROM cap_ai.assistant_settings WHERE singleton
-    """))
-    if limit is None:
+    row = session.execute(text("""
+        SELECT working_context_limit, tool_inline_result_max_bytes,
+            max_tool_calls_per_turn, recursion_limit, tool_retrieval_limit,
+            compaction_trigger_ratio, compaction_target_ratio
+        FROM cap_ai.assistant_settings WHERE singleton
+    """)).mappings().one_or_none()
+    if row is None:
         raise AssistantConfigurationError("Assistant settings are not configured")
-    return AssistantSettings(working_context_limit=limit)
+    return AssistantSettings.model_validate(row)
 
 
 def assistant_configuration_error() -> JSONResponse:
@@ -438,18 +507,36 @@ def update_assistant_settings(
         current = read_assistant_settings(session)
     except AssistantConfigurationError:
         return assistant_configuration_error()
-    updated = session.scalar(text("""
-        UPDATE cap_ai.assistant_settings SET working_context_limit=:working_context_limit
-        WHERE singleton RETURNING working_context_limit
-    """), body.model_dump())
-    if updated is None:
+    changes = {name: getattr(body, name) for name in body.model_fields_set}
+    try:
+        updated = AssistantSettings(**(current.model_dump() | changes))
+    except ValidationError as error:
+        errors = error.errors(include_url=False)
+        detail = errors[0]["msg"] if errors else "Invalid assistant settings"
+        raise HTTPException(422, detail.removeprefix("Value error, ")) from None
+    values = updated.model_dump()
+    for name in ("compaction_trigger_ratio", "compaction_target_ratio"):
+        values[name] = Decimal(str(values[name]))
+    row = session.execute(text("""
+        UPDATE cap_ai.assistant_settings SET working_context_limit=:working_context_limit,
+            tool_inline_result_max_bytes=:tool_inline_result_max_bytes,
+            max_tool_calls_per_turn=:max_tool_calls_per_turn,
+            recursion_limit=:recursion_limit, tool_retrieval_limit=:tool_retrieval_limit,
+            compaction_trigger_ratio=:compaction_trigger_ratio,
+            compaction_target_ratio=:compaction_target_ratio
+        WHERE singleton RETURNING working_context_limit, tool_inline_result_max_bytes,
+            max_tool_calls_per_turn, recursion_limit, tool_retrieval_limit,
+            compaction_trigger_ratio, compaction_target_ratio
+    """), values).mappings().one_or_none()
+    if row is None:
         return assistant_configuration_error()
+    confirmed = AssistantSettings.model_validate(row)
     audit(
         session, actor, "SET_ASSISTANT_SETTINGS", "assistant_settings",
-        old=current.working_context_limit, new=updated,
+        old=current.model_dump(), new=confirmed.model_dump(),
     )
     session.commit()
-    return AssistantSettings(working_context_limit=updated)
+    return confirmed
 
 
 @router.delete("/{kind}/{item}", status_code=204)

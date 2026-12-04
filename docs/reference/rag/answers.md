@@ -18,17 +18,53 @@ from that evidence can appear in the answer.
 Before running the Assistant, the service selects the turn's available
 LangChain tools for the current actor and processing policy. The same
 collection supplies the provider schemas, the allowed tool names and the
-LangGraph `ToolNode`. Each tool owns its argument validation and usage
-description. The loop permits up to two sequential tool calls. The final
-generation after the second call can still use authorized results and memory
-with no tool schemas attached. The knowledge tool returns
-model-visible JSON plus a trusted server-side artifact containing source
-references and optional citation evidence; only the JSON content is
-paired into the provider conversation, and artifacts never enter model
-input. The graph collects a successful, matching tool result into its
-bounded observations. Packed items contribute new sources and citation IDs.
-Sources already used in the turn stay in its provenance when the corresponding
-observations are no longer packed.
+harness execution path. Each tool owns its argument validation and usage
+description. The harness executes the valid calls emitted in one assistant
+message sequentially in one graph step, up to the remaining
+`max_tool_calls_per_turn`; calls beyond that budget are not executed.
+Independent calls therefore cost one decision call and one synthesis call,
+while a call whose arguments depend on an earlier result waits for the next
+step. Each executed call is paired 1:1 with its result. The final generation
+after the last allowed call can still use authorized results and memory with no
+tool schemas attached. The knowledge tool returns model-visible JSON plus a
+trusted server-side artifact containing source references and optional citation
+evidence; only the JSON content is paired into the provider conversation, and
+artifacts never enter model input. The harness collects a successful, matching
+tool result into its bounded observations. Packed items contribute new sources
+and citation IDs. Sources already used in the turn stay in its provenance when
+the corresponding observations are no longer packed.
+
+A read-only knowledge search can reuse an exact-match entry from the tool-call
+ledger. The harness rechecks current `can_read`, the active document version,
+embedding readiness, and every citation before rehydrating the items; any
+failed check falls back to a live search. Reused items carry their sources into
+the same processing policy as fresh evidence. The harness never reuses failed
+or expired entries, and the ledger stores metadata and references, never raw
+chunks.
+
+A recoverable tool argument or execution error is returned to the model as a
+structured `TOOL_EXECUTION_ERROR` tool result and counts toward the call limit,
+so the model can correct its arguments or answer safely. Fatal model, policy,
+authorization, pairing, and recursion errors still end the turn as
+`UNAVAILABLE`. When the turn completes, each observation is persisted for later
+turns: verbatim up to `tool_inline_result_max_bytes`, or as a compact stub above
+that limit. A persisted exchange carries its tool call ID, tool name, arguments,
+source IDs, the error marker, and a result summary, and loading reconstructs the
+tool call together with its result. Tool exchanges are attached to the turn even
+when a later model step fails, unless an authorization change withholds the
+response. Compaction runs in the background after the turn is persisted, under a
+per-conversation lock and a compare-and-set on the summary cursor; synchronous
+context fitting still bounds the next turn if the background summary is not
+ready.
+
+Tools are offered through a registry. Each registration declares its own
+availability predicate over the current session, actor, and LLM binding;
+appearing in the registry only decides what the model is offered. Execution
+still re-checks actor access, source readiness, and the processing policy inside
+the harness. Skills are guidance layers discovered from validated `SKILL.md`
+frontmatter. A skill is appended to the trusted instructions only when its
+trigger matches the current request and every tool it requires is offered for
+this session. Skills never bypass harness authorization or processing policy.
 
 Conversation memory eligibility is evaluated separately from tool selection.
 Under the current policy, both memory and the knowledge tool are available to
@@ -61,7 +97,12 @@ the Assistant reuses an authorized rolling summary and recent complete
 turns. It can compact an oldest prefix of eligible completed turns at
 most once per turn. Compaction begins at 80% of either input limit and
 targets 50% when feasible. History and evidence are packed in complete
-units. Answer context fitting includes the tool schemas offered for that
+units. Turns are read in sequence order; the saved `content` decides whether a
+turn has an answer, and a failed turn appears as a safe placeholder. History
+fitting removes whole turns, so a tool call and its result are never split.
+The tool-call ceiling, graph recursion ceiling, retrieval result limit, and
+compaction trigger and target ratios are installation settings.
+Answer context fitting includes the tool schemas offered for that
 generation. The compaction call itself has no tools. The current question and
 trusted instructions stay intact. If
 the required payload cannot fit, the turn returns `UNAVAILABLE` with

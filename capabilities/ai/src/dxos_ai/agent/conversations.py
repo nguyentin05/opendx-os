@@ -4,7 +4,7 @@
 import json
 import logging
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.encoders import jsonable_encoder
@@ -32,6 +32,8 @@ from dxos_ai.agent.memory import (
     usable,
 )
 from dxos_ai.agent.title import DEFAULT_TITLE, DEFAULT_TITLES, generate_conversation_title
+from dxos_ai.agent.tool_history import pack_exchanges
+from dxos_ai.database import engine
 from dxos_ai.knowledge.retrieval import resolve_citation
 from dxos_ai.models.gateway import ModelError, model_timeout
 from dxos_ai.models.registry import Input, model_lock
@@ -162,14 +164,26 @@ def store_turn(
         WHERE conversation_id=:id AND seq=:seq
     """), {"id": conversation_id, "seq": seq})
     session.execute(text("""
-        INSERT INTO cap_ai.messages(conversation_id,seq,role,content,status,response,sources)
+        INSERT INTO cap_ai.messages(
+            conversation_id,seq,role,content,status,response,sources,tool_exchanges
+        )
         VALUES (:id,:seq,'assistant',:content,:status,
-            CAST(:response AS jsonb),CAST(:sources AS jsonb))
+            CAST(:response AS jsonb),CAST(:sources AS jsonb),CAST(:tools AS jsonb))
     """), {
         "id": conversation_id, "seq": seq + 1, "content": result.answer or "",
         "status": result.status, "response": json.dumps(payload),
         "sources": pack_sources(result.sources),
+        "tools": pack_exchanges(result.tool_exchanges),
     })
+    ledger_ids = [
+        exchange.ledger_id for exchange in result.tool_exchanges
+        if exchange.ledger_id is not None
+    ]
+    if ledger_ids:
+        session.execute(text("""
+            UPDATE cap_ai.tool_calls SET turn_seq=:seq
+            WHERE conversation_id=:id AND id=ANY(:ids) AND turn_seq IS NULL
+        """), {"id": conversation_id, "seq": seq + 1, "ids": ledger_ids})
     return payload
 
 
@@ -231,6 +245,59 @@ def save_summary(
     """), args) is True
 
 
+def save_background_summary(
+    session: Session, actor: Actor, conversation_id: UUID, update: SummaryUpdate,
+) -> bool:
+    """CAS a completed background compaction without requiring an active turn."""
+    if update.expected_seq < 0 or update.through_seq <= update.expected_seq:
+        return False
+    if not update.summary.strip():
+        return False
+    args = {
+        "id": conversation_id, "actor": actor.user_id, "role": actor.role,
+        "expected": update.expected_seq, "through": update.through_seq,
+        "summary": update.summary, "sources": pack_sources(update.sources),
+    }
+    locked = session.scalar(text("""
+        SELECT id FROM cap_ai.conversations WHERE id=:id AND owner_id=:actor
+          AND deleted_at IS NULL AND summarized_through_seq=:expected FOR UPDATE
+    """), args)
+    if locked is None:
+        return False
+    if update.sources:
+        model_lock(session, shared=True)
+        session.execute(text("""
+            SELECT pg_advisory_xact_lock_shared(hashtext('dxos.operator.publication'))
+        """))
+    if not holds_role(session, actor, lock=True):
+        return False
+    if update.sources:
+        session.execute(text("""
+            SELECT id FROM cap_ai.documents WHERE id=ANY(:ids) ORDER BY id FOR SHARE
+        """), {"ids": list({source.document_id for source in update.sources})})
+        session.execute(text("""
+            SELECT id FROM cap_ai.document_versions WHERE id=ANY(:ids) ORDER BY id FOR SHARE
+        """), {"ids": list({source.version_id for source in update.sources})})
+        if not session.scalar(text("""
+            SELECT cap_ai.lock_summary_reader_roles(:actor,:role,CAST(:sources AS jsonb))
+        """), args):
+            return False
+    return session.scalar(text(f"""
+        UPDATE cap_ai.conversations SET summary=:summary,summary_sources=CAST(:sources AS jsonb),
+            summarized_through_seq=:through
+        WHERE id=:id AND owner_id=:actor AND deleted_at IS NULL
+          AND summarized_through_seq=:expected
+          AND EXISTS (
+              SELECT FROM cap_ai.messages a
+              JOIN cap_ai.messages u ON u.conversation_id=a.conversation_id AND u.seq=a.seq-1
+              WHERE a.conversation_id=:id AND a.seq=:through
+                AND {COMPLETED_ASSISTANT}
+                AND u.role='user' AND u.status='RECEIVED'
+          )
+        RETURNING true
+    """), args) is True
+
+
 def lease_allows(session: Session, conversation_id: UUID, seq: int, seconds: float) -> bool:
     with session.begin():
         return session.scalar(text("""
@@ -242,12 +309,82 @@ def lease_allows(session: Session, conversation_id: UUID, seq: int, seconds: flo
         """), {"id": conversation_id, "seq": seq, "seconds": seconds}) is True
 
 
+def compact_conversation(actor: Actor, conversation_id: UUID) -> None:
+    """Compact an eligible prefix after the response, guarded by a per-conversation lock."""
+    lock_key = f"dxos.ai.compaction:{conversation_id}"
+    try:
+        with Session(engine()) as session:
+            acquired = session.scalar(
+                text("SELECT pg_try_advisory_lock(hashtextextended(:key, 0))"),
+                {"key": lock_key},
+            )
+            session.commit()
+            if not acquired:
+                return
+            try:
+                with session.begin():
+                    capabilities = load_capabilities(session, actor)
+                if not capabilities.memory_allowed:
+                    return
+                bounds = {
+                    "limit": max(1, capabilities.budget.input_tokens // 32),
+                    "max_chars": capabilities.budget.input_chars,
+                }
+                with session.begin():
+                    query = session.scalar(text("""
+                        SELECT content FROM cap_ai.messages
+                        WHERE conversation_id=:id AND role='user'
+                        ORDER BY seq DESC LIMIT 1
+                    """), {"id": conversation_id}) or ""
+                    before = session.scalar(text("""
+                        SELECT COALESCE(max(seq),0)+1 FROM cap_ai.messages
+                        WHERE conversation_id=:id
+                    """), {"id": conversation_id})
+                    newest = load_memory(
+                        session, actor, conversation_id, before, newest=True, **bounds,
+                    )
+                pressure = newest.older_pairs_omitted or needs_compaction(
+                    generation_messages(
+                        capabilities, query,
+                        memory_messages(newest.summary, newest.pairs),
+                    ),
+                    capabilities.tool_schemas, capabilities.budget,
+                )
+                if not pressure:
+                    return
+                with session.begin():
+                    oldest = load_memory(session, actor, conversation_id, before, **bounds)
+                prefix = select_compaction_prefix(oldest, query, capabilities)
+                if not prefix:
+                    return
+                key = f"compact:{conversation_id}:{uuid4()}"
+                try:
+                    update = compact(actor, key, oldest, prefix, capabilities)
+                except ModelError as error:
+                    logger.warning("Conversation compaction stopped: %s", str(error))
+                    return
+                if update is None:
+                    return
+                with session.begin():
+                    save_background_summary(session, actor, conversation_id, update)
+            finally:
+                session.rollback()
+                session.execute(
+                    text("SELECT pg_advisory_unlock(hashtextextended(:key, 0))"),
+                    {"key": lock_key},
+                )
+                session.commit()
+    except Exception:
+        logger.warning("Background conversation compaction failed")
+
+
 def prepare_context(
     session: Session, actor: Actor, conversation_id: UUID, active_user_seq: int, key: str,
     query: str, capabilities: RuntimeCapabilities,
-) -> Context:
+) -> tuple[Context, bool]:
+    """Return the fitted context and whether background compaction is warranted."""
     if not capabilities.memory_allowed:
-        return Context()
+        return Context(), False
     budget = capabilities.budget
     tools = capabilities.tool_schemas
     if not fits(generation_messages(capabilities, query), tools, budget):
@@ -258,40 +395,11 @@ def prepare_context(
         newest = load_memory(
             session, actor, conversation_id, active_user_seq, newest=True, **bounds,
         )
-
     pressure = newest.older_pairs_omitted or needs_compaction(
         generation_messages(capabilities, query, memory_messages(newest.summary, newest.pairs)),
         tools, budget,
     )
-    if not pressure or (not newest.pairs and not newest.older_pairs_omitted):
-        return assemble_context(newest, query, capabilities)
-
-    # Optional compaction must leave time for an answer afterwards.
-    needed = 2 * model_timeout()
-    if not lease_allows(session, conversation_id, active_user_seq, needed):
-        return assemble_context(newest, query, capabilities)
-    with session.begin():
-        oldest = load_memory(session, actor, conversation_id, active_user_seq, **bounds)
-    prefix = select_compaction_prefix(oldest, query, capabilities)
-    if not prefix or not lease_allows(session, conversation_id, active_user_seq, needed):
-        return assemble_context(newest, query, capabilities)
-
-    try:
-        update = compact(actor, key, oldest, prefix, capabilities)
-    except ModelError as error:
-        if str(error) not in {
-            "MODEL_UNAVAILABLE", "MODEL_INPUT_TOO_LARGE", "ASSISTANT_UNAVAILABLE",
-        }:
-            raise
-        update = None
-    if update is not None:
-        with session.begin():
-            save_summary(session, actor, conversation_id, active_user_seq, update)
-    with session.begin():
-        newest = load_memory(
-            session, actor, conversation_id, active_user_seq, newest=True, **bounds,
-        )
-    return assemble_context(newest, query, capabilities)
+    return assemble_context(newest, query, capabilities), pressure
 
 
 def reply(
@@ -355,10 +463,12 @@ def reply(
             raise ModelError("MODEL_UNAVAILABLE")
 
     try:
+        capabilities = None
+        pending_compaction = False
         with session.begin():
             capabilities = load_capabilities(session, actor)
         try:
-            context = prepare_context(
+            context, pending_compaction = prepare_context(
                 session, actor, conversation_id, seq, key, query, capabilities,
             )
         except ModelError as error:
@@ -367,7 +477,8 @@ def reply(
             result = recover_turn(actor, key, query, capabilities, require_time)
         else:
             result = run_agent(
-                actor, key, query, context, capabilities=capabilities, require_time=require_time,
+                actor, key, query, context, capabilities=capabilities,
+                require_time=require_time, conversation_id=conversation_id,
             )
     except ModelError as error:
         result = Turn("UNAVAILABLE", reason=str(error))
@@ -385,6 +496,17 @@ def reply(
         result = Turn("UNAVAILABLE", reason="AUTHORIZATION_CHANGED")
     payload = store_turn(session, conversation_id, seq, result)
     session.commit()
+    if (
+        background_tasks is not None
+        and pending_compaction
+        and capabilities is not None
+        and capabilities.memory_allowed
+        and result.status == "ANSWERED"
+    ):
+        try:
+            background_tasks.add_task(compact_conversation, actor, conversation_id)
+        except Exception:
+            logger.warning("Compaction task could not be scheduled")
     if (
         background_tasks is not None
         and seq == 1

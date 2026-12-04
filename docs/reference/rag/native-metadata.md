@@ -59,18 +59,54 @@ readiness checks. See [ADR 0014](../../adr/0014-global-model-processing-policy.m
 
 ## Assistant conversation memory
 
-`cap_ai.messages` keeps the original transcript. A rolling checkpoint in
+`cap_ai.messages` keeps the original transcript. A turn is a user row and the
+assistant row at the next sequence. The assistant row stores the answer in
+`content`, the recorded outcome in `response`, its provenance in `sources`, and
+completed tool exchanges in `tool_exchanges`. A rolling checkpoint in
 `cap_ai.conversations` stores `summary`, the union of input provenance
 in `summary_sources`, and `summarized_through_seq`. This cursor starts
 at zero and ends on a completed assistant message when compaction
-succeeds. It marks prefix coverage. Ineligible pairs within that prefix
-may have been omitted. The runtime scans a bounded number of pairs
+succeeds. It marks prefix coverage. Ineligible turns within that prefix
+may have been omitted. The runtime scans a bounded number of turns
 after the cursor and can omit older history from the working context.
 
-Memory and compaction accept complete `ANSWERED` turns with a nonempty answer
-and readable server-recorded provenance. A turn can supply no source references
-when it used no source-derived content. Replies with citations and historical
-grounded replies require nonempty readable provenance.
+The runtime reads turns strictly by ascending `seq`. Assistant `content` is the
+source of truth: `status` and legacy `response.mode` do not decide whether a
+turn has an answer. A failed turn with no answer text is represented by a safe
+placeholder such as `[không có câu trả lời: MODEL_INPUT_TOO_LARGE]`, which keeps
+continuity for later turns. The recorded `status` remains available to the
+transcript, operations, leases, and concurrency control.
+
+Memory and compaction accept complete turns with readable server-recorded
+provenance. A turn can supply no source references when it used no
+source-derived content. A grounded reply requires nonempty readable provenance.
+Provenance is the union of the assistant row's `sources` and the `source_ids` of
+every persisted tool exchange. A turn with any unreadable source is excluded as
+a whole, while the owner's transcript remains visible.
+
+Each completed tool exchange is persisted in one of two forms. A result at or
+below `tool_inline_result_max_bytes` (default 1024, range 128 through 65536), or
+one marked as an error, is stored verbatim as `inline`; loading reconstructs the
+original `AIMessage(tool_calls)` and `ToolMessage` pair. A larger result is
+stored as a compact stub with the tool call ID, tool name, normalized
+arguments, a short item/title summary, representative result references, its
+source IDs, and a nullable `ledger_id` reserved for a later tool-call ledger.
+The active turn always receives the full observation so the model can synthesize
+from it; only cross-turn history uses the compact stub. Loading always emits a
+tool call together with its result, and context fitting removes whole turns, so
+a tool call is never separated from its result. A recoverable tool error is
+persisted as an inline exchange with `is_error` set, and exchanges recorded
+before a later model failure stay attached to the `UNAVAILABLE` turn.
+
+Revision `0019` adds `cap_ai.tool_calls`, a metadata-only ledger for read-only
+tool reuse. A row stores the conversation, tool call ID, tool name and version,
+normalized arguments, a SHA-256 argument hash, structured result references,
+source IDs, status, and a TTL; it never stores raw chunk content. The composite
+index on `(conversation_id, tool_name, args_hash, tool_version, expires_at)`
+keeps reuse isolated by conversation. The API receives only `SELECT`, `INSERT`,
+and `UPDATE (turn_seq)`. Exact-match reuse rechecks current access, the active
+document version, embedding readiness, and every citation before rehydrating
+items; any miss falls back to a live search.
 
 The runtime saves a validated, space-saving summary and its provenance
 and cursor in one transaction. The write checks current owner and
@@ -83,7 +119,15 @@ Revision `0011` clears legacy excerpt summaries and initializes the
 cursor and the `cap_ai.assistant_settings` singleton. The migration
 preserves original messages, their IDs and provenance, and the model
 operation ledger. Revision `0012` adds an API-only helper to lock and
-validate current reader roles when saving a checkpoint.
+validate current reader roles when saving a checkpoint. Revision `0016` adds
+`tool_exchanges` and the inline-result threshold; it preserves existing
+transcript rows. Revision `0017` adds the validated agent limits (tool calls
+per turn, graph recursion, tool retrieval, and compaction trigger and target
+ratios) to the same singleton and grants only their columns to the API.
+Revision `0018` enforces
+`recursion_limit >= 2 * max_tool_calls_per_turn + 2`, the compatibility bound
+for the sequential single-tool loop. Revision `0019` adds the metadata-only
+`cap_ai.tool_calls` ledger described above.
 
 ## Contextual index profile
 

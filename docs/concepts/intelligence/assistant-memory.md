@@ -14,6 +14,14 @@ for each turn and executes them through LangGraph `ToolNode`. Knowledge search
 is the current built-in tool. Memory eligibility is evaluated separately from
 tool availability.
 
+Tools come from a registry. Each registration declares an availability
+predicate over the current session, actor, and LLM binding, so the registry
+decides only what the model is offered; execution still re-checks access and
+the processing policy. Skills are prompt layers stored as `SKILL.md` with
+validated YAML frontmatter (`name`, `trigger`, `requires_tools`). A skill is
+appended only when its trigger matches the request and every required tool is
+available. Skills cannot bypass harness authorization.
+
 The Assistant keeps three kinds of conversation data:
 
 - the **transcript**, the original messages, visible only to the conversation's
@@ -44,16 +52,35 @@ eligible memory, and the tool definitions and observations used by that model
 call. Tool definitions consume space while the model can call those tools.
 After the second tool call, the model can still synthesize an answer from
 authorized observations. The Assistant packs complete messages and passages so
-each retains its meaning and provenance. See the
+each retains its meaning and provenance. It also removes whole turns when the
+limit is tight, so an `AIMessage` tool call is never separated from its
+`ToolMessage` result. See the
 [context settings](../../tasks/administer/ai-models.md#assistant-working-context)
 and [packing rules](../../reference/rag/answers.md).
+
+## Remembered tool results
+
+A completed tool result can be reused in a later turn. Small results are stored
+verbatim; large results are stored as a compact stub that records the tool call,
+its normalized arguments, a short summary of the retrieved items, and source
+references. The size limit is the installation setting
+`tool_inline_result_max_bytes` (default 1,024 bytes). During the turn that calls
+the tool, the model still receives the full observation; the stub only affects
+later turns. A read-only knowledge search can also reuse an exact-match entry
+from the metadata-only tool-call ledger; the runtime rechecks current access,
+the active document version, embedding readiness, and every citation before
+using it, and falls back to a live search on any miss.
 
 ## Rolling summaries
 
 As the conversation approaches the context limit, the Assistant can fold older
 eligible turns into a rolling summary. This leaves room for recent turns and
 tool results. The checkpoint records which turns it covers and which sources
-contributed to it. The owner still sees the original transcript. The
+contributed to it. The owner still sees the original transcript. Compaction is
+scheduled after the turn is persisted and runs in the background under a
+per-conversation lock with a compare-and-set on the summary cursor; the next
+turn still fits its context synchronously, so a summary that is not ready cannot
+exceed the working limit. The
 [conversation memory contract](../../reference/rag/native-metadata.md#assistant-conversation-memory)
 defines the checkpoint and the eligibility checks for current and historical
 replies.
@@ -61,10 +88,12 @@ replies.
 ## Provenance and re-authorization
 
 Every remembered turn and every summary records which document versions it
-drew on. Before the Assistant reuses memory, it checks each item against the
-caller's current access and the source's readiness:
+drew on. A turn's provenance also includes the sources attached to its
+persisted tool results. Before the Assistant reuses memory, it checks each item
+against the caller's current access and the source's readiness:
 
-- a remembered turn whose sources are no longer readable is skipped;
+- a remembered turn whose sources are no longer readable is skipped **as a
+  whole**, including its tool results;
 - a summary with any unreadable source is dropped **as a whole**, because its
   text cannot be split back into what came from where.
 
@@ -130,10 +159,14 @@ earlier messages to their owner.
 
 - The summary is lossy; the Assistant has no tool to recall turns outside its
   working context.
+- A reused tool result is verbatim up to `tool_inline_result_max_bytes` and a
+  compact stub above it; the original turn always saw the full observation.
 - With a hosted `LLM` and both hosted knowledge switches off or the settings row
   missing, the Assistant sends only trusted instructions and the original question.
-- One turn holds a 200-second lease across all its model calls and runs at most
-  two tool calls. A question is limited to 3,000 characters.
+- One turn holds a 200-second lease across all its model calls. The tool-call
+  and graph-recursion ceilings, the retrieval result limit, and the compaction
+  trigger and target ratios are installation settings. A question is limited
+  to 3,000 characters.
 - Each conversation runs one turn at a time; a second request while a turn is
   running is refused.
 - Deleting a conversation removes it from its owner's view and clears its

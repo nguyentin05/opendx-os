@@ -2,25 +2,38 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 
 import json
+import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, TypedDict
+from uuid import UUID
 
-from langchain_core.messages import AIMessage, ToolCall, ToolMessage
+from langchain_core.messages import ToolCall, ToolMessage
+from langchain_core.tools import ToolException
+from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, START, StateGraph
-from langgraph.prebuilt import ToolNode
-from langgraph.prebuilt.tool_node import ToolInvocationError
+from langgraph.prebuilt import ToolRuntime
+from pydantic import ValidationError
+from sqlalchemy.orm import Session
 
+from dxos_ai.agent import tool_ledger
 from dxos_ai.agent.context import RuntimeCapabilities, fits, generation_messages
 from dxos_ai.agent.memory import Context, fit_memory
 from dxos_ai.agent.prompts import query_only_prompt
-from dxos_ai.agent.tools import AgentToolContext, ToolItem, ToolObservation
+from dxos_ai.agent.tool_history import ToolExchange, exchange_from_observation
+from dxos_ai.agent.tools import (
+    AgentToolContext,
+    ToolItem,
+    ToolObservation,
+    ToolRegistration,
+)
+from dxos_ai.database import engine
 from dxos_ai.knowledge.retrieval import Evidence
 from dxos_ai.models.gateway import ChatResult, ModelError, ModelGateway
 from dxos_ai.security.identity import Actor
 from dxos_ai.security.processing import ProcessingContext, SourceRef
 
-MAX_TOOL_CALLS = 2
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -30,13 +43,14 @@ class Turn:
     citations: tuple[Evidence, ...] = ()
     sources: tuple[SourceRef, ...] = ()
     reason: str | None = None
+    tool_exchanges: tuple[ToolExchange, ...] = ()
 
 
 class State(TypedDict, total=False):
     observations: list[ToolObservation]
     sources: tuple[SourceRef, ...]
-    operation: dict
-    tool_messages: list[AIMessage | ToolMessage]
+    operations: list[dict]
+    tool_calls: list[ToolCall]
     result: Turn
 
 
@@ -147,9 +161,13 @@ def pack_for_generation(
     tool_messages = []
     for observation in observations:
         call = observation.call
+        content = (
+            json.dumps(observation.error, ensure_ascii=False)
+            if observation.error is not None else "[]"
+        )
         tool_messages.extend([
             {"role": "assistant", "content": None, "tool_calls": [call]},
-            {"role": "tool", "tool_call_id": call["id"], "content": "[]"},
+            {"role": "tool", "tool_call_id": call["id"], "content": content},
         ])
     budget = capabilities.budget
     messages = generation_messages(capabilities, query, observations=tool_messages)
@@ -183,33 +201,58 @@ def pack_for_generation(
     return messages, evidence, sources, packed
 
 
-def collect(state: State) -> dict:
-    """Validate ToolNode output and append its trusted artifact to the observations."""
-    operation = state.get("operation")
-    messages = state.get("tool_messages", [])
-    if (
-        not isinstance(operation, dict)
-        or not isinstance(messages, list)
-        or len(messages) != 1
-        or not isinstance(messages[0], ToolMessage)
-        or messages[0].status != "success"
-        or messages[0].tool_call_id != operation.get("id")
-        or not isinstance(messages[0].artifact, tuple)
-        or not all(isinstance(item, ToolItem) for item in messages[0].artifact)
-    ):
-        raise RuntimeError("INVALID_TOOL_RESULT")
+def _error_payload(tool_name: str, detail: str) -> dict:
+    detail = detail.replace("\x00", "").strip()
+    detail = detail.encode("utf-8", errors="replace").decode("utf-8")[:500]
     return {
-        "observations": [*state["observations"], ToolObservation(
-            operation, messages[0].artifact,
-        )],
-        "tool_messages": [],
-        "operation": {},
+        "error": "TOOL_EXECUTION_ERROR",
+        "tool": tool_name,
+        "detail": detail or "TOOL_EXECUTION_ERROR",
     }
+
+
+def _tool_error_payload(tool_name: str, error: Exception) -> dict:
+    if isinstance(error, ValidationError):
+        detail = "; ".join(
+            f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}"
+            for item in error.errors(include_url=False)
+        )
+    else:
+        detail = str(error)
+    return _error_payload(tool_name, detail)
+
+
+def _collected_exchanges(
+    state: State, capabilities: RuntimeCapabilities,
+) -> tuple[ToolExchange, ...]:
+    exchanges = []
+    for observation in state.get("observations") or ():
+        try:
+            exchanges.append(exchange_from_observation(
+                observation, capabilities.tool_inline_result_max_bytes,
+                is_error=observation.error is not None,
+            ))
+        except (ValueError, TypeError, KeyError) as error:
+            call = observation.call if isinstance(observation.call, dict) else {}
+            function = call.get("function")
+            tool_name = function.get("name") if isinstance(function, dict) else None
+            logger.warning(
+                "tool_exchange_skipped call_id=%s tool=%s reason=%s",
+                call.get("id"), tool_name, type(error).__name__,
+            )
+    return tuple(exchanges)
+
+
+def _with_exchanges(
+    turn: Turn, observations: list[ToolObservation], capabilities: RuntimeCapabilities,
+) -> Turn:
+    exchanges = _collected_exchanges({"observations": observations}, capabilities)
+    return replace(turn, tool_exchanges=exchanges) if exchanges else turn
 
 
 def run_agent(
     actor: Actor, key: str, query: str, context: Context, *, capabilities: RuntimeCapabilities,
-    require_time: Callable[[], None],
+    require_time: Callable[[], None], conversation_id: UUID | None = None,
 ) -> Turn:
     if not capabilities.tools and not capabilities.memory_allowed:
         return _generate_clean(
@@ -219,11 +262,126 @@ def run_agent(
         context = Context()
     gateway = ModelGateway()
     revision = capabilities.budget.model_revision
+    executed: list[ToolObservation] = []
+
+    def registration_for(name: str) -> ToolRegistration | None:
+        return next(
+            (item for item in capabilities.tool_registrations if item.tool.name == name),
+            None,
+        )
+
+    def normalized_args(registration: ToolRegistration | None, args: dict) -> dict | None:
+        if registration is None or registration.ledger_version is None:
+            return None
+        try:
+            if registration.normalize_args is not None:
+                return registration.normalize_args(args, AgentToolContext(
+                    actor, key, revision, require_time, capabilities.tool_retrieval_limit,
+                ))
+        except (ValidationError, ValueError, TypeError):
+            return None
+        return dict(args)
+
+    def reused(
+        registration: ToolRegistration | None, normalized: dict | None,
+    ) -> tuple[UUID, tuple[ToolItem, ...]] | None:
+        if conversation_id is None or registration is None or normalized is None:
+            return None
+        try:
+            with Session(engine()) as ledger, ledger.begin():
+                return tool_ledger.lookup(
+                    ledger, actor, conversation_id, registration, normalized,
+                )
+        except Exception:
+            logger.warning("tool_ledger_lookup_failed tool=%s", registration.tool.name)
+            return None
+
+    def record(
+        registration: ToolRegistration | None, tool_call: ToolCall,
+        normalized: dict | None, items: tuple[ToolItem, ...],
+    ) -> UUID | None:
+        if conversation_id is None or registration is None or normalized is None:
+            return None
+        try:
+            with Session(engine()) as ledger, ledger.begin():
+                return tool_ledger.record(
+                    ledger, conversation_id, tool_call["id"], registration, normalized, items,
+                )
+        except Exception:
+            logger.warning("tool_ledger_record_failed tool=%s", registration.tool.name)
+            return None
+
+    def invoke_tool(
+        state: State, operation: dict, tool_call: ToolCall, tool,
+        registration: ToolRegistration | None,
+    ) -> ToolObservation:
+        normalized = normalized_args(registration, tool_call["args"])
+        hit = reused(registration, normalized)
+        if hit is not None:
+            ledger_id, items = hit
+            return ToolObservation(operation, items, ledger_id=ledger_id)
+
+        runtime = ToolRuntime(
+            state=state,
+            context=AgentToolContext(
+                actor, key, revision, require_time, capabilities.tool_retrieval_limit,
+            ),
+            config={},
+            # Registry tools do not stream; no writer is required.
+            stream_writer=None,
+            tool_call_id=tool_call["id"],
+            store=None,
+            tools=list(capabilities.tools),
+        )
+        injected = getattr(tool, "_injected_args_keys", frozenset())
+        args = {
+            name: value for name, value in tool_call["args"].items()
+            if name not in injected
+        }
+        if "runtime" in injected:
+            args["runtime"] = runtime
+        try:
+            message = tool.invoke(
+                {
+                    "name": tool_call["name"],
+                    "args": args,
+                    "id": tool_call["id"],
+                    "type": "tool_call",
+                },
+                config={},
+            )
+        except (ValidationError, ToolException) as error:
+            return ToolObservation(
+                operation, (), error=_tool_error_payload(tool_call["name"], error),
+            )
+
+        if isinstance(message, ToolMessage) and message.status == "error":
+            detail = (
+                message.content if isinstance(message.content, str)
+                else json.dumps(message.content, ensure_ascii=False)
+            )
+            return ToolObservation(
+                operation, (), error=_error_payload(tool_call["name"], detail),
+            )
+
+        if (
+            not isinstance(message, ToolMessage)
+            or message.status != "success"
+            or message.tool_call_id != tool_call["id"]
+            or not isinstance(message.artifact, tuple)
+            or not all(isinstance(item, ToolItem) for item in message.artifact)
+        ):
+            raise RuntimeError("INVALID_TOOL_RESULT")
+        ledger_id = record(registration, tool_call, normalized, message.artifact)
+        return ToolObservation(operation, message.artifact, ledger_id=ledger_id)
 
     def model(state: State) -> dict:
         observations = state["observations"]
         calls = len(observations)
-        tools = capabilities.tool_schemas if calls < MAX_TOOL_CALLS else None
+        tools = (
+            capabilities.tool_schemas
+            if calls < capabilities.max_tool_calls_per_turn else None
+        )
         messages, evidence, sources, packed = pack_for_generation(
             state, context, query, capabilities, tools,
         )
@@ -241,56 +399,126 @@ def run_agent(
         ), tools=tools)
 
         if result.tool_calls:
-            if not tools or len(result.tool_calls) != 1:
+            if not tools or calls >= capabilities.max_tool_calls_per_turn:
                 return {"result": Turn(
                     "UNAVAILABLE",
                     reason="INVALID_TOOL_CALL",
                 )}
-            try:
-                operation, tool_call = decode_tool_call(
-                    result.tool_calls[0], capabilities.tool_names,
-                )
-            except ValueError:
-                return {"result": Turn(
-                    "UNAVAILABLE",
-                    reason="INVALID_TOOL_CALL",
-                )}
+            remaining = capabilities.max_tool_calls_per_turn - calls
+            operations: list[dict] = []
+            tool_calls: list[ToolCall] = []
+            seen_ids: set[str] = set()
+            for call in result.tool_calls[:remaining]:
+                try:
+                    operation, tool_call = decode_tool_call(call, capabilities.tool_names)
+                except ValueError:
+                    return {"result": Turn(
+                        "UNAVAILABLE",
+                        reason="INVALID_TOOL_CALL",
+                    )}
+                if (
+                    not isinstance(tool_call.get("id"), str)
+                    or not tool_call["id"]
+                    or not isinstance(tool_call.get("args"), dict)
+                    or tool_call["id"] in seen_ids
+                ):
+                    return {"result": Turn(
+                        "UNAVAILABLE",
+                        reason="INVALID_TOOL_CALL",
+                    )}
+                seen_ids.add(tool_call["id"])
+                operations.append(operation)
+                tool_calls.append(tool_call)
 
             return {
-                "operation": operation,
-                "tool_messages": [AIMessage(content="", tool_calls=[tool_call])],
+                "operations": operations,
+                "tool_calls": tool_calls,
                 "sources": sources,
             }
 
         return {"result": _final_answer(result, evidence, sources)}
 
-    def next_step(state: State) -> Literal["tools", "__end__"]:
-        return END if "result" in state else "tools"
+    def execute_tool(state: State) -> dict:
+        operations = state.get("operations")
+        tool_calls = state.get("tool_calls")
+        observations = list(state["observations"])
+        invalid = {
+            "observations": observations,
+            "operations": [],
+            "tool_calls": [],
+            "result": Turn("UNAVAILABLE", reason="INVALID_TOOL_CALL"),
+        }
+        if (
+            not isinstance(operations, list)
+            or not isinstance(tool_calls, list)
+            or len(operations) != len(tool_calls)
+        ):
+            return invalid
+        for operation, tool_call in zip(operations, tool_calls, strict=True):
+            if len(observations) >= capabilities.max_tool_calls_per_turn:
+                break
+            if (
+                not isinstance(operation, dict)
+                or not isinstance(tool_call, dict)
+                or not isinstance(tool_call.get("id"), str)
+                or not tool_call["id"]
+                or not isinstance(tool_call.get("args"), dict)
+            ):
+                return invalid
+            name = tool_call.get("name")
+            if not isinstance(name, str) or name not in capabilities.tool_names:
+                return invalid
+            tool = next(
+                (candidate for candidate in capabilities.tools
+                 if candidate.name == name),
+                None,
+            )
+            if tool is None:
+                return invalid
+            require_time()
+            observation = invoke_tool(
+                state, operation, tool_call, tool, registration_for(name),
+            )
+            observations.append(observation)
+            executed.append(observation)
+        return {
+            "observations": observations,
+            "operations": [],
+            "tool_calls": [],
+        }
 
-    graph = StateGraph(State, context_schema=AgentToolContext)
+    def next_step(state: State) -> Literal["execute_tool", "model", "__end__"]:
+        if "result" in state:
+            return END
+        if state.get("tool_calls"):
+            return "execute_tool"
+        return "model"
+
+    graph = StateGraph(State)
     graph.add_node("model", model)
     graph.add_edge(START, "model")
     if capabilities.tools:
-        graph.add_node("tools", ToolNode(
-            capabilities.tools, messages_key="tool_messages", handle_tool_errors=False,
-        ))
-        graph.add_node("collect", collect)
+        graph.add_node("execute_tool", execute_tool)
         graph.add_conditional_edges("model", next_step)
-        graph.add_edge("tools", "collect")
-        graph.add_edge("collect", "model")
+        graph.add_conditional_edges("execute_tool", next_step)
     else:
         graph.add_edge("model", END)
     try:
         state = graph.compile().invoke(
-            {"observations": [], "sources": (), "tool_messages": []},
-            context=AgentToolContext(actor, key, revision, require_time),
-            # model/tools/collect twice, then the final model call.
-            config={"recursion_limit": 12},
+            {"observations": [], "sources": ()},
+            config={"recursion_limit": capabilities.recursion_limit},
         )
-    except ToolInvocationError:
-        return Turn("UNAVAILABLE", reason="INVALID_TOOL_CALL")
+    except GraphRecursionError:
+        return _with_exchanges(
+            Turn("UNAVAILABLE", reason="TOOL_CALL_LIMIT"), executed, capabilities,
+        )
     except ModelError as error:
         if str(error) == "MODEL_PROCESSING_DENIED":
-            return recover_turn(actor, key, query, capabilities, require_time)
-        return Turn("UNAVAILABLE", reason=str(error))
-    return state["result"]
+            recovered = recover_turn(actor, key, query, capabilities, require_time)
+            return _with_exchanges(recovered, executed, capabilities)
+        return _with_exchanges(
+            Turn("UNAVAILABLE", reason=str(error)), executed, capabilities,
+        )
+    return _with_exchanges(
+        state["result"], state.get("observations", []), capabilities,
+    )

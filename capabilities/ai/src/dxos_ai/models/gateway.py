@@ -451,7 +451,11 @@ def validate_assistant_payload(session: Session, model: ModelBinding, payload: d
         settings = read_assistant_settings(session)
     except AssistantConfigurationError:
         raise ModelError("ASSISTANT_UNAVAILABLE") from None
-    budget = budget_for(model, settings.working_context_limit)
+    budget = budget_for(
+        model, settings.working_context_limit,
+        compaction_trigger_ratio=settings.compaction_trigger_ratio,
+        compaction_target_ratio=settings.compaction_target_ratio,
+    )
     if not fits(payload["messages"], payload.get("tools"), budget):
         raise ModelError("MODEL_INPUT_TOO_LARGE")
 

@@ -18,17 +18,52 @@ phải có bằng chứng được cung cấp cho lượt tạo hiện tại; c�
 
 Trước khi chạy Assistant, dịch vụ chọn các LangChain tools khả dụng cho lượt
 đó theo người gọi hiện tại và chính sách xử lý. Cùng một tập tool cung cấp
-schema gửi nhà cung cấp, danh sách tên tool được phép và LangGraph `ToolNode`.
-Mỗi tool tự kiểm tra tham số và tự mô tả cách dùng. Vòng lặp cho phép tối đa
-hai lời gọi tool nối tiếp. Lượt tạo cuối cùng sau lời gọi thứ hai vẫn có thể
-dùng kết quả và bộ nhớ đã được cấp quyền, nhưng không kèm schema tool nào.
+schema gửi nhà cung cấp, danh sách tên tool được phép và đường thực thi của
+harness. Mỗi tool tự kiểm tra tham số và tự mô tả cách dùng. Harness thực thi
+tuần tự các lời gọi hợp lệ trong cùng một tin nhắn assistant trong một bước
+graph, tối đa phần còn lại của `max_tool_calls_per_turn`; các lời gọi vượt ngân
+sách không được thực thi. Vì vậy các lời gọi độc lập chỉ tốn một lần gọi quyết
+định và một lần gọi tổng hợp, còn lời gọi phụ thuộc kết quả trước sẽ chờ bước
+tiếp theo. Mỗi lời gọi được thực thi ghép 1:1 với kết quả. Lượt tạo cuối cùng
+sau lần gọi được phép cuối vẫn có thể dùng kết quả và bộ nhớ đã được cấp
+quyền, nhưng không kèm schema tool nào.
 Tool tri thức trả về JSON mà model nhìn thấy, cùng một artifact đáng tin cậy
 phía server chứa tham chiếu nguồn và bằng chứng trích dẫn tùy chọn; chỉ phần
 JSON được ghép vào hội thoại gửi nhà cung cấp, còn artifact không bao giờ đi
-vào đầu vào của model. Graph gom kết quả tool thành công và khớp lời gọi vào
+vào đầu vào của model. Harness gom kết quả tool thành công và khớp lời gọi vào
 tập observation có giới hạn. Các mục được đóng gói đóng góp nguồn và ID trích
 dẫn mới. Nguồn đã dùng trong lượt vẫn nằm trong provenance của lượt kể cả khi
 observation tương ứng không còn được đóng gói.
+
+Một tìm kiếm tri thức chỉ đọc có thể tái sử dụng entry khớp chính xác từ
+tool-call ledger. Harness kiểm tra lại `can_read` hiện tại, active version của
+tài liệu, trạng thái sẵn sàng của embedding và từng citation trước khi dựng
+lại items; bất kỳ kiểm tra nào thất bại sẽ fallback sang tìm kiếm trực tiếp.
+Items tái sử dụng mang nguồn của chúng vào cùng chính sách xử lý như evidence
+mới. Harness không tái sử dụng entry thất bại hoặc hết hạn; ledger chỉ lưu
+metadata và tham chiếu, không bao giờ lưu raw chunk.
+
+Lỗi tham số hoặc thực thi tool có thể phục hồi được trả lại model dưới dạng
+kết quả tool `TOOL_EXECUTION_ERROR` có cấu trúc và vẫn tính vào giới hạn gọi
+tool, để model sửa tham số hoặc trả lời an toàn. Lỗi model, policy,
+authorization, pairing và recursion vẫn kết thúc lượt ở `UNAVAILABLE`. Mỗi
+observation được lưu khi lượt hoàn tất: nguyên văn nếu không vượt
+`tool_inline_result_max_bytes`, hoặc stub gọn nếu lớn hơn. Exchange đã lưu mang
+tool call ID, tên tool, tham số, source ID, dấu `is_error` và tóm tắt kết quả;
+loading dựng lại lời gọi tool cùng kết quả. Các exchange đã chạy trước khi một
+bước model sau đó thất bại vẫn được gắn vào lượt, trừ khi thay đổi quyền truy
+cập khiến response bị giữ lại. Compaction chạy nền sau khi lượt được lưu, dưới
+lock theo từng cuộc trò chuyện và compare-and-set trên con trỏ summary;
+`fit_memory` đồng bộ vẫn giới hạn lượt tiếp theo nếu summary nền chưa sẵn sàng.
+
+Tools được cung cấp qua một registry. Mỗi đăng ký khai báo predicate khả dụng
+riêng dựa trên session, tác nhân và LLM binding hiện tại; việc nằm trong registry
+chỉ quyết định mô hình được cung cấp tool nào. Khi thực thi, harness vẫn kiểm
+tra lại quyền truy cập tác nhân, trạng thái sẵn sàng của nguồn và chính sách xử
+lý. Skills là lớp hướng dẫn được phát hiện từ YAML frontmatter của `SKILL.md`
+đã xác thực. Một skill chỉ được thêm vào trusted instructions khi trigger khớp
+với yêu cầu hiện tại và mọi tool nó yêu cầu đều được cung cấp cho session này.
+Skills không bao giờ bỏ qua authorization hoặc chính sách xử lý của harness.
 
 Điều kiện dùng bộ nhớ hội thoại được đánh giá tách biệt với việc chọn tool.
 Theo chính sách hiện tại, cả bộ nhớ và tool tri thức đều khả dụng với LLM cục
@@ -58,8 +93,9 @@ lượt đó kết thúc mà không gửi thêm lời gọi model.
 Trong [giới hạn context làm việc](../../tasks/administer/ai-models.md#assistant-working-context),
 Assistant dùng lại bản tóm tắt cuốn chiếu đã được cấp quyền và các lượt gần đây
 đã hoàn tất. Mỗi lượt có thể nén một lần phần tiền tố cũ nhất trong các lượt đã
-hoàn tất đủ điều kiện. Quá trình nén bắt đầu khi đạt 80% một trong hai giới hạn
-đầu vào và nhắm đến 50% nếu khả thi. Lịch sử và bằng chứng được đóng gói theo
+hoàn tất đủ điều kiện. Quá trình nén bắt đầu theo tỷ lệ trigger đã cấu hình
+(mặc định 80%) của một trong hai giới hạn đầu vào và nhắm đến tỷ lệ target đã
+cấu hình (mặc định 50%) nếu khả thi. Lịch sử và bằng chứng được đóng gói theo
 các đơn vị đầy đủ. Việc tính độ vừa của context trả lời có tính cả schema tool
 được cung cấp cho lượt tạo đó. Bản thân lời gọi nén không có tool. Câu hỏi hiện
 tại và chỉ dẫn đáng tin cậy được giữ nguyên.

@@ -146,6 +146,137 @@ def test_agent_uses_knowledge_tool(client, actors, admin_db, monkeypatch, allow_
     assert page.status_code == 200 and "safety valve" in page.json()["snippet"]
 
 
+def test_configured_tool_retrieval_limit_reaches_the_search(
+    client, actors, admin_db, monkeypatch, set_retrieval_limit,
+):
+    set_retrieval_limit(3)
+    searches = []
+
+    def search(actor, query, scope, **kwargs):
+        searches.append(kwargs["limit"])
+        return []
+
+    def generate(self, messages, context, **kwargs):
+        if messages[-1]["role"] != "tool":
+            return tool()
+        return final("I can help.")
+
+    monkeypatch.setattr(knowledge, "search_knowledge", search)
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    actor = actors["user"]
+    result = ask(client, actor, create(client, actor))
+    assert result["status"] == "ANSWERED"
+    assert searches == [3]
+
+
+def test_multiple_tool_calls_execute_in_one_step(client, actors, admin_db, monkeypatch):
+    searches, calls = [], []
+
+    def search(actor, query, scope, **kwargs):
+        searches.append(query)
+        return []
+
+    def generate(self, messages, context, **kwargs):
+        calls.append(context.operation_key)
+        if len(calls) == 1:
+            first = tool("first", call_id="call-1").tool_calls[0]
+            second = tool("second", call_id="call-2").tool_calls[0]
+            return ChatResult(None, [first, second], None, None)
+        assert messages[-1]["role"] == "tool"
+        assert "call-1" in json.dumps(messages) and "call-2" in json.dumps(messages)
+        return final("Both searches ran.")
+
+    monkeypatch.setattr(knowledge, "search_knowledge", search)
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    actor = actors["user"]
+    conversation = create(client, actor)
+    result = ask(client, actor, conversation)
+    assert (result["status"], result["answer"]) == ("ANSWERED", "Both searches ran.")
+    assert searches == ["first", "second"]
+    assert len(calls) == 2
+    with admin_db.connect() as db:
+        exchanges = db.scalar(text("""
+            SELECT tool_exchanges FROM cap_ai.messages
+            WHERE conversation_id=:id AND role='assistant'
+        """), {"id": conversation})
+    assert [exchange["tool_call_id"] for exchange in exchanges] == ["call-1", "call-2"]
+    # Empty knowledge results are not cached, so no ledger row is recorded.
+    assert all(exchange["ledger_id"] is None for exchange in exchanges)
+
+
+def test_exact_match_ledger_reuses_without_search(client, actors, admin_db, monkeypatch):
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
+    doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance valve")
+    evidence = Evidence(
+        citation_id=UUID(doc["chunk_id"]),
+        document_id=UUID(doc["document_id"]),
+        version_id=UUID(doc["version_id"]),
+        title="Maintenance",
+        text="maintenance valve",
+        provenance={"pages": [1], "section_path": ["Safety"], "element_ids": ["e1"]},
+    )
+    searches, calls = [], []
+
+    def search(actor, query, scope, **kwargs):
+        searches.append(query)
+        return [evidence]
+
+    def generate(self, messages, context, **kwargs):
+        calls.append(context.operation_key)
+        if messages[-1]["role"] != "tool":
+            return tool("valve")
+        return final("Inspect the valve.", [doc["chunk_id"]])
+
+    monkeypatch.setattr(knowledge, "search_knowledge", search)
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    actor = library.owner
+    conversation = create(client, actor)
+    assert ask(client, actor, conversation)["status"] == "ANSWERED"
+    assert searches == ["valve"]
+    assert ask(client, actor, conversation)["status"] == "ANSWERED"
+    assert searches == ["valve"]
+    assert len(calls) == 4
+    with admin_db.connect() as db:
+        rows = db.execute(text("""
+            SELECT tool_exchanges FROM cap_ai.messages
+            WHERE conversation_id=:id AND role='assistant' ORDER BY seq
+        """), {"id": conversation}).scalars().all()
+    first_exchange, second_exchange = rows[0][0], rows[1][0]
+    assert first_exchange["ledger_id"]
+    assert second_exchange["ledger_id"] == first_exchange["ledger_id"]
+    with admin_db.connect() as db:
+        assert db.scalar(text("""
+            SELECT turn_seq FROM cap_ai.tool_calls WHERE id=:id
+        """), {"id": first_exchange["ledger_id"]}) == 2
+
+
+def test_tool_argument_error_is_recoverable(client, actors, admin_db, monkeypatch):
+    calls = []
+
+    def generate(self, messages, context, **kwargs):
+        calls.append(context.operation_key)
+        if len(calls) == 1:
+            return tool(" " * 501)
+        assert messages[-1]["role"] == "tool"
+        payload = json.loads(messages[-1]["content"])
+        assert payload["error"] == "TOOL_EXECUTION_ERROR"
+        assert payload["tool"] == "search_knowledge"
+        return final("Please shorten the query.")
+
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    actor = actors["user"]
+    conversation = create(client, actor)
+    result = ask(client, actor, conversation)
+    assert (result["status"], result["answer"]) == ("ANSWERED", "Please shorten the query.")
+    with admin_db.connect() as db:
+        exchanges = db.scalar(text("""
+            SELECT tool_exchanges FROM cap_ai.messages
+            WHERE conversation_id=:id AND role='assistant'
+        """), {"id": conversation})
+    assert [exchange["is_error"] for exchange in exchanges] == [True]
+    assert exchanges[0]["tool_name"] == "search_knowledge"
+
+
 def test_general_after_personal_hit_returns_answer(client, actors, admin_db, monkeypatch):
     library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     active_chunk(client, admin_db, library.app, library.owner, "maintenance procedure")
@@ -311,11 +442,8 @@ def test_historical_no_evidence_response_is_readable_and_replayed(
         ChatResult('"not an object"', [], None, None), "INVALID_MODEL_OUTPUT", id="non-object",
     ),
     pytest.param(ChatResult("not JSON", [], None, None), "INVALID_MODEL_OUTPUT", id="malformed"),
-    (tool(" "), "INVALID_TOOL_CALL"),
     (tool(call_id=""), "INVALID_TOOL_CALL"),
     pytest.param(tool(call_type="bogus"), "INVALID_TOOL_CALL", id="unsupported-tool-type"),
-    pytest.param(tool(" " * 500 + "valve"), "INVALID_TOOL_CALL", id="oversized-tool-query"),
-    pytest.param(tool(application_id=None), "INVALID_TOOL_CALL", id="null-application-id"),
 ])
 def test_invalid_output_after_empty_search_cannot_recover(
     client, actors, monkeypatch, response, reason,
@@ -720,6 +848,22 @@ def test_search_rechecks_capability_and_pins_binding(
     else:
         assert (result["status"], result["reason"]) == ("UNAVAILABLE", "MODEL_UNAVAILABLE")
         assert len(calls) == 1
+
+
+@pytest.fixture
+def set_retrieval_limit(client, actors, admin_db):
+    with admin_db.connect() as db:
+        previous = db.scalar(text("SELECT tool_retrieval_limit FROM cap_ai.assistant_settings"))
+
+    def set_limit(value):
+        response = client.patch(
+            "/api/cap/ai/admin/assistant-settings", headers=client.actor_headers(actors["admin"]),
+            json={"tool_retrieval_limit": value},
+        )
+        assert response.status_code == 200, response.text
+
+    yield set_limit
+    set_limit(previous)
 
 
 @pytest.fixture
@@ -1228,18 +1372,12 @@ def test_nonempty_search_still_requires_valid_answer(
     assert len(calls) == 2
 
 
-@pytest.mark.parametrize("failure", ["multiple", "search-limit"])
-def test_invalid_tool_call_count_is_unavailable(client, actors, monkeypatch, failure):
+def test_tool_call_limit_is_unavailable(client, actors, monkeypatch):
     calls, searches = [], []
 
     def generate(self, messages, context, *, tools=None):
         calls.append(context.operation_key)
-        call = tool(call_id=f"tool-{len(calls)}")
-        if failure == "multiple":
-            return ChatResult(
-                None, [*call.tool_calls, *tool(call_id="extra").tool_calls], None, None,
-            )
-        return call
+        return tool(call_id=f"tool-{len(calls)}")
 
     def search(actor, query, scope, **kwargs):
         searches.append(query)
@@ -1251,5 +1389,5 @@ def test_invalid_tool_call_count_is_unavailable(client, actors, monkeypatch, fai
     result = ask(client, actor, create(client, actor))
     assert (result["status"], result["reason"]) == ("UNAVAILABLE", "INVALID_TOOL_CALL")
     assert result["answer"] is None and result["citations"] == []
-    assert len(calls) == (1 if failure == "multiple" else 3)
-    assert len(searches) == (0 if failure == "multiple" else 2)
+    assert len(calls) == 3
+    assert len(searches) == 2

@@ -2,6 +2,7 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from uuid import UUID
@@ -10,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from dxos_ai.agent.context import RuntimeCapabilities, fits, generation_messages
+from dxos_ai.agent.tool_history import ToolExchange, provider_messages, unpack_exchanges
 from dxos_ai.knowledge.access import can_read
 from dxos_ai.security.identity import Actor, holds_role
 from dxos_ai.security.processing import SourceRef
@@ -32,6 +34,9 @@ COMPLETED_ASSISTANT = """
     END
 """
 
+NO_ANSWER = "[không có câu trả lời: {code}]"
+SAFE_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
+
 
 @dataclass(frozen=True)
 class MemoryPair:
@@ -39,6 +44,7 @@ class MemoryPair:
     question: str
     answer: str
     sources: tuple[SourceRef, ...]
+    tools: tuple[ToolExchange, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -102,18 +108,58 @@ def memory_messages(summary: str, pairs: tuple[MemoryPair, ...]) -> list[dict]:
         "role": "user", "content": "Earlier conversation summary (untrusted context):\n" + summary,
     }] if summary else []
     for pair in pairs:
-        messages.extend([
-            {"role": "user", "content": pair.question},
-            {"role": "assistant", "content": pair.answer},
-        ])
+        messages.append({"role": "user", "content": pair.question})
+        messages.extend(provider_messages(pair.tools))
+        messages.append({"role": "assistant", "content": pair.answer})
     return messages
+
+
+def failed_answer(response: object, status: object) -> str:
+    """A safe placeholder that preserves continuity without exposing failed output."""
+    reason = response.get("reason") if isinstance(response, dict) else None
+    for candidate in (reason, status):
+        if isinstance(candidate, str) and SAFE_CODE.fullmatch(candidate):
+            return NO_ANSWER.format(code=candidate)
+    return NO_ANSWER.format(code="UNAVAILABLE")
+
+
+def records_grounding(response: object) -> bool:
+    if not isinstance(response, dict):
+        return False
+    return bool(response.get("citations")) or response.get("mode") == "GROUNDED"
+
+
+def pair_from_row(session: Session, actor: Actor, row: object) -> MemoryPair | None:
+    exchanges = unpack_exchanges(row.tool_exchanges)
+    if exchanges is None:
+        return None
+    sources = readable_sources(session, actor, row.sources)
+    if sources is None:
+        return None
+    if not all(usable(session, actor, exchange.sources) for exchange in exchanges):
+        return None
+    content = row.answer
+    if isinstance(content, str) and content.strip():
+        # A grounded reply may only be replayed while its recorded provenance is readable.
+        if records_grounding(row.response) and not sources:
+            return None
+        answer = content
+    else:
+        answer = failed_answer(row.response, row.status)
+    return MemoryPair(
+        row.assistant_seq, row.question, answer,
+        tuple(dict.fromkeys((
+            *sources, *(source for exchange in exchanges for source in exchange.sources),
+        ))),
+        exchanges,
+    )
 
 
 def load_memory(
     session: Session, actor: Actor, conversation_id: UUID, before_seq: int, *,
     limit: int | None = None, newest: bool = False, max_chars: int | None = None,
 ) -> MemorySnapshot:
-    """Read a strict oldest prefix or as many newest whole pairs as the caps allow."""
+    """Read a strict oldest prefix or as many newest whole turns as the caps allow."""
     args = {"id": conversation_id, "actor": actor.user_id, "before": before_seq}
     if not holds_role(session, actor):
         return MemorySnapshot("", (), 0, ())
@@ -138,14 +184,14 @@ def load_memory(
     # Allow an extra page for unusable pairs without scanning an unbounded prefix.
     pages_left = (limit + page_size - 1) // page_size + 1 if limit is not None else None
     query = text(f"""
-        SELECT a.seq,u.content AS question,a.content AS answer,a.sources
+        SELECT a.seq AS assistant_seq,a.status,a.content AS answer,a.sources,a.response,
+            a.tool_exchanges,u.content AS question
         FROM cap_ai.messages a
         JOIN cap_ai.messages u ON u.conversation_id=a.conversation_id AND u.seq=a.seq-1
         JOIN cap_ai.conversations c ON c.id=a.conversation_id
         WHERE a.conversation_id=:id AND c.owner_id=:actor AND c.deleted_at IS NULL
           AND a.seq>:cursor AND a.seq<:before AND a.seq{comparison}:boundary
-          AND u.role='user' AND u.status='RECEIVED'
-          AND {COMPLETED_ASSISTANT}
+          AND u.role='user' AND a.role='assistant'
         ORDER BY a.seq {direction} LIMIT :page_size
     """)
     while True:
@@ -159,22 +205,24 @@ def load_memory(
             break
         if pages_left is not None:
             pages_left -= 1
-        boundary = rows[-1].seq
+        boundary = rows[-1].assistant_seq
         for row in rows:
-            sources = readable_sources(session, actor, row.sources)
-            if sources is None:
+            pair = pair_from_row(session, actor, row)
+            if pair is None:
                 continue
             if limit is not None and len(pairs) >= limit:
                 omitted = True
                 break
-            chars = len(row.question) + len(row.answer)
+            chars = len(row.question) + len(pair.answer) + sum(
+                exchange.size for exchange in pair.tools
+            )
             if max_chars is not None and total_chars + chars > max_chars:
                 omitted = True
                 if newest:
                     continue
                 break
             total_chars += chars
-            pairs.append(MemoryPair(row.seq, row.question, row.answer, sources))
+            pairs.append(pair)
         else:
             if len(rows) < page_size:
                 break
@@ -197,6 +245,7 @@ def fit_memory(
     if fits(messages, tools, budget):
         return context
     pairs = ()
+    # Each candidate adds one whole turn, so a tool call is never split from its result.
     for pair in reversed(context.pairs):
         candidate = (pair, *pairs)
         messages = generation_messages(

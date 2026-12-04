@@ -15,6 +15,17 @@ thực thi chúng qua LangGraph `ToolNode`. Tìm kiếm tri thức là tool tíc
 hiện có. Việc memory có được dùng hay không được đánh giá riêng, không phụ
 thuộc vào tool nào khả dụng.
 
+Tools đến từ một registry. Mỗi đăng ký khai báo predicate khả dụng riêng dựa
+trên session, tác nhân và LLM binding hiện tại, nên registry chỉ quyết định mô
+hình được cung cấp tool nào; khi thực thi vẫn kiểm tra lại quyền truy cập và
+chính sách xử lý. Skills là lớp prompt lưu trong `SKILL.md` với YAML frontmatter
+đã xác thực (`name`, `trigger`, `requires_tools`). Một skill chỉ được thêm khi
+trigger khớp với yêu cầu và mọi tool mà nó yêu cầu đều khả dụng. Skills không
+thể bỏ qua authorization của harness. Một tìm kiếm tri thức chỉ đọc có thể tái
+sử dụng entry khớp chính xác từ tool-call ledger sau khi kiểm tra lại quyền,
+active version, readiness và citation; mọi miss đều fallback sang tìm kiếm
+trực tiếp.
+
 Assistant giữ ba loại dữ liệu hội thoại:
 
 - **transcript**: các tin nhắn gốc, chỉ chủ cuộc trò chuyện nhìn thấy
@@ -53,7 +64,9 @@ và [quy tắc xếp context](../../reference/rag/answers.md).
 Khi cuộc trò chuyện tiến gần giới hạn context, Assistant có thể gộp các lượt
 cũ được phép dùng vào một rolling summary. Việc này chừa chỗ cho các lượt gần
 đây và kết quả tool. Checkpoint ghi lại các lượt mà nó bao phủ và các nguồn đã
-đóng góp vào nó. Chủ sở hữu vẫn thấy transcript gốc.
+đóng góp vào nó. Chủ sở hữu vẫn thấy transcript gốc. Compaction chạy nền sau
+khi lượt được lưu, dưới lock theo từng cuộc trò chuyện và compare-and-set trên
+con trỏ summary; `fit_memory` đồng bộ vẫn giới hạn lượt tiếp theo.
 [Hợp đồng memory hội thoại](../../reference/rag/native-metadata.md#assistant-conversation-memory)
 định nghĩa checkpoint và các kiểm tra điều kiện cho câu trả lời hiện tại lẫn
 câu trả lời cũ.
@@ -134,8 +147,9 @@ cho chủ sở hữu.
   context.
 - Với hosted `LLM` khi cả hai công tắc tri thức hosted đều tắt hoặc thiếu dòng
   cài đặt, Assistant chỉ gửi trusted instructions và câu hỏi gốc.
-- Một lượt giữ lease 200 giây trên toàn bộ cuộc gọi mô hình và chạy tối đa hai
-  lần gọi tool. Câu hỏi giới hạn 3.000 ký tự.
+- Một lượt giữ lease 200 giây trên toàn bộ cuộc gọi mô hình. Giới hạn số lần
+  gọi tool, số bước graph, số kết quả truy xuất và tỷ lệ trigger/target của
+  compaction là cài đặt toàn hệ thống. Câu hỏi giới hạn 3.000 ký tự.
 - Mỗi cuộc trò chuyện chỉ chạy một lượt mỗi lần; yêu cầu thứ hai trong khi lượt
   đang chạy bị từ chối.
 - Xóa cuộc trò chuyện loại nó khỏi chế độ xem của chủ sở hữu và xóa summary;

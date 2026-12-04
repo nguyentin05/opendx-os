@@ -297,6 +297,32 @@ tokenizer. The model revision's exact JSON `input_chars` limit and its
 after a possible send, the gateway records the operation as uncertain
 and never sends it again. See [Assistant behavior](../../reference/rag/answers.md).
 
+The same `PATCH /api/cap/ai/admin/assistant-settings` record holds the validated
+agent limits:
+
+| Setting | Default | Range | Effect |
+| --- | --- | --- | --- |
+| `tool_inline_result_max_bytes` | 1,024 | 128–65,536 | A completed tool result at or below this size is reused verbatim; a larger result is stored as a compact stub |
+| `max_tool_calls_per_turn` | 2 | 1–16 | Tool calls offered and executed one per graph step before the model must answer without tool schemas |
+| `recursion_limit` | 12 | 4–40 | LangGraph supersteps allowed for one turn; a lower limit stops the loop earlier |
+| `tool_retrieval_limit` | 5 | 1–20 | Passages a knowledge search may return |
+| `compaction_trigger_ratio` | 0.80 | 0.50–0.95 | Fraction of either input limit that starts compaction |
+| `compaction_target_ratio` | 0.50 | 0.20–0.75 | Fraction of either input limit targeted after compaction; it must be below the trigger ratio |
+
+The current turn always receives the full tool result, and tool calls execute
+one at a time. Set `recursion_limit` high enough for the tool-call ceiling:
+each tool call costs two graph supersteps, so the minimum is
+`2 × max_tool_calls_per_turn + 2`. The default pair (2 calls, 12 steps) is
+consistent, and the database and API enforce the invariant. The assistant
+settings record is writable only through its narrow column grants.
+
+Compaction runs in the background after a turn is persisted, under a
+per-conversation lock and a compare-and-set on the summary cursor; the next
+turn still fits its context synchronously. A read-only knowledge search can
+reuse a metadata-only ledger entry for one hour after the runtime revalidates
+current access, the active document version, embedding readiness, and every
+citation.
+
 ## Slow providers
 
 Each model call has a time limit. A hosted model can be much slower than
