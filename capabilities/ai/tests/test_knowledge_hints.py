@@ -10,14 +10,19 @@ from uuid import UUID, uuid4
 import pytest
 from pydantic import ValidationError
 
+from dxos_ai.agent.tools import AgentToolContext
+from dxos_ai.agent.tools import knowledge as knowledge_tools
+from dxos_ai.agent.tools.knowledge import cached_query_embedding
 from dxos_ai.config import Settings
 from dxos_ai.knowledge import retrieval
 from dxos_ai.knowledge.catalog import (
     MAX_HINTS_CHARS,
+    KnowledgeCatalog,
     KnowledgeHint,
+    KnowledgeScope,
     render_knowledge_hints,
 )
-from dxos_ai.knowledge.retrieval import pre_retrieve_hints
+from dxos_ai.knowledge.retrieval import pre_retrieve_hints, search_knowledge
 from dxos_ai.models.gateway import EmbeddingResult, ModelError, ModelGateway
 from dxos_ai.security.identity import Actor
 from dxos_ai.security.processing import SourceRef
@@ -268,3 +273,120 @@ def test_pre_retrieve_hints_defaults_come_from_settings(monkeypatch):
     [_, params] = calls[0]
     assert params["limit"] == 4
     assert params["min_similarity"] == 0.7
+
+
+def fake_embedding():
+    return EmbeddingResult(UUID(int=99), 2, [[0.0, 1.0]])
+
+
+def test_agent_tool_context_gets_a_fresh_query_embedding_cache():
+    actor = Actor(uuid4(), "role_auditor", time.time() + 60)
+    revision = uuid4()
+    first = AgentToolContext(actor, "key", revision, lambda: None, 5)
+    second = AgentToolContext(actor, "key", revision, lambda: None, 5)
+
+    first.query_embeddings["query"] = (fake_embedding(), frozenset())
+
+    assert second.query_embeddings == {}
+
+
+def test_cached_query_embedding_requires_every_current_source_to_be_allowed():
+    embedding = fake_embedding()
+    allowed = SourceRef(uuid4(), uuid4())
+    foreign = SourceRef(uuid4(), uuid4())
+    cache = {"query": (embedding, frozenset({allowed}))}
+
+    assert cached_query_embedding(cache, " query ", ()) is embedding
+    assert cached_query_embedding(cache, "query", (allowed,)) is embedding
+    assert cached_query_embedding(cache, "query", (allowed, allowed)) is embedding
+    assert cached_query_embedding(cache, "query", (foreign,)) is None
+    assert cached_query_embedding(cache, "other", ()) is None
+
+
+def test_search_knowledge_uses_a_precomputed_embedding_without_embedding_again(
+    monkeypatch,
+):
+    actor = Actor(uuid4(), "role_auditor", time.time() + 60)
+    embedding = fake_embedding()
+    seen = []
+
+    class FakePipeline:
+        def run(self, data):
+            seen.append(data)
+            return {"fusion": {"documents": []}}
+
+    monkeypatch.setattr(retrieval, "retrieval_pipeline", lambda: FakePipeline())
+    monkeypatch.setattr(retrieval, "holds_role", lambda session, actor: False)
+    monkeypatch.setattr(retrieval, "Session", lambda bind: FakeSession([], []))
+    monkeypatch.setattr(retrieval, "engine", lambda: None)
+
+    def embed(self, texts, context):
+        raise AssertionError("the cached embedding must not be recomputed")
+
+    monkeypatch.setattr(ModelGateway, "embed", embed)
+
+    evidence = search_knowledge(
+        actor, "policy", scopes=(), operation_key="turn:key",
+        precomputed_embedding=embedding,
+    )
+
+    assert evidence == []
+    assert seen[0]["semantic"]["embedding"] is embedding
+
+
+def test_knowledge_tool_reuses_a_cached_embedding_only_under_the_source_guard(
+    monkeypatch,
+):
+    actor = Actor(uuid4(), "role_auditor", time.time() + 60)
+    revision = uuid4()
+    catalog_source = SourceRef(uuid4(), uuid4())
+    foreign_source = SourceRef(uuid4(), uuid4())
+    embedding = fake_embedding()
+    catalog = KnowledgeCatalog(
+        scopes=(KnowledgeScope("personal", "Personal", 1, ("Policy",)),),
+        sources=(catalog_source,),
+    )
+    captured = []
+
+    def fake_search(actor, query, *, scopes, **kwargs):
+        captured.append(kwargs["precomputed_embedding"])
+        return []
+
+    monkeypatch.setattr(
+        knowledge_tools, "build_knowledge_catalog", lambda session, actor: catalog,
+    )
+    monkeypatch.setattr(
+        knowledge_tools, "knowledge_available", lambda session, model: True,
+    )
+    monkeypatch.setattr(knowledge_tools, "model_lock", lambda session, shared: None)
+    monkeypatch.setattr(
+        knowledge_tools, "holds_role", lambda session, actor, lock=False: True,
+    )
+    monkeypatch.setattr(
+        knowledge_tools, "read_assistant_settings", lambda session: SimpleNamespace(),
+    )
+    monkeypatch.setattr(
+        knowledge_tools, "binding",
+        lambda session, purpose: SimpleNamespace(revision=revision),
+    )
+    monkeypatch.setattr(knowledge_tools, "search_knowledge", fake_search)
+    monkeypatch.setattr(knowledge_tools, "Session", lambda bind: FakeSession([], []))
+    monkeypatch.setattr(knowledge_tools, "engine", lambda: None)
+
+    context = AgentToolContext(
+        actor, "turn:key", revision, lambda: None, 5,
+        query_embeddings={"policy": (embedding, frozenset({catalog_source}))},
+    )
+    state = {"sources": (), "observations": ()}
+    runtime = SimpleNamespace(context=context, state=state)
+
+    knowledge_tools.knowledge_tool.func(
+        runtime=runtime, query="policy", scopes=["personal"],
+    )
+
+    state["sources"] = (foreign_source,)
+    knowledge_tools.knowledge_tool.func(
+        runtime=runtime, query="policy", scopes=["personal"],
+    )
+
+    assert captured == [embedding, None]

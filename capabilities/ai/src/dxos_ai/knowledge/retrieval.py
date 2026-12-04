@@ -457,6 +457,7 @@ def search_knowledge(
     scopes: Sequence[Scope] | None = None, operation_key: str, limit: int = 10,
     hybrid: bool = True, sources: tuple[SourceRef, ...] = (),
     strict_model_errors: bool = False, before_model_call: Callable[[], None] | None = None,
+    precomputed_embedding: EmbeddingResult | None = None,
 ) -> list[Evidence]:
     if (scope is None) == (scopes is None):
         raise ValueError("Pass exactly one of scope or scopes")
@@ -464,8 +465,8 @@ def search_knowledge(
     scope_params = resolve_sources(actor, selected_scopes)
     context_sources = tuple(dict.fromkeys(sources))
     model = ModelGateway()
-    embedding = None
-    if hybrid:
+    embedding = precomputed_embedding if hybrid else None
+    if hybrid and embedding is None:
         if before_model_call is not None:
             before_model_call()
         try:
