@@ -19,7 +19,6 @@ from sqlalchemy.orm import Session
 from dxos_ai.config import settings
 from dxos_ai.database import engine
 from dxos_ai.knowledge.access import can_read
-from dxos_ai.knowledge.catalog import KnowledgeHint
 from dxos_ai.knowledge.indexing import normalize_lexical
 from dxos_ai.models.gateway import (
     EmbeddingResult,
@@ -161,36 +160,6 @@ VECTOR = AUTHORIZED + f"""
     SELECT citation_id,document_id,version_id,title,text,provenance,index_text,chunk_type,scope_id
     FROM compatible
     ORDER BY embedding OPERATOR(public.<=>) CAST(:vector AS public.vector),citation_id LIMIT 32
-"""
-# Pre-retrieval hints use raw cosine similarity, never the RRF ordering key. The
-# authorization and active-model predicates mirror AUTHORIZED and VECTOR so a
-# hint can only name a document the actor may search with a ready, compatible
-# index.
-HINT_QUERY = """
-    WITH compatible AS MATERIALIZED (
-        SELECT d.id AS document_id,d.active_version AS version_id,d.title,
-            CASE WHEN d.owner_id IS NULL THEN 'app_'||d.app_id ELSE 'personal' END AS scope_id,
-            c.id AS chunk_id,
-            1.0 - (c.embedding OPERATOR(public.<=>) CAST(:vector AS public.vector)) AS similarity
-        FROM cap_ai.documents d
-        JOIN cap_ai.document_chunks c ON c.version_id=d.active_version
-        JOIN cap_ai.model_slots s ON s.purpose='EMBEDDING' AND s.revision=c.model_revision
-        JOIN cap_ai.models m ON m.revision=s.revision AND m.dimension=c.dimension
-        JOIN cap_ai.model_providers p ON p.id=m.provider_id AND p.enabled
-        WHERE d.active_version IS NOT NULL
-          AND cap_ai.can_search_source(:actor,:role,d.id,d.active_version)
-          AND cap_ai.embedding_ready(d.active_version)
-          AND c.model_revision=:revision AND c.dimension=:dimension
-    ),best AS (
-        SELECT DISTINCT ON (document_id,version_id)
-            document_id,version_id,scope_id,title,similarity,chunk_id
-        FROM compatible
-        WHERE similarity >= :min_similarity
-        ORDER BY document_id,version_id,similarity DESC,chunk_id
-    )
-    SELECT document_id,version_id,scope_id,title,similarity
-    FROM best
-    ORDER BY similarity DESC,document_id LIMIT :limit
 """
 NEIGHBORS = f"""
 WITH anchors AS (
@@ -400,64 +369,11 @@ def expand_neighbors(
     return expanded
 
 
-def pre_retrieve_hints(
-    actor: Actor, query: str, *, operation_key: str,
-    catalog_sources: tuple[SourceRef, ...] = (),
-    limit: int | None = None, min_similarity: float | None = None,
-    before_model_call: Callable[[], None] | None = None,
-) -> tuple[tuple[KnowledgeHint, ...], EmbeddingResult | None]:
-    """Embed the query once and return metadata-only cosine hints.
-
-    A failed embedding degrades to no hints; it never fails the turn. The SQL
-    query is read-only and enforces the same authorization, readiness and active
-    embedding-model checks as live retrieval.
-    """
-    limit = settings().ai_kb_hint_top_k if limit is None else limit
-    threshold = (
-        settings().ai_kb_hint_min_similarity if min_similarity is None else min_similarity
-    )
-    if before_model_call is not None:
-        before_model_call()
-    try:
-        embedding = ModelGateway().embed([query], ProcessingContext(
-            actor, f"{operation_key}:hint_embed",
-            sources=tuple(dict.fromkeys(catalog_sources)),
-            assistant=True, requires_knowledge=False,
-        ))
-    except ModelError as error:
-        logger.info("Knowledge hint embedding skipped: %s", error)
-        return (), None
-    with Session(engine()) as session:
-        rows = session.execute(text(HINT_QUERY), {
-            "actor": actor.user_id, "role": actor.role,
-            "revision": embedding.revision, "dimension": embedding.dimension,
-            "vector": str(embedding.vectors[0]),
-            "min_similarity": threshold, "limit": limit,
-        }).mappings().all()
-    best: dict[tuple[UUID, UUID], KnowledgeHint] = {}
-    for row in rows:
-        hint = KnowledgeHint(
-            scope_id=row["scope_id"], document_id=row["document_id"],
-            version_id=row["version_id"], title=row["title"],
-            similarity=float(row["similarity"]),
-        )
-        if hint.similarity < threshold:
-            continue
-        key = (hint.document_id, hint.version_id)
-        if key not in best or hint.similarity > best[key].similarity:
-            best[key] = hint
-    hints = sorted(
-        best.values(), key=lambda item: (-item.similarity, item.document_id),
-    )[:limit]
-    return tuple(hints), embedding
-
-
 def search_knowledge(
     actor: Actor, query: str, scope: Scope | None = None, *,
     scopes: Sequence[Scope] | None = None, operation_key: str, limit: int = 10,
     hybrid: bool = True, sources: tuple[SourceRef, ...] = (),
     strict_model_errors: bool = False, before_model_call: Callable[[], None] | None = None,
-    precomputed_embedding: EmbeddingResult | None = None,
 ) -> list[Evidence]:
     if (scope is None) == (scopes is None):
         raise ValueError("Pass exactly one of scope or scopes")
@@ -465,8 +381,8 @@ def search_knowledge(
     scope_params = resolve_sources(actor, selected_scopes)
     context_sources = tuple(dict.fromkeys(sources))
     model = ModelGateway()
-    embedding = precomputed_embedding if hybrid else None
-    if hybrid and embedding is None:
+    embedding = None
+    if hybrid:
         if before_model_call is not None:
             before_model_call()
         try:

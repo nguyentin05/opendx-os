@@ -139,12 +139,8 @@ def test_agent_uses_knowledge_tool(client, actors, admin_db, monkeypatch, allow_
     conversation = create(client, actor)
     result = ask(client, actor, conversation)
     assert result["status"] == "ANSWERED"
-    # The hint probe runs first under the catalog sources; the two searches then
-    # embed under their own turn sources because the hint embedding failed.
-    assert len(embed_contexts) == 3
-    assert str(embed_contexts[0][0].document_id) == doc["document_id"]
-    assert not embed_contexts[1]
-    assert str(embed_contexts[2][0].document_id) == doc["document_id"]
+    assert len(embed_contexts) == 2 and not embed_contexts[0]
+    assert str(embed_contexts[1][0].document_id) == doc["document_id"]
     [cite] = result["citations"]
     assert cite["id"] == doc["chunk_id"]
     page = client.get(cite["url"], headers=client.actor_headers(actor))
@@ -743,7 +739,7 @@ def test_model_errors_stop_normal_path(
     result = ask(client, actor, conversation, key=key)
     assert ask(client, actor, conversation, key=key) == result
     stages = ["generate", "embed", "rerank"]
-    expected_calls = ["embed", *stages[:stages.index(stage) + 1]]
+    expected_calls = stages[:stages.index(stage) + 1]
     if reason == "MODEL_PROCESSING_DENIED":
         assert result["status"] == "ANSWERED" and result["citations"] == []
         expected_calls.append("recovery")
@@ -980,12 +976,11 @@ def test_search_checks_lease_again_before_reranking(
 
     def embed(self, texts, context):
         attempts.append("embed")
-        if ":search:" in context.operation_key:
-            with admin_db.begin() as db:
-                db.execute(text("""
-                    UPDATE cap_ai.messages SET lease_until=clock_timestamp()+interval '10 seconds'
-                    WHERE conversation_id=:id AND status='RUNNING'
-                """), {"id": conversation})
+        with admin_db.begin() as db:
+            db.execute(text("""
+                UPDATE cap_ai.messages SET lease_until=clock_timestamp()+interval '10 seconds'
+                WHERE conversation_id=:id AND status='RUNNING'
+            """), {"id": conversation})
         raise ModelError("MODEL_UNAVAILABLE")
 
     def rerank(self, query, documents, context):
@@ -997,7 +992,7 @@ def test_search_checks_lease_again_before_reranking(
     monkeypatch.setattr(ModelGateway, "rerank", rerank)
     result = ask(client, library.owner, conversation)
     assert (result["status"], result["reason"]) == ("UNAVAILABLE", "MODEL_UNAVAILABLE")
-    assert attempts == ["embed", "generate", "embed"]
+    assert attempts == ["generate", "embed"]
 
 
 def test_expired_turn_stops_before_search_and_replays_unavailable(
@@ -1090,11 +1085,7 @@ def test_evidence_shrinks_by_complete_hits_but_keeps_earlier_provenance(
     assert json.loads(payloads[-1]["messages"][-3]["content"]) == []
     [current_hit] = json.loads(payloads[-1]["messages"][-1]["content"])
     assert current_hit["text"] == current_text
-    assert embed_sources == [
-        {earlier["document_id"], current["document_id"]},
-        set(),
-        {earlier["document_id"]},
-    ]
+    assert embed_sources == [set(), {earlier["document_id"]}]
     assert result["status"] == "ANSWERED"
     assert result["answer"] == "Based on the supplied evidence."
     expected = [] if cite_earlier else [current["chunk_id"]]

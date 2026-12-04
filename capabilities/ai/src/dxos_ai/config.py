@@ -30,10 +30,6 @@ class Settings(BaseSettings):
     # Optional rerank qualification, keyed by the immutable reranker revision. Empty
     # until the owner calibrates and enables a model; scores alone never filter.
     ai_rerank_calibration: dict[str, float] = Field(default_factory=dict)
-    # Assistant pre-retrieval hints: one metadata-only cosine probe per turn.
-    ai_kb_hint_top_k: int = Field(default=5, ge=1, le=20)
-    ai_kb_hint_min_similarity: float = Field(default=0.55, ge=0.0, le=1.0)
-    ai_kb_hint_high_confidence: float = Field(default=0.78, ge=0.0, le=1.0)
     # cap-process enforces the upload switch; cap-ai only reports it as can_upload.
     rag_app_knowledge_upload_enabled: bool = False
 

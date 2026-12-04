@@ -25,7 +25,7 @@ from dxos_ai.knowledge.catalog import (
     parse_scope_id,
 )
 from dxos_ai.knowledge.retrieval import Scope, resolve_citation, search_knowledge
-from dxos_ai.models.gateway import EmbeddingResult, ModelError
+from dxos_ai.models.gateway import ModelError
 from dxos_ai.models.registry import (
     AssistantConfigurationError,
     ModelPurpose,
@@ -129,9 +129,6 @@ def knowledge_tool(
             Scope(kind=kind, app_id=app_id)
             for kind, app_id in (parse_scope_id(scope_id) for scope_id in requested)
         )
-        precomputed = cached_query_embedding(
-            context.query_embeddings, args.query, sources,
-        )
 
         rows = search_knowledge(
             context.actor,
@@ -142,7 +139,6 @@ def knowledge_tool(
             sources=sources,
             strict_model_errors=True,
             before_model_call=context.require_time,
-            precomputed_embedding=precomputed,
         )
     except ValidationError as error:
         # Argument errors are handled above; a validation error from trusted
@@ -192,20 +188,6 @@ def empty_result(searched: list[str], unsearched: list[str]) -> str:
         f"Không có kết quả trong [{', '.join(searched)}]. "
         f"Chưa thử: [{', '.join(unsearched)}]."
     )
-
-
-def cached_query_embedding(
-    cache: dict[str, tuple[EmbeddingResult, frozenset[SourceRef]]],
-    query: str, sources: tuple[SourceRef, ...],
-) -> EmbeddingResult | None:
-    """Reuse a turn embedding only when its policy sources cover this call."""
-    cached = cache.get(query.strip())
-    if cached is None:
-        return None
-    embedding, allowed_sources = cached
-    if not set(sources) <= allowed_sources:
-        return None
-    return embedding
 
 
 def _available(availability: ToolAvailability) -> bool:

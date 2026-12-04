@@ -2,14 +2,13 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from uuid import UUID
 
 from langchain_core.tools import BaseTool
 from sqlalchemy.orm import Session
 
 from dxos_ai.knowledge.retrieval import Evidence
-from dxos_ai.models.gateway import EmbeddingResult
 from dxos_ai.models.registry import ModelBinding
 from dxos_ai.security.identity import Actor
 from dxos_ai.security.processing import SourceRef
@@ -44,11 +43,6 @@ class AgentToolContext:
     revision: UUID
     require_time: Callable[[], None]
     tool_retrieval_limit: int
-    # One turn's pre-retrieval embeddings, keyed by the stripped query, with the
-    # sources they were produced under. Never persisted or reused across turns.
-    query_embeddings: dict[str, tuple[EmbeddingResult, frozenset[SourceRef]]] = field(
-        default_factory=dict,
-    )
 
 
 @dataclass(frozen=True)

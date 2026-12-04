@@ -80,8 +80,7 @@ destination checks, and replay protection all still apply.
 | Search: embedding the question | `QUERY`, plus the provenance of any memory or evidence that shaped it |
 | Search: reranking candidates | `QUERY` and the classes of the candidate passages |
 | Application answer | `QUERY` and the classes of the evidence |
-| Assistant generation and summary | `QUERY`, the classes of the evidence and memory included, the classes of the live knowledge catalog when it is rendered, and the classes of any pre-retrieval hint sources |
-| Assistant hint probe | `QUERY`, plus the classes of every live catalog source |
+| Assistant generation and summary | `QUERY`, the classes of the evidence and memory included, and the classes of the live knowledge catalog when it is rendered |
 | Conversation title | `QUERY` only: the first question |
 | Probe | Fixed synthetic input; no tenant data |
 
@@ -107,28 +106,6 @@ as a recoverable tool error listing the valid scopes. The resulting evidence
 carries only sources the actor may read, and a later model payload includes
 their classes together with the question. The catalog itself is never persisted
 in conversation history.
-
-### Pre-retrieval hints
-
-When the catalog has a valid scope and `search_knowledge` is offered, the
-Assistant embeds the cleaned question once before the first generation. That
-probe carries the live catalog's source references, so its payload is classified
-as `QUERY` plus every catalog source class. A hosted `EMBEDDING` therefore needs
-the same switches as a catalog-bearing generation, even though the probe sends
-no document text.
-
-The probe then reads authorized, embedding-ready chunks in PostgreSQL and
-returns metadata-only hints: scope, document and version IDs, sanitized title,
-and cosine similarity. Chunk bodies stay in the database. The rendered hint
-block joins the trusted instructions, and the hint sources join every
-generation's processing context. A hint embedding failure degrades to no hints;
-it does not bypass the generation policy.
-
-The turn also caches the query embedding in memory. `search_knowledge` reuses it
-only when every source in the current turn is a subset of the sources under
-which the embedding was produced. A new source causes a fresh embedding with the
-expanded context, so the gateway can evaluate the new class. Hints and the cache
-are never persisted.
 
 ## What a denial does
 
@@ -184,8 +161,6 @@ An installation binds a hosted `LLM` and a local `EMBEDDING` model, with
 - A mixed payload is allowed only when every class in it is allowed.
 - A rendered knowledge catalog carries the classes of every source it names, so
   a denied class blocks that generation even when the question is general.
-- Pre-retrieval hints contain only metadata; chunk body text is never part of a
-  hint block, and a denied class blocks the hint probe before it runs.
 - Content derived from a source carries that source's class into later calls.
 - A policy change takes effect on the next send, including calls already in
   progress that have not yet left the process.
@@ -205,9 +180,6 @@ An installation binds a hosted `LLM` and a local `EMBEDDING` model, with
   it is allowed. With only one knowledge switch on, a catalog that also names
   the other class is denied for that generation; the turn can still fall back
   to question-only mode if the denial is recoverable.
-- A hint probe with a hosted `EMBEDDING` model can be denied when a catalog
-  source class is disabled, even though the probe sends only the question text.
-  The turn continues without hints; the probe never overrides the switches.
 
 ## Related
 

@@ -61,28 +61,6 @@ từ những tài liệu được hiển thị, Assistant thêm các tham chiế
 mục vào processing context của mỗi lượt tạo. Chỉ các đoạn do tool trả về mới
 đóng góp provenance được lưu của lượt; metadata danh mục thì không.
 
-### Gợi ý trước truy xuất {#pre-retrieval-hints}
-
-Lần thăm dò gợi ý không thêm bảng và không thêm migration; Alembic head vẫn là
-`0019`. Khi danh mục có phạm vi hợp lệ và tool tri thức được cung cấp, Assistant
-nhúng câu hỏi đã làm sạch một lần và chạy truy vấn cosine chỉ đọc trên
-`cap_ai.document_chunks`. Truy vấn join slot `EMBEDDING` đang hoạt động,
-revision và dimension của model, cùng provider đang bật; nó cũng áp dụng các
-predicate `can_search_source` và `embedding_ready` giống danh mục. Mỗi tài liệu
-đóng góp chunk tốt nhất, điểm dưới `ai_kb_hint_min_similarity` bị loại, kết quả
-sắp xếp theo độ tương đồng và document ID rồi giới hạn bởi `ai_kb_hint_top_k`.
-Hàng trả về chỉ chứa metadata: scope, document và version ID, tiêu đề và độ
-tương đồng. Tiêu đề được làm sạch trước khi render; nội dung chunk không bao
-giờ vào khối gợi ý.
-
-Runtime thêm `SourceRef` của mỗi gợi ý vào processing context của mọi lượt tạo
-trong turn, cùng với nguồn danh mục và evidence. Gợi ý và cache embedding truy
-vấn của turn không bao giờ được ghi vào `cap_ai.messages`. Cache chỉ nằm trong
-bộ nhớ của một turn. Lời gọi `search_knowledge` chỉ tái sử dụng entry khi mọi
-nguồn hiện tại của nó được bao phủ bởi tập nguồn mà embedding được tạo ra; nếu
-không, nó nhúng lại để gateway thấy processing context mở rộng. Embedding gợi
-ý thất bại được ghi log và bỏ qua; turn tiếp tục không có gợi ý.
-
 Alembic revision `0008` giữ lại tệp gốc, ID tài liệu/version, grant, message,
 chunk và model ledger. Revision này giữ các chỉ mục tương thích, đầy đủ ở trạng
 thái đã công bố, đồng thời xếp các version READY cũ đang mong muốn nhưng thiếu

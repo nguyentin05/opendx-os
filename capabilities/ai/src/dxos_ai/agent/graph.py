@@ -20,7 +20,6 @@ from dxos_ai.agent import tool_ledger
 from dxos_ai.agent.context import RuntimeCapabilities, fits, generation_messages
 from dxos_ai.agent.memory import Context, fit_memory
 from dxos_ai.agent.prompts import query_only_prompt
-from dxos_ai.agent.skill_registry import discover_skills
 from dxos_ai.agent.tool_history import ToolExchange, exchange_from_observation
 from dxos_ai.agent.tools import (
     AgentToolContext,
@@ -29,8 +28,7 @@ from dxos_ai.agent.tools import (
     ToolRegistration,
 )
 from dxos_ai.database import engine
-from dxos_ai.knowledge.catalog import KnowledgeHint
-from dxos_ai.knowledge.retrieval import Evidence, pre_retrieve_hints
+from dxos_ai.knowledge.retrieval import Evidence
 from dxos_ai.models.gateway import ChatResult, ModelError, ModelGateway
 from dxos_ai.security.identity import Actor
 from dxos_ai.security.processing import ProcessingContext, SourceRef
@@ -53,43 +51,7 @@ class State(TypedDict, total=False):
     sources: tuple[SourceRef, ...]
     operations: list[dict]
     tool_calls: list[ToolCall]
-    kb_hints: tuple[KnowledgeHint, ...]
     result: Turn
-
-
-def hint_query(query: str) -> str:
-    """Strip one leading skill command before embedding a pre-retrieval query."""
-    cleaned = query.strip()
-    head, _, rest = cleaned.partition(" ")
-    if any(skill.spec.trigger.command == head for skill in discover_skills()):
-        return rest.strip()
-    return cleaned
-
-
-def prepare_knowledge(
-    state: State, query: str, *, actor: Actor, key: str,
-    capabilities: RuntimeCapabilities, tool_context: AgentToolContext,
-    require_time: Callable[[], None],
-) -> dict:
-    """Embed once and cache metadata-only hints for this turn."""
-    catalog = capabilities.knowledge_catalog
-    cleaned = hint_query(query)
-    if (
-        catalog is None
-        or not catalog.valid_scopes
-        or "search_knowledge" not in capabilities.tool_names
-        or sum(not char.isspace() for char in cleaned) < 3
-    ):
-        return {"kb_hints": ()}
-    hints, embedding = pre_retrieve_hints(
-        actor, cleaned, operation_key=key, catalog_sources=catalog.sources,
-        before_model_call=require_time,
-    )
-    if embedding is not None:
-        tool_context.query_embeddings[query.strip()] = (
-            embedding, frozenset(catalog.sources),
-        )
-    return {"kb_hints": hints}
 
 
 def _final_answer(
@@ -196,7 +158,6 @@ def pack_for_generation(
     tools: list[dict] | None,
 ) -> tuple[list[dict], dict[str, Evidence], tuple[SourceRef, ...], int]:
     observations = state["observations"]
-    hints = state.get("kb_hints", ())
     tool_messages = []
     for observation in observations:
         call = observation.call
@@ -211,9 +172,7 @@ def pack_for_generation(
             {"role": "tool", "tool_call_id": call["id"], "content": content},
         ])
     budget = capabilities.budget
-    messages = generation_messages(
-        capabilities, query, observations=tool_messages, hints=hints,
-    )
+    messages = generation_messages(capabilities, query, observations=tool_messages)
     if not fits(messages, tools, budget):
         raise ModelError("MODEL_INPUT_TOO_LARGE")
 
@@ -236,13 +195,11 @@ def pack_for_generation(
             else:
                 message["content"] = previous
 
-    retained = fit_memory(context, capabilities, query, tool_messages, tools, hints)
+    retained = fit_memory(context, capabilities, query, tool_messages, tools)
     sources = tuple(dict.fromkeys((
         *state["sources"], *retained.sources, *packed_sources,
     )))
-    messages = generation_messages(
-        capabilities, query, retained.messages, tool_messages, hints,
-    )
+    messages = generation_messages(capabilities, query, retained.messages, tool_messages)
     return messages, evidence, sources, packed
 
 
@@ -297,15 +254,10 @@ def _with_exchanges(
 
 def _catalog_processing_sources(
     capabilities: RuntimeCapabilities, sources: tuple[SourceRef, ...],
-    hints: tuple[KnowledgeHint, ...] = (),
 ) -> tuple[SourceRef, ...]:
-    """Attach catalog and hint metadata sources without changing turn provenance."""
+    """Attach catalog metadata sources to a model call without changing turn provenance."""
     catalog = capabilities.knowledge_catalog
-    return tuple(dict.fromkeys((
-        *(catalog.sources if catalog is not None else ()),
-        *(hint.source for hint in hints),
-        *sources,
-    )))
+    return tuple(dict.fromkeys((*(catalog.sources if catalog is not None else ()), *sources)))
 
 
 def run_agent(
@@ -321,9 +273,6 @@ def run_agent(
     gateway = ModelGateway()
     revision = capabilities.budget.model_revision
     executed: list[ToolObservation] = []
-    tool_context = AgentToolContext(
-        actor, key, revision, require_time, capabilities.tool_retrieval_limit,
-    )
 
     def registration_for(name: str) -> ToolRegistration | None:
         return next(
@@ -336,7 +285,9 @@ def run_agent(
             return None
         try:
             if registration.normalize_args is not None:
-                return registration.normalize_args(args, tool_context)
+                return registration.normalize_args(args, AgentToolContext(
+                    actor, key, revision, require_time, capabilities.tool_retrieval_limit,
+                ))
         except (ValidationError, ValueError, TypeError):
             return None
         return dict(args)
@@ -382,7 +333,9 @@ def run_agent(
 
         runtime = ToolRuntime(
             state=state,
-            context=tool_context,
+            context=AgentToolContext(
+                actor, key, revision, require_time, capabilities.tool_retrieval_limit,
+            ),
             config={},
             # Registry tools do not stream; no writer is required.
             stream_writer=None,
@@ -442,16 +395,9 @@ def run_agent(
             operation, message.artifact, ledger_id=ledger_id, content=content,
         )
 
-    def prepare(state: State) -> dict:
-        return prepare_knowledge(
-            state, query, actor=actor, key=key, capabilities=capabilities,
-            tool_context=tool_context, require_time=require_time,
-        )
-
     def model(state: State) -> dict:
         observations = state["observations"]
         calls = len(observations)
-        hints = state.get("kb_hints", ())
         tools = (
             capabilities.tool_schemas
             if calls < capabilities.max_tool_calls_per_turn else None
@@ -468,7 +414,7 @@ def run_agent(
 
         result = gateway.generate(messages, ProcessingContext(
             actor, f"{key}:generate:{calls}",
-            sources=_catalog_processing_sources(capabilities, sources, hints),
+            sources=_catalog_processing_sources(capabilities, sources),
             expected_model_revision=revision, assistant=True,
             requires_knowledge=capabilities.requires_knowledge,
         ), tools=tools)
@@ -570,10 +516,8 @@ def run_agent(
         return "model"
 
     graph = StateGraph(State)
-    graph.add_node("prepare_knowledge", prepare)
     graph.add_node("model", model)
-    graph.add_edge(START, "prepare_knowledge")
-    graph.add_edge("prepare_knowledge", "model")
+    graph.add_edge(START, "model")
     if capabilities.tools:
         graph.add_node("execute_tool", execute_tool)
         graph.add_conditional_edges("model", next_step)
@@ -582,7 +526,7 @@ def run_agent(
         graph.add_edge("model", END)
     try:
         state = graph.compile().invoke(
-            {"observations": [], "sources": (), "kb_hints": ()},
+            {"observations": [], "sources": ()},
             config={"recursion_limit": capabilities.recursion_limit},
         )
     except GraphRecursionError:
