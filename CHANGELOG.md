@@ -11,6 +11,8 @@ is published; see [Releasing](docs/contribute/releasing.md).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-04
+
 ### Added
 
 - AI: application knowledge is managed at runtime. An application declares
@@ -24,6 +26,8 @@ is published; see [Releasing](docs/contribute/releasing.md).
 - Documentation: a Vietnamese translation of every page except the performance
   reference. An untranslated page falls back to English with a notice, and a
   translation older than its English page says so (#263).
+- Workspace: an AI Control Center for administrators, with model and provider
+  management and a live operations view refreshed by polling (#277).
 
 ### Changed
 
@@ -35,6 +39,13 @@ is published; see [Releasing](docs/contribute/releasing.md).
 - Documentation: the site is reorganized into Get started, Concepts,
   Tutorials, Tasks and Reference, and moves to `/opendx-os/docs/` (Vietnamese)
   and `/opendx-os/docs/en/` (English). Old addresses redirect (#263).
+- AI: the Assistant reads conversation history strictly in order, runs every
+  valid tool call of a reply within a per-turn budget, records tool calls in a
+  metadata-only ledger, and compacts memory in the background after the turn
+  is saved. The limits are settings in `assistant_settings`. Upgrading applies
+  AI migrations 0016–0019 (#280).
+- Procurement: the request form no longer offers a pick from the vendor list,
+  which nothing used; the list stays for finance (#281).
 
 ### Removed
 
@@ -46,6 +57,8 @@ is published; see [Releasing](docs/contribute/releasing.md).
 
 ### Fixed
 
+- AI: background memory compaction no longer fails on a database transaction
+  error, and empty search results are no longer reused (#280).
 - Images: the Go runtime images upgrade their Alpine packages, so the image
   scans pass (#272).
 - Licensing: the AI image now carries the CDLA-Permissive-2.0 text for the
@@ -428,7 +441,8 @@ runtime's own Alembic migrations.
 - Apache-2.0 SPDX headers, LF line endings, tier boundary checks, and file
   quarantine for non-`CLEAN` uploads.
 
-[Unreleased]: https://github.com/nguyentin05/opendx-os/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/nguyentin05/opendx-os/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/nguyentin05/opendx-os/compare/v0.4.0...v1.0.0
 [0.4.0]: https://github.com/nguyentin05/opendx-os/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/nguyentin05/opendx-os/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/nguyentin05/opendx-os/compare/v0.1.0...v0.2.0

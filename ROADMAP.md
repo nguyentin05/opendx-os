@@ -59,8 +59,8 @@ Dự kiến ngày 2026-11-30.
 
 ## v1.0.0: Bản phát hành ổn định đầu tiên
 
-- [ ] Phần bắt đầu nhanh và ảnh chụp màn hình trong README (#47).
-- [ ] Trang tài liệu được tổ chức lại.
+- [x] Phần bắt đầu nhanh và ảnh chụp màn hình trong README (#47).
+- [x] Trang tài liệu được tổ chức lại, kèm bản dịch tiếng Việt (#263).
 - [ ] Đợt kiểm thử nghiệm thu trên Compose và Kubernetes, kèm công bố kết quả.
 
 ## v1.1.0: Năng lực dữ liệu
