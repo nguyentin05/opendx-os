@@ -29,9 +29,9 @@ Kubernetes deployment through scripts/k8s/seed-demo.sh.
     scripts/seed-demo.py org      an HR administrator adds a department and moves
                                   someone into it through /api/cap/hr, and what
                                   that changes for their records
-    scripts/seed-demo.py lines    a request with line items and a vendor from
-                                  the application's vendor list: who may read
-                                  and change them, and when
+    scripts/seed-demo.py lines    the application's vendor list, and a request
+                                  with line items: who may read and change
+                                  them, and when
 
 `seed` creates the Keycloak accounts below (password DEMO_PASSWORD), mirrors
 them into core.users, places them in departments (cap_hr) and grants roles
@@ -670,13 +670,13 @@ def lines() -> None:
         seen = len((data or {}).get("domain_procurement_vendors", []))
         note("read the vendor list", "an.nguyen", REQUESTER, f"{seen} vendor found", seen == 1)
 
-        # A process record referring to the list, and its lines in a child table.
+        # A process record naming that vendor, and its lines in a child table.
         quote = upload_quote(t["an.nguyen"], "bao-gia.pdf", vendor_name,
                              "Thiết bị cho nhân viên mới", 43250000)
         data, err = graphql(t["an.nguyen"], REQUESTER,
                             "mutation($o: domain_procurement_requests_insert_input!) "
                             f"{{ insert_domain_procurement_requests_one(object: $o) {{ {REQUEST_FIELDS} }} }}",
-                            {"o": {"vendor_name": vendor_name, "vendor_id": vendor, "item_description": "Thiết bị cho nhân viên mới",
+                            {"o": {"vendor_name": vendor_name, "item_description": "Thiết bị cho nhân viên mới",
                                    "quoted_amount": 43250000, "quote_file_id": quote}})
         if err:
             sys.exit(f"filing a request: {err}")

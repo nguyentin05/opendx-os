@@ -131,7 +131,6 @@ spec:
         - item_description
         - quoted_amount
         - quote_file_id
-        - vendor_id
       update:
       - role: role_procurement_requester
         scope: own
@@ -140,7 +139,6 @@ spec:
         - item_description
         - quoted_amount
         - quote_file_id
-        - vendor_id
     stateMachine:
       initial: DRAFT
       editableStates:
