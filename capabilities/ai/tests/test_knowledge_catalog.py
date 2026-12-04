@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from test_knowledge_access import register_application, seed_app
-from test_retrieval import active_chunk, ready_chunk
+from test_retrieval import active_chunk, chunked_document, ready_chunk
 
 from dxos_ai.database import engine
 from dxos_ai.knowledge.catalog import (
@@ -15,9 +15,11 @@ from dxos_ai.knowledge.catalog import (
     KnowledgeCatalog,
     KnowledgeScope,
     build_knowledge_catalog,
+    render_knowledge_hints,
     scope_id_for,
 )
-from dxos_ai.knowledge.retrieval import Scope, search_knowledge
+from dxos_ai.knowledge.retrieval import Scope, pre_retrieve_hints, search_knowledge
+from dxos_ai.models.gateway import EmbeddingResult, ModelGateway
 from dxos_ai.security.processing import SourceRef
 
 
@@ -26,6 +28,22 @@ def title_of(admin_db, document_id, title):
         db.execute(text("UPDATE cap_ai.documents SET title=:title WHERE id=:document"), {
             "title": title, "document": document_id,
         })
+
+
+def set_chunk_embedding(admin_db, chunk_id, vector, *, dimension=2):
+    with admin_db.begin() as db:
+        db.execute(text("""
+            UPDATE cap_ai.document_chunks
+            SET embedding=CAST(:vector AS public.vector), dimension=:dimension
+            WHERE id=:chunk
+        """), {"vector": vector, "dimension": dimension, "chunk": chunk_id})
+
+
+def active_embedding_revision(admin_db):
+    with admin_db.connect() as db:
+        return db.scalar(text(
+            "SELECT revision FROM cap_ai.model_slots WHERE purpose='EMBEDDING'"
+        ))
 
 
 def test_catalog_groups_only_authorized_ready_documents(client, admin_db, actors):
@@ -198,4 +216,67 @@ def test_search_rejects_both_scope_forms(client, admin_db, actors):
             library.owner, "maintenance", Scope(kind="ALL"), scopes=(),
             operation_key="search:both", limit=10, hybrid=False,
         )
+
+
+def test_pre_retrieve_hints_returns_authorized_ready_best_metadata_only(
+    client, admin_db, actors, monkeypatch,
+):
+    library = seed_app(
+        admin_db, actors["user"], actors["other"], mode="ROLE", with_application=True,
+    )
+    personal = chunked_document(client, admin_db, library.app, library.owner, [
+        (0, "personal payroll policy", ("Safety",), "#/texts/1"),
+        (1, "personal payroll policy details", ("Safety",), "#/texts/2"),
+    ])
+    title_of(admin_db, personal["document_id"], 'Payroll\npolicy "draft"')
+    set_chunk_embedding(admin_db, personal["chunk_ids"][0], "[1,0]")
+    set_chunk_embedding(admin_db, personal["chunk_ids"][1], "[0.8,0.6]")
+
+    # A foreign document with an identical vector must never surface.
+    foreign = seed_app(
+        admin_db, actors["other"], actors["user"], mode="ROLE", with_application=True,
+    )
+    foreign_doc = register_application(
+        client, admin_db, foreign, data=b"# Secret\n\nforeign payroll.\n",
+    )
+    foreign_doc = ready_chunk(admin_db, foreign_doc, "foreign payroll")
+    set_chunk_embedding(admin_db, foreign_doc["chunk_id"], "[1,0]")
+
+    # An incompatible chunk dimension is excluded by the active-model join.
+    incompatible = active_chunk(
+        client, admin_db, library.app, library.owner, "incompatible payroll",
+    )
+    set_chunk_embedding(admin_db, incompatible["chunk_id"], "[1,0,0]", dimension=3)
+
+    # A document without an active version is not searchable.
+    unready = active_chunk(client, admin_db, library.app, library.owner, "unready payroll")
+    set_chunk_embedding(admin_db, unready["chunk_id"], "[1,0]")
+    with admin_db.begin() as db:
+        db.execute(text("UPDATE cap_ai.documents SET active_version=NULL WHERE id=:id"), {
+            "id": unready["document_id"],
+        })
+
+    revision = active_embedding_revision(admin_db)
+    monkeypatch.setattr(
+        ModelGateway, "embed",
+        lambda self, texts, context: EmbeddingResult(revision, 2, [[1.0, 0.0]]),
+    )
+
+    hints, embedding = pre_retrieve_hints(
+        library.owner, "payroll", operation_key="hint:test",
+        catalog_sources=(), limit=5, min_similarity=0.5,
+    )
+
+    assert embedding is not None and embedding.vectors == [[1.0, 0.0]]
+    assert len(hints) == 1
+    [hint] = hints
+    assert (hint.document_id, hint.version_id) == (
+        UUID(personal["document_id"]), UUID(personal["version_id"]),
+    )
+    assert hint.scope_id == "personal"
+    assert hint.title == 'Payroll\npolicy "draft"'
+    assert hint.similarity == pytest.approx(1.0)
+    rendered = render_knowledge_hints(hints)
+    assert rendered == '- personal / "Payroll\\npolicy \\"draft\\"" (score 1.00)'
+    assert "\n" not in rendered
 

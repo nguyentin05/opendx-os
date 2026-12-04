@@ -10,10 +10,16 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from test_agent import ask, create, final, flags, tool
 from test_knowledge_access import register_application, seed_app
+from test_knowledge_catalog import active_embedding_revision
 from test_retrieval import active_chunk, ready_chunk
 
 from dxos_ai.agent.context import Budget, RuntimeCapabilities, generation_messages
-from dxos_ai.agent.prompts import KNOWLEDGE_ROUTING, assistant_prompt
+from dxos_ai.agent.prompts import (
+    KNOWLEDGE_HINTS,
+    KNOWLEDGE_HINTS_HIGH_CONFIDENCE,
+    KNOWLEDGE_ROUTING,
+    assistant_prompt,
+)
 from dxos_ai.agent.tools import knowledge
 from dxos_ai.agent.tools.knowledge import SearchKnowledgeArgs, _normalize_args, knowledge_tool
 from dxos_ai.database import engine
@@ -26,7 +32,7 @@ from dxos_ai.knowledge.catalog import (
 )
 from dxos_ai.knowledge.retrieval import Scope
 from dxos_ai.knowledge.retrieval import search_knowledge as retrieval_search
-from dxos_ai.models.gateway import ModelError, ModelGateway
+from dxos_ai.models.gateway import EmbeddingResult, ModelError, ModelGateway
 from dxos_ai.security.processing import SourceRef
 
 
@@ -249,6 +255,51 @@ def test_catalog_sources_reach_every_assistant_generation(
     serialized = json.dumps([list(row) for row in stored], default=str)
     assert "Knowledge catalog (untrusted metadata" not in serialized
     assert "Knowledge catalog" not in serialized
+
+
+def test_hint_probe_is_reused_and_never_persisted(
+    client, actors, admin_db, monkeypatch,
+):
+    library, doc = personal_document(client, admin_db, actors)
+    revision = active_embedding_revision(admin_db)
+    embeds, generations = [], []
+
+    def embed(self, texts, context):
+        embeds.append(context.operation_key)
+        return EmbeddingResult(revision, 2, [[0.0, 1.0]])
+
+    def generate(self, messages, context, **kwargs):
+        generations.append((messages, context))
+        if messages[-1]["role"] != "tool":
+            prompt = messages[0]["content"]
+            assert KNOWLEDGE_HINTS in prompt
+            assert KNOWLEDGE_HINTS_HIGH_CONFIDENCE in prompt
+            assert 'personal / "Personal safety"' in prompt
+            return tool(query="safety valve", scopes=["personal"])
+        return final("Inspect the valve.", [doc["chunk_id"]])
+
+    monkeypatch.setattr(ModelGateway, "embed", embed)
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+    monkeypatch.setattr(ModelGateway, "rerank_capacity", lambda self, context: None)
+    actor = library.owner
+    conversation = create(client, actor)
+    result = ask(client, actor, conversation, query="safety valve")
+
+    assert result["status"] == "ANSWERED", result
+    assert [cite["id"] for cite in result["citations"]] == [doc["chunk_id"]]
+    assert len(embeds) == 1 and embeds[0].endswith(":hint_embed")
+    assert len(generations) == 2
+    expected = SourceRef(UUID(doc["document_id"]), UUID(doc["version_id"]))
+    assert all(expected in context.sources for _, context in generations)
+
+    with admin_db.connect() as db:
+        stored = db.execute(text("""
+            SELECT content, response, sources FROM cap_ai.messages
+            WHERE conversation_id=:id
+        """), {"id": conversation}).all()
+    serialized = json.dumps([list(row) for row in stored], default=str)
+    assert KNOWLEDGE_HINTS not in serialized
+    assert 'personal / "Personal safety" (score 1.00)' not in serialized
 
 
 # --- 30-case routing evaluation matrix -------------------------------------
