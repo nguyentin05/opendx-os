@@ -16,7 +16,11 @@ from tiktoken import encoding_name_for_model
 from dxos_ai.agent.prompts import assistant_prompt
 from dxos_ai.agent.skill_registry import SkillConfigurationError, discover_skills
 from dxos_ai.agent.tools import ToolAvailability, ToolRegistration, resolve_tools
-from dxos_ai.knowledge.catalog import KnowledgeCatalog, build_knowledge_catalog
+from dxos_ai.knowledge.catalog import (
+    KnowledgeCatalog,
+    KnowledgeHint,
+    build_knowledge_catalog,
+)
 from dxos_ai.models.registry import (
     AssistantConfigurationError,
     ModelBinding,
@@ -79,12 +83,14 @@ class RuntimeCapabilities:
 def generation_messages(
     capabilities: RuntimeCapabilities, query: str,
     memory: Sequence[dict] = (), observations: Sequence[dict] = (),
+    hints: Sequence[KnowledgeHint] = (),
 ) -> list[dict]:
     return [
         {
             "role": "system",
             "content": assistant_prompt(
                 query, capabilities.tool_names, capabilities.knowledge_catalog,
+                hints,
             ),
         }, *memory,
         {"role": "user", "content": query}, *observations,

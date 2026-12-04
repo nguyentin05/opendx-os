@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from dxos_ai.agent.context import RuntimeCapabilities, fits, generation_messages
 from dxos_ai.agent.tool_history import ToolExchange, provider_messages, unpack_exchanges
 from dxos_ai.knowledge.access import can_read
+from dxos_ai.knowledge.catalog import KnowledgeHint
 from dxos_ai.security.identity import Actor, holds_role
 from dxos_ai.security.processing import SourceRef
 
@@ -239,9 +240,12 @@ def load_memory(
 def fit_memory(
     context: Context, capabilities: RuntimeCapabilities, query: str,
     observations: Sequence[dict], tools: list[dict] | None,
+    hints: Sequence[KnowledgeHint] = (),
 ) -> Context:
     budget = capabilities.budget
-    messages = generation_messages(capabilities, query, context.messages, observations)
+    messages = generation_messages(
+        capabilities, query, context.messages, observations, hints,
+    )
     if fits(messages, tools, budget):
         return context
     pairs = ()
@@ -249,13 +253,14 @@ def fit_memory(
     for pair in reversed(context.pairs):
         candidate = (pair, *pairs)
         messages = generation_messages(
-            capabilities, query, memory_messages("", candidate), observations,
+            capabilities, query, memory_messages("", candidate), observations, hints,
         )
         if fits(messages, tools, budget):
             pairs = candidate
     if context.summary and fits(
         generation_messages(
             capabilities, query, memory_messages(context.summary, pairs), observations,
+            hints,
         ),
         tools, budget,
     ):

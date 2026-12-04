@@ -3,6 +3,7 @@
 
 """Offline tests for conditional knowledge hints and embedding reuse."""
 
+import json
 import time
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -10,9 +11,24 @@ from uuid import UUID, uuid4
 import pytest
 from pydantic import ValidationError
 
+from dxos_ai.agent import graph as agent_graph
+from dxos_ai.agent import prompts as agent_prompts
+from dxos_ai.agent.context import Budget, RuntimeCapabilities, generation_messages
+from dxos_ai.agent.graph import (
+    _catalog_processing_sources,
+    hint_query,
+    prepare_knowledge,
+    run_agent,
+)
+from dxos_ai.agent.memory import Context, fit_memory
+from dxos_ai.agent.prompts import (
+    KNOWLEDGE_HINTS,
+    KNOWLEDGE_HINTS_HIGH_CONFIDENCE,
+    assistant_prompt,
+)
 from dxos_ai.agent.tools import AgentToolContext
 from dxos_ai.agent.tools import knowledge as knowledge_tools
-from dxos_ai.agent.tools.knowledge import cached_query_embedding
+from dxos_ai.agent.tools.knowledge import cached_query_embedding, knowledge_tool
 from dxos_ai.config import Settings
 from dxos_ai.knowledge import retrieval
 from dxos_ai.knowledge.catalog import (
@@ -23,7 +39,12 @@ from dxos_ai.knowledge.catalog import (
     render_knowledge_hints,
 )
 from dxos_ai.knowledge.retrieval import pre_retrieve_hints, search_knowledge
-from dxos_ai.models.gateway import EmbeddingResult, ModelError, ModelGateway
+from dxos_ai.models.gateway import (
+    ChatResult,
+    EmbeddingResult,
+    ModelError,
+    ModelGateway,
+)
 from dxos_ai.security.identity import Actor
 from dxos_ai.security.processing import SourceRef
 
@@ -390,3 +411,221 @@ def test_knowledge_tool_reuses_a_cached_embedding_only_under_the_source_guard(
     )
 
     assert captured == [embedding, None]
+
+
+def actor():
+    return Actor(uuid4(), "role_auditor", time.time() + 60)
+
+
+def capabilities_for(catalog, tools=(knowledge_tool,)):
+    return RuntimeCapabilities(
+        Budget(16_000, 24_000, uuid4(), "fake"),
+        tools=tools, memory_allowed=True, requires_knowledge=True,
+        knowledge_catalog=catalog,
+    )
+
+
+def catalog_with(source):
+    return KnowledgeCatalog(
+        scopes=(KnowledgeScope("personal", "Personal", 1, ("Policy",)),),
+        sources=(source,),
+    )
+
+
+def test_hint_query_strips_one_leading_slash_command():
+    assert hint_query("  /personal Docker là gì?  ") == "Docker là gì?"
+    assert hint_query("/personal") == ""
+    assert hint_query("What is Docker?") == "What is Docker?"
+
+
+@pytest.mark.parametrize(
+    "case", ["no_catalog", "no_scopes", "no_tool", "short", "slash_only"],
+)
+def test_prepare_knowledge_skips_when_hints_cannot_help(monkeypatch, case):
+    current_actor = actor()
+    source = SourceRef(uuid4(), uuid4())
+    catalog = catalog_with(source)
+    tools = (knowledge_tool,)
+    query = "policy question"
+    if case == "no_catalog":
+        catalog = None
+    elif case == "no_scopes":
+        catalog = KnowledgeCatalog(scopes=(), sources=())
+    elif case == "no_tool":
+        tools = ()
+    elif case == "short":
+        query = "hi"
+    elif case == "slash_only":
+        query = "/personal"
+    context = AgentToolContext(
+        current_actor, "turn:key", uuid4(), lambda: None, 5,
+    )
+    called = []
+    monkeypatch.setattr(
+        agent_graph, "pre_retrieve_hints",
+        lambda *args, **kwargs: called.append((args, kwargs)),
+    )
+
+    result = prepare_knowledge(
+        {}, query, actor=current_actor, key="turn:key",
+        capabilities=capabilities_for(catalog, tools), tool_context=context,
+        require_time=lambda: None,
+    )
+
+    assert result == {"kb_hints": ()}
+    assert called == []
+    assert context.query_embeddings == {}
+
+
+def test_prepare_knowledge_populates_hints_and_caches_the_embedding(monkeypatch):
+    current_actor = actor()
+    source = SourceRef(uuid4(), uuid4())
+    capabilities = capabilities_for(catalog_with(source))
+    context = AgentToolContext(
+        current_actor, "turn:key", uuid4(), lambda: None, 5,
+    )
+    item = KnowledgeHint("personal", uuid4(), uuid4(), "Policy", 0.9)
+    embedding = fake_embedding()
+    calls = []
+
+    def require_time():
+        pass
+
+    def fake_pre_retrieve(actor_arg, query_arg, **kwargs):
+        calls.append((actor_arg, query_arg, kwargs))
+        return (item,), embedding
+
+    monkeypatch.setattr(agent_graph, "pre_retrieve_hints", fake_pre_retrieve)
+
+    result = prepare_knowledge(
+        {}, "policy question", actor=current_actor, key="turn:key",
+        capabilities=capabilities, tool_context=context, require_time=require_time,
+    )
+
+    assert result == {"kb_hints": (item,)}
+    assert calls[0][0] is current_actor
+    assert calls[0][1] == "policy question"
+    assert calls[0][2]["operation_key"] == "turn:key"
+    assert calls[0][2]["catalog_sources"] == (source,)
+    assert calls[0][2]["before_model_call"] is require_time
+    assert context.query_embeddings == {
+        "policy question": (embedding, frozenset({source})),
+    }
+
+
+def test_catalog_processing_sources_include_hint_metadata():
+    catalog_source = SourceRef(uuid4(), uuid4())
+    turn_source = SourceRef(uuid4(), uuid4())
+    item = KnowledgeHint("personal", uuid4(), uuid4(), "Policy", 0.9)
+    capabilities = capabilities_for(catalog_with(catalog_source))
+
+    sources = _catalog_processing_sources(capabilities, (turn_source,), (item,))
+
+    assert sources == tuple(dict.fromkeys((
+        catalog_source, item.source, turn_source,
+    )))
+
+
+def test_assistant_prompt_injects_hints_only_when_search_is_offered(monkeypatch):
+    monkeypatch.setattr(
+        agent_prompts, "settings",
+        lambda: SimpleNamespace(ai_kb_hint_high_confidence=0.78),
+    )
+    item = hint("Policy", 0.7)
+
+    with_search = assistant_prompt(
+        "policy", frozenset({"search_knowledge"}), hints=(item,),
+    )
+    without_search = assistant_prompt(
+        "policy", frozenset({"other"}), hints=(item,),
+    )
+
+    assert KNOWLEDGE_HINTS in with_search
+    assert 'personal / "Policy"' in with_search
+    assert KNOWLEDGE_HINTS_HIGH_CONFIDENCE not in with_search
+    assert KNOWLEDGE_HINTS not in without_search
+
+
+@pytest.mark.parametrize(
+    ("similarity", "expected"),
+    [(0.77, False), (0.78, True), (0.9, True)],
+)
+def test_assistant_prompt_uses_the_configured_high_confidence_threshold(
+    monkeypatch, similarity, expected,
+):
+    monkeypatch.setattr(
+        agent_prompts, "settings",
+        lambda: SimpleNamespace(ai_kb_hint_high_confidence=0.78),
+    )
+
+    prompt = assistant_prompt(
+        "policy", frozenset({"search_knowledge"}),
+        hints=(hint("Policy", similarity),),
+    )
+
+    assert (KNOWLEDGE_HINTS_HIGH_CONFIDENCE in prompt) is expected
+
+
+def test_generation_messages_forwards_hints(monkeypatch):
+    monkeypatch.setattr(
+        agent_prompts, "settings",
+        lambda: SimpleNamespace(ai_kb_hint_high_confidence=0.78),
+    )
+    capabilities = capabilities_for(catalog_with(SourceRef(uuid4(), uuid4())))
+
+    messages = generation_messages(
+        capabilities, "policy", hints=(hint("Policy", 0.9),),
+    )
+
+    assert KNOWLEDGE_HINTS in messages[0]["content"]
+    assert KNOWLEDGE_HINTS_HIGH_CONFIDENCE in messages[0]["content"]
+
+
+def test_fit_memory_accepts_hints(monkeypatch):
+    monkeypatch.setattr(
+        agent_prompts, "settings",
+        lambda: SimpleNamespace(ai_kb_hint_high_confidence=0.78),
+    )
+    capabilities = capabilities_for(catalog_with(SourceRef(uuid4(), uuid4())))
+
+    fitted = fit_memory(
+        Context(), capabilities, "policy", (), None,
+        hints=(hint("Policy", 0.9),),
+    )
+
+    assert fitted == Context()
+
+
+def test_run_agent_prepares_hints_before_generation(monkeypatch):
+    current_actor = actor()
+    catalog_source = SourceRef(uuid4(), uuid4())
+    item = KnowledgeHint("personal", uuid4(), uuid4(), "Policy", 0.9)
+    capabilities = capabilities_for(catalog_with(catalog_source))
+    monkeypatch.setattr(
+        agent_graph, "pre_retrieve_hints",
+        lambda *args, **kwargs: ((item,), fake_embedding()),
+    )
+    monkeypatch.setattr(
+        agent_prompts, "settings",
+        lambda: SimpleNamespace(ai_kb_hint_high_confidence=0.78),
+    )
+    sends = []
+
+    def generate(self, messages, context, *, tools=None):
+        sends.append((messages, context))
+        return ChatResult(json.dumps({"answer": "ok"}), [], None, None)
+
+    monkeypatch.setattr(ModelGateway, "generate", generate)
+
+    result = run_agent(
+        current_actor, "turn:key", "policy question", Context(),
+        capabilities=capabilities, require_time=lambda: None,
+    )
+
+    assert result.status == "ANSWERED"
+    [messages, context] = sends[0]
+    assert KNOWLEDGE_HINTS in messages[0]["content"]
+    assert 'personal / "Policy"' in messages[0]["content"]
+    assert KNOWLEDGE_HINTS_HIGH_CONFIDENCE in messages[0]["content"]
+    assert set(context.sources) == {catalog_source, item.source}
+    assert context.operation_key == "turn:key:generate:0"
