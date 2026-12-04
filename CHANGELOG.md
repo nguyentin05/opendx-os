@@ -41,6 +41,10 @@ is published; see [Releasing](docs/contribute/releasing.md).
 - Documentation: the site is reorganized into Get started, Concepts,
   Tutorials, Tasks and Reference, and moves to `/opendx-os/docs/` (Vietnamese)
   and `/opendx-os/docs/en/` (English). Old addresses redirect (#263).
+- Documentation: the Vietnamese and English READMEs are rewritten around what
+  the platform does, its core features, and its Kubernetes operator model,
+  with corrected AI and deployment claims and links to the new docs site
+  (#283).
 - AI: the Assistant reads conversation history strictly in order, runs every
   valid tool call of a reply within a per-turn budget, records tool calls in a
   metadata-only ledger, and compacts memory in the background after the turn
