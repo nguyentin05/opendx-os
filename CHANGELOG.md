@@ -23,9 +23,11 @@ is published; see [Releasing](docs/contribute/releasing.md).
   knowledge library and the `role_procurement_knowledge_manager` role (#262).
 - AI: optional LangSmith tracing of Assistant runs, off by default. Traces
   contain prompts, conversation history and retrieved passages (#275).
-- Documentation: a Vietnamese translation of every page except the performance
-  reference. An untranslated page falls back to English with a notice, and a
-  translation older than its English page says so (#263).
+- Documentation: a Vietnamese translation of every page. An untranslated page
+  falls back to English with a notice, and a translation older than its English
+  page says so (#263, #279).
+- Benchmarks: the v1.0.0-rc.1 results for suites M, P, L, D and F, published in
+  `benchmarks/` with a summary on the performance page (#279).
 - Workspace: an AI Control Center for administrators, with model and provider
   management and a live operations view refreshed by polling (#277).
 
