@@ -3,22 +3,22 @@ title: Performance
 description: Benchmark method, environment, and measured results for OpenDX-OS releases.
 diataxis: reference
 status: active
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-03
 ---
 
 # Performance
 
-This page has three parts: the [method](#benchmark-method) every benchmark
-follows, the [measurements made so far](#measured-results) with the commit and
-environment of each, and the [suites still to run](#suites-still-to-run-for-v100)
-for v1.0.0.
+This page has four parts: the [method](#benchmark-method) every benchmark
+follows, the [results for v1.0.0-rc.1](#results-for-v100-rc1) measured under
+that method, the [earlier informal rounds](#measured-results), and the
+[suites still to run](#suites-still-to-run-for-v100) for v1.0.0.
 
-!!! warning "No benchmark suite has been run under the method yet"
-    The measurements below come from pre-release test rounds on one workstation
-    and one small cloud cluster. Each is a single observation on a commit of
-    `main`, not the median of three runs on a release tag, and no load was
-    driven at a controlled arrival rate. Use them as indications of scale, not
-    as capacity figures, and do not compare them with other products.
+!!! warning "One shared workstation, synthetic data"
+    The v1.0.0-rc.1 results come from one shared workstation, not a dedicated
+    host, with the load generator on the same machine and synthetic data. Suites
+    M, P, L and D pass; F fails on two invariants in two of its three runs; W, O
+    and Q are not run. Compare them only with results from the same machine
+    and method, and not with other products.
 
 ## Benchmark method
 
@@ -101,8 +101,8 @@ A violated invariant makes the run FAIL, whatever its latency.
 
 ### Result record
 
-Each measurement produces one JSON record, committed under
-`bench/results/<tag>/`; the report for a release is generated from the records.
+Each measurement produces one JSON record; the report for a release is
+generated from the records.
 
 ```json
 {
@@ -168,7 +168,26 @@ measurement is FAIL or NOT_RUN, never PASS.
 - Counting completed rather than started work, from
   [Camunda](https://blog.bernd-ruecker.com/how-to-benchmark-your-camunda-8-cluster-48ada4b047b6).
 
+## Results for v1.0.0-rc.1
+
+Measured under this method on one shared workstation with synthetic data. The
+[full results](https://github.com/nguyentin05/opendx-os/blob/main/benchmarks/v1.0.0-rc.1.md)
+give every run, the setup, and the limits.
+
+| Suite | Verdict | Headline |
+| --- | --- | --- |
+| M Micro | PASS | A plan for 50 tables in 24 ms; a permission check in about 1 µs |
+| P Permission overhead | PASS | p95 latency at most 395 ms on 1,000,000 rows, in every scope |
+| L Load and sizing | PASS | 80 requests per second on 4 cores and on 2 cores (60 on 2 cores with 100,000 requests) |
+| D Deployment | PASS on Compose | Apply in 4.2 s; install to the first `Ready` application in 111 s with cached images |
+| F Correctness under faults | FAIL | Two of three runs broke an invariant |
+| W, O, Q | NOT_RUN | Not scheduled for v1.0.0 |
+
 ## Measured results
+
+The rounds below were made before the method existed, on commits of `main`.
+Each is a single observation, and no load was driven at a controlled arrival
+rate: use them as indications of scale, not as capacity figures.
 
 ### Subjects and environments
 
@@ -297,9 +316,10 @@ Hasura closed while the gateway reused them. At normal use no `502` was seen
 
 ## Suites still to run for v1.0.0
 
-!!! note "Planned, not measured"
-    None of these suites has a result record yet; each is NOT_RUN until it has
-    one. The observations above cover parts of D and F informally.
+!!! note "Status for v1.0.0"
+    M, P, L, D and F have records for v1.0.0-rc.1 (see
+    [the results](#results-for-v100-rc1)). Still to run: W, O and Q, and the
+    Kubernetes rows of D and F.
 
 | ID | Suite | What it measures | Runs on | Priority |
 | --- | --- | --- | --- | --- |
@@ -314,8 +334,9 @@ Hasura closed while the gateway reused them. At normal use no `502` was seen
 
 Out of scope for v1.0.0: comparisons with other products, a CI regression gate
 with a pinned control revision, and multi-node or high-availability
-deployments. Benchmark scripts are planned for `bench/`, one directory per
-suite, with result records in `bench/results/<tag>/`.
+deployments. Results are published in
+[`benchmarks/`](https://github.com/nguyentin05/opendx-os/tree/main/benchmarks); the
+benchmark scripts and raw records are kept outside the repository.
 
 ## Related
 
