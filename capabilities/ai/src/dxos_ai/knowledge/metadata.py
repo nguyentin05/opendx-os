@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from dxos_ai.database import engine
 from dxos_ai.models.gateway import ModelError, ModelGateway
+from dxos_ai.models.registry import ModelPurpose, binding
 from dxos_ai.security.identity import Actor
 from dxos_ai.security.processing import ProcessingContext, SourceRef
 
@@ -236,6 +237,7 @@ def generate_document_metadata(
             ):
                 return None
             rows = load_excerpt_rows(session, version_id)
+            llm_bound = binding(session, ModelPurpose.LLM) is not None
     except Exception:
         logger.warning("Document metadata source read failed")
         return None
@@ -243,6 +245,10 @@ def generate_document_metadata(
         return _record(document_id, version_id, expected_revision, "FAILED")
     if source.uploader_id is None:
         return _record(document_id, version_id, expected_revision, "SKIPPED")
+    if not llm_bound:
+        # Never enter the gateway without a live LLM slot: a background probe must
+        # not touch the operation ledger or any runtime slot state.
+        return _record(document_id, version_id, expected_revision, "FAILED")
 
     actor = Actor(source.uploader_id, None, time.time() + 300)
     # A fresh key per attempt: a rebuild or redelivery of the same version must not

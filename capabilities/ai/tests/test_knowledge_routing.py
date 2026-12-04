@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from test_agent import ask, create, final, flags, tool
+from test_agent import llm as llm
 from test_knowledge_access import register_application, seed_app
 from test_retrieval import active_chunk, ready_chunk
 
@@ -31,8 +32,12 @@ from dxos_ai.security.processing import SourceRef
 
 
 @pytest.fixture(autouse=True)
-def enabled_knowledge(admin_db):
-    """Enable both knowledge namespaces and restore the deployment flags."""
+def enabled_knowledge(admin_db, llm):
+    """Bind the runtime LLM and enable both knowledge namespaces.
+
+    ``llm`` is the shared autouse fixture from ``test_agent``; without it the
+    module has no LLM slot and every ``ask`` fails as ``MODEL_UNAVAILABLE``.
+    """
     with admin_db.connect() as db:
         previous = db.execute(text("""
             SELECT allow_hosted_personal,allow_hosted_application FROM cap_ai.processing_settings

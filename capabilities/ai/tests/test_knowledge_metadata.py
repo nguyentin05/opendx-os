@@ -73,6 +73,7 @@ def harness(monkeypatch):
         ),
     )
     monkeypatch.setattr(metadata, "load_excerpt_rows", lambda session, ver: excerpt_rows())
+    monkeypatch.setattr(metadata, "binding", lambda session, purpose: SimpleNamespace())
 
     def record(doc, ver, rev, status, summary=None, topics=()):
         state.record.append((doc, ver, rev, status, summary, topics))
@@ -239,6 +240,20 @@ def test_generate_requires_the_expected_revision(harness):
     assert harness.calls == [] and harness.record == []
 
 
+def test_generate_never_enters_the_gateway_without_an_llm_slot(monkeypatch, harness):
+    monkeypatch.setattr(metadata, "binding", lambda session, purpose: None)
+    monkeypatch.setattr(
+        ModelGateway, "generate",
+        lambda *args, **kwargs: pytest.fail("an absent LLM slot must not reach the gateway"),
+    )
+
+    assert generate_document_metadata(
+        harness.document_id, harness.version_id, harness.revision,
+    ) == "FAILED"
+    assert harness.record[-1][3] == "FAILED"
+    assert harness.calls == []
+
+
 def test_generate_uses_a_fresh_operation_key_per_attempt(harness):
     generate_document_metadata(harness.document_id, harness.version_id, harness.revision)
     generate_document_metadata(harness.document_id, harness.version_id, harness.revision)
@@ -376,6 +391,7 @@ def test_generate_enriches_the_permission_filtered_catalog(
             [], None, None,
         ),
     )
+    monkeypatch.setattr(metadata, "binding", lambda session, purpose: SimpleNamespace())
 
     assert generate_document_metadata(
         UUID(doc["document_id"]), UUID(doc["version_id"]), revision,
