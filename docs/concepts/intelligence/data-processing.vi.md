@@ -82,7 +82,8 @@ kiểm tra đích đến và bảo vệ khỏi replay vẫn phải được áp 
 | Search: embedding the question | `QUERY`, cộng provenance của mọi memory hoặc evidence đã định hình truy vấn |
 | Search: reranking candidates | `QUERY` và các lớp của các đoạn ứng viên |
 | Application answer | `QUERY` và các lớp của evidence |
-| Assistant generation and summary | `QUERY`, các lớp của evidence và memory được đưa vào, và các lớp của danh mục tri thức trực tiếp khi danh mục được render |
+| Assistant generation and summary | `QUERY`, các lớp của evidence và memory được đưa vào, các lớp của danh mục tri thức trực tiếp khi danh mục được render, và các lớp của mọi nguồn gợi ý trước truy xuất |
+| Assistant hint probe | `QUERY`, cộng các lớp của mọi nguồn danh mục trực tiếp |
 | Conversation title | Chỉ `QUERY`: câu hỏi đầu tiên |
 | Probe | Dữ liệu tổng hợp cố định; không có dữ liệu tenant |
 
@@ -108,6 +109,27 @@ closed dưới dạng lỗi tool có thể phục hồi và liệt kê các ph�
 Evidence thu được chỉ mang các nguồn tác nhân được phép đọc, và payload model
 sau đó gồm lớp của chúng cùng câu hỏi. Bản thân danh mục không bao giờ được lưu
 trong lịch sử hội thoại.
+
+### Gợi ý trước truy xuất {#pre-retrieval-hints}
+
+Khi danh mục có phạm vi hợp lệ và `search_knowledge` được cung cấp, Assistant
+nhúng câu hỏi đã làm sạch một lần trước lượt tạo đầu tiên. Lần thăm dò mang các
+tham chiếu nguồn của danh mục trực tiếp, nên payload của nó được phân loại là
+`QUERY` cộng mọi lớp nguồn trong danh mục. Vì vậy `EMBEDDING` hosted cần cùng
+các công tắc như một lượt tạo có danh mục, dù lần thăm dò không gửi văn bản tài
+liệu nào.
+
+Sau đó lần thăm dò đọc các chunk đã được cấp quyền và sẵn sàng embedding trong
+PostgreSQL và trả về gợi ý chỉ chứa metadata: scope, document và version ID,
+tiêu đề đã làm sạch và độ tương đồng cosine. Nội dung chunk ở lại trong cơ sở
+dữ liệu. Khối gợi ý được render tham gia trusted instructions, và các nguồn gợi
+ý tham gia processing context của mọi lượt tạo. Embedding gợi ý thất bại giảm
+cấp thành không có gợi ý; nó không bỏ qua chính sách tạo câu trả lời.
+
+Turn cũng cache embedding truy vấn trong bộ nhớ. `search_knowledge` chỉ tái sử
+dụng khi mọi nguồn trong turn hiện tại là tập con của các nguồn mà embedding
+được tạo ra. Một nguồn mới buộc nhúng lại với context mở rộng, để gateway có
+thể đánh giá lớp mới. Gợi ý và cache không bao giờ được lưu.
 
 ## Việc từ chối có tác dụng gì {#what-a-denial-does}
 
@@ -162,6 +184,9 @@ Một cài đặt gắn một hosted `LLM` và một mô hình `EMBEDDING` nội
 - Payload hỗn hợp chỉ được phép khi mọi lớp trong đó đều được phép.
 - Danh mục tri thức được render mang lớp của mọi nguồn mà nó nêu, nên một lớp bị
   từ chối sẽ chặn lượt tạo đó kể cả khi câu hỏi là câu hỏi tổng quát.
+- Gợi ý trước truy xuất chỉ chứa metadata; nội dung chunk không bao giờ là một
+  phần của khối gợi ý, và một lớp bị từ chối sẽ chặn lần thăm dò gợi ý trước khi
+  nó chạy.
 - Nội dung suy ra từ một nguồn mang lớp của nguồn đó sang các cuộc gọi sau.
 - Thay đổi chính sách có hiệu lực ở lần gửi tiếp theo, kể cả các cuộc gọi đang
   thực hiện nhưng chưa rời khỏi tiến trình.
@@ -181,6 +206,9 @@ Một cài đặt gắn một hosted `LLM` và một mô hình `EMBEDDING` nội
   đều được phép. Khi chỉ bật một công tắc tri thức, danh mục cũng nêu lớp còn
   lại sẽ bị từ chối cho lượt tạo đó; lượt vẫn có thể fallback về chế độ
   question-only nếu việc từ chối có thể phục hồi.
+- Lần thăm dò gợi ý với `EMBEDDING` hosted có thể bị từ chối khi một lớp nguồn
+  trong danh mục bị tắt, dù lần thăm dò chỉ gửi văn bản câu hỏi. Turn tiếp tục
+  không có gợi ý; lần thăm dò không bao giờ vượt qua các công tắc.
 
 ## Liên quan {#related}
 

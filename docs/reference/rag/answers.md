@@ -46,6 +46,34 @@ rendered catalog is untrusted metadata inside the trusted instructions. Its
 source references join the processing context of every Assistant generation,
 but the catalog itself is never written to `cap_ai.messages`.
 
+When the catalog has at least one valid scope and `search_knowledge` is
+offered, the runtime also performs one pre-retrieval hint probe before the
+first generation. It embeds the cleaned question once, with the catalog's
+source references in the processing context, then runs a read-only cosine
+query over authorized, embedding-ready chunks that match the active embedding
+revision and dimension. The probe keeps each document's best chunk, drops
+scores below `ai_kb_hint_min_similarity` (default 0.55), orders by similarity
+with the document ID as the tie-breaker, and returns at most
+`ai_kb_hint_top_k` (default 5) hints. A hint carries the scope ID, document and
+version IDs, a sanitized title, and the raw cosine similarity; it never carries
+chunk body text. The rendered hint block is bounded at 800 characters and is
+untrusted metadata inside the trusted instructions. When the best similarity
+reaches `ai_kb_hint_high_confidence` (default 0.78), the instructions add a
+stronger directive to inspect the hinted scopes before answering from general
+knowledge. A missing catalog, no valid scope, an unavailable `search_knowledge`
+tool, or a question with fewer than three non-whitespace characters after an
+optional leading skill command skips the probe. A `ModelError` from the probe
+degrades to no hints and does not fail the turn.
+
+The probe's query embedding stays in a turn-scoped cache keyed by the stripped
+question. `search_knowledge` reuses it only when every source in the current
+turn is also in the source set the embedding was produced under; a new source
+forces a fresh embedding with the expanded processing context. Hints and the
+cache never enter `cap_ai.messages`, never create synthetic tool messages, and
+never count as evidence or persisted provenance. Hint source references do join
+the processing context of every generation in the turn, alongside the catalog
+and evidence sources.
+
 When the catalog is present, the trusted instructions tell the model to call
 `search_knowledge` for a request that relates to a catalog topic, even when the
 model already knows a general answer. The tool accepts one or more scope IDs

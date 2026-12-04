@@ -48,6 +48,34 @@ chiếu nguồn của danh mục được thêm vào processing context của m�
 Assistant, nhưng bản thân danh mục không bao giờ được ghi vào
 `cap_ai.messages`.
 
+Khi danh mục có ít nhất một phạm vi hợp lệ và `search_knowledge` được cung
+cấp, runtime cũng thực hiện một lần thăm dò gợi ý trước lượt tạo đầu tiên.
+Runtime nhúng câu hỏi đã làm sạch một lần, với các tham chiếu nguồn của danh
+mục trong processing context, rồi chạy một truy vấn cosine chỉ đọc trên các
+chunk đã được cấp quyền và sẵn sàng embedding, khớp revision và dimension của
+embedding đang hoạt động. Lần thăm dò giữ chunk tốt nhất của mỗi tài liệu, loại
+điểm dưới `ai_kb_hint_min_similarity` (mặc định 0.55), sắp xếp theo độ tương
+đồng với document ID làm tie-breaker, và trả về tối đa `ai_kb_hint_top_k`
+(mặc định 5) gợi ý. Một gợi ý mang scope ID, document và version ID, tiêu đề đã
+làm sạch và độ tương đồng cosine thô; không bao giờ mang nội dung chunk. Khối
+gợi ý được render bị giới hạn ở 800 ký tự và là metadata không đáng tin cậy
+trong trusted instructions. Khi độ tương đồng cao nhất đạt
+`ai_kb_hint_high_confidence` (mặc định 0.78), instructions thêm chỉ dẫn mạnh
+hơn để kiểm tra các phạm vi được gợi ý trước khi trả lời từ kiến thức tổng
+quát. Danh mục thiếu, không có phạm vi hợp lệ, tool `search_knowledge` không
+khả dụng, hoặc câu hỏi có ít hơn ba ký tự không phải khoảng trắng sau một lệnh
+skill tùy chọn ở đầu sẽ bỏ qua lần thăm dò. `ModelError` từ lần thăm dò sẽ giảm
+cấp thành không có gợi ý và không làm hỏng lượt.
+
+Embedding truy vấn của lần thăm dò được giữ trong cache theo lượt, khóa theo
+câu hỏi đã strip. `search_knowledge` chỉ tái sử dụng khi mọi nguồn trong lượt
+hiện tại đều nằm trong tập nguồn mà embedding được tạo ra; một nguồn mới buộc
+nhúng lại với processing context mở rộng. Gợi ý và cache không bao giờ vào
+`cap_ai.messages`, không tạo tool message tổng hợp và không bao giờ được tính
+là evidence hay provenance được lưu. Các tham chiếu nguồn của gợi ý vẫn được
+thêm vào processing context của mọi lượt tạo trong turn, cùng với nguồn danh
+mục và evidence.
+
 Khi danh mục hiện diện, trusted instructions yêu cầu model gọi
 `search_knowledge` cho yêu cầu liên quan đến chủ đề trong danh mục, kể cả khi
 model đã biết câu trả lời tổng quát. Tool nhận một hoặc nhiều scope ID từ danh

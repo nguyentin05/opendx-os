@@ -60,6 +60,29 @@ documents, the Assistant adds the catalog's source references to each
 generation's processing context. Only passages returned by a tool contribute
 persisted turn provenance; catalog metadata does not.
 
+### Pre-retrieval hints
+
+The hint probe adds no table and no migration; the Alembic head stays `0019`.
+When the catalog has a valid scope and the knowledge tool is offered, the
+Assistant embeds the cleaned question once and runs a read-only cosine query
+over `cap_ai.document_chunks`. The query joins the active `EMBEDDING` slot, its
+model revision and dimension, and an enabled provider; it also applies the same
+`can_search_source` and `embedding_ready` predicates as the catalog. Each
+document contributes its best chunk, scores below `ai_kb_hint_min_similarity`
+are dropped, and the result is ordered by similarity and document ID and capped
+by `ai_kb_hint_top_k`. The returned row contains metadata only: scope, document
+and version IDs, title, and similarity. The title is sanitized before rendering;
+chunk body text never enters the hint block.
+
+The runtime adds each hint's `SourceRef` to the processing context of every
+generation in the turn, together with the catalog sources and any evidence.
+Hints and the turn's query-embedding cache are never written to
+`cap_ai.messages`. The cache is in memory for one turn. A `search_knowledge`
+call reuses an entry only when all of its current sources are covered by the
+source set under which the embedding was produced; otherwise it embeds again so
+the gateway sees the expanded processing context. A failed hint embedding is
+logged and ignored; the turn continues without hints.
+
 Alembic revision `0008` preserves the originals, document/version IDs,
 grants, messages, chunks, and model ledger. It keeps complete compatible
 legacy indexes published, and queues current desired legacy READY
