@@ -119,7 +119,7 @@ def load_capabilities(session: Session, actor: Actor) -> RuntimeCapabilities:
     memory_allowed = knowledge_available(session, model)
     catalog = (
         build_knowledge_catalog(session, actor)
-        if any(registration.requires_knowledge for registration in registrations)
+        if any(registration.tool.name == "search_knowledge" for registration in registrations)
         else None
     )
     return RuntimeCapabilities(
