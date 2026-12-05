@@ -131,9 +131,9 @@ provider could in principle generate before failing, which the bounded retry
 accepts. Each retry waits a short exponential backoff, re-checks the call's time
 limit and the binding and policy fence, and never switches model, with at most
 two retries and all attempts sharing one time limit. A timeout or dropped
-connection stays ambiguous and is never resent. Permanent rejections — context
+connection stays ambiguous and is never resent. Permanent rejections (context
 window exceeded, authentication, permission, bad request, not found,
-unprocessable input, and content policy — fail at once, mapping to
+unprocessable input, and content policy) fail at once, mapping to
 `MODEL_INPUT_TOO_LARGE` or `MODEL_UNAVAILABLE`. The gateway checks responses
 before use: an embedding must have the registered dimension and finite values,
 and a reranker must return valid, distinct indexes (`MODEL_INVALID_RESPONSE`

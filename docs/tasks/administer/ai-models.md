@@ -338,8 +338,8 @@ follows:
 - the Assistant returns `UNAVAILABLE` with `MODEL_CALL_UNCERTAIN` if a
   model call may have been sent and its outcome is unknown.
 
-A provider that answers with a rejection instead — 429 without
-`insufficient_quota`, 503, or 500/502 — is retried at most twice with a short
+A provider that answers with a rejection instead (429 without
+`insufficient_quota`, 503, or 500/502) is retried at most twice with a short
 backoff, all within the call's time limit, before it fails as
 `MODEL_UNAVAILABLE`; the rejected call is recorded unsent, so indexing can try
 it again later. The synthetic probe sends once and is not retried. A context
