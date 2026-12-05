@@ -414,8 +414,7 @@ func TestKeycloakAdminLifecycle(t *testing.T) {
 
 func TestKeycloakAdminReadsOneAccount(t *testing.T) {
 	const prefix = "/admin/realms/dxos/users"
-	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != prefix+"/"+newUserID {
 			w.WriteHeader(http.StatusNotFound)
 			return
