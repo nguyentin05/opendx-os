@@ -3,7 +3,7 @@ title: Knowledge API
 description: HTTP contract for scoped knowledge ingestion and retrieval.
 diataxis: reference
 status: active
-last_reviewed: 2026-12-03
+last_reviewed: 2026-12-05
 ---
 
 # Knowledge and Assistant API
@@ -116,7 +116,7 @@ input uses the stored `index_text`, while returned evidence stays the source
 installation. A current platform operator can send
 `PATCH /admin/assistant-settings` with
 `{"working_context_limit": 32768}`. This route requires exactly one
-field, an integer from 4,096 through 131,072, and returns the confirmed
+field, an integer from 4,096 through 1,048,576, and returns the confirmed
 object. It records old and new values as `SET_ASSISTANT_SETTINGS`
 and leaves both hosted switches unchanged. Invalid requests return 422,
 and a missing settings singleton returns 503 for the registry and
