@@ -236,9 +236,14 @@ def test_retries_respect_the_call_time_limit(offline, monkeypatch):
     monkeypatch.setattr(gateway, "model_timeout", lambda: 10.0)
     timeouts = []
 
+    def effective_timeout():
+        # Mirror model_timeout(): a retry override wins over the configured limit.
+        override = gateway.call_timeout.get()
+        return gateway.model_timeout() if override is None else override
+
     def invoke(current, payload, before_send):
         offline.events["invoke"] += 1
-        timeouts.append(gateway.model_timeout())
+        timeouts.append(effective_timeout())
         before_send()
         clock["t"] += 6.0  # each answered attempt consumes six seconds
         raise transient()
