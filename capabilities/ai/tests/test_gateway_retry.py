@@ -238,7 +238,7 @@ def test_retries_respect_the_call_time_limit(offline, monkeypatch):
 
     def invoke(current, payload, before_send):
         offline.events["invoke"] += 1
-        timeouts.append(gateway.call_timeout.get())
+        timeouts.append(gateway.model_timeout())
         before_send()
         clock["t"] += 6.0  # each answered attempt consumes six seconds
         raise transient()
@@ -247,7 +247,8 @@ def test_retries_respect_the_call_time_limit(offline, monkeypatch):
     with pytest.raises(ModelError, match="^MODEL_UNAVAILABLE$"):
         run(offline)
     # Deadline is 10s: the second attempt starts inside it but exhausts the
-    # budget, so no third attempt is made and each attempt gets a shrinking cap.
+    # budget, so no third attempt is made. The first attempt keeps the full
+    # configured limit; only the retry is cap-shrunk by the elapsed time.
     assert offline.events["invoke"] == 2
     assert timeouts[0] == pytest.approx(10.0)
     assert timeouts[1] < 4.0

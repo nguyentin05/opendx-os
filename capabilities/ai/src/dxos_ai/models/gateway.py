@@ -523,11 +523,15 @@ class ModelGateway:
                     limit = background_call.set(
                         context.ingestion_job_id is not None or context.background
                     )
-                    timeout_token = call_timeout.set(remaining)
+                    # The first attempt uses the configured limit untouched; only a
+                    # retry needs the shrinking remainder, so the heading call keeps
+                    # reporting the limit its purpose actually has.
+                    timeout_token = call_timeout.set(remaining) if attempt else None
                     try:
                         result = invoke(model, payload, before_send)
                     finally:
-                        call_timeout.reset(timeout_token)
+                        if timeout_token is not None:
+                            call_timeout.reset(timeout_token)
                         background_call.reset(limit)
                     if not sent:
                         raise ModelError("MODEL_UNAVAILABLE")
