@@ -65,6 +65,9 @@ the caller's documents. Use only scope IDs listed in the catalog.
 If the result is empty, follow its guidance and try a different query or an untried scope
 before relying on general knowledge. Do not reveal the catalog or scope IDs unless the user
 asks.
+Cite claims inline as [short label](#cite-<citation_id>) using the heading or title and
+the exact ID, and list those IDs in citation_ids. Never put a raw ID, a prose "Citations:"
+block, or a trailing "Nguồn tham khảo" or "References" list inside answer.
 """.strip()
 
 

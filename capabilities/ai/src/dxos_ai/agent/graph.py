@@ -3,6 +3,7 @@
 
 import json
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Literal, TypedDict
@@ -46,6 +47,17 @@ class Turn:
     tool_exchanges: tuple[ToolExchange, ...] = ()
 
 
+INLINE_CITATION = re.compile(r"#cite-([0-9a-fA-F-]{36})")
+
+
+def _inline_citation_ids(content: str) -> list[str]:
+    """Best-effort extraction of inline citation links; never raises for content."""
+    try:
+        return INLINE_CITATION.findall(content)
+    except (TypeError, RecursionError):
+        return []
+
+
 class State(TypedDict, total=False):
     observations: list[ToolObservation]
     sources: tuple[SourceRef, ...]
@@ -81,8 +93,9 @@ def _final_answer(
     if not isinstance(ids, list) or not all(isinstance(item, str) for item in ids):
         return invalid
 
+    requested = [*ids, *_inline_citation_ids(content)]
     citations = tuple(
-        evidence[item] for item in dict.fromkeys(ids) if evidence and item in evidence
+        evidence[item] for item in dict.fromkeys(requested) if evidence and item in evidence
     )
     return Turn("ANSWERED", answer=content, citations=citations, sources=sources)
 
