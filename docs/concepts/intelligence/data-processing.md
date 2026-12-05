@@ -90,9 +90,11 @@ destination checks, and replay protection all still apply.
 The Assistant rebuilds a knowledge catalog for the current actor on every turn.
 The catalog lists only active, embedding-ready documents that
 `can_search_source` authorizes for the acting role, grouped into `personal` and
-`app_<application_id>` scopes with a document count and a few sample titles. The
-rendered catalog is part of the trusted instructions, so the gateway treats its
-titles as derived content from every surfaced document.
+`app_<application_id>` scopes with a document count and extracted topics. A scope
+with topics renders only those topics; a scope whose documents lack them falls
+back to a few quoted titles. The rendered catalog is part of the trusted
+instructions, so the gateway treats its metadata as derived content from every
+surfaced document.
 
 Every Assistant generation includes the catalog's source references in its
 processing context, even when the reply is a general question. A hosted `LLM`
@@ -108,8 +110,8 @@ carries only sources the actor may read, and a later model payload includes
 their classes together with the question. The catalog itself is never persisted
 in conversation history.
 
-Catalog topics and short summaries come from metadata stored when a version
-became READY; rebuilding the catalog calls no model.
+Catalog topics come from metadata stored when a version became READY; the
+stored summary is not rendered. Rebuilding the catalog calls no model.
 
 ## What a denial does
 

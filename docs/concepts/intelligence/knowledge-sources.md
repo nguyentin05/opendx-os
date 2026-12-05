@@ -195,8 +195,8 @@ the role is removed.
 - Each input is limited to 20 MiB, each PDF to 100 pages, and each document to
   512 chunks; a larger document fails to index.
 - The `VLM` describes at most four figures per document.
-- Catalog summaries and topics are best-effort; a version stays searchable when
-  they are skipped or failed.
+- Catalog topics and the derived summaries behind them are best-effort; a
+  version stays searchable when they are skipped or failed.
 - Full-text search uses the language-neutral `simple` configuration: it matches
   words as written, without stemming.
 - Vector search compares the question with every compatible chunk of the

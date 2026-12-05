@@ -49,10 +49,14 @@ Một tài liệu chỉ được đưa vào khi active version tồn tại,
 trên tài liệu và version đó, và `cap_ai.embedding_ready` chấp nhận active
 version. ID danh mục là `personal` cho tài liệu có chủ sở hữu và
 `app_<application_id>` cho tài liệu ứng dụng. Tài liệu được nhóm theo phạm vi
-với số lượng chính xác được phép đọc, tối đa năm tiêu đề đã làm sạch, các chủ
-đề xếp theo tần suất và tối đa hai tóm tắt ngắn; một bản render danh mục bị giới
-hạn bởi `ai_kb_catalog_max_chars` (mặc định 2000 ký tự). Danh mục cũng mang một
-`SourceRef` cho mỗi tài liệu được hiển thị.
+với số lượng chính xác được phép đọc và các chủ đề xếp theo tần suất; một bản
+render danh mục bị giới hạn bởi `ai_kb_catalog_max_chars` (mặc định 1200 ký tự).
+Một phạm vi có chủ đề chỉ render nhãn, số lượng và các chủ đề hàng đầu, ví dụ
+`- personal (12 docs): payroll, leave, policy`, nên tiêu đề và tên tệp không đi
+vào prompt. Một phạm vi chưa có chủ đề, như các version `PENDING` hoặc bị chính
+sách `SKIPPED`, fallback sang tối đa ba tiêu đề đã làm sạch trong ngoặc kép, ví
+dụ `- app_hr (4 docs): "Leave policy.pdf"; "Handbook.docx"; "Travel.pdf"`. Danh
+mục cũng mang một `SourceRef` cho mỗi tài liệu được hiển thị.
 
 Danh mục là metadata cho prompt, không phải bảng mới. Nó được dựng lại mỗi lượt
 và không bao giờ được lưu trong `cap_ai.messages`. Grant mới, việc gỡ vai trò,
@@ -69,7 +73,8 @@ Revision `0020` thêm `summary`, `topics`, `metadata_status` và
 một version bất biến và không bao giờ là điều kiện để tìm kiếm. Sau khi worker
 hoàn tất một version READY, nó dựng một đoạn trích có giới hạn từ tiêu đề, tiêu
 đề các mục và 2.500 ký tự đầu của các chunk đã staging, rồi yêu cầu `LLM` được
-gán trả về một đối tượng JSON gồm tóm tắt và chủ đề. Lời gọi dùng danh tính người
+gán trả về một đối tượng JSON gồm tóm tắt và ba hoặc bốn chủ đề từ khóa ngắn gọn
+bằng chính ngôn ngữ của tài liệu. Lời gọi dùng danh tính người
 tải tài liệu với `can_read` trên version và chính sách xử lý model thông thường;
 không thêm mục đích model mới. Kết quả không hợp lệ ghi `FAILED`; bị từ chối bởi
 chính sách ghi `SKIPPED`; cả hai đều không ném lỗi. Danh tính người tải phải hiện

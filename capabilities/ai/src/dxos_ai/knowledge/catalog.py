@@ -25,17 +25,15 @@ from dxos_ai.security.processing import SourceRef
 
 # A rendered catalog is bounded so a large tenant cannot crowd out the
 # conversation or the user's request.
-MAX_CATALOG_CHARS = 2000
-MAX_TITLES_PER_SCOPE = 5
+MAX_CATALOG_CHARS = 1200
+MAX_FALLBACK_TITLES = 3
 MAX_TITLE_CHARS = 80
 MAX_TOPICS_PER_SCOPE = 8
 MAX_TOPIC_CHARS = 40
-MAX_HIGHLIGHTS_PER_SCOPE = 2
-MAX_HIGHLIGHT_CHARS = 160
 
 CATALOG_QUERY = """
     SELECT d.id,d.active_version,d.owner_id,d.app_id,d.title,
-        v.summary,v.topics,v.metadata_updated_at
+        v.topics,v.metadata_updated_at
     FROM cap_ai.documents d
     JOIN cap_ai.document_versions v ON v.id=d.active_version
     WHERE d.active_version IS NOT NULL
@@ -113,7 +111,6 @@ class KnowledgeScope:
     doc_count: int
     titles: tuple[str, ...]
     topics: tuple[str, ...] = ()
-    highlights: tuple[str, ...] = ()
     recency: str = ""
 
 
@@ -154,31 +151,26 @@ class KnowledgeCatalog:
 
 
 def _scope_line(scope: KnowledgeScope, max_topics: int) -> str:
-    parts = [f"- {scope.scope_id} ({scope.doc_count} documents)"]
-    titles = "; ".join(
-        f'"{clean_title(title)}"' for title in scope.titles[:MAX_TITLES_PER_SCOPE]
-    )
-    if titles:
-        parts.append(f": {titles}")
+    # Extracted topics are the routing signal: when a scope has them, titles (which
+    # include filenames) stay out of the prompt. A scope whose metadata is still
+    # PENDING or SKIPPED falls back to a few titles so it is not blind.
     topics = tuple(
         topic for topic in (clean_topic(item) for item in scope.topics[:max_topics])
         if topic
     )
     if topics:
-        parts.append(f" [topics: {', '.join(topics)}]")
-    highlights = tuple(
-        clean_metadata_text(item, MAX_HIGHLIGHT_CHARS)
-        for item in scope.highlights[:MAX_HIGHLIGHTS_PER_SCOPE]
-    )
-    highlights = tuple(item for item in highlights if item)
-    if highlights:
-        parts.append(f" — {' | '.join(highlights)}")
-    return "".join(parts)
+        detail = ", ".join(topics)
+    else:
+        detail = "; ".join(
+            f'"{clean_title(title)}"' for title in scope.titles[:MAX_FALLBACK_TITLES]
+        )
+    head = f"- {scope.scope_id} ({scope.doc_count} docs)"
+    return f"{head}: {detail}" if detail else head
 
 
 def _compact_scope_line(scope: KnowledgeScope) -> str:
     # Keep the routing prefix exactly: the model may still route to a compact scope.
-    return f'- {scope.scope_id} ({scope.doc_count} documents) ("{clean_title(scope.label)}")'
+    return f'- {scope.scope_id} ({scope.doc_count} docs) ("{clean_title(scope.label)}")'
 
 
 def aggregate_catalog(
@@ -208,7 +200,7 @@ def aggregate_catalog(
         for row in ordered:
             raw_title = str(row["title"])
             cleaned = clean_title(raw_title)
-            if cleaned and cleaned not in seen_titles and len(titles) < MAX_TITLES_PER_SCOPE:
+            if cleaned and cleaned not in seen_titles and len(titles) < MAX_FALLBACK_TITLES:
                 seen_titles.add(cleaned)
                 titles.append(raw_title)
         counts: dict[str, int] = {}
@@ -216,17 +208,9 @@ def aggregate_catalog(
             for topic in _topics(row.get("topics")):
                 counts[topic] = counts.get(topic, 0) + 1
         ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:max_topics]
-        highlights: list[str] = []
-        for row in ordered:
-            summary = clean_metadata_text(str(row.get("summary") or ""), MAX_HIGHLIGHT_CHARS)
-            if not summary:
-                continue
-            highlights.append(f"{str(row['title'])}: {summary}")
-            if len(highlights) >= MAX_HIGHLIGHTS_PER_SCOPE:
-                break
         scopes.append(KnowledgeScope(
             scope_id, group["label"], len(ordered), tuple(titles),
-            tuple(topic for topic, _ in ranked), tuple(highlights),
+            tuple(topic for topic, _ in ranked),
             _recency(ordered[0]) if ordered else "",
         ))
 

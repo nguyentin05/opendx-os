@@ -48,18 +48,24 @@ A document is included only when its active version exists,
 that document and version, and `cap_ai.embedding_ready` accepts the active
 version. The catalog ID is `personal` for an owned document and
 `app_<application_id>` for an application document. Documents are grouped by
-scope with an exact authorized count, at most five sanitized titles, topics
-ranked by frequency, and up to two short summaries; a rendered catalog is
-capped by `ai_kb_catalog_max_chars` (default 2000 characters). The catalog
-also carries one `SourceRef` per surfaced document.
+scope with an exact authorized count and topics ranked by frequency; a rendered
+catalog is capped by `ai_kb_catalog_max_chars` (default 1200 characters). A
+scope that has extracted topics renders only its label, count, and top topics,
+for example `- personal (12 docs): payroll, leave, policy`, so document titles
+and filenames stay out of the prompt. A scope whose documents have no topics
+yet, such as `PENDING` or policy-`SKIPPED` versions, falls back to up to three
+quoted sanitized titles, for example
+`- app_hr (4 docs): "Leave policy.pdf"; "Handbook.docx"; "Travel.pdf"`. The
+catalog also carries one `SourceRef` per surfaced document.
 
 The catalog is prompt metadata, not a new table. It is rebuilt on every turn
 and never stored in `cap_ai.messages`. A later grant, role removal, version
 activation, or embedding-revision switch changes the next catalog without
-migrating data. Because the rendered titles are derived from the surfaced
-documents, the Assistant adds the catalog's source references to each
-generation's processing context. Only passages returned by a tool contribute
-persisted turn provenance; catalog metadata does not.
+migrating data. Because the rendered catalog is derived from the surfaced
+documents, whether as topics or as titles, the Assistant adds the catalog's
+source references to each generation's processing context. Only passages
+returned by a tool contribute persisted turn provenance; catalog metadata does
+not.
 
 ### Ingest metadata
 
@@ -68,7 +74,8 @@ Revision `0020` adds `summary`, `topics`, `metadata_status`, and
 an immutable version and are never required for search. After the worker
 finalizes a READY version, it builds a bounded excerpt from the title, section
 headings, and leading 2,500 characters of the staged chunks, and asks the bound
-`LLM` for one JSON object with a summary and topics. The call uses the document
+`LLM` for one JSON object with a summary and three or four concise keyword
+topics in the document's own language. The call uses the document
 uploader's identity with `can_read` on the version and the normal model
 processing policy; no new model purpose is added. Invalid output records
 `FAILED`; a processing denial records `SKIPPED`; neither raises. The uploader

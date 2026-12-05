@@ -207,9 +207,30 @@ def test_generation_prompt_injects_catalog_and_retrieval_first_instruction():
     prompt = generation_messages(capabilities, "What is the leave policy?")[0]["content"]
 
     assert KNOWLEDGE_ROUTING in prompt
-    assert "personal (2 documents)" in prompt
+    assert "personal (2 docs)" in prompt
     assert "Payroll policy" in prompt
     assert "search_knowledge" in prompt
+
+
+def test_generation_prompt_keeps_titles_out_when_topics_are_present():
+    catalog = KnowledgeCatalog(
+        scopes=(
+            KnowledgeScope(
+                "personal", "Personal", 2, ("Payroll policy.pdf",),
+                topics=("payroll", "leave"),
+            ),
+        ),
+        sources=(),
+    )
+    capabilities = RuntimeCapabilities(
+        Budget(16000, 24000, uuid4(), "fake"), tools=(knowledge_tool,),
+        memory_allowed=True, requires_knowledge=True, knowledge_catalog=catalog,
+    )
+
+    prompt = generation_messages(capabilities, "What is the leave policy?")[0]["content"]
+
+    assert "- personal (2 docs): payroll, leave" in prompt
+    assert "Payroll policy.pdf" not in prompt
 
 
 def test_generation_prompt_omits_catalog_when_none_is_available():
@@ -265,7 +286,7 @@ def test_catalog_sources_reach_every_assistant_generation(
 # expected route instead of being masked by an in-memory fixture.
 
 _ROUTING_LINE = re.compile(
-    r'^- (personal|app_[a-z0-9_]+) \((\d+) documents\)(?:: (.*))?$'
+    r'^- (personal|app_[a-z0-9_]+) \((\d+) docs\)(?:: (.*))?$'
 )
 _WORD = re.compile(r"[a-z0-9]+")
 

@@ -31,8 +31,8 @@ class Settings(BaseSettings):
     # until the owner calibrates and enables a model; scores alone never filter.
     ai_rerank_calibration: dict[str, float] = Field(default_factory=dict)
     # Bounds for the permission-filtered routing catalog built on every Assistant turn.
-    ai_kb_catalog_max_topics_per_source: int = Field(default=8, ge=1, le=20)
-    ai_kb_catalog_max_chars: int = Field(default=2000, ge=400, le=8000)
+    ai_kb_catalog_max_topics_per_source: int = Field(default=4, ge=1, le=20)
+    ai_kb_catalog_max_chars: int = Field(default=1200, ge=400, le=8000)
     # cap-process enforces the upload switch; cap-ai only reports it as can_upload.
     rag_app_knowledge_upload_enabled: bool = False
 

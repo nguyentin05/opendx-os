@@ -194,8 +194,8 @@ vai trò bị thu hồi.
 - Mỗi đầu vào tối đa 20 MiB, mỗi PDF tối đa 100 trang và mỗi tài liệu tối đa
   512 chunk; tài liệu lớn hơn sẽ không lập chỉ mục được.
 - `VLM` mô tả tối đa bốn hình cho mỗi tài liệu.
-- Tóm tắt và chủ đề của danh mục là best-effort; version vẫn tìm kiếm được khi
-  chúng bị bỏ qua hoặc thất bại.
+- Chủ đề của danh mục và tóm tắt dẫn xuất phía sau là best-effort; version vẫn
+  tìm kiếm được khi chúng bị bỏ qua hoặc thất bại.
 - Tìm kiếm toàn văn dùng cấu hình trung lập ngôn ngữ `simple`: khớp từ như
   được viết, không stemming.
 - Tìm kiếm vector so sánh câu hỏi với mọi chunk tương thích của nguồn đủ điều

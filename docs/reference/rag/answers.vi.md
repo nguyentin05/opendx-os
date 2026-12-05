@@ -41,19 +41,26 @@ hiện tại. Một tài liệu chỉ được đưa vào khi có active version
 tài liệu và version đó, và `cap_ai.embedding_ready` chấp nhận active version.
 Danh mục nhóm tài liệu theo phạm vi: `personal` cho thư viện cá nhân của người
 gọi và `app_<application_id>` cho một ứng dụng. Danh mục báo số tài liệu của
-từng phạm vi và tối đa năm tiêu đề mẫu đã làm sạch trong một bản render có giới
-hạn, đồng thời mang một tham chiếu nguồn cho mỗi tài liệu được hiển thị. Bản
+từng phạm vi và các chủ đề đã làm sạch hàng đầu trong một bản render có giới
+hạn, đồng thời mang một tham chiếu nguồn cho mỗi tài liệu được hiển thị. Một
+phạm vi có chủ đề chỉ render nhãn, số tài liệu và chủ đề, ví dụ
+`- personal (12 docs): payroll, leave, policy`. Một phạm vi chưa có chủ đề, như
+các version còn `PENDING` hoặc bị chính sách `SKIPPED`, fallback sang tối đa ba
+tiêu đề đã làm sạch trong ngoặc kép thay vì bị mù, ví dụ
+`- app_hr (4 docs): "Leave policy.pdf"; "Handbook.docx"; "Travel.pdf"`. Bản
 render là metadata không đáng tin cậy nằm trong trusted instructions. Các tham
 chiếu nguồn của danh mục được thêm vào processing context của mọi lượt tạo
 Assistant, nhưng bản thân danh mục không bao giờ được ghi vào
 `cap_ai.messages`.
 
-Danh mục báo số tài liệu được phép đọc của từng phạm vi, các chủ đề xếp theo tần
-suất và tối đa hai tóm tắt ngắn từ những tài liệu được cập nhật gần nhất. Các
-trường này được suy ra khi tài liệu trở thành READY: một lời gọi LLM có giới hạn
-chỉ đọc tiêu đề, các tiêu đề mục và 2.500 ký tự đầu của version, rồi lưu một tóm
-tắt 300 ký tự và tối đa sáu chủ đề trên version tài liệu. Lời gọi được kiểm tra
-chính sách và fenced theo version cùng revision embedding; việc bị từ chối ghi
+Danh mục báo số tài liệu được phép đọc của từng phạm vi và các chủ đề xếp theo
+tần suất. Các trường này được suy ra khi tài liệu trở thành READY: một lời gọi
+LLM có giới hạn chỉ đọc tiêu đề, các tiêu đề mục và 2.500 ký tự đầu của
+version, yêu cầu ba hoặc bốn chủ đề từ khóa ngắn gọn bằng chính ngôn ngữ của
+tài liệu, rồi lưu một tóm tắt 300 ký tự và tối đa sáu chủ đề trên version tài
+liệu. Tóm tắt được lưu nhưng không hiển thị trong bản render danh mục, nên tiêu
+đề tài liệu và do đó tên tệp không đi vào prompt khi đã có chủ đề. Lời gọi được
+kiểm tra chính sách và fenced theo version cùng revision embedding; việc bị từ chối ghi
 `SKIPPED` và lỗi ghi `FAILED` mà không ảnh hưởng khả năng sẵn sàng. Danh mục chỉ
 tổng hợp các dòng người gọi hiện tại được phép đọc, không tự gọi model, và giới
 hạn chủ đề cùng ký tự render bằng `ai_kb_catalog_max_topics_per_source` và

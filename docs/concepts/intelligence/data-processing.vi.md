@@ -92,9 +92,11 @@ kiểm tra đích đến và bảo vệ khỏi replay vẫn phải được áp 
 Assistant dựng lại danh mục tri thức cho tác nhân hiện tại ở mỗi lượt. Danh mục
 chỉ liệt kê tài liệu đang hoạt động, đã sẵn sàng embedding và được
 `can_search_source` cho phép cho vai trò đang thực hiện, nhóm thành phạm vi
-`personal` và `app_<application_id>` với số tài liệu và một vài tiêu đề mẫu.
-Bản render của danh mục là một phần của trusted instructions, nên gateway coi
-các tiêu đề đó là nội dung suy ra từ mọi tài liệu được hiển thị.
+`personal` và `app_<application_id>` với số tài liệu và các chủ đề được trích
+xuất. Phạm vi có chủ đề chỉ render các chủ đề đó; phạm vi mà tài liệu chưa có
+chủ đề thì fallback sang một vài tiêu đề trong ngoặc kép. Bản render của danh
+mục là một phần của trusted instructions, nên gateway coi metadata của nó là nội
+dung suy ra từ mọi tài liệu được hiển thị.
 
 Mọi lượt tạo Assistant đều thêm các tham chiếu nguồn của danh mục vào processing
 context, kể cả khi câu trả lời là câu hỏi tổng quát. Vì vậy hosted `LLM` cần
@@ -110,8 +112,8 @@ Evidence thu được chỉ mang các nguồn tác nhân được phép đọc, 
 sau đó gồm lớp của chúng cùng câu hỏi. Bản thân danh mục không bao giờ được lưu
 trong lịch sử hội thoại.
 
-Chủ đề và tóm tắt ngắn của danh mục đến từ metadata được lưu khi version trở
-thành READY; việc dựng lại danh mục không gọi model.
+Chủ đề của danh mục đến từ metadata được lưu khi version trở thành READY; tóm
+tắt đã lưu không được render. Việc dựng lại danh mục không gọi model.
 
 ## Việc từ chối có tác dụng gì {#what-a-denial-does}
 

@@ -156,6 +156,7 @@ def test_generate_propagates_the_document_source_and_policy(harness):
     assert status == "READY"
     [messages, context] = harness.calls[0]
     assert messages[0]["role"] == "system"
+    assert "3 to 4 concise keyword topics" in messages[0]["content"]
     assert "First body" in messages[1]["content"]
     assert context.sources == (SourceRef(harness.document_id, harness.version_id),)
     assert context.assistant is False and context.requires_knowledge is True
@@ -402,10 +403,9 @@ def test_generate_enriches_the_permission_filtered_catalog(
     [scope] = catalog.scopes
     assert scope.doc_count == 1
     assert scope.topics == ("hr", "payroll")
-    assert any(
-        "Payroll policy" in item and "Handles payroll." in item
-        for item in scope.highlights
-    )
+    rendered = catalog.render()
+    assert "- personal (1 docs): hr, payroll" in rendered
+    assert "Payroll policy" not in rendered
 
 
 def test_catalog_metadata_never_leaks_to_a_reader_without_access(
@@ -465,7 +465,10 @@ def test_catalog_metadata_never_leaks_to_a_reader_without_access(
     assert owner_scope.doc_count == 1
     assert "salary" not in owner_scope.topics and "confidential" not in owner_scope.topics
     rendered = owner_catalog.render()
-    assert "Public leave rules." in rendered
+    # The scope has topics, so it renders them and omits titles and summaries.
+    assert "leave" in rendered and "policy" in rendered
+    assert "General leave policy" not in rendered
+    assert "Public leave rules." not in rendered
     assert "Confidential salary" not in rendered
     assert "salary" not in rendered
     assert UUID(general["document_id"]) in {

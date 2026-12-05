@@ -40,23 +40,30 @@ current actor. A document enters only when it has an active version,
 document and version, and `cap_ai.embedding_ready` accepts the active version.
 The catalog groups documents into scopes: `personal` for the caller's personal
 library and `app_<application_id>` for an application. It reports each scope's
-document count and at most five sanitized sample titles within a bounded
-rendered catalog, and carries one source reference per surfaced document. The
+document count and its top sanitized topics within a bounded rendered catalog,
+and carries one source reference per surfaced document. A scope with extracted
+topics renders only its label, document count, and topics, for example
+`- personal (12 docs): payroll, leave, policy`. A scope whose documents have no
+topics yet, such as versions still `PENDING` or policy-`SKIPPED`, falls back to
+up to three quoted sanitized titles instead of staying blind, for example
+`- app_hr (4 docs): "Leave policy.pdf"; "Handbook.docx"; "Travel.pdf"`. The
 rendered catalog is untrusted metadata inside the trusted instructions. Its
 source references join the processing context of every Assistant generation,
 but the catalog itself is never written to `cap_ai.messages`.
 
-The catalog reports each scope's authorized document count, its
-frequency-ranked topics, and up to two short summaries from the most recently
-updated documents. Those fields are derived when a document becomes READY: a
-bounded LLM call reads only the title, section headings, and the leading 2,500
-characters of the version, then stores a 300-character summary and at most six
-topics on the document version. The call is policy-checked and fenced on the
-version and its embedding revision; a denial records `SKIPPED` and a failure
-records `FAILED` without affecting readiness. The catalog aggregates only rows
-the current actor may read, makes no model call of its own, and caps topics and
-rendered characters with `ai_kb_catalog_max_topics_per_source` and
-`ai_kb_catalog_max_chars`.
+The catalog reports each scope's authorized document count and its
+frequency-ranked topics. Those fields are derived when a document becomes
+READY: a bounded LLM call reads only the title, section headings, and the
+leading 2,500 characters of the version, then asks for three or four concise
+keyword topics in the document's own language and stores a 300-character
+summary and at most six topics on the document version. The summary is stored
+but is not shown in the rendered catalog, so a document title and therefore its
+filename stays out of the prompt once topics exist. The call is policy-checked
+and fenced on the version and its embedding revision; a denial records
+`SKIPPED` and a failure records `FAILED` without affecting readiness. The
+catalog aggregates only rows the current actor may read, makes no model call of
+its own, and caps topics and rendered characters with
+`ai_kb_catalog_max_topics_per_source` and `ai_kb_catalog_max_chars`.
 
 When the catalog is present, the trusted instructions tell the model to call
 `search_knowledge` for a request that relates to a catalog topic, even when the
