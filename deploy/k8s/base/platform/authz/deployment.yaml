@@ -53,6 +53,10 @@ spec:
           value: http://keycloak:8085
         - name: KEYCLOAK_DIRECTORY_SECRET
           valueFrom: {secretKeyRef: {name: dxos-secrets, key: KEYCLOAK_DIRECTORY_SECRET}}
+        # Creates, edits, disables and resets accounts (manage-users) through the
+        # /api/identity/* API. Empty: the API refuses every call.
+        - name: KEYCLOAK_IDENTITY_SECRET
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: KEYCLOAK_IDENTITY_SECRET}}
         ports:
         - containerPort: 8090
           name: http

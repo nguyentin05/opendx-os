@@ -88,6 +88,11 @@ func (r *Resolver) Administer(dir Directory, bootstrapEmail string) {
 	r.bootstrapEmail = strings.TrimSpace(bootstrapEmail)
 }
 
+// ForgetAccount drops a user's cached grants after account administration.
+func (r *Resolver) ForgetAccount(userID string) {
+	r.forget(userID)
+}
+
 // forget drops a user's cached grants, so a change applies to their next request.
 func (r *Resolver) forget(userID string) {
 	r.mu.Lock()

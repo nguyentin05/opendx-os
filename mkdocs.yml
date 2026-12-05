@@ -260,6 +260,7 @@ extra:
     Observability: Quan sát
     Production checklist: Danh sách kiểm tra production
     Troubleshooting: Xử lý sự cố
+    Manage people: Quản lý người dùng
     Reference: Tham chiếu
     Runtime rules: Quy tắc runtime
     Configuration: Cấu hình
@@ -372,6 +373,7 @@ nav:
           - Observability: tasks/operate/observability.md
           - Production checklist: tasks/operate/production-checklist.md
           - Troubleshooting: tasks/operate/troubleshooting.md
+          - Manage people: tasks/operate/manage-people.md
   - Reference:
       - Overview: reference/index.md
       - Runtime rules: reference/runtime-rules.md

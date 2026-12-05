@@ -11,6 +11,13 @@ is published; see [Releasing](docs/contribute/releasing.md).
 
 ## [Unreleased]
 
+### Added
+
+- Workspace: platform operators create, edit, disable and reset accounts from
+  **Người dùng & quyền**, through `dxos-authz` and the Keycloak client
+  `dxos-identity-admin`, enabled by `KEYCLOAK_IDENTITY_SECRET`
+  ([Manage people](docs/tasks/operate/manage-people.md)).
+
 ## [1.0.0] - 2026-12-04
 
 ### Added

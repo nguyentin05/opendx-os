@@ -149,5 +149,7 @@ spec:
                 path: migrations/core/0009_app_knowledge_policy.sql
               - key: core-0010_retire_package_publication.sql
                 path: migrations/core/0010_retire_package_publication.sql
+              - key: core-0011_account_administration.sql
+                path: migrations/core/0011_account_administration.sql
       - name: data
         emptyDir: {}

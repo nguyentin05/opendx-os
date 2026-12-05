@@ -241,14 +241,16 @@ routes:
         "cap-hr:8083": 1
 
   - id: authz-me
-    uri: /api/auth/*
+    uris:
+      - /api/auth/*
+      - /api/identity/*
     plugins:
       opentelemetry:
         sampler: {name: "${{OTEL_APISIX_SAMPLER:=always_off}}"}
       prometheus: {}
       cors:
         allow_origins: "${{DXOS_APP_URL:=http://localhost:5173}}"
-        allow_methods: "GET,PUT,DELETE,OPTIONS"
+        allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
         allow_headers: "Authorization,Content-Type"
       limit-count:
         count: 300

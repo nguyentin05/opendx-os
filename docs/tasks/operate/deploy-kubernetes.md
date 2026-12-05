@@ -164,21 +164,25 @@ what reads it:
 kubectl -n dxos rollout restart deployment
 ```
 
-`KEYCLOAK_DIRECTORY_SECRET` is also set in Keycloak, on the client
-`dxos-directory`, by the Job `keycloak-directory` that `apply.sh` runs again.
+`KEYCLOAK_DIRECTORY_SECRET` and `KEYCLOAK_IDENTITY_SECRET` are also set in
+Keycloak, on the clients `dxos-directory` (read only) and `dxos-identity-admin`
+(create, edit, disable and reset accounts), by the Job `keycloak-directory` that
+`apply.sh` runs again.
 `KEDA_DATABASE_PASSWORD` is set on the login `dxos_keda` by `keda-setup` in the
 same way, and `KEYCLOAK_DATABASE_PASSWORD` on the login `dxos_keycloak` by the
 init container of the Keycloak Pod, at its next start.
 
 ## Accounts
 
-Create people in Keycloak, or in the directory that Keycloak federates. The
-admin console isn't public; reach it with
-`kubectl -n dxos port-forward svc/keycloak 8085:8085` and
+With `KEYCLOAK_IDENTITY_SECRET` set, platform operators create, edit, disable
+and reset accounts in the Workspace
+([Manage people](manage-people.md)). Without it, create people in Keycloak, or
+in the directory that Keycloak federates. The admin console isn't public; reach
+it with `kubectl -n dxos port-forward svc/keycloak 8085:8085` and
 `http://localhost:8085/admin`. dxos-authz reads the realm every five minutes and
-when an operator lists accounts. A new person can therefore get roles and a
-department before their first sign-in. An account disabled or deleted in
-Keycloak is refused within that time. Grant roles in the Workspace UI
+when an operator lists accounts, so a new person can get roles and a department
+before their first sign-in, and an account disabled or deleted in Keycloak is
+refused within that time. Grant roles in the Workspace UI
 (**Người dùng & quyền**), and manage departments under **Tổ chức**.
 
 ## Demo data

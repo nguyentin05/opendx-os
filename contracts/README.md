@@ -7,7 +7,7 @@ identity and authorization follow
 
 | File | Defines |
 | --- | --- |
-| `runtime-v1.openapi.yaml` | cap-process HTTP boundary: commands, workflow effects, file upload and download |
+| `runtime-v1.openapi.yaml` | cap-process HTTP boundary (commands, workflow effects, file upload and download) and the `role_operator` account-administration routes under `/api/identity/` |
 | `events-v1.schema.json` | the `command.committed` event envelope |
 | `manifest-v1.schema.json` | structural schema of the application manifest, generated from the `DXApplication` CRD by `scripts/gen-manifest-schema.py`; the operator's validator enforces the semantic rules ([manifest schema](../docs/reference/manifest/schema.md)) |
 | `fixtures/procurement.yaml` | equals `apps/procurement/manifest.yaml` |

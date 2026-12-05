@@ -42,6 +42,7 @@ sequenceDiagram
 | `dxos-portal` | Public, authorization code with PKCE (`S256`); password grants disabled | The Workspace UI, for people |
 | `dxos-rag-worker`, `dxos-file-service` | Confidential, client credentials | Knowledge services; each acts as a fixed service identity that holds no business role |
 | `dxos-directory` | Confidential, read-only (`view-users`) | `dxos-authz`, to list the realm's people; created only when `KEYCLOAK_DIRECTORY_SECRET` is set |
+| `dxos-identity-admin` | Confidential, `view-users` and `manage-users` | `dxos-authz`, to create, edit, disable and reset accounts; created only when `KEYCLOAK_IDENTITY_SECRET` is set |
 
 Every token the platform accepts carries the audience `dxos-runtime`. The realm
 does not allow self-registration and protects accounts against repeated wrong
@@ -134,8 +135,10 @@ requests and audit rows keep his identity.
 
 ## Limits
 
-- The platform does not create accounts or reset passwords. You manage people in
-  Keycloak or in the directory that Keycloak federates.
+- Platform operators create, edit, disable and reset accounts from the Workspace,
+  through Keycloak's admin API ([Manage people](../../tasks/operate/manage-people.md)).
+  Without `KEYCLOAK_IDENTITY_SECRET`, people are managed in Keycloak or in the
+  directory that Keycloak federates.
 - Without the `dxos-directory` client, a person is known only after their first
   sign-in, and an account disabled in Keycloak stops working when its current
   access token expires.

@@ -74,6 +74,7 @@ only when the PostgreSQL volume is first initialized.
 | `AUTHZ_DATABASE_PASSWORD` | Placeholder | postgres init, authz | Yes |
 | `HR_DATABASE_PASSWORD` | Placeholder | postgres init, cap-hr | Yes |
 | `KEYCLOAK_DIRECTORY_SECRET` | Empty: accounts appear at their first sign-in | authz, keycloak-directory | Yes |
+| `KEYCLOAK_IDENTITY_SECRET` | Empty: account administration is unavailable | authz, keycloak-directory | Yes |
 | `KEYCLOAK_DATABASE_PASSWORD` | Placeholder | Kubernetes only: Keycloak's own database login. Compose keeps Keycloak's file store and ignores it | Yes |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Placeholder | seaweedfs, cap-process | Yes |
 | `AI_DATABASE_PASSWORD`, `AI_WORKER_DATABASE_PASSWORD`, `AI_BROKER_DATABASE_PASSWORD` | Empty; the AI overlay refuses to start without them | postgres, ai-migrate, cap-ai, cap-ai-worker | Yes |
@@ -97,7 +98,7 @@ non-secret service subjects and client IDs below) when they are empty, in
 | `KEYCLOAK_ADMIN` | `admin` | keycloak, keycloak-directory, `seed-demo.py` | No |
 | `BOOTSTRAP_OPERATOR_EMAIL` | Empty: no bootstrap | authz: the account that becomes `role_operator` at its first sign-in while nobody holds that role | No |
 | `ROLE_CACHE_TTL` | `5s` (`0` to `1m`) | authz, cap-hr, cap-process: how long a user's role grants are reused. `compose.yaml` and `deploy/k8s` pass it to authz and cap-hr only, so cap-process keeps its built-in `5s` | No |
-| `KEYCLOAK_URL`, `KEYCLOAK_REALM` | `http://keycloak:8085` (fixed in Compose), `dxos` | authz: the Keycloak realm its directory client reads when `KEYCLOAK_DIRECTORY_SECRET` is set | No |
+| `KEYCLOAK_URL`, `KEYCLOAK_REALM` | `http://keycloak:8085` (fixed in Compose), `dxos` | authz: the Keycloak realm its directory and account-administration clients read when `KEYCLOAK_DIRECTORY_SECRET` or `KEYCLOAK_IDENTITY_SECRET` is set | No |
 | `ACCOUNT_SYNC_INTERVAL` | `5m` (at least `1m`) | authz: directory sync period. `compose.yaml` does not pass it | No |
 | `WORKFLOW_SERVICE_USER_ID` | `22222222-2222-4222-8222-000000000005` | cap-process: the workflow service account in `core.users` | No |
 | `WORKFLOW_SERVICE_ROLE` | `role_workflow` | cap-process | No |
@@ -245,7 +246,7 @@ what reads a changed secret ([Deploy on Kubernetes](../tasks/operate/deploy-kube
 
 | Object | Namespace | Keys | Source |
 | --- | --- | --- | --- |
-| Secret `dxos-secrets` | `dxos` | `POSTGRES_PASSWORD`, `HASURA_ADMIN_SECRET`, `KEYCLOAK_ADMIN_PASSWORD`, `KESTRA_PASSWORD`, `KESTRA_WEBHOOK_KEY`, `WORKFLOW_SERVICE_TOKEN`, `KESTRA_DATABASE_PASSWORD`, `HASURA_DATABASE_PASSWORD`, `PROCESS_DATABASE_PASSWORD`, `AUTHZ_DATABASE_PASSWORD`, `HR_DATABASE_PASSWORD`, `KEYCLOAK_DIRECTORY_SECRET`, `KEYCLOAK_DATABASE_PASSWORD`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (all required) | Env file |
+| Secret `dxos-secrets` | `dxos` | `POSTGRES_PASSWORD`, `HASURA_ADMIN_SECRET`, `KEYCLOAK_ADMIN_PASSWORD`, `KESTRA_PASSWORD`, `KESTRA_WEBHOOK_KEY`, `WORKFLOW_SERVICE_TOKEN`, `KESTRA_DATABASE_PASSWORD`, `HASURA_DATABASE_PASSWORD`, `PROCESS_DATABASE_PASSWORD`, `AUTHZ_DATABASE_PASSWORD`, `HR_DATABASE_PASSWORD`, `KEYCLOAK_DIRECTORY_SECRET`, `KEYCLOAK_IDENTITY_SECRET`, `KEYCLOAK_DATABASE_PASSWORD`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (all required) | Env file |
 | Secret `seaweedfs-s3` | `dxos` | `s3.json`: the S3 identity filled with the key pair | `platform/seaweedfs/s3.json` and the env file |
 | Secret `dxos-operator-config` | `dxos-operator-system` | `DATABASE_URL`, `HASURA_URL`, `HASURA_ADMIN_SECRET`, `KESTRA_URL`, `KESTRA_USER`, `KESTRA_PASSWORD` | Built by `apply.sh` |
 | Secret `dxos-keda` | `dxos` | `KEDA_DATABASE_PASSWORD` (optional; only with the `components/keda` component) | Env file |

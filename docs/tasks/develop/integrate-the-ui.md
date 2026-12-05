@@ -321,8 +321,9 @@ dxos-authz also reads it every 5 minutes, its `ACCOUNT_SYNC_INTERVAL`, which
 person's first sign-in. With that directory client, an account disabled or
 deleted in Keycloak shows `status: DISABLED` and is refused; without it, a
 disabled account stops working when its access token expires.
-Accounts themselves are created in Keycloak or the directory it federates,
-never here.
+Accounts themselves are created and maintained through `/api/identity/*`
+(platform operators only) or in Keycloak; see
+[Manage people](../operate/manage-people.md#use-the-api-instead).
 
 ### Departments and staff (cap-hr)
 
@@ -389,6 +390,4 @@ Record and work views remain available if the Assistant service is interrupted.
 
 - Changing work items (assign, move between columns): `cap_work.work_items` has
   no service route yet. See [Work items](#7-work-items) for reads.
-- Accounts are created in Keycloak or the directory it federates, not in the
-  portal; they are listed for role assignment before their first sign-in.
 - Custom dashboards, board and calendar views, and an Assistant model picker.

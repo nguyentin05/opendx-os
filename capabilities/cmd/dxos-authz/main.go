@@ -33,6 +33,7 @@ import (
 	_ "github.com/lib/pq"
 	"github.com/opendx-os/opendx-os/capabilities/internal/auth"
 	"github.com/opendx-os/opendx-os/capabilities/internal/authz"
+	"github.com/opendx-os/opendx-os/capabilities/internal/identity"
 	"github.com/opendx-os/opendx-os/capabilities/internal/telemetry"
 )
 
@@ -79,7 +80,7 @@ func main() {
 	// the account that becomes the first operator of a new installation.
 	resolver.Administer(store, os.Getenv("BOOTSTRAP_OPERATOR_EMAIL"))
 	// With the read-only Keycloak client dxos-directory
-	// (platform/keycloak/directory-client.sh), the platform follows Keycloak:
+	// (platform/keycloak/service-clients.sh), the platform follows Keycloak:
 	// people appear before their first sign-in, and accounts disabled or
 	// deleted there are refused here.
 	if secret := os.Getenv("KEYCLOAK_DIRECTORY_SECRET"); secret != "" {
@@ -94,9 +95,20 @@ func main() {
 		}
 		go resolver.RunAccountSync(ctx, every)
 	}
+	var administration identity.Accounts
+	if secret := os.Getenv("KEYCLOAK_IDENTITY_SECRET"); secret != "" {
+		administration, err = identity.NewKeycloakAdmin(envOr("KEYCLOAK_URL", "http://keycloak:8085"),
+			envOr("KEYCLOAK_REALM", "dxos"), secret)
+		if err != nil {
+			log.Fatalf("identity administration: %v", err)
+		}
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/api/identity/", identity.Handler(resolver, identity.PostgresStore{DB: db}, administration))
+	mux.Handle("/", authz.Handler(resolver))
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           telemetry.Handler(authz.Handler(resolver)),
+		Handler:           telemetry.Handler(mux),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	go func() {

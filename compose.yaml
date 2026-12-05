@@ -117,6 +117,9 @@ services:
       # their first sign-in.
       KEYCLOAK_URL: http://keycloak:8085
       KEYCLOAK_DIRECTORY_SECRET: ${KEYCLOAK_DIRECTORY_SECRET:-}
+      # Creates, edits, disables and resets accounts (manage-users) through the
+      # /api/identity/* API. Empty: the API refuses every call.
+      KEYCLOAK_IDENTITY_SECRET: ${KEYCLOAK_IDENTITY_SECRET:-}
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/healthz"]
       interval: 5s
@@ -201,19 +204,20 @@ services:
       postgres:
         condition: service_healthy
 
-  # One-shot: creates or disables the read-only Keycloak client dxos-authz lists
-  # users with (platform/keycloak/directory-client.sh), then exits.
+  # One-shot: creates or disables the Keycloak service clients dxos-authz reads
+  # and administers users with (platform/keycloak/service-clients.sh), then exits.
   keycloak-directory:
     image: quay.io/keycloak/keycloak:26.0.8@sha256:09a381c715ab0b111835b70f2905955274843a219c6f27efb348e4d9f4086858
     restart: "no"
-    entrypoint: ["bash", "/opt/dxos/directory-client.sh"]
+    entrypoint: ["bash", "/opt/dxos/service-clients.sh"]
     environment:
       KEYCLOAK_URL: http://keycloak:8085
       KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
       KEYCLOAK_DIRECTORY_SECRET: ${KEYCLOAK_DIRECTORY_SECRET:-}
+      KEYCLOAK_IDENTITY_SECRET: ${KEYCLOAK_IDENTITY_SECRET:-}
     volumes:
-      - ./platform/keycloak/directory-client.sh:/opt/dxos/directory-client.sh:ro
+      - ./platform/keycloak/service-clients.sh:/opt/dxos/service-clients.sh:ro
     depends_on:
       keycloak:
         condition: service_healthy

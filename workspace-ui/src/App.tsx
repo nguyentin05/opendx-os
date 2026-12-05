@@ -277,6 +277,7 @@ function SignedInWorkspace({ token, initialSession, onSignOut }: {
       return <People
         key={session.user.id}
         token={token}
+        currentUserID={session.user.id}
         onOpenDepartments={canAdministerOrganization(session.user) ? go : undefined}
       />;
     }

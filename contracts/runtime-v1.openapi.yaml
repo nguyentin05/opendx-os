@@ -366,6 +366,225 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/identity/users:
+    post:
+      operationId: createIdentityAccount
+      description: Platform operators only (`role_operator`, 403 otherwise).
+        Keycloak creates the account and the platform records its mirror and an
+        audit row. The account is created enabled with the temporary password in
+        the response; Keycloak requires the user to change it at the first
+        sign-in. Temporary passwords are never logged or stored. When a 503 body
+        also carries `id`, Keycloak created the account but the platform did not
+        record it; reset that account's password to recover.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IdentityAccountCreate'
+      responses:
+        '201':
+          description: Created, with the temporary password
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityAccount'
+        '400':
+          description: Invalid JSON, unknown field, or an invalid username, email,
+            first name, last name or department id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityError'
+        '401':
+          description: Missing or invalid authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityError'
+        '403':
+          description: The caller does not hold `role_operator`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityError'
+        '404':
+          description: Keycloak reported an unknown account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityError'
+        '409':
+          description: The username or email already belongs to an account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityError'
+        '503':
+          description: Keycloak or the platform store is unavailable, or account
+            administration is not configured. A body with `id` means Keycloak
+            created the account but the platform did not record it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityError'
+  /api/identity/users/{user_id}:
+    get:
+      operationId: getIdentityAccount
+      description: Platform operators only. Reads one Keycloak account so an
+        operator can prefill an edit form. The temporary password is never read
+        back.
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        description: The Keycloak account id, which is also the platform user id.
+        schema:
+          type: string
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$
+      responses:
+        '200':
+          description: The account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityAccount'
+        '401':
+          description: Missing or invalid authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityError'
+        '403':
+          description: The caller does not hold `role_operator`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityError'
+        '404':
+          description: Unknown account, or a user id that is not a UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityError'
+        '503':
+          description: Keycloak or the platform store is unavailable, or
+            account administration is not configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityError'
+    patch:
+      operationId: updateIdentityAccount
+      description: Platform operators only. Changes the fields sent and leaves
+        the others as they are in Keycloak. The username cannot be changed and
+        an account cannot be deleted. Disabling ends the account's sessions and
+        is refused for the caller's own account.
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        description: The Keycloak account id, which is also the platform user id.
+        schema:
+          type: string
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IdentityAccountPatch'
+      responses:
+        '200':
+          description: The updated account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityAccount'
+        '400':
+          description: Invalid JSON, unknown or invalid field, or no field
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityError'
+        '401':
+          description: Missing or invalid authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityError'
+        '403':
+          description: The caller does not hold `role_operator`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityError'
+        '404':
+          description: Unknown account, or a user id that is not a UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityError'
+        '409':
+          description: The email already belongs to another account, or the caller
+            tried to disable their own account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityError'
+        '503':
+          description: Keycloak or the platform store is unavailable, or
+            account administration is not configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityError'
+  /api/identity/users/{user_id}/password-reset:
+    post:
+      operationId: resetIdentityPassword
+      description: Platform operators only. Replaces the account's password with a
+        new temporary one and ends its current sessions; the user must change it
+        at the next sign-in. The password appears only in this response.
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        description: The Keycloak account id, which is also the platform user id.
+        schema:
+          type: string
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$
+      responses:
+        '200':
+          description: The new temporary password
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityPasswordReset'
+        '401':
+          description: Missing or invalid authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityError'
+        '403':
+          description: The caller does not hold `role_operator`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityError'
+        '404':
+          description: Unknown account, or a user id that is not a UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityError'
+        '503':
+          description: Keycloak or the platform store is unavailable, or
+            account administration is not configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityError'
 components:
   securitySchemes:
     bearerAuth:
@@ -507,3 +726,107 @@ components:
       - file_id
       - scan_status
       additionalProperties: false
+    IdentityAccount:
+      type: object
+      required:
+      - id
+      - username
+      - email
+      - first_name
+      - last_name
+      - enabled
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        first_name:
+          type: string
+        last_name:
+          type: string
+        enabled:
+          type: boolean
+        temporary_password:
+          type: string
+          description: Set only in a create response; it is never read back from
+            Keycloak or stored.
+    IdentityAccountCreate:
+      type: object
+      required:
+      - username
+      - email
+      - first_name
+      - last_name
+      additionalProperties: false
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 255
+          description: No whitespace and none of the characters
+            `[\x00-\x1f\x7f<>&"%/\\={}\[\]]`.
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        first_name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        last_name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        org_unit_id:
+          type: string
+          format: uuid
+          description: A department id, validated only. Placing the person in the
+            department is a cap-hr call (`PUT /api/cap/hr/staff/{user_id}`).
+    IdentityAccountPatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      description: At least one field is required; a field left out keeps its
+        current value in Keycloak.
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        first_name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        last_name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        enabled:
+          type: boolean
+    IdentityPasswordReset:
+      type: object
+      required:
+      - temporary_password
+      additionalProperties: false
+      properties:
+        temporary_password:
+          type: string
+          description: Shown once; the user must change it at the next sign-in.
+    IdentityError:
+      type: object
+      required:
+      - error
+      additionalProperties: false
+      properties:
+        error:
+          type: string
+        id:
+          type: string
+          format: uuid
+          description: Only on a create refusal after Keycloak created the account
+            but the platform did not record it; reset this account's password.
