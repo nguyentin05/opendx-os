@@ -3,7 +3,7 @@ title: Verification
 description: Available runners, evidence, and status vocabulary.
 diataxis: how-to
 status: active
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-05
 ---
 
 # Verification and evidence
@@ -124,6 +124,7 @@ Other workflows cover external services and security scans:
 | Workflow | What it verifies |
 | --- | --- |
 | `keycloak-conformance.yml` | Imports the shipped realm into a disposable Keycloak and checks discovery, JWKS, the `dxos-runtime` audience mapper, token claims from `dxos-portal`, and wrong-password rejection |
+| `ai-live.yml` | Drives the real Model Gateway (real LiteLLM client, destination guard, and PostgreSQL ledger) toward a real Ollama model, with a proxy injecting 500/503, timeouts, and resets, and asserts the retry counts on the wire and the ledger state |
 | `release-gate.yml` | Negative tests for the archive gate, then packages a real archive, verifies it, and checks its checksum and install script |
 | `security.yml` | Trivy `fs` and `config` scans that fail on HIGH or CRITICAL findings (accepted findings are listed with a reason in `.trivyignore.yaml`), gitleaks, and govulncheck for both Go modules, which fails on a reachable vulnerability |
 | `images.yml` | Trivy scan of every built image before it is pushed ([images and release](#images-and-release)) |

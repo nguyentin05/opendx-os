@@ -75,6 +75,9 @@ test: test-unit
 clean:
 	rm -rf dist/ build/ coverage/
 
-.PHONY: test-ai
+.PHONY: test-ai test-ai-live
 test-ai: ## Run the focused AI suite against disposable PostgreSQL and PGMQ
 	./scripts/test-ai.sh
+
+test-ai-live: ## Drive the gateway retry policy against a real Ollama model
+	./scripts/test-ai-live.sh
