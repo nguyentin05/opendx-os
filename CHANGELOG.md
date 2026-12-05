@@ -33,6 +33,9 @@ is published; see [Releasing](docs/contribute/releasing.md).
 
 ### Changed
 
+- AI: administrators can configure output limits up to 65,536 tokens, input
+  limits up to 4,000,000 characters, and an Assistant working context up to
+  1,048,576 input tokens. Defaults and lower bounds are unchanged.
 - AI: the Assistant is a general-purpose agent. It selects its tools for each
   turn, may answer without citations (for example to explain a limitation or
   ask a clarifying question), and records completed replies as `ANSWERED` and

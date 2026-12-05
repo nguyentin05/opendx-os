@@ -200,8 +200,8 @@ class ModelInput(Input):
     purpose: ModelPurpose
     name: Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,199}$")]
     dimension: Annotated[int | None, Field(ge=1, le=4096)] = None
-    input_chars: Annotated[int, Field(ge=1, le=128000)] = 24000
-    output_tokens: Annotated[int, Field(ge=1, le=4096)] = 1024
+    input_chars: Annotated[int, Field(ge=1, le=4_000_000)] = 24000
+    output_tokens: Annotated[int, Field(ge=1, le=65_536)] = 1024
 
     @model_validator(mode="after")
     def valid_dimension(self):
@@ -286,7 +286,9 @@ class AssistantSettings(BaseModel):
 
 
 class AssistantSettingsPatch(Input):
-    working_context_limit: Annotated[int | None, Field(strict=True, ge=4096, le=131072)] = None
+    working_context_limit: Annotated[
+        int | None, Field(strict=True, ge=4096, le=1_048_576)
+    ] = None
     tool_inline_result_max_bytes: Annotated[
         int | None, Field(strict=True, ge=128, le=65536)
     ] = None

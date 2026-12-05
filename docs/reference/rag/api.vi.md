@@ -3,8 +3,8 @@ title: API tri thức
 description: Hợp đồng HTTP cho ingestion và truy xuất tri thức theo phạm vi.
 diataxis: reference
 status: active
-last_reviewed: 2026-12-03
-source_reviewed: 2026-12-03
+last_reviewed: 2026-12-05
+source_reviewed: 2026-12-05
 ---
 
 # API tri thức và Assistant
@@ -122,7 +122,7 @@ ngưỡng dùng chung được tích hợp sẵn giữa các model. Đầu vào 
 Platform operator hiện tại có thể gửi
 `PATCH /admin/assistant-settings` với
 `{"working_context_limit": 32768}`. Route này yêu cầu đúng một trường, là số
-nguyên từ 4,096 đến 131,072, và trả về object đã xác nhận. Route ghi lại giá
+nguyên từ 4,096 đến 1,048,576, và trả về object đã xác nhận. Route ghi lại giá
 trị cũ và mới dưới tên `SET_ASSISTANT_SETTINGS`, đồng thời giữ nguyên cả hai
 switch hosted. Yêu cầu không hợp lệ trả 422; nếu thiếu bản ghi thiết lập đơn
 thì các endpoint registry và thiết lập trả 503. Xem

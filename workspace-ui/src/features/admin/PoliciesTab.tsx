@@ -141,7 +141,7 @@ export function PoliciesTab({
               onChange={event => onContextDraft(event.target.value)}
             />
             <span className="ai-hint">
-              4.096–131.072 tokens. Giới hạn thực tế còn phụ thuộc model và input character limit.
+              {formatNumber(minContextLimit)}–{formatNumber(maxContextLimit)} tokens. Giới hạn thực tế còn phụ thuộc model và input character limit.
             </span>
           </div>
           <div className="ai-actions ai-actions-end">

@@ -6,6 +6,15 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, expect, it, vi } from 'vitest';
 import { ModelManagement } from './ModelManagement';
 
+if (!HTMLDialogElement.prototype.showModal) {
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+    this.open = false;
+  };
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -143,7 +152,7 @@ it('rejects out-of-range and fractional working context limits', async () => {
   openPolicies();
   const input = await contextInput();
   const fetch = vi.mocked(globalThis.fetch);
-  for (const value of ['4095', '131073', '16384.5']) {
+  for (const value of ['4095', '1048577', '16384.5']) {
     fireEvent.change(input, { target: { value } });
     expect(input.checkValidity()).toBe(false);
     await act(async () => { fireEvent.submit(input.form!); });
@@ -372,4 +381,18 @@ it('shows only application indexing metadata and retries with the listed revisio
   expect(writes).toHaveBeenCalledWith(expect.objectContaining({
     headers: expect.objectContaining({ 'If-Match': '"4"', 'X-Hasura-Role': 'role_operator' }),
   }));
+});
+
+it('allows large-window model and assistant limits', async () => {
+  await renderSettings();
+  const context = await contextInput();
+  expect(context.max).toBe('1048576');
+  expect(screen.getByText(/1\.048\.576/)).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('tab', { name: 'Models & Providers' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Đăng ký model' }));
+  const inputChars = screen.getByRole('spinbutton', { name: 'Input characters' }) as HTMLInputElement;
+  const outputTokens = screen.getByRole('spinbutton', { name: 'Output tokens' }) as HTMLInputElement;
+  expect(inputChars.max).toBe('4000000');
+  expect(outputTokens.max).toBe('65536');
 });

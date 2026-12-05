@@ -12,7 +12,8 @@ import { KnowledgeTab } from './KnowledgeTab';
 import { useLivePolling } from './useLivePolling';
 import { registryRequest } from './registry-client';
 import {
-  formatNumber, maxContextLimit, minContextLimit, purposes, purposeLabel, snapshotFrom,
+  formatNumber, maxContextLimit, maxInputChars, maxOutputTokens, minContextLimit,
+  purposes, purposeLabel, snapshotFrom,
 } from './ai-center-types';
 import type {
   AssistantSettings, Model, MonitoringSnapshot, ProcessingSettings, Provider, Purpose, Registry,
@@ -150,11 +151,11 @@ function ModelDialog({ model, providers, busy, error, onClose, onSubmit }: {
       </select>
     </label>
     <label className="ai-form-field">Input characters
-      <input type="number" name="input_chars" min={1} max={128000} step={1}
+      <input type="number" name="input_chars" min={1} max={maxInputChars} step={1}
         defaultValue={model?.input_chars ?? 24000} required />
     </label>
     <label className="ai-form-field">Output tokens
-      <input type="number" name="output_tokens" min={1} max={4096} step={1}
+      <input type="number" name="output_tokens" min={1} max={maxOutputTokens} step={1}
         defaultValue={model?.output_tokens ?? 1024} required />
     </label>
     {purpose === 'EMBEDDING' && <label className="ai-form-field">Dimension
@@ -414,8 +415,8 @@ export function ModelManagement({ token }: { token: string }) {
     const dimension = purpose === 'EMBEDDING' ? Number(form.get('dimension')) : null;
     if (!providerID || !name || !purposes.includes(purpose)) return;
     if (!/^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,199}$/.test(name)) return;
-    if (!Number.isInteger(inputChars) || inputChars < 1 || inputChars > 128000) return;
-    if (!Number.isInteger(outputTokens) || outputTokens < 1 || outputTokens > 4096) return;
+    if (!Number.isInteger(inputChars) || inputChars < 1 || inputChars > maxInputChars) return;
+    if (!Number.isInteger(outputTokens) || outputTokens < 1 || outputTokens > maxOutputTokens) return;
     if (purpose === 'EMBEDDING' && (!Number.isInteger(dimension) || dimension! < 1 || dimension! > 4096)) return;
     void change('/models', 'POST', {
       provider_id: providerID, name, purpose, dimension, input_chars: inputChars, output_tokens: outputTokens,
