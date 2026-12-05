@@ -45,6 +45,7 @@ class MemoryPair:
     answer: str
     sources: tuple[SourceRef, ...]
     tools: tuple[ToolExchange, ...] = ()
+    completed: bool = True
 
 
 @dataclass(frozen=True)
@@ -129,6 +130,28 @@ def records_grounding(response: object) -> bool:
     return bool(response.get("citations")) or response.get("mode") == "GROUNDED"
 
 
+def _is_completed_assistant(
+    row: object, content: object, row_sources: tuple[SourceRef, ...],
+) -> bool:
+    """Mirror COMPLETED_ASSISTANT so MemoryPair.completed matches the SQL save gate."""
+    if row.status != "ANSWERED" or not isinstance(content, str) or not content.strip():
+        return False
+    response = row.response
+    if not isinstance(response, dict):
+        return False
+    citations = response.get("citations")
+    if not row_sources and citations not in (None, []):
+        return False
+    if "mode" in response:
+        mode = response.get("mode")
+        return mode == "GENERAL" or (mode == "GROUNDED" and bool(row_sources))
+    return (
+        response.get("status") == "ANSWERED"
+        and isinstance(response.get("answer"), str)
+        and response.get("answer") == content
+    )
+
+
 def pair_from_row(session: Session, actor: Actor, row: object) -> MemoryPair | None:
     exchanges = unpack_exchanges(row.tool_exchanges)
     if exchanges is None:
@@ -152,6 +175,7 @@ def pair_from_row(session: Session, actor: Actor, row: object) -> MemoryPair | N
             *sources, *(source for exchange in exchanges for source in exchange.sources),
         ))),
         exchanges,
+        completed=_is_completed_assistant(row, content, sources),
     )
 
 

@@ -388,7 +388,16 @@ def compact_conversation(actor: Actor, conversation_id: UUID) -> None:
                 if update is None:
                     return
                 with session.begin():
-                    save_background_summary(session, actor, conversation_id, update)
+                    saved = save_background_summary(session, actor, conversation_id, update)
+                    if not saved:
+                        logger.warning(
+                            "Background conversation summary rejected",
+                            extra={
+                                "conversation_id": str(conversation_id),
+                                "expected_through_seq": update.expected_seq,
+                                "through_seq": update.through_seq,
+                            },
+                        )
             finally:
                 session.rollback()
                 session.execute(
@@ -397,7 +406,7 @@ def compact_conversation(actor: Actor, conversation_id: UUID) -> None:
                 )
                 session.commit()
     except Exception:
-        logger.warning("Background conversation compaction failed")
+        logger.warning("Background conversation compaction failed", exc_info=True)
 
 
 def prepare_context(
