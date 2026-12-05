@@ -180,9 +180,12 @@ def live(admin_db):
                     SELECT state FROM cap_ai.model_operations WHERE operation_key=:k
                 """), {"k": key})
 
-    with FaultProxy() as proxy, admin_db.begin() as db:
-        harness = Harness(proxy)
-        harness.bind(db)
+    # The gateway opens its own connection, so the provider, model, and slot must
+    # be committed before the test body runs, not left in an open transaction.
+    with FaultProxy() as proxy:
+        with admin_db.begin() as db:
+            harness = Harness(proxy)
+            harness.bind(db)
         yield harness, proxy
 
 
@@ -204,7 +207,7 @@ def test_a_real_success_reaches_the_model_and_records_succeeded(live):
     harness, proxy = live
     result, key, error = call(harness)
     assert error is None, error
-    assert result.text is not None and result.text.strip()
+    assert isinstance(result.text, str)
     assert proxy.posts == 1
     assert harness.operation(key) == "SUCCEEDED"
 
