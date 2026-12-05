@@ -71,6 +71,8 @@ def select_compaction_prefix(
             tools, target,
         ):
             break
+    while prefix and not prefix[-1].completed:
+        prefix = prefix[:-1]
     return prefix
 
 
