@@ -95,6 +95,19 @@ func TestGenerateDDLWithoutHR(t *testing.T) {
 	}
 }
 
+// authorityFilter is the current-authority predicate every generated
+// permission of an application role carries.
+func authorityFilter(role string) string {
+	return `{"_and":[{"_exists":{"_table":{"schema":"core","name":"user_roles"},"_where":{"role_name":{"_eq":"` + role +
+		`"},"user_id":{"_eq":"X-Hasura-User-Id"}}}},{"_exists":{"_table":{"schema":"core","name":"users"},"_where":{"id":{"_eq":"X-Hasura-User-Id"},"status":{"_eq":"ACTIVE"}}}}]}`
+}
+
+// withAuthority conjoins a permission filter with the role's authority
+// predicate, the way the planner renders it.
+func withAuthority(role, rest string) string {
+	return `{"_and":[` + authorityFilter(role) + `,` + rest + `]}`
+}
+
 func TestGenerateHasuraOperations(t *testing.T) {
 	app := loadFixtureApp(t)
 	ops, err := GenerateHasuraOperations(app)
@@ -127,7 +140,8 @@ func TestGenerateHasuraOperations(t *testing.T) {
 	if lastRelationship > firstPermission {
 		t.Fatal("relationships must be created before the permissions that traverse them")
 	}
-	for _, table := range []string{"domain.procurement_requests", "core.users", "core.files", "cap_hr.org_units", "cap_hr.staff"} {
+	// Every app with roles tracks the two authority tables for its predicates.
+	for _, table := range []string{"domain.procurement_requests", "core.users", "core.user_roles", "core.files", "cap_hr.org_units", "cap_hr.staff"} {
 		if !tracked[table] {
 			t.Errorf("table %s is not tracked", table)
 		}
@@ -140,26 +154,31 @@ func TestGenerateHasuraOperations(t *testing.T) {
 		}
 		return p["filter"]
 	}
-	assertJSON(t, "requester filter", sel("role_procurement_requester"), `{"created_by":{"_eq":"X-Hasura-User-Id"}}`)
+	assertJSON(t, "requester filter", sel("role_procurement_requester"), withAuthority("role_procurement_requester", `{"created_by":{"_eq":"X-Hasura-User-Id"}}`))
 	// The department scope and the manifest's record filter both apply.
-	assertJSON(t, "manager filter", sel("role_procurement_manager"), `{"_and":[{"org_unit":{"staff":{"user_id":{"_eq":"X-Hasura-User-Id"}}}},{"status":{"_neq":"DRAFT"}}]}`)
-	assertJSON(t, "finance filter", sel("role_procurement_finance"), `{"status":{"_neq":"DRAFT"}}`)
+	assertJSON(t, "manager filter", sel("role_procurement_manager"), withAuthority("role_procurement_manager",
+		`{"_and":[{"org_unit":{"staff":{"user_id":{"_eq":"X-Hasura-User-Id"}}}},{"status":{"_neq":"DRAFT"}}]}`))
+	assertJSON(t, "finance filter", sel("role_procurement_finance"), withAuthority("role_procurement_finance", `{"status":{"_neq":"DRAFT"}}`))
 
 	ins := perms["pg_create_insert_permission:domain.procurement_requests:role_procurement_requester"]
 	assertJSON(t, "insert presets", ins["set"], `{"status":"DRAFT"}`)
-	assertJSON(t, "insert check", ins["check"], `{"status":{"_eq":"DRAFT"}}`)
+	assertJSON(t, "insert check", ins["check"], withAuthority("role_procurement_requester", `{"status":{"_eq":"DRAFT"}}`))
 
 	upd := perms["pg_create_update_permission:domain.procurement_requests:role_procurement_requester"]
-	assertJSON(t, "update filter", upd["filter"], `{"_and":[{"created_by":{"_eq":"X-Hasura-User-Id"}},{"status":{"_in":["DRAFT"]}}]}`)
+	assertJSON(t, "update filter", upd["filter"], withAuthority("role_procurement_requester",
+		`{"_and":[{"created_by":{"_eq":"X-Hasura-User-Id"}},{"status":{"_in":["DRAFT"]}}]}`))
+	assertJSON(t, "update check", upd["check"], withAuthority("role_procurement_requester", `{"status":{"_in":["DRAFT"]}}`))
 
 	// A role sees the app's files it uploaded or that are attached to records
 	// it may read; the application alone is not enough.
 	files := perms["pg_create_select_permission:core.files:role_procurement_manager"]
-	assertJSON(t, "manager files filter", files["filter"], `{"_and":[{"app_id":{"_eq":"procurement"}},{"_or":[{"_and":[{"read_policy":{"_eq":"APP_ATTACHMENT"}},{"_or":[{"uploaded_by":{"_eq":"X-Hasura-User-Id"}},{"procurement_requests_by_quote_file_id":{"_and":[{"org_unit":{"staff":{"user_id":{"_eq":"X-Hasura-User-Id"}}}},{"status":{"_neq":"DRAFT"}}]}}]}]}]}]}`)
+	assertJSON(t, "manager files filter", files["filter"], withAuthority("role_procurement_manager",
+		`{"_and":[{"app_id":{"_eq":"procurement"}},{"_or":[{"_and":[{"read_policy":{"_eq":"APP_ATTACHMENT"}},{"_or":[{"uploaded_by":{"_eq":"X-Hasura-User-Id"}},{"procurement_requests_by_quote_file_id":{"_and":[{"org_unit":{"staff":{"user_id":{"_eq":"X-Hasura-User-Id"}}}},{"status":{"_neq":"DRAFT"}}]}}]}]}]}]}`))
 	ownFiles := perms["pg_create_select_permission:core.files:role_procurement_requester"]
-	assertJSON(t, "requester files filter", ownFiles["filter"], `{"_and":[{"app_id":{"_eq":"procurement"}},{"_or":[{"_and":[{"read_policy":{"_eq":"APP_ATTACHMENT"}},{"_or":[{"uploaded_by":{"_eq":"X-Hasura-User-Id"}},{"procurement_requests_by_quote_file_id":{"created_by":{"_eq":"X-Hasura-User-Id"}}}]}]}]}]}`)
+	assertJSON(t, "requester files filter", ownFiles["filter"], withAuthority("role_procurement_requester",
+		`{"_and":[{"app_id":{"_eq":"procurement"}},{"_or":[{"_and":[{"read_policy":{"_eq":"APP_ATTACHMENT"}},{"_or":[{"uploaded_by":{"_eq":"X-Hasura-User-Id"}},{"procurement_requests_by_quote_file_id":{"created_by":{"_eq":"X-Hasura-User-Id"}}}]}]}]}]}`))
 	users := perms["pg_create_select_permission:core.users:role_procurement_manager"]
-	assertJSON(t, "users filter", users["filter"], `{}`)
+	assertJSON(t, "users filter", users["filter"], authorityFilter("role_procurement_manager"))
 }
 
 func assertJSON(t *testing.T, what string, got any, want string) {

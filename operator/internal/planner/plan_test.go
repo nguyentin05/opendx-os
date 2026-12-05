@@ -125,3 +125,52 @@ func TestBuildRemovePlanRemovesOnlyThatApp(t *testing.T) {
 		t.Fatalf("removed = %v, want [process_fixture]", plan.RemovedApps)
 	}
 }
+
+// Two applications share the authority tables their predicates read. The plan
+// dedupes their tracking, and removing one of them keeps what the other still
+// tracks and grants; otherwise a removal would untrack a table in use.
+func TestPlanSharesAuthorityTrackingAcrossApps(t *testing.T) {
+	first := loadApp(t, "procurement")
+	second := loadApp(t, "process-fixture")
+	plan, err := BuildPlan([]manifest.DXApplication{*first, *second}, ManagedState{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracks := map[string]int{}
+	for _, op := range plan.HasuraOps {
+		if op.Type != "pg_track_table" {
+			continue
+		}
+		ref := op.Args.(map[string]any)["table"].(TableRef)
+		tracks[ref.Schema+"."+ref.Name]++
+	}
+	for _, table := range []string{"core.users", "core.user_roles"} {
+		if tracks[table] != 1 {
+			t.Errorf("%s tracked %d times, want once", table, tracks[table])
+		}
+	}
+
+	remove, err := BuildRemovePlan("process_fixture", ManagedState{ActiveApps: []manifest.DXApplication{*first, *second}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stillTracked := map[string]bool{}
+	for _, op := range remove.HasuraOps {
+		if op.Type == "pg_track_table" {
+			ref := op.Args.(map[string]any)["table"].(TableRef)
+			stillTracked[ref.Schema+"."+ref.Name] = true
+		}
+	}
+	for _, table := range []string{"core.users", "core.user_roles"} {
+		if !stillTracked[table] {
+			t.Errorf("removal stopped tracking %s that the remaining app still uses", table)
+		}
+	}
+	for _, op := range remove.DropOps {
+		args := op.Args.(map[string]any)
+		ref := args["table"].(TableRef)
+		if ref.Schema+"."+ref.Name == "core.users" && strings.HasPrefix(args["role"].(string), "role_procurement") {
+			t.Errorf("removal dropped the remaining app's permission %s", args["role"])
+		}
+	}
+}
