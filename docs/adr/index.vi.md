@@ -31,6 +31,7 @@ này liệt kê và liên kết đến mọi bản ghi.
 | [0013](0013-mandatory-embedding.md) | Embedding bắt buộc và lập chỉ mục có thể tiếp tục | Version chỉ có thể tìm kiếm khi có chỉ mục hoàn chỉnh cho revision embedding đang hoạt động. | Đã chấp thuận | 2026-11-28 |
 | [0014](0014-global-model-processing-policy.md) | Chính sách xử lý model toàn cục | Hai switch tri thức hosted áp dụng toàn cài đặt thay cho phê duyệt xử lý theo từng mục đích. | Đã chấp thuận | 2026-11-29 |
 | [0015](0015-runtime-application-knowledge-policy.md) | Chính sách tri thức ứng dụng runtime | Tài liệu ứng dụng được tải lên runtime theo chính sách manifest (`allowedRoles`, `manageRoles`); nguồn tri thức package bị loại bỏ. | Đã chấp thuận; các quyết định về nguồn package của 0009 bị thay thế | 2026-11-30 |
+| [0016](0016-bounded-retry-of-rejected-model-responses.md) | Thử lại có giới hạn cho phản hồi mô hình bị từ chối | Gateway thử lại một từ chối rõ ràng từ nhà cung cấp (429 không kèm quota, 503, 500/502) tối đa hai lần, và không bao giờ thử lại một lần gửi không chắc chắn. | Đã chấp thuận | 2026-12-05 |
 
 ## Đọc các quyết định cũ {#read-the-older-decisions}
 

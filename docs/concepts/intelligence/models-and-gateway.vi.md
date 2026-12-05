@@ -3,8 +3,8 @@ title: Mô hình và cổng vào
 description: Cách nhà cung cấp, bốn khe mô hình, bản sửa đổi mô hình bất biến và Model Gateway được kiểm toán quyết định dữ liệu mô hình được gửi đi đâu.
 diataxis: explanation
 status: active
-last_reviewed: 2026-11-30
-source_reviewed: 2026-11-30
+last_reviewed: 2026-12-05
+source_reviewed: 2026-12-05
 ---
 
 # Mô hình và cổng vào
@@ -98,8 +98,12 @@ sequenceDiagram
     end
     G->>G: payload size and context budget
     G->>G: final fence: same binding, policy, exact URL, pinned address
-    G->>P: one POST, no retries, no redirects
-    P-->>G: response
+    G->>P: POST, không redirect
+    P-->>G: phản hồi hoặc từ chối
+    alt từ chối tạm thời (429, 503, 500/502)
+        G->>G: backoff có giới hạn, kiểm lại lease và policy
+        G->>P: gửi lại, tối đa hai lần
+    end
     G->>G: validate shape (dimension, indexes)
     G->>DB: SUCCEEDED, FAILED_UNSENT or UNCERTAIN
     G-->>C: result or explicit error
@@ -123,16 +127,27 @@ Trước khi bất kỳ dữ liệu nào rời khỏi tiến trình, gateway:
    cho phép `POST` đến scheme, host, port và path đã đăng ký.
 
 SDK chạy với retries, fallbacks, caching, proxy từ môi trường và redirects đều
-được tắt. Gateway kiểm tra phản hồi trước khi sử dụng: embedding phải có đúng
-số chiều đã đăng ký và giá trị hữu hạn; reranker phải trả về các index hợp lệ,
-khác nhau (`MODEL_INVALID_RESPONSE` trong trường hợp ngược lại).
+được tắt. Bản thân gateway chỉ thử lại một phản hồi *bị từ chối*: một từ chối
+HTTP rõ ràng chứng minh nhà cung cấp đã trả lời mà không xử lý cuộc gọi (429
+không kèm `insufficient_quota`, 503 và 500/502). Mỗi lần thử lại bị giới hạn ở
+hai lần, chờ một backoff mũ ngắn, kiểm lại lease của lượt và hàng rào gắn kết
+cùng chính sách, và không bao giờ đổi mô hình. Timeout hoặc mất kết nối vẫn
+không chắc chắn và không bao giờ được gửi lại. Các từ chối vĩnh viễn — vượt
+context window, xác thực, quyền, yêu cầu sai, không tìm thấy, đầu vào không xử
+lý được và chính sách nội dung — thất bại ngay, ánh xạ thành
+`MODEL_INPUT_TOO_LARGE` hoặc `MODEL_UNAVAILABLE`. Gateway kiểm tra phản hồi
+trước khi sử dụng: embedding phải có đúng số chiều đã đăng ký và giá trị hữu
+hạn; reranker phải trả về các index hợp lệ, khác nhau (`MODEL_INVALID_RESPONSE`
+trong trường hợp ngược lại).
 
 ## Không bao giờ phát lại các vận hành không chắc chắn {#uncertain-operations-are-never-replayed}
 
 Một cuộc gọi có thể thất bại sau khi request rời khỏi tiến trình: timeout,
 mất kết nối hoặc lỗi nhà cung cấp. Gateway không thể biết nhà cung cấp đã xử lý
-request hay chưa, và việc gửi lại có thể nhân đôi chi phí hoặc mức tiết lộ.
-Mỗi cuộc gọi vì thế kết thúc trong một trạng thái của ledger:
+request hay chưa, và việc gửi lại có thể nhân đôi chi phí hoặc mức tiết lộ. Một
+phản hồi bị từ chối thì khác: nhà cung cấp đã trả lời, nên chưa có gì được xử
+lý. Đó là trường hợp duy nhất gateway thử lại, và nó vẫn bị giới hạn. Mỗi cuộc
+gọi vì thế kết thúc trong một trạng thái của ledger:
 
 | State | Meaning |
 | --- | --- |
@@ -212,8 +227,8 @@ khi người dùng được cấp quyền xác nhận thử lại.
   `VLM`, và Cohere hoặc Infinity cho `RERANKER`.
 - Mỗi slot chỉ có một revision hoạt động; không có tự động chuyển sang mô hình
   khác.
-- Cuộc gọi mô hình không được thử lại tự động; tăng time limit không bổ sung
-  retries.
+- Chỉ phản hồi bị từ chối mới được thử lại, tối đa hai lần; timeout hoặc mất
+  kết nối không bao giờ được gửi lại, và tăng time limit không bổ sung retries.
 - Không thể đăng ký embedding có dimension trên 4.096.
 - Xoay master key yêu cầu thay thế key của mọi provider; xem
   [Thông tin xác thực và nhật ký vận hành mô hình](../../tasks/administer/ai-models.md#credentials-and-model-operation-logs).
