@@ -300,6 +300,7 @@ not_in_nav: |
   adr/0013-mandatory-embedding.md
   adr/0014-global-model-processing-policy.md
   adr/0015-runtime-application-knowledge-policy.md
+  adr/0016-bounded-retry-of-rejected-model-responses.md
 
 nav:
   - Home: index.md
