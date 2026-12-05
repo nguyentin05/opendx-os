@@ -287,3 +287,15 @@ it('shows a creator display name when sharedAccess permits it', async () => {
   expect(await screen.findByText('Người tạo hồ sơ')).toBeTruthy();
   expect(screen.queryByText(creator)).toBeNull();
 });
+
+it('renders the 2-column detail layout with main fields and sticky command/history aside', async () => {
+  mockFetch(() => recordResponse({ id, title: 'Record', vendor_id: null, status: 'draft', version: 1 }));
+  const ctx = { app: session.apps[0], role: session.apps[0].roles[0].name, token: session.token, userID: session.user.id };
+  const { container } = render(
+    <RecordDetail table={table} app={session.apps[0]} context={ctx} recordID={id} onEdit={vi.fn()} onBack={vi.fn()} />,
+  );
+
+  await screen.findByText('Record');
+  expect(container.querySelector('.record-detail-layout .record-detail-main')).not.toBeNull();
+  expect(container.querySelector('.record-detail-layout .record-detail-aside')).not.toBeNull();
+});

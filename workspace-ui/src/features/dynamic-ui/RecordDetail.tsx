@@ -2,7 +2,7 @@
 // Copyright 2026 DX-OS Open-Core Contributors
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { formatValue, stateLabel } from '../../core/labels';
+import { formatValue, stateLabel, statusBadgeClass } from '../../core/labels';
 import { toTableURL, useWorkspaceRoute } from '../../core/routes';
 import type { AppRoleContext } from '../../core/session-context';
 import { WorkspaceLink } from '../../shell/AppShell';
@@ -160,7 +160,10 @@ function RecordContents(props: RecordDetailProps & { fields: ReturnType<typeof d
           {(typeof record.status === 'string' || canEdit) && (
             <div className="record-detail-header">
               {typeof record.status === 'string' && (
-                <span className="workspace-work-status record-status">{stateLabel(table, record.status)}</span>
+                <span className={`workspace-work-status record-status ${statusBadgeClass(record.status)}`}>
+                  <span className="badge-dot" aria-hidden="true" />
+                  {stateLabel(table, record.status)}
+                </span>
               )}
               {canEdit && <button type="button" onClick={onEdit} disabled={writePending}>Sửa hồ sơ</button>}
             </div>
@@ -176,38 +179,44 @@ function RecordContents(props: RecordDetailProps & { fields: ReturnType<typeof d
               ))}
             </p>
           )}
-          {gridFields.length ? (
-            <dl className="record-fields">
-              {gridFields.map(({ name, label, target, attachment }) => {
-                const value = record[name];
-                const wide = typeof value === 'string' && value.length > 80;
-                return (
-                  <div key={name} className={wide ? 'record-field-wide' : undefined}>
-                    <dt>{label}</dt>
-                    <dd>
-                      {attachment && isRecordID(value)
-                        ? <FileField appID={app.app_id} context={context} value={value} label={label} />
-                        : target && isRecordID(value)
-                          ? <WorkspaceLink href={toTableURL(app.app_id, target.name, value, role)} onNavigate={navigate}>
-                            <ReferenceName context={context} table={target} id={value} />
-                          </WorkspaceLink>
-                          : sharedName(shared, names, name, value) ?? formatValue(table, name, value)}
-                    </dd>
-                  </div>
-                );
-              })}
-            </dl>
-          ) : !fields.length && <p>Vai trò này chưa có trường nào để hiển thị.</p>}
-          <CommandPanel table={table} appID={app.app_id} context={context} record={record}
-            attempts={props.commandAttempts ?? localAttempts}
-            writeGuard={{ pending: writePending, begin: beginRecordWrite }}
-            onChanged={refresh} />
-          <RecordHistory table={table} app={app} context={context} recordID={recordID}
-            version={typeof record.version === 'number' ? record.version : 0} />
-          {app.tables.filter(child => child.belongsTo?.table === table.name).map(child => (
-            <ChildGrid key={child.name} parent={table} parentRecord={record} child={child}
-              context={context} onParentChanged={refresh} writeGuard={{ pending: writePending, begin: beginRecordWrite }} />
-          ))}
+          <div className="record-detail-layout">
+            <div className="record-detail-main">
+              {gridFields.length ? (
+                <dl className="record-fields">
+                  {gridFields.map(({ name, label, target, attachment }) => {
+                    const value = record[name];
+                    const wide = typeof value === 'string' && value.length > 80;
+                    return (
+                      <div key={name} className={wide ? 'record-field-wide' : undefined}>
+                        <dt>{label}</dt>
+                        <dd>
+                          {attachment && isRecordID(value)
+                            ? <FileField appID={app.app_id} context={context} value={value} label={label} />
+                            : target && isRecordID(value)
+                              ? <WorkspaceLink href={toTableURL(app.app_id, target.name, value, role)} onNavigate={navigate}>
+                                <ReferenceName context={context} table={target} id={value} />
+                              </WorkspaceLink>
+                              : sharedName(shared, names, name, value) ?? formatValue(table, name, value)}
+                        </dd>
+                      </div>
+                    );
+                  })}
+                </dl>
+              ) : !fields.length && <p>Vai trò này chưa có trường nào để hiển thị.</p>}
+              {app.tables.filter(child => child.belongsTo?.table === table.name).map(child => (
+                <ChildGrid key={child.name} parent={table} parentRecord={record} child={child}
+                  context={context} onParentChanged={refresh} writeGuard={{ pending: writePending, begin: beginRecordWrite }} />
+              ))}
+            </div>
+            <aside className="record-detail-aside">
+              <CommandPanel table={table} appID={app.app_id} context={context} record={record}
+                attempts={props.commandAttempts ?? localAttempts}
+                writeGuard={{ pending: writePending, begin: beginRecordWrite }}
+                onChanged={refresh} />
+              <RecordHistory table={table} app={app} context={context} recordID={recordID}
+                version={typeof record.version === 'number' ? record.version : 0} />
+            </aside>
+          </div>
         </>
       )}
     </>

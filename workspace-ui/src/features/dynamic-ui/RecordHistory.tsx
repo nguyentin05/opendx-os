@@ -63,10 +63,10 @@ export function RecordHistory({ table, app, context, recordID, version }: {
       {current && 'entries' in current && current.entries && current.entries.length === 0
         && <p role="status">Chưa có lịch sử.</p>}
       {current && 'entries' in current && current.entries && current.entries.length > 0 && (
-        <ol>
+        <ol className="history-timeline">
           {current.entries.map((entry, index) => (
-            <li key={entry.at + ':' + entry.action + ':' + index}>
-              <span>{atLabel(entry.at)}</span>
+            <li key={entry.at + ':' + entry.action + ':' + index} className="history-item">
+              <span className="history-time mono">{atLabel(entry.at)}</span>
               {entry.actor && <>{' · '}<span>{entry.actor.display_name}</span></>}
               {' · '}<span>{actionLabel(table, entry.action)}</span>
               {entry.status && <>{' · '}<span>{stateLabel(table, entry.status)}</span></>}

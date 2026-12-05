@@ -2,7 +2,7 @@
 // Copyright 2026 DX-OS Open-Core Contributors
 
 import { useEffect, useMemo, useState } from 'react';
-import { formatValue } from '../../core/labels';
+import { formatValue, stateLabel, statusBadgeClass } from '../../core/labels';
 import type { AppRoleContext } from '../../core/session-context';
 import type { InstalledTable } from '../../types/registry';
 import { executeGraphQL, GraphQLRequestError, isRecord, loadSharedNames, sharedName, sharedNameColumns } from './graphql';
@@ -217,7 +217,14 @@ function PaginatedTable({ context, onOpen, description }: Pick<TableListProps, '
       {rows.length > 0 && (
         <table>
           <thead><tr>
-            {columns.map(column => <th key={column.name} scope="col">{labels.get(column.name) ?? column.name}</th>)}
+            {columns.map(column => {
+              const isNum = column.type === 'integer' || column.type.startsWith('numeric(');
+              return (
+                <th key={column.name} scope="col" className={isNum ? 'cell-num num' : undefined}>
+                  {labels.get(column.name) ?? column.name}
+                </th>
+              );
+            })}
             {canOpen && <th scope="col">Thao tác</th>}
           </tr></thead>
           <tbody>
@@ -227,7 +234,20 @@ function PaginatedTable({ context, onOpen, description }: Pick<TableListProps, '
                 <tr key={id ?? index}>
                   {columns.map(column => {
                     const cell = row[column.name];
-                    return <td key={column.name}>{sharedName(shared, names, column.name, cell) ?? formatValue(table, column.name, cell)}</td>;
+                    const isNum = column.type === 'integer' || column.type.startsWith('numeric(');
+                    const isMono = column.type === 'timestamp' || column.type === 'date';
+                    const cellClass = isNum ? 'cell-num num' : isMono ? 'mono' : undefined;
+                    if (column.name === 'status' && typeof cell === 'string') {
+                      return (
+                        <td key={column.name}>
+                          <span className={statusBadgeClass(cell)}>
+                            <span className="badge-dot" aria-hidden="true" />
+                            {stateLabel(table, cell)}
+                          </span>
+                        </td>
+                      );
+                    }
+                    return <td key={column.name} className={cellClass}>{sharedName(shared, names, column.name, cell) ?? formatValue(table, column.name, cell)}</td>;
                   })}
                   {id && <td><button type="button" onClick={() => onOpen(id)}>Mở</button></td>}
                 </tr>

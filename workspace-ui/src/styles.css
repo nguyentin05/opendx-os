@@ -2941,3 +2941,103 @@ body:has(.workspace-agent-drawer[open][aria-modal="true"]) {
 
 .badge--neutral { background: var(--status-neutral-bg); color: var(--status-neutral-fg); }
 .badge--neutral .badge-dot { background: var(--status-neutral-dot); }
+
+
+/* === Phase 3: Dynamic UI (TableList, RecordDetail 2-Column, History Timeline) === */
+.workspace-table table th.cell-num,
+.workspace-table table td.cell-num {
+  text-align: right;
+}
+
+.workspace-table table {
+  border-collapse: separate;
+  border-spacing: 0;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.workspace-table table thead th {
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.workspace-table table tbody tr:hover {
+  background: var(--bg-surface-hover);
+}
+
+.record-detail-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.85fr) minmax(18rem, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.record-detail-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.record-detail-aside {
+  min-width: 0;
+  position: sticky;
+  top: calc(var(--topbar-height) + 1rem);
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 1rem;
+  box-shadow: var(--shadow-sm);
+}
+
+@media (max-width: 960px) {
+  .record-detail-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .record-detail-aside {
+    position: static;
+  }
+}
+
+.history-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 0.9rem;
+  border-inline-start: 2px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.history-item {
+  position: relative;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+
+.history-item::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: -1.2rem;
+  top: 0.45rem;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--accent-primary);
+  border: 2px solid var(--bg-surface);
+}
+
+.history-time {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}

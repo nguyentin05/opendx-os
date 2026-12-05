@@ -280,3 +280,27 @@ it('keeps the list rendered with UUIDs when a shared lookup fails', async () => 
   expect(screen.queryByText('unavailable')).toBeNull();
   expect(fetch).toHaveBeenCalledTimes(2);
 });
+
+it('applies tabular-nums alignment to numeric columns and semantic badges to status cells', async () => {
+  const richTable: InstalledTable = {
+    ...sharedTable,
+    columns: [
+      { name: 'title', type: 'text', nullable: false },
+      { name: 'amount', type: 'numeric(12,2)', nullable: false },
+    ],
+    stateMachine: { initial: 'draft', editableStates: ['draft'], terminalStates: [], commands: [] },
+    access: { select: [{ role: sharedContext.role, columns: ['id', 'title', 'amount', 'status'] }], insert: [] },
+    ui: { ...sharedTable.ui, listColumns: ['title', 'amount', 'status'] },
+  };
+  vi.stubGlobal('fetch', async () => Response.json({
+    data: { domain_shared: [{ id, title: 'Laptop', amount: 15000000, status: 'draft' }] },
+  }));
+
+  const { container } = render(
+    <TableList table={richTable} context={sharedContext} onOpen={vi.fn()} onCreate={vi.fn()} />,
+  );
+
+  await screen.findByText('Laptop');
+  expect(container.querySelector('td.cell-num.num')).not.toBeNull();
+  expect(container.querySelector('td .badge .badge-dot')).not.toBeNull();
+});

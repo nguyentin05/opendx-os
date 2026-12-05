@@ -79,3 +79,20 @@ export function formatValue(table: InstalledTable, name: string, value: unknown)
   }
   return String(value);
 }
+
+export function statusBadgeClass(status: string): string {
+  const s = status.toLowerCase();
+  if (s === 'approved' || s === 'completed' || s === 'done' || s === 'active' || s === 'clean') {
+    return 'badge badge--success';
+  }
+  if (s.includes('pending') || s === 'submitted' || s === 'in_progress' || s === 'waiting') {
+    return 'badge badge--warn';
+  }
+  if (s === 'rejected' || s === 'cancelled' || s === 'failed' || s === 'infected' || s === 'blocked') {
+    return 'badge badge--danger';
+  }
+  if (s === 'draft' || s === 'open' || s === 'new') {
+    return 'badge badge--info';
+  }
+  return 'badge badge--neutral';
+}
