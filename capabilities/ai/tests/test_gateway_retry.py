@@ -141,6 +141,7 @@ def test_num_retries_is_zero_on_every_litellm_call(monkeypatch):
     rejection(litellm.RateLimitError, 429),
     rejection(litellm.ServiceUnavailableError, 503),
     rejection(litellm.InternalServerError, 500),
+    rejection(litellm.BadGatewayError, 502),
 ])
 def test_transient_rejection_retries_then_succeeds(offline, error):
     assert run(offline, error, error, chat("ok")).text == "ok"
@@ -155,7 +156,9 @@ def test_transient_rejection_exhausts_three_attempts(offline):
     with pytest.raises(ModelError, match="^MODEL_UNAVAILABLE$"):
         run(offline, transient(), transient(), transient())
     assert offline.events["invoke"] == 3
-    assert offline.events["finish"] == ["UNCERTAIN"]
+    # Every answer was a rejection, so nothing was processed and the batch may be
+    # retried later under a new operation key.
+    assert offline.events["finish"] == ["FAILED_UNSENT"]
 
 
 @pytest.mark.parametrize(("error", "reason"), [
@@ -173,7 +176,8 @@ def test_permanent_rejection_fails_on_first_attempt(offline, error, reason):
         run(offline, error)
     assert offline.events["invoke"] == 1
     assert offline.events["sleep"] == []
-    assert offline.events["finish"] == ["UNCERTAIN"]
+    # The provider definitely rejected it, so nothing was processed.
+    assert offline.events["finish"] == ["FAILED_UNSENT"]
 
 
 @pytest.mark.parametrize("error", [
@@ -199,12 +203,55 @@ def test_attempt_guard_runs_before_every_attempt_and_can_abort(offline):
 
     with pytest.raises(ModelError, match="^MODEL_UNAVAILABLE$"):
         run(offline, transient(), transient(), before_attempt=guard)
-    # First attempt reaches the provider; the lease check stops the retry before
-    # any backoff sleep, and the dispatched operation stays uncertain.
+    # First attempt is answered with a rejection (nothing processed); the lease
+    # check stops the retry before any backoff sleep.
     assert offline.events["invoke"] == 1
     assert calls == [True, True]
     assert offline.events["sleep"] == []
-    assert offline.events["finish"] == ["UNCERTAIN"]
+    assert offline.events["finish"] == ["FAILED_UNSENT"]
+
+
+def test_fence_denial_after_a_rejection_stays_unsent(offline):
+    def invoke(current, payload, before_send):
+        offline.events["invoke"] += 1
+        if offline.events["invoke"] == 1:
+            before_send()
+            raise transient()
+        # A later attempt's fence denies the send before it leaves.
+        raise ModelError("MODEL_PROCESSING_DENIED")
+
+    gateway.invoke = invoke
+    with pytest.raises(ModelError, match="^MODEL_PROCESSING_DENIED$"):
+        run(offline)
+    assert offline.events["invoke"] == 2
+    # The only send was a rejection, so nothing was processed for any caller.
+    assert offline.events["finish"] == ["FAILED_UNSENT"]
+
+
+def test_retries_respect_the_call_time_limit(offline, monkeypatch):
+    clock = {"t": 0.0}
+    monkeypatch.setattr(gateway.time, "monotonic", lambda: clock["t"])
+    monkeypatch.setattr(gateway.time, "sleep", lambda delay: clock.__setitem__(
+        "t", clock["t"] + delay))
+    monkeypatch.setattr(gateway, "model_timeout", lambda: 10.0)
+    timeouts = []
+
+    def invoke(current, payload, before_send):
+        offline.events["invoke"] += 1
+        timeouts.append(gateway.call_timeout.get())
+        before_send()
+        clock["t"] += 6.0  # each answered attempt consumes six seconds
+        raise transient()
+
+    gateway.invoke = invoke
+    with pytest.raises(ModelError, match="^MODEL_UNAVAILABLE$"):
+        run(offline)
+    # Deadline is 10s: the second attempt starts inside it but exhausts the
+    # budget, so no third attempt is made and each attempt gets a shrinking cap.
+    assert offline.events["invoke"] == 2
+    assert timeouts[0] == pytest.approx(10.0)
+    assert timeouts[1] < 4.0
+    assert offline.events["finish"] == ["FAILED_UNSENT"]
 
 
 def test_retry_log_carries_no_payload_text(offline, caplog):

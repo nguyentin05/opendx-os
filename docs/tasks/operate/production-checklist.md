@@ -82,7 +82,8 @@ doesn't replace the [acceptance scenarios](../../reference/security/acceptance.m
 - [ ] A hosted provider is registered and bound only after its destination and
       data class are reviewed. Local providers need no hosted switch.
 - [ ] Model timeouts cover the slowest provider in use; a timeout is recorded as
-      uncertain and is never retried automatically.
+      uncertain and is never retried, while a definitive provider rejection is
+      retried at most twice within the call's time limit.
 - [ ] The parser trust boundary is accepted. Docling runs in the worker without
       a sandbox in this increment, so a parser compromise can reach worker
       credentials.

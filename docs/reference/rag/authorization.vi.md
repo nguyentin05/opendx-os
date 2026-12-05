@@ -99,7 +99,9 @@ kiểm tra lại điều kiện chấp nhận dưới shared lock ngay trước 
 liệu. Xem [ADR 0014](../../adr/0014-global-model-processing-policy.md).
 
 Operation key được lưu bền vững để bảo vệ chống phát lại sau khi kết quả không
-chắc chắn. Không gửi lần thứ hai cho cùng key, kể cả khi retry từ task executor,
-SDK hoặc graph. Provider key được mã hóa trong PostgreSQL và chỉ có thể ghi qua
-API, không thể đọc lại. Xem
+chắc chắn. Không gửi lần thứ hai cho cùng key sau một kết quả không chắc chắn,
+kể cả khi retry từ task executor, SDK hoặc graph. Một từ chối dứt khoát từ nhà
+cung cấp thì khác: gateway có thể gửi lại trong cùng key, tối đa hai lần, và ghi
+cuộc gọi là chưa gửi vì chưa có gì được xử lý. Provider key được mã hóa trong
+PostgreSQL và chỉ có thể ghi qua API, không thể đọc lại. Xem
 [Quản trị model](../../tasks/administer/ai-models.md).

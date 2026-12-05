@@ -91,6 +91,9 @@ immediately before transport. See
 [ADR 0014](../../adr/0014-global-model-processing-policy.md).
 
 The persisted operation key protects against replay after uncertainty.
-Run no second send for the key, including retries from the task executor,
-SDK, or graph. The provider key is encrypted in PostgreSQL and remains
-write-only at the API. See [Model administration](../../tasks/administer/ai-models.md).
+Run no second send for the key after an uncertain outcome, including retries
+from the task executor, SDK, or graph. A definitive provider rejection is
+different: the gateway may resend it within the same key, at most twice, and
+records the call unsent because nothing was processed. The provider key is
+encrypted in PostgreSQL and remains write-only at the API. See
+[Model administration](../../tasks/administer/ai-models.md).

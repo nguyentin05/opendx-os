@@ -129,10 +129,13 @@ Trước khi bất kỳ dữ liệu nào rời khỏi tiến trình, gateway:
 SDK chạy với retries, fallbacks, caching, proxy từ môi trường và redirects đều
 được tắt. Bản thân gateway chỉ thử lại một phản hồi *bị từ chối*: một từ chối
 HTTP rõ ràng chứng minh nhà cung cấp đã trả lời mà không xử lý cuộc gọi (429
-không kèm `insufficient_quota`, 503 và 500/502). Mỗi lần thử lại bị giới hạn ở
-hai lần, chờ một backoff mũ ngắn, kiểm lại lease của lượt và hàng rào gắn kết
-cùng chính sách, và không bao giờ đổi mô hình. Timeout hoặc mất kết nối vẫn
-không chắc chắn và không bao giờ được gửi lại. Các từ chối vĩnh viễn — vượt
+không kèm `insufficient_quota`, 503 và 500/502). 429 hoặc 503 là lời từ chối dứt
+khoát; 500/502 được coi là tạm thời, dù nhà cung cấp về lý thuyết có thể đã sinh
+kết quả trước khi lỗi, và việc thử lại có giới hạn chấp nhận rủi ro đó. Mỗi lần
+thử lại chờ một backoff mũ ngắn, kiểm lại giới hạn thời gian của cuộc gọi cùng
+hàng rào gắn kết và chính sách, không bao giờ đổi mô hình, tối đa hai lần thử
+lại và mọi lần thử dùng chung một giới hạn thời gian. Timeout hoặc mất kết nối
+vẫn không chắc chắn và không bao giờ được gửi lại. Các từ chối vĩnh viễn — vượt
 context window, xác thực, quyền, yêu cầu sai, không tìm thấy, đầu vào không xử
 lý được và chính sách nội dung — thất bại ngay, ánh xạ thành
 `MODEL_INPUT_TOO_LARGE` hoặc `MODEL_UNAVAILABLE`. Gateway kiểm tra phản hồi
@@ -153,7 +156,7 @@ gọi vì thế kết thúc trong một trạng thái của ledger:
 | --- | --- |
 | `MAY_HAVE_SENT` | Đã ghi nhận; kết quả chưa được ghi |
 | `SUCCEEDED` | Phản hồi đã đến và vượt qua xác thực; giữ số token khi được báo cáo |
-| `FAILED_UNSENT` | Cuộc gọi dừng trước khi bất kỳ dữ liệu nào được gửi |
+| `FAILED_UNSENT` | Không có kết quả mô hình nào được xử lý: cuộc gọi dừng trước khi gửi, hoặc nhà cung cấp từ chối dứt khoát |
 | `UNCERTAIN` | Request có thể đã đến nhà cung cấp rồi thất bại sau đó |
 
 Một operation key chỉ được ghi nhận một lần. Caller thử lại bằng cùng key sẽ nhận

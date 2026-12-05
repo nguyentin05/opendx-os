@@ -125,12 +125,15 @@ Before anything leaves the process, the gateway:
 The SDK runs with retries, fallbacks, caching, proxies from the environment,
 and redirects all turned off. The gateway itself retries only a *rejected*
 response: an explicit HTTP rejection that proves the provider answered without
-processing the call (429 without `insufficient_quota`, 503, and 500/502). Each
-retry is bounded to two attempts, waits a short exponential backoff, re-checks
-the turn lease and the binding and policy fence, and never switches model. A
-timeout or dropped connection stays ambiguous and is never resent. Permanent
-rejections — context window exceeded, authentication, permission, bad request,
-not found, unprocessable input, and content policy — fail at once, mapping to
+processing the call (429 without `insufficient_quota`, 503, and 500/502). A 429
+or 503 is a definitive refusal; a 500/502 is treated as transient, though a
+provider could in principle generate before failing, which the bounded retry
+accepts. Each retry waits a short exponential backoff, re-checks the call's time
+limit and the binding and policy fence, and never switches model, with at most
+two retries and all attempts sharing one time limit. A timeout or dropped
+connection stays ambiguous and is never resent. Permanent rejections — context
+window exceeded, authentication, permission, bad request, not found,
+unprocessable input, and content policy — fail at once, mapping to
 `MODEL_INPUT_TOO_LARGE` or `MODEL_UNAVAILABLE`. The gateway checks responses
 before use: an embedding must have the registered dimension and finite values,
 and a reranker must return valid, distinct indexes (`MODEL_INVALID_RESPONSE`
@@ -149,7 +152,7 @@ ends in one ledger state:
 | --- | --- |
 | `MAY_HAVE_SENT` | Claimed; the outcome is not yet recorded |
 | `SUCCEEDED` | The response arrived and passed validation; token counts are kept when reported |
-| `FAILED_UNSENT` | The call stopped before anything was sent |
+| `FAILED_UNSENT` | No model result was processed: the call stopped before sending, or the provider definitively rejected it |
 | `UNCERTAIN` | The request may have reached the provider and failed afterwards |
 
 An operation key can be claimed only once. A caller that retries with the same

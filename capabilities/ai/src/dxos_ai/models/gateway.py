@@ -89,7 +89,8 @@ def rejection_kind(error: Exception) -> str | None:
     litellm = litellm_sdk()
     if isinstance(error, litellm.RateLimitError):
         return "fail" if _QUOTA_MARKER in _rejection_text(error) else "retry"
-    if isinstance(error, (litellm.ServiceUnavailableError, litellm.InternalServerError)):
+    if isinstance(error, (litellm.ServiceUnavailableError, litellm.InternalServerError,
+                          litellm.BadGatewayError)):
         return "retry"
     if isinstance(error, litellm.ContextWindowExceededError):
         return "fail"
@@ -465,8 +466,9 @@ class ModelGateway:
             raise
 
         attempt = 0
-        # Any attempt that reached the fence makes the operation uncertain for good.
-        dispatched = False
+        # Retries share one wall-clock budget, so a rejected call cannot spend
+        # three times the configured limit or outlive the caller's lease.
+        deadline = time.monotonic() + model_timeout()
         pending_delay = 0.0
         while True:
             if guard is not None:
@@ -475,9 +477,12 @@ class ModelGateway:
                 try:
                     guard()
                 except Exception:
-                    finish(key, "UNCERTAIN" if dispatched else "FAILED_UNSENT")
+                    finish(key, "FAILED_UNSENT")
                     raise
             if pending_delay:
+                if time.monotonic() + pending_delay >= deadline:
+                    finish(key, "FAILED_UNSENT")
+                    raise ModelError("MODEL_UNAVAILABLE") from None
                 time.sleep(pending_delay)
                 pending_delay = 0.0
                 # Re-check after sleeping: the deadline may have passed meanwhile.
@@ -485,8 +490,12 @@ class ModelGateway:
                     try:
                         guard()
                     except Exception:
-                        finish(key, "UNCERTAIN" if dispatched else "FAILED_UNSENT")
+                        finish(key, "FAILED_UNSENT")
                         raise
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                finish(key, "FAILED_UNSENT")
+                raise ModelError("MODEL_UNAVAILABLE") from None
             sent = False
             fence_error = None
             try:
@@ -514,9 +523,11 @@ class ModelGateway:
                     limit = background_call.set(
                         context.ingestion_job_id is not None or context.background
                     )
+                    timeout_token = call_timeout.set(remaining)
                     try:
                         result = invoke(model, payload, before_send)
                     finally:
+                        call_timeout.reset(timeout_token)
                         background_call.reset(limit)
                     if not sent:
                         raise ModelError("MODEL_UNAVAILABLE")
@@ -530,25 +541,26 @@ class ModelGateway:
                         raise exc from None
                     raise ModelError("MODEL_UNAVAILABLE") from None
                 kind = rejection_kind(exc)
-                dispatched = dispatched or sent
                 if kind == "retry" and attempt < MAX_RETRIES:
                     pending_delay = retry_delay(attempt)
                     # No prompt text, snippets, or credentials: purpose, attempt, error
                     # class, and the backoff are enough to explain the retry.
                     logging.getLogger(__name__).warning(
-                        "model_call_retry purpose=%s retry=%s error=%s delay=%.3f",
-                        purpose, attempt + 1, type(exc).__name__, pending_delay,
+                        "model_call_retry purpose=%s revision=%s retry=%s error=%s delay=%.3f",
+                        purpose, model.revision, attempt + 1, type(exc).__name__,
+                        pending_delay,
                     )
                     attempt += 1
                     continue
-                # The request left the process, so the outcome stays uncertain and may
-                # never be replayed under this key, whatever the rejection said.
-                finish(key, "UNCERTAIN")
+                # A definitive rejection proves the provider did not process the
+                # call, so it is recorded unsent and may be tried again later under
+                # a new key. Only a timeout or connection failure (kind is None)
+                # leaves the outcome uncertain and blocks a replay.
+                finish(key, "FAILED_UNSENT" if kind is not None else "UNCERTAIN")
                 if kind == "retry":
                     raise ModelError("MODEL_UNAVAILABLE") from None
                 if kind == "fail":
                     raise rejection_error(exc) from None
-                # A timeout or connection failure: the provider may have processed it.
                 raise ModelError("MODEL_CALL_UNCERTAIN") from None
 
             finish(key, "SUCCEEDED", result.input_tokens, result.output_tokens)
