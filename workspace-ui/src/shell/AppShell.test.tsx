@@ -232,3 +232,20 @@ it('completes the Keycloak callback once under StrictMode and opens the requeste
   expect(window.location.search).toBe('?role=role_supervisor');
   expect(screen.queryByText('Sign-in failed. Please try again.')).toBeNull();
 });
+
+it('renders the Sáng / Tối / Hệ thống theme switch and AppIcon in the sidebar', () => {
+  window.localStorage.clear();
+  delete document.documentElement.dataset.theme;
+  render(<App initialSession={alice} />);
+
+  const themeGroup = screen.getByRole('group', { name: 'Giao diện' });
+  expect(themeGroup).toBeTruthy();
+  const darkBtn = screen.getByRole('button', { name: 'Tối' });
+  fireEvent.click(darkBtn);
+  expect(document.documentElement.dataset.theme).toBe('dark');
+  expect(darkBtn.getAttribute('aria-pressed')).toBe('true');
+
+  expect(screen.getByRole('button', { name: /Trợ lý/ })).toBeTruthy();
+  const sidebar = screen.getByRole('navigation', { name: 'Không gian làm việc' });
+  expect(sidebar.querySelector('.app-icon')).not.toBeNull();
+});

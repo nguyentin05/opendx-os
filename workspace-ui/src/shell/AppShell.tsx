@@ -10,6 +10,15 @@ import { canAdministerOrganization, canAdministerPeople } from '../core/routes';
 import type { WorkspaceRoute } from '../core/routes';
 import { resolveAppRole } from '../core/session-context';
 import type { AppRoleContext } from '../core/session-context';
+import { AppIcon } from '../core/app-icon';
+import { useThemeMode } from '../core/theme';
+import type { ThemeMode } from '../core/theme';
+
+const THEME_OPTIONS: Array<{ value: ThemeMode; label: string }> = [
+  { value: 'light', label: 'Sáng' },
+  { value: 'dark', label: 'Tối' },
+  { value: 'system', label: 'Hệ thống' },
+];
 
 export interface ShellProps {
   session: Session | null;
@@ -56,6 +65,7 @@ export function AppShell({
   knowledgeCenter, auxiliaryViewActive, pending, error, children, assistantDrawer,
 }: ShellProps) {
   const [navOpen, setNavOpen] = useState(false);
+  const [themeMode, setThemeMode] = useThemeMode();
   const navigationTrigger = useRef<HTMLButtonElement>(null);
   const navigation = useRef<HTMLElement>(null);
   const roleTrigger = useRef<HTMLButtonElement>(null);
@@ -107,6 +117,19 @@ export function AppShell({
         </button>
         <WorkspaceLink href="/" onNavigate={go} className="workspace-brand">OpenDX-OS</WorkspaceLink>
         <div className="workspace-account">
+          <div className="theme-switch" role="group" aria-label="Giao diện">
+            {THEME_OPTIONS.map(opt => (
+              <button
+                key={opt.value}
+                type="button"
+                className="theme-switch-btn"
+                aria-pressed={themeMode === opt.value}
+                onClick={() => setThemeMode(opt.value)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
           {assistant}
           {session && <span className="workspace-identity">{session.user.display_name}</span>}
           {onRefresh && <button onClick={onRefresh} disabled={pending}>Làm mới quyền</button>}
@@ -162,8 +185,10 @@ export function AppShell({
                 href={'/apps/' + encodeURIComponent(app.app_id)}
                 onNavigate={go}
                 current={!auxiliaryViewActive && app.app_id === activeApp?.app_id}
+                className="workspace-sidebar-app"
               >
-                {app.display_name}
+                <AppIcon id={app.app_id} label={app.display_name} icon={app.icon} size="sm" />
+                <span>{app.display_name}</span>
               </WorkspaceLink>
             ))}
           </>

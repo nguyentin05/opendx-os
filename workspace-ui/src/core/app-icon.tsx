@@ -136,8 +136,10 @@ export function AppIcon({ id, label, icon, size = 'sm' }: AppIconProps) {
   const bucket = hashBucket(id);
   const text = monogramText(label);
   return (
-    <span className={`app-icon ${sizeClass} app-icon--b${bucket}`} aria-hidden="true">
-      {text}
-    </span>
+    <span
+      className={`app-icon ${sizeClass} app-icon--b${bucket}`}
+      data-monogram={text}
+      aria-hidden="true"
+    />
   );
 }

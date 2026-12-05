@@ -236,3 +236,12 @@ it('uses the duplicate row from a grant that can open its source', async () => {
   expect(item.getAttribute('href')).toBe('/apps/records/tables/domain.records/' + sourceID + '?role=' + role.name);
   expect(screen.queryByText('Review under reader')).toBeNull();
 });
+
+it('renders the 3-card summary strip and AppIcon launcher cards', () => {
+  vi.stubGlobal('fetch', async () => Response.json({ data: { cap_work_work_items: [] } }));
+  const { container } = render(<App initialSession={session} />);
+
+  expect(screen.getByText('Ứng dụng khả dụng')).toBeTruthy();
+  expect(container.querySelector('.summary-grid')).not.toBeNull();
+  expect(container.querySelector('.workspace-app-shortcuts .app-icon--md')).not.toBeNull();
+});

@@ -136,6 +136,7 @@ export interface SharedAccess {
 export interface InstalledApp {
   app_id: string;
   display_name: string;
+  icon?: string;
   version: string;
   capabilities: string[] | null;
   roles: RoleGrant[];

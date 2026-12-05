@@ -26,6 +26,33 @@ function label(labels: Record<string, string>, key: string) {
   return Object.prototype.hasOwnProperty.call(labels, key) ? labels[key] : key;
 }
 
+function priorityTone(priority?: string): string {
+  switch (priority) {
+    case 'CRITICAL':
+    case 'HIGH':
+      return 'badge badge--danger';
+    case 'MEDIUM':
+      return 'badge badge--warn';
+    case 'LOW':
+      return 'badge badge--info';
+    default:
+      return 'badge badge--neutral';
+  }
+}
+
+function boardTone(boardColumn?: string): string {
+  switch (boardColumn) {
+    case 'DONE':
+      return 'badge badge--success';
+    case 'IN_PROGRESS':
+      return 'badge badge--info';
+    case 'TODO':
+      return 'badge badge--warn';
+    default:
+      return 'badge badge--neutral';
+  }
+}
+
 export function WorkItemList({ session, onOpenWorkItem, items }: MyWorkProps & { items: WorkItem[] }) {
   return (
     <ul className="workspace-work-list" role="list">
@@ -39,8 +66,14 @@ export function WorkItemList({ session, onOpenWorkItem, items }: MyWorkProps & {
               : <span>{item.title}</span>}
             <div className="workspace-work-meta">
               <span>{app?.display_name} · <span>{roleLabel(app, item.role)}</span></span>
-              <span className="workspace-work-status">{item.priority ? label(priorities, item.priority) : 'Chưa có mức ưu tiên'}</span>
-              <span className="workspace-work-status">{item.boardColumn ? label(boardColumns, item.boardColumn) : 'Chưa có trạng thái'}</span>
+              <span className={`workspace-work-status ${priorityTone(item.priority)}`}>
+                <span className="badge-dot" aria-hidden="true" />
+                {item.priority ? label(priorities, item.priority) : 'Chưa có mức ưu tiên'}
+              </span>
+              <span className={`workspace-work-status ${boardTone(item.boardColumn)}`}>
+                <span className="badge-dot" aria-hidden="true" />
+                {item.boardColumn ? label(boardColumns, item.boardColumn) : 'Chưa có trạng thái'}
+              </span>
               {!href && <span>Không mở được hồ sơ nguồn.</span>}
             </div>
           </li>
@@ -63,8 +96,11 @@ export function InboxList({ session, items }: { session: Session; items: InboxIt
             {href ? <WorkspaceLink href={href} onNavigate={navigate}>{item.title}</WorkspaceLink> : <span>{item.title}</span>}
             <div className="workspace-work-meta">
               <span>{app?.display_name}</span>
-              <span className="workspace-work-status">{stateLabel(table, item.status)}</span>
-              <span className="workspace-work-status">{item.commands.map(name => commandLabel(table, name)).join(', ')}</span>
+              <span className="workspace-work-status badge badge--info">
+                <span className="badge-dot" aria-hidden="true" />
+                {stateLabel(table, item.status)}
+              </span>
+              <span className="workspace-work-status badge badge--neutral">{item.commands.map(name => commandLabel(table, name)).join(', ')}</span>
             </div>
           </li>
         );

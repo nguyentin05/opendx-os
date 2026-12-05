@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Session } from '../../auth';
 import { useWorkspaceRoute } from '../../core/routes';
+import { AppIcon } from '../../core/app-icon';
 import { resolveAppRole } from '../../core/session-context';
 import { WorkspaceLink } from '../../shell/AppShell';
 import { isKnowledgeOnlyApp } from '../knowledge/routes';
@@ -70,7 +71,21 @@ export function MyWorkspace({ session, onOpenApp, onOpenWorkItem, recent = [], o
   return (
     <>
       <h1>Không gian của tôi</h1>
-      <p>Chào {session.user.display_name}.</p>
+      <p className="workspace-greeting">Chào {session.user.display_name}.</p>
+      <div className="summary-grid" aria-label="Tổng quan nhanh">
+        <div className="summary-card">
+          <span className="summary-label">Chờ tôi xử lý</span>
+          <strong className="summary-value num">{inboxData?.items.length ?? 0}</strong>
+        </div>
+        <div className="summary-card">
+          <span className="summary-label">Cần bạn chú ý</span>
+          <strong className="summary-value num">{result?.items.length ?? 0}</strong>
+        </div>
+        <div className="summary-card">
+          <span className="summary-label">Ứng dụng khả dụng</span>
+          <strong className="summary-value num">{apps.length}</strong>
+        </div>
+      </div>
       <section className="workspace-panel" aria-labelledby="workspace-inbox">
         <h2 id="workspace-inbox">Chờ tôi xử lý</h2>
         {inboxLoading && <p role="status">Đang tải hồ sơ chờ xử lý…</p>}
@@ -103,8 +118,13 @@ export function MyWorkspace({ session, onOpenApp, onOpenWorkItem, recent = [], o
           <ul className="workspace-app-shortcuts" role="list">
             {apps.map(app => (
               <li key={app.app_id}>
-                <WorkspaceLink href={'/apps/' + encodeURIComponent(app.app_id)} onNavigate={() => onOpenApp(app.app_id)}>
-                  {app.display_name}
+                <WorkspaceLink
+                  href={'/apps/' + encodeURIComponent(app.app_id)}
+                  onNavigate={() => onOpenApp(app.app_id)}
+                  className="app-launcher-card"
+                >
+                  <AppIcon id={app.app_id} label={app.display_name} icon={app.icon} size="md" />
+                  <span className="app-launcher-name">{app.display_name}</span>
                 </WorkspaceLink>
               </li>
             ))}

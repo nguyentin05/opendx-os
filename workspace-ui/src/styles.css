@@ -238,6 +238,10 @@ body {
 .app-icon--b4 { background: var(--app-b4-bg); color: var(--app-b4-fg); }
 .app-icon--b5 { background: var(--app-b5-bg); color: var(--app-b5-fg); }
 
+.app-icon[data-monogram]::before {
+  content: attr(data-monogram);
+}
+
 .workspace-shell {
   min-height: 100vh;
   display: grid;
@@ -2804,3 +2808,136 @@ body:has(.workspace-agent-drawer[open][aria-modal="true"]) {
     transition: none;
   }
 }
+
+
+/* === Phase 2: AppShell, Theme Switch, Summary Strip & Semantic Badges === */
+.workspace-topbar {
+  min-height: var(--topbar-height);
+  position: sticky;
+  top: 0;
+  z-index: 30;
+}
+
+.theme-switch {
+  display: inline-flex;
+  align-items: center;
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 2px;
+  gap: 2px;
+}
+
+.workspace-shell .theme-switch-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+  padding: 0.25rem 0.55rem;
+  border-radius: 4px;
+}
+
+.workspace-shell .theme-switch-btn[aria-pressed="true"] {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.workspace-sidebar-app {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.workspace-greeting {
+  color: var(--text-secondary);
+  margin-top: 0;
+}
+
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.875rem;
+  margin-bottom: 1.25rem;
+}
+
+.summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.95rem 1.1rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+
+.summary-label {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.summary-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.2;
+}
+
+.app-launcher-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  text-decoration: none;
+  color: var(--text-primary);
+  box-shadow: var(--shadow-sm);
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.app-launcher-card:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-surface-hover);
+}
+
+.app-launcher-name {
+  font-weight: 600;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.badge--success { background: var(--status-success-bg); color: var(--status-success-fg); }
+.badge--success .badge-dot { background: var(--status-success-dot); }
+
+.badge--warn { background: var(--status-warn-bg); color: var(--status-warn-fg); }
+.badge--warn .badge-dot { background: var(--status-warn-dot); }
+
+.badge--danger { background: var(--status-danger-bg); color: var(--status-danger-fg); }
+.badge--danger .badge-dot { background: var(--status-danger-dot); }
+
+.badge--info { background: var(--status-info-bg); color: var(--status-info-fg); }
+.badge--info .badge-dot { background: var(--status-info-dot); }
+
+.badge--neutral { background: var(--status-neutral-bg); color: var(--status-neutral-fg); }
+.badge--neutral .badge-dot { background: var(--status-neutral-dot); }

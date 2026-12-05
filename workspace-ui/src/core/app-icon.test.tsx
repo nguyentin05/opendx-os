@@ -35,7 +35,7 @@ describe('AppIcon', () => {
     const span = container.querySelector('.app-icon');
     expect(span).not.toBeNull();
     expect(span?.querySelector('svg')).toBeNull();
-    expect(span?.textContent).toBe('AT');
+    expect(span?.getAttribute('data-monogram')).toBe('AT');
   });
 
   it('renders Tier 2 keyword heuristic icons when icon is omitted', () => {
@@ -60,7 +60,7 @@ describe('AppIcon', () => {
     );
     const first = container.querySelector('.app-icon');
     expect(first).not.toBeNull();
-    expect(first?.textContent).toBe('QL');
+    expect(first?.getAttribute('data-monogram')).toBe('QL');
     expect(first?.classList.contains('app-icon--md')).toBe(true);
     const bucketClass = Array.from(first?.classList ?? []).find((c) => /^app-icon--b[0-5]$/.test(c));
     expect(bucketClass).toBeDefined();
@@ -71,6 +71,6 @@ describe('AppIcon', () => {
 
     // Single-word label uses first 2 characters uppercased
     rerender(<AppIcon id="kho" label="Kho" />);
-    expect(container.querySelector('.app-icon')?.textContent).toBe('KH');
+    expect(container.querySelector('.app-icon')?.getAttribute('data-monogram')).toBe('KH');
   });
 });
