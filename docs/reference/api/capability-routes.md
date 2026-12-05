@@ -92,7 +92,11 @@ processing policy. Unavailable turns, replays, and later turns keep the existing
 title. The owner reads the saved title from the conversation list or history.
 
 New turn responses contain `status`, nullable `answer` and `reason`, and
-`citations`. `ANSWERED` carries a nonempty answer and may have an empty citation
+`citations`. Each citation carries `id`, `title`, `snippet`, `url`, and a
+nullable `section_path` flattened from the source provenance. The answer may
+cite passages inline as `[label](#cite-<citation_id>)` links whose IDs appear
+in the same `citations` list; a link without a matching citation renders as
+plain text. `ANSWERED` carries a nonempty answer and may have an empty citation
 list. A limitation or clarifying question can be an answer. `UNAVAILABLE` carries
 a failure reason and a null answer. A stored terminal response carries the
 durable assistant `message_seq`. The adjacent user sequence is one less.

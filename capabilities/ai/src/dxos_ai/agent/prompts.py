@@ -33,6 +33,17 @@ Example:
 """.strip()
 
 
+CITATIONS = """
+When a statement relies on evidence returned by a tool, cite the supporting passage
+inline with a standard Markdown link: [short label](#cite-<citation_id>). Use the
+section heading or document title as the label and copy the exact citation_id from the
+tool result. Also list the same citation IDs in "citation_ids".
+Never write a raw citation ID as visible text.
+Never add a prose "Citations: ..." block or a trailing "Nguồn tham khảo" or "References"
+section inside "answer"; the inline links are the only citation display.
+""".strip()
+
+
 AGENT_INSTRUCTIONS = """
 Answer general questions directly when no tool is needed.
 Use available tools when they can help answer or act.
@@ -79,6 +90,7 @@ AGENT_PROMPT = "\n\n".join(
     (
         BASE_PROMPT,
         AGENT_INSTRUCTIONS,
+        CITATIONS,
     )
 )
 

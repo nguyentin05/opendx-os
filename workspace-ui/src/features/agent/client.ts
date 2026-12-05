@@ -1,7 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 DX-OS Open-Core Contributors
 import { bearer } from '../../auth';
-export type Citation = { title: string; url: string; snippet?: string };
+export type Citation = {
+  id?: string;
+  title: string;
+  url: string;
+  snippet?: string;
+  section_path?: string | null;
+};
+export type CitationPreview = {
+  title: string;
+  snippet?: string;
+  section_path?: string[] | null;
+};
 export type Result = {
   status: "ANSWERED" | "UNAVAILABLE" | "NO_EVIDENCE" | "SEARCH_ONLY";
   answer: string | null;
@@ -100,7 +111,7 @@ export class AgentClient {
       !/^\d+$/.test(params.get("message_seq") ?? "")
     )
       throw new AgentError(404);
-    return this.request<Citation>(parsed.pathname + parsed.search, signal, {
+    return this.request<CitationPreview>(parsed.pathname + parsed.search, signal, {
       redirect: "error",
     });
   }

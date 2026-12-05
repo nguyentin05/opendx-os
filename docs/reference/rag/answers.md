@@ -3,7 +3,7 @@ title: Model answers
 description: The optional answer gateway, citations, and hosted-processing rules.
 diataxis: reference
 status: active
-last_reviewed: 2026-12-04
+last_reviewed: 2026-12-05
 ---
 
 # Model answers and Assistant
@@ -120,14 +120,30 @@ With both switches off or the policy row missing for hosted execution, the
 Assistant sends only a trusted instruction and the original question.
 
 For a final reply, the model returns a JSON object with a nonempty `answer`
-and optional `citation_ids`. The runtime deduplicates citation IDs and keeps
-only IDs in evidence supplied to the final generation. A valid answer can
-have no citations and can explain a limitation or ask a clarifying question,
-including after an empty tool result. The runtime records valid completed
-replies as `ANSWERED`. It records execution failures as `UNAVAILABLE` with a
-reason, including malformed final outputs and invalid tool calls. Trusted
-provenance covers the source material used during the turn independently of
-which citations the model selects.
+and optional `citation_ids`. To cite a passage inline, the model writes a
+standard Markdown link `[short label](#cite-<citation_id>)`, using the
+section heading or document title as the label and the exact `citation_id`
+from the tool result, and also lists those IDs in `citation_ids`. The
+trusted instructions forbid writing a raw citation ID as visible text, a
+prose `Citations: ...` block, or a trailing `Nguồn tham khảo` or `References`
+list inside `answer`. Workspace renders a matched inline link as a clickable
+chip that opens the citation preview and, once at least one inline link
+matches a citation stored with the turn, hides the bottom reference list;
+legacy turns without inline links keep that list. A link whose ID is not in
+the turn's citations renders as plain text.
+
+The runtime deduplicates citation IDs, also reads `#cite-<uuid>` links from
+the answer, and keeps only IDs in evidence supplied to the final generation.
+Citation handling is fail-open: a missing, unknown, or mismatched inline
+link or `citation_ids` entry never fails the turn, and the stored `answer` is
+never rewritten or stripped. A valid answer can have no citations and can
+explain a limitation or ask a clarifying question, including after an empty
+tool result. The runtime records valid completed replies as `ANSWERED`. It
+records execution failures as `UNAVAILABLE` with a reason, including
+malformed final outputs and invalid tool calls. Trusted provenance covers the
+source material used during the turn independently of which citations the
+model selects. Each stored citation carries its `id`, `title`, `snippet`,
+`url`, and provenance `section_path`.
 
 A known processing denial can lead to one isolated generation under a separate
 operation key. It receives only a trusted instruction and the original question

@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 DX-OS Open-Core Contributors
+
+import json
+from uuid import uuid4
+
+import pytest
+
+from dxos_ai.agent.conversations import _citation_payload
+from dxos_ai.agent.graph import _final_answer
+from dxos_ai.agent.prompts import assistant_prompt, query_only_prompt
+from dxos_ai.knowledge.retrieval import Evidence
+from dxos_ai.models.gateway import ChatResult
+
+
+def answer(text, ids=None):
+    payload = {"answer": text}
+    if ids is not None:
+        payload["citation_ids"] = ids
+    return ChatResult(json.dumps(payload), [], None, None)
+
+
+def evidence(text="Passage body", *, title="Safety", section=("Safety",), window=None):
+    provenance = {
+        "pages": [1], "element_ids": ["e1"],
+        "section_path": section if window is None else window,
+    }
+    return Evidence(
+        citation_id=uuid4(),
+        document_id=uuid4(),
+        version_id=uuid4(),
+        title=title,
+        text=text,
+        provenance=provenance,
+    )
+
+
+def test_inline_link_supplies_a_citation_without_citation_ids():
+    item = evidence()
+    text = f"Inspect the valve ([Safety](#cite-{item.citation_id}))."
+    turn = _final_answer(answer(text), {str(item.citation_id): item})
+    assert (turn.status, turn.answer, turn.citations) == ("ANSWERED", text, (item,))
+
+
+def test_citation_ids_and_inline_links_union_without_duplicates():
+    listed, linked = evidence(title="Handbook"), evidence(title="Safety")
+    text = f"Both ([Safety](#cite-{linked.citation_id}), #cite-{linked.citation_id})."
+    turn = _final_answer(
+        answer(text, [str(listed.citation_id)]),
+        {str(listed.citation_id): listed, str(linked.citation_id): linked},
+    )
+    assert turn.citations == (listed, linked)
+    assert turn.answer == text
+
+
+def test_unknown_inline_ids_are_dropped_and_the_answer_is_untouched():
+    known = evidence()
+    unknown = uuid4()
+    text = f"See [A](#cite-{known.citation_id}) and [B](#cite-{unknown})."
+    turn = _final_answer(answer(text), {str(known.citation_id): known})
+    assert (turn.status, turn.answer, turn.citations) == ("ANSWERED", text, (known,))
+
+
+def test_only_unknown_inline_ids_still_answer_without_citations():
+    unknown = uuid4()
+    text = f"See [B](#cite-{unknown})."
+    turn = _final_answer(answer(text), {})
+    assert (turn.status, turn.answer, turn.citations) == ("ANSWERED", text, ())
+
+
+def test_inline_links_without_evidence_are_harmless():
+    text = f"See [B](#cite-{uuid4()})."
+    turn = _final_answer(answer(text))
+    assert (turn.status, turn.answer, turn.citations) == ("ANSWERED", text, ())
+
+
+def test_malformed_inline_links_are_plain_text():
+    text = "Use #cite-not-a-uuid and [x](#cite-nope) as written."
+    turn = _final_answer(answer(text), {})
+    assert (turn.status, turn.answer, turn.citations) == ("ANSWERED", text, ())
+
+
+def test_citation_payload_includes_the_provenance_section_path():
+    item = evidence(section=("Safety", "Valves"))
+    conversation = uuid4()
+    assert _citation_payload(conversation, 2, (item,)) == [{
+        "id": str(item.citation_id),
+        "title": "Safety",
+        "snippet": "Passage body",
+        "url": (
+            f"/api/cap/ai/conversations/{conversation}/citations/{item.citation_id}"
+            f"?document_id={item.document_id}&message_seq=2&version_id={item.version_id}"
+        ),
+        "section_path": "Safety > Valves",
+    }]
+
+
+def test_citation_payload_omits_a_missing_section_path():
+    item = evidence(section=())
+    [row] = _citation_payload(uuid4(), 2, (item,))
+    assert row["section_path"] is None
+
+
+@pytest.mark.parametrize("section", ["Safety > Valves", ["Safety", None], ["Safety", 7]])
+def test_citation_payload_never_fails_on_malformed_section_path(section):
+    item = evidence(window=section)
+    [row] = _citation_payload(uuid4(), 2, (item,))
+    assert row["section_path"] in (None, "Safety")
+
+
+def test_citation_payload_does_not_split_a_string_section_path():
+    item = evidence(window="Safety > Valves")
+    [row] = _citation_payload(uuid4(), 2, (item,))
+    assert row["section_path"] is None
+
+
+def test_assistant_prompt_requests_inline_citation_links_only():
+    prompt = assistant_prompt("question", frozenset({"search_knowledge"}))
+    assert "[short label](#cite-<citation_id>)" in prompt
+    assert "citation_ids" in prompt
+    assert "Nguồn tham khảo" in prompt and "References" in prompt
+    assert "Never write a raw citation ID" in prompt
+
+
+def test_query_only_prompt_does_not_offer_citations():
+    prompt = query_only_prompt()
+    assert "#cite-" not in prompt and "citation_ids" in prompt
