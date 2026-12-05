@@ -6,7 +6,9 @@ import json
 import logging
 import math
 import os
+import random
 import socket
+import time
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -50,6 +52,66 @@ class ModelError(Exception):
     pass
 
 
+# A provider rejection proves the request was answered, not processed, so the
+# gateway may resend it. Timeouts and connection failures stay ambiguous and are
+# never retried, because the provider may already have done the work.
+MAX_RETRIES = 2
+_RETRY_BASE_SECONDS = 0.2
+_RETRY_JITTER_SECONDS = 0.1
+_QUOTA_MARKER = "insufficient_quota"
+
+
+def retry_delay(attempt: int) -> float:
+    """Bounded exponential backoff with jitter for retry number ``attempt``."""
+    return (_RETRY_BASE_SECONDS * (2 ** attempt)
+            + random.uniform(0, _RETRY_JITTER_SECONDS))
+
+
+def _rejection_text(error: Exception) -> str:
+    """Return only what the provider said, for quota detection; never logged."""
+    parts = [str(error)]
+    response = getattr(error, "response", None)
+    if response is not None:
+        try:
+            parts.append(response.text)
+        except Exception:
+            pass
+    return " ".join(parts).lower()
+
+
+def rejection_kind(error: Exception) -> str | None:
+    """Classify a LiteLLM error that carries a provider response.
+
+    ``"retry"`` for a transient rejection, ``"fail"`` for a permanent one, and
+    ``None`` when the outcome is ambiguous (a timeout or connection failure) so
+    the caller keeps the uncertainty signal and never resends.
+    """
+    litellm = litellm_sdk()
+    if isinstance(error, litellm.RateLimitError):
+        return "fail" if _QUOTA_MARKER in _rejection_text(error) else "retry"
+    if isinstance(error, (litellm.ServiceUnavailableError, litellm.InternalServerError)):
+        return "retry"
+    if isinstance(error, litellm.ContextWindowExceededError):
+        return "fail"
+    if isinstance(error, (
+        litellm.ContentPolicyViolationError,
+        litellm.AuthenticationError,
+        litellm.PermissionDeniedError,
+        litellm.BadRequestError,
+        litellm.NotFoundError,
+        litellm.UnprocessableEntityError,
+    )):
+        return "fail"
+    return None
+
+
+def rejection_error(error: Exception) -> ModelError:
+    """Map a definitive provider rejection to its public gateway error."""
+    if isinstance(error, litellm_sdk().ContextWindowExceededError):
+        return ModelError("MODEL_INPUT_TOO_LARGE")
+    return ModelError("MODEL_UNAVAILABLE")
+
+
 @dataclass(frozen=True)
 class ChatResult:
     text: str | None
@@ -83,6 +145,11 @@ background_call: ContextVar[bool] = ContextVar("background_call", default=False)
 # A caller may cap one call below the configured limit; vision uses the remaining
 # caption slice so a single slow figure cannot consume the whole worker budget.
 call_timeout: ContextVar[float | None] = ContextVar("call_timeout", default=None)
+# The turn-lease check, set by the Assistant so every attempt — including a retry —
+# is abandoned once the turn can no longer finish within its deadline.
+attempt_guard: ContextVar[Callable[[], None] | None] = ContextVar(
+    "attempt_guard", default=None,
+)
 
 
 def model_timeout() -> float:
@@ -305,11 +372,12 @@ class ModelGateway:
     )
     def generate(
         self, messages: list[dict], context: ProcessingContext, *, tools: list[dict] | None = None,
+        before_attempt: Callable[[], None] | None = None,
     ) -> ChatResult:
         payload = {"messages": messages}
         if tools:
             payload["tools"] = tools
-        return self.call(ModelPurpose.LLM, payload, context)
+        return self.call(ModelPurpose.LLM, payload, context, before_attempt=before_attempt)
 
     @traceable(
         name="ModelGateway.embed", run_type="embedding",
@@ -318,17 +386,24 @@ class ModelGateway:
             "count": len(result.vectors), "dimension": result.dimension,
         },
     )
-    def embed(self, texts: list[str], context: ProcessingContext) -> EmbeddingResult:
-        return self.call(ModelPurpose.EMBEDDING, {"input": texts}, context)
+    def embed(
+        self, texts: list[str], context: ProcessingContext, *,
+        before_attempt: Callable[[], None] | None = None,
+    ) -> EmbeddingResult:
+        return self.call(
+            ModelPurpose.EMBEDDING, {"input": texts}, context, before_attempt=before_attempt,
+        )
 
     def vision(
         self, image: bytes, prompt: str, context: ProcessingContext, *,
-        timeout: float | None = None,
+        timeout: float | None = None, before_attempt: Callable[[], None] | None = None,
     ) -> ChatResult:
         payload = vision_payload(image, prompt)
         token = call_timeout.set(timeout)
         try:
-            return self.call(ModelPurpose.VLM, payload, context)
+            return self.call(
+                ModelPurpose.VLM, payload, context, before_attempt=before_attempt,
+            )
         finally:
             call_timeout.reset(token)
 
@@ -338,10 +413,12 @@ class ModelGateway:
         process_outputs=lambda result: {"count": len(result)},
     )
     def rerank(
-        self, query: str, documents: list[str], context: ProcessingContext,
+        self, query: str, documents: list[str], context: ProcessingContext, *,
+        before_attempt: Callable[[], None] | None = None,
     ) -> list[RankedCandidate]:
         return self.call(
             ModelPurpose.RERANKER, {"query": query, "documents": documents}, context,
+            before_attempt=before_attempt,
         )
 
     def rerank_capacity(self, context: ProcessingContext) -> tuple[UUID, int] | None:
@@ -357,9 +434,11 @@ class ModelGateway:
             return model.revision, model.input_chars
 
     def call(
-        self, purpose: ModelPurpose, payload: dict, context: ProcessingContext,
+        self, purpose: ModelPurpose, payload: dict, context: ProcessingContext, *,
+        before_attempt: Callable[[], None] | None = None,
     ) -> ChatResult | EmbeddingResult | list[RankedCandidate]:
         assistant_budget = purpose == ModelPurpose.LLM and context.assistant
+        guard = before_attempt if before_attempt is not None else attempt_guard.get()
         key = sha256(f"{purpose}:{context.operation_key}".encode()).hexdigest()
         with Session(engine()) as session, session.begin():
             model_lock(session, shared=True)
@@ -376,56 +455,104 @@ class ModelGateway:
             }):
                 raise ModelError("MODEL_CALL_UNCERTAIN")
 
-        sent = False
-        fence_error = None
         try:
             validate_payload(model, payload)
             if assistant_budget:
                 with Session(engine()) as session:
                     validate_assistant_payload(session, model, payload)
-            with Session(engine()) as session, session.begin():
-                if not assistant_budget:
-                    model_lock(session, shared=True)
+        except Exception:
+            finish(key, "FAILED_UNSENT")
+            raise
 
-                def before_send() -> None:
-                    nonlocal sent, fence_error
-                    if sent:
-                        raise ModelError("MODEL_CALL_UNCERTAIN")
-                    if assistant_budget:
-                        model_lock(session, shared=True)
-                    try:
-                        if (binding(session, purpose) != model
-                                or not may_process(session, model, context)):
-                            raise ModelError("MODEL_PROCESSING_DENIED")
-                        if assistant_budget:
-                            validate_assistant_payload(session, model, payload)
-                    except ModelError as exc:
-                        fence_error = exc
-                        raise
-                    sent = True
-
-                limit = background_call.set(
-                    context.ingestion_job_id is not None or context.background
-                )
+        attempt = 0
+        # Any attempt that reached the fence makes the operation uncertain for good.
+        dispatched = False
+        pending_delay = 0.0
+        while True:
+            if guard is not None:
+                # The lease is checked before the backoff, not just before the send,
+                # so a retry never sleeps or sends past the turn's deadline.
                 try:
-                    result = invoke(model, payload, before_send)
-                finally:
-                    background_call.reset(limit)
-                if not sent:
-                    raise ModelError("MODEL_UNAVAILABLE")
-        except Exception as exc:
-            finish(key, "UNCERTAIN" if sent else "FAILED_UNSENT")
-            if sent:
-                raise ModelError("MODEL_CALL_UNCERTAIN") from None
-            # The SDK can wrap a request hook rejection as a connection error.
-            if context.assistant and fence_error is not None:
-                raise fence_error from None
-            if isinstance(exc, ModelError):
-                raise exc from None
-            raise ModelError("MODEL_UNAVAILABLE") from None
+                    guard()
+                except Exception:
+                    finish(key, "UNCERTAIN" if dispatched else "FAILED_UNSENT")
+                    raise
+            if pending_delay:
+                time.sleep(pending_delay)
+                pending_delay = 0.0
+                # Re-check after sleeping: the deadline may have passed meanwhile.
+                if guard is not None:
+                    try:
+                        guard()
+                    except Exception:
+                        finish(key, "UNCERTAIN" if dispatched else "FAILED_UNSENT")
+                        raise
+            sent = False
+            fence_error = None
+            try:
+                with Session(engine()) as session, session.begin():
+                    if not assistant_budget:
+                        model_lock(session, shared=True)
 
-        finish(key, "SUCCEEDED", result.input_tokens, result.output_tokens)
-        return result.value
+                    def before_send() -> None:
+                        nonlocal sent, fence_error
+                        if sent:
+                            raise ModelError("MODEL_CALL_UNCERTAIN")
+                        if assistant_budget:
+                            model_lock(session, shared=True)
+                        try:
+                            if (binding(session, purpose) != model
+                                    or not may_process(session, model, context)):
+                                raise ModelError("MODEL_PROCESSING_DENIED")
+                            if assistant_budget:
+                                validate_assistant_payload(session, model, payload)
+                        except ModelError as exc:
+                            fence_error = exc
+                            raise
+                        sent = True
+
+                    limit = background_call.set(
+                        context.ingestion_job_id is not None or context.background
+                    )
+                    try:
+                        result = invoke(model, payload, before_send)
+                    finally:
+                        background_call.reset(limit)
+                    if not sent:
+                        raise ModelError("MODEL_UNAVAILABLE")
+            except Exception as exc:
+                if not sent:
+                    finish(key, "FAILED_UNSENT")
+                    # The SDK can wrap a request hook rejection as a connection error.
+                    if context.assistant and fence_error is not None:
+                        raise fence_error from None
+                    if isinstance(exc, ModelError):
+                        raise exc from None
+                    raise ModelError("MODEL_UNAVAILABLE") from None
+                kind = rejection_kind(exc)
+                dispatched = dispatched or sent
+                if kind == "retry" and attempt < MAX_RETRIES:
+                    pending_delay = retry_delay(attempt)
+                    # No prompt text, snippets, or credentials: purpose, attempt, error
+                    # class, and the backoff are enough to explain the retry.
+                    logging.getLogger(__name__).warning(
+                        "model_call_retry purpose=%s retry=%s error=%s delay=%.3f",
+                        purpose, attempt + 1, type(exc).__name__, pending_delay,
+                    )
+                    attempt += 1
+                    continue
+                # The request left the process, so the outcome stays uncertain and may
+                # never be replayed under this key, whatever the rejection said.
+                finish(key, "UNCERTAIN")
+                if kind == "retry":
+                    raise ModelError("MODEL_UNAVAILABLE") from None
+                if kind == "fail":
+                    raise rejection_error(exc) from None
+                # A timeout or connection failure: the provider may have processed it.
+                raise ModelError("MODEL_CALL_UNCERTAIN") from None
+
+            finish(key, "SUCCEEDED", result.input_tokens, result.output_tokens)
+            return result.value
 
 
 def finish(key: str, state: str, input_tokens: int | None = None, output_tokens: int | None = None):
