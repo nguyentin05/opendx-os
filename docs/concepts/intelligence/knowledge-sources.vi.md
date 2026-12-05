@@ -3,8 +3,8 @@ title: Nguồn tri thức
 description: "Nguồn tri thức, cách lập chỉ mục và tìm kiếm, cùng những người được phép đọc: tri thức ứng dụng và thư viện cá nhân."
 diataxis: explanation
 status: active
-last_reviewed: 2026-12-01
-source_reviewed: 2026-12-01
+last_reviewed: 2026-12-04
+source_reviewed: 2026-12-04
 ---
 
 # Nguồn tri thức
@@ -105,6 +105,15 @@ Việc lập chỉ mục sẽ chờ thay vì thất bại khi môi trường ch�
 [Tài liệu tham chiếu metadata và job](../../reference/rag/native-metadata.md)
 mô tả lease, attempt và bước hoàn tất.
 
+### Metadata danh mục
+
+Khi một version trở thành READY, dịch vụ cũng có thể suy ra metadata tìm kiếm:
+một tóm tắt ngắn và vài chủ đề cho danh mục định tuyến của Assistant. Lời gọi
+chỉ dùng tiêu đề, các tiêu đề mục và phần văn bản đầu, tuân theo cùng chính sách
+xử lý model như lập chỉ mục, và không bao giờ làm chậm khả năng sẵn sàng. Lời
+gọi bị từ chối hoặc thất bại để version vẫn tìm kiếm được và ghi `SKIPPED` hoặc
+`FAILED`; một lần ingest hoặc rebuild sau đó có thể thử lại khi chính sách cho phép.
+
 ## Cách hoạt động của tìm kiếm {#how-search-works}
 
 Việc xếp hạng diễn ra trong PostgreSQL trên các nguồn mà người gọi hiện được
@@ -185,6 +194,8 @@ vai trò bị thu hồi.
 - Mỗi đầu vào tối đa 20 MiB, mỗi PDF tối đa 100 trang và mỗi tài liệu tối đa
   512 chunk; tài liệu lớn hơn sẽ không lập chỉ mục được.
 - `VLM` mô tả tối đa bốn hình cho mỗi tài liệu.
+- Chủ đề của danh mục và tóm tắt dẫn xuất phía sau là best-effort; version vẫn
+  tìm kiếm được khi chúng bị bỏ qua hoặc thất bại.
 - Tìm kiếm toàn văn dùng cấu hình trung lập ngôn ngữ `simple`: khớp từ như
   được viết, không stemming.
 - Tìm kiếm vector so sánh câu hỏi với mọi chunk tương thích của nguồn đủ điều

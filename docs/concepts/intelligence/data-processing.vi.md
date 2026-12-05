@@ -3,8 +3,8 @@ title: Xử lý dữ liệu
 description: Cách hai công tắc tri thức được lưu trữ trên toàn cài đặt và chính sách xử lý quyết định mô hình có thể nhận dữ liệu nào.
 diataxis: explanation
 status: active
-last_reviewed: 2026-11-30
-source_reviewed: 2026-11-30
+last_reviewed: 2026-12-04
+source_reviewed: 2026-12-04
 ---
 
 # Xử lý dữ liệu
@@ -79,12 +79,41 @@ kiểm tra đích đến và bảo vệ khỏi replay vẫn phải được áp 
 | Call | Classes in the payload |
 | --- | --- |
 | Indexing: embedding a chunk, describing a picture | Chỉ lớp của nguồn (`PERSONAL` hoặc `APPLICATION`) |
+| Indexing: metadata tài liệu | Chỉ lớp của nguồn (`PERSONAL` hoặc `APPLICATION`) |
 | Search: embedding the question | `QUERY`, cộng provenance của mọi memory hoặc evidence đã định hình truy vấn |
 | Search: reranking candidates | `QUERY` và các lớp của các đoạn ứng viên |
 | Application answer | `QUERY` và các lớp của evidence |
-| Assistant generation and summary | `QUERY` và các lớp của evidence cùng memory được đưa vào |
+| Assistant generation and summary | `QUERY`, các lớp của evidence và memory được đưa vào, và các lớp của danh mục tri thức trực tiếp khi danh mục được render |
 | Conversation title | Chỉ `QUERY`: câu hỏi đầu tiên |
 | Probe | Dữ liệu tổng hợp cố định; không có dữ liệu tenant |
+
+## Danh mục tri thức và định tuyến {#knowledge-catalog-and-routing}
+
+Assistant dựng lại danh mục tri thức cho tác nhân hiện tại ở mỗi lượt. Danh mục
+chỉ liệt kê tài liệu đang hoạt động, đã sẵn sàng embedding và được
+`can_search_source` cho phép cho vai trò đang thực hiện, nhóm thành phạm vi
+`personal` và `app_<application_id>` với số tài liệu và các chủ đề được trích
+xuất. Phạm vi có chủ đề chỉ render các chủ đề đó; phạm vi mà tài liệu chưa có
+chủ đề thì fallback sang một vài tiêu đề trong ngoặc kép. Bản render của danh
+mục là một phần của trusted instructions, nên gateway coi metadata của nó là nội
+dung suy ra từ mọi tài liệu được hiển thị.
+
+Mọi lượt tạo Assistant đều thêm các tham chiếu nguồn của danh mục vào processing
+context, kể cả khi câu trả lời là câu hỏi tổng quát. Vì vậy hosted `LLM` cần
+công tắc cho mọi lớp `PERSONAL` và `APPLICATION` được nêu trong danh mục; nếu
+không, payload bị từ chối và lượt chỉ có thể fallback về chế độ question-only,
+không có tools, history hoặc danh mục. `LLM` cục bộ có thể nhận danh mục cho mọi
+nguồn người gọi được phép đọc.
+
+Khi model gọi `search_knowledge`, mỗi scope ID được yêu cầu được kiểm tra với
+cùng danh mục trực tiếp. ID không xác định, rỗng hoặc không được phép sẽ fail
+closed dưới dạng lỗi tool có thể phục hồi và liệt kê các phạm vi hợp lệ.
+Evidence thu được chỉ mang các nguồn tác nhân được phép đọc, và payload model
+sau đó gồm lớp của chúng cùng câu hỏi. Bản thân danh mục không bao giờ được lưu
+trong lịch sử hội thoại.
+
+Chủ đề của danh mục đến từ metadata được lưu khi version trở thành READY; tóm
+tắt đã lưu không được render. Việc dựng lại danh mục không gọi model.
 
 ## Việc từ chối có tác dụng gì {#what-a-denial-does}
 
@@ -94,6 +123,8 @@ Một lời từ chối là kết quả rõ ràng, không bao giờ âm thầm �
   chờ ở trạng thái pending với `MODEL_PROCESSING_DENIED`. Văn bản staged và
   ledger được giữ lại, và lập chỉ mục tiếp tục qua dispatcher khi lớp được bật.
   Mô tả ảnh thất bại không chặn lập chỉ mục.
+- **Metadata khi ingest** là tùy chọn: bị từ chối bởi chính sách ghi `SKIPPED`,
+  lỗi tạm thời ghi `FAILED`, và version vẫn READY.
 - **Tìm kiếm** giữ thứ hạng không cần cuộc gọi bị từ chối; vector đã lập chỉ mục
   vẫn có thể tìm được vì thứ hạng chạy trong PostgreSQL.
 - **Câu trả lời ứng dụng** trả về `SEARCH_ONLY`: các kết quả đã được cấp quyền
@@ -137,6 +168,8 @@ Một cài đặt gắn một hosted `LLM` và một mô hình `EMBEDDING` nội
 - Khi chưa có công tắc rõ ràng, không có nội dung cá nhân hoặc ứng dụng đến mô
   hình hosted.
 - Payload hỗn hợp chỉ được phép khi mọi lớp trong đó đều được phép.
+- Danh mục tri thức được render mang lớp của mọi nguồn mà nó nêu, nên một lớp bị
+  từ chối sẽ chặn lượt tạo đó kể cả khi câu hỏi là câu hỏi tổng quát.
 - Nội dung suy ra từ một nguồn mang lớp của nguồn đó sang các cuộc gọi sau.
 - Thay đổi chính sách có hiệu lực ở lần gửi tiếp theo, kể cả các cuộc gọi đang
   thực hiện nhưng chưa rời khỏi tiến trình.
@@ -152,6 +185,10 @@ Một cài đặt gắn một hosted `LLM` và một mô hình `EMBEDDING` nội
   được lập chỉ mục trong khi công tắc tắt, nên chúng không thể tìm kiếm được,
   kể cả bằng từ khóa.
 - Không thể thu hồi các lần gửi bên ngoài đã hoàn tất.
+- Hosted `LLM` chỉ có thể dùng danh mục tri thức khi mọi lớp được nêu trong đó
+  đều được phép. Khi chỉ bật một công tắc tri thức, danh mục cũng nêu lớp còn
+  lại sẽ bị từ chối cho lượt tạo đó; lượt vẫn có thể fallback về chế độ
+  question-only nếu việc từ chối có thể phục hồi.
 
 ## Liên quan {#related}
 

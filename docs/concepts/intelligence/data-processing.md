@@ -3,7 +3,7 @@ title: Data processing
 description: How the two installation-wide hosted knowledge switches and the processing policy decide which data a model may receive.
 diataxis: explanation
 status: active
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-04
 ---
 
 # Data processing
@@ -77,12 +77,41 @@ destination checks, and replay protection all still apply.
 | Call | Classes in the payload |
 | --- | --- |
 | Indexing: embedding a chunk, describing a picture | The source's class only (`PERSONAL` or `APPLICATION`) |
+| Indexing: document metadata | The source's class only (`PERSONAL` or `APPLICATION`) |
 | Search: embedding the question | `QUERY`, plus the provenance of any memory or evidence that shaped it |
 | Search: reranking candidates | `QUERY` and the classes of the candidate passages |
 | Application answer | `QUERY` and the classes of the evidence |
-| Assistant generation and summary | `QUERY` and the classes of the evidence and memory included |
+| Assistant generation and summary | `QUERY`, the classes of the evidence and memory included, and the classes of the live knowledge catalog when it is rendered |
 | Conversation title | `QUERY` only: the first question |
 | Probe | Fixed synthetic input; no tenant data |
+
+## Knowledge catalog and routing
+
+The Assistant rebuilds a knowledge catalog for the current actor on every turn.
+The catalog lists only active, embedding-ready documents that
+`can_search_source` authorizes for the acting role, grouped into `personal` and
+`app_<application_id>` scopes with a document count and extracted topics. A scope
+with topics renders only those topics; a scope whose documents lack them falls
+back to a few quoted titles. The rendered catalog is part of the trusted
+instructions, so the gateway treats its metadata as derived content from every
+surfaced document.
+
+Every Assistant generation includes the catalog's source references in its
+processing context, even when the reply is a general question. A hosted `LLM`
+therefore needs the switch for every `PERSONAL` and `APPLICATION` class named in
+the catalog; otherwise the payload is denied and the turn can fall back only to
+the question-only generation, without tools, history, or catalog. A local `LLM`
+may receive the catalog for any source the caller may read.
+
+When the model calls `search_knowledge`, each requested scope ID is validated
+against the same live catalog. Unknown, empty, or unauthorized IDs fail closed
+as a recoverable tool error listing the valid scopes. The resulting evidence
+carries only sources the actor may read, and a later model payload includes
+their classes together with the question. The catalog itself is never persisted
+in conversation history.
+
+Catalog topics come from metadata stored when a version became READY; the
+stored summary is not rendered. Rebuilding the catalog calls no model.
 
 ## What a denial does
 
@@ -92,6 +121,8 @@ A denial is an explicit outcome, never a silent change of model:
   waits as pending with `MODEL_PROCESSING_DENIED`. Staged text and the ledger
   are kept, and indexing resumes through the dispatcher when the class is
   enabled. A failed picture description does not block indexing.
+- **Ingest metadata** is optional: a processing denial records `SKIPPED`, a
+  transient failure records `FAILED`, and the version stays READY.
 - **Search** keeps the ranking that does not need the denied call; already
   indexed vectors stay searchable because ranking runs in PostgreSQL.
 - **An application answer** returns `SEARCH_ONLY`: the authorized results
@@ -136,6 +167,8 @@ An installation binds a hosted `LLM` and a local `EMBEDDING` model, with
 - Without an explicit switch, no personal or application content reaches a
   hosted model.
 - A mixed payload is allowed only when every class in it is allowed.
+- A rendered knowledge catalog carries the classes of every source it names, so
+  a denied class blocks that generation even when the question is general.
 - Content derived from a source carries that source's class into later calls.
 - A policy change takes effect on the next send, including calls already in
   progress that have not yet left the process.
@@ -151,6 +184,10 @@ An installation binds a hosted `LLM` and a local `EMBEDDING` model, with
   are not indexed while the switch is off, so they are not searchable, even
   lexically.
 - Completed external sends cannot be revoked.
+- A hosted `LLM` can use the knowledge catalog only when every class named in
+  it is allowed. With only one knowledge switch on, a catalog that also names
+  the other class is denied for that generation; the turn can still fall back
+  to question-only mode if the denial is recoverable.
 
 ## Related
 

@@ -25,11 +25,14 @@ class Settings(BaseSettings):
     ai_model_master_key: SecretStr | None = None
     # Interactive calls: an Assistant turn holds its lease for 200 s across several calls.
     ai_model_timeout_seconds: Annotated[float, Field(gt=0, le=120)] = 18.0
-    # Worker calls: a task stops at 240 s, after parsing and up to a 45 s embedding slice.
+    # Worker calls: a task stops at 240 s, after parsing, embedding, and catalog metadata.
     ai_model_background_timeout_seconds: Annotated[float, Field(gt=0, le=180)] = 120.0
     # Optional rerank qualification, keyed by the immutable reranker revision. Empty
     # until the owner calibrates and enables a model; scores alone never filter.
     ai_rerank_calibration: dict[str, float] = Field(default_factory=dict)
+    # Bounds for the permission-filtered routing catalog built on every Assistant turn.
+    ai_kb_catalog_max_topics_per_source: int = Field(default=4, ge=1, le=20)
+    ai_kb_catalog_max_chars: int = Field(default=1200, ge=400, le=8000)
     # cap-process enforces the upload switch; cap-ai only reports it as can_upload.
     rag_app_knowledge_upload_enabled: bool = False
 
