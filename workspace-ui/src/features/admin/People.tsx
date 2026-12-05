@@ -165,8 +165,26 @@ export function People({ token, onOpenDepartments }: {
                 <tr key={entry.id}>
                   <td>{entry.display_name}</td>
                   <td>{entry.email}</td>
-                  <td>{statuses[entry.status] ?? entry.status}</td>
-                  <td>{entry.roles.join(', ') || '—'}</td>
+                  <td>
+                    <span className={entry.status === 'ACTIVE' ? 'badge badge--success' : 'badge badge--danger'}>
+                      <span className="badge-dot" aria-hidden="true" />
+                      {statuses[entry.status] ?? entry.status}
+                    </span>
+                  </td>
+                  <td>
+                    {entry.roles.length > 0 ? (
+                      <span className="role-chip-list">
+                        {entry.roles.map(role => (
+                          <span
+                            key={role}
+                            className={role === 'role_operator' ? 'role-chip role-chip--operator' : 'role-chip'}
+                          >
+                            {role}
+                          </span>
+                        ))}
+                      </span>
+                    ) : '—'}
+                  </td>
                   <td><button type="button" aria-label={'Quản lý ' + entry.display_name} onClick={() => {
                     setStatus('');
                     setError('');

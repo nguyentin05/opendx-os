@@ -142,3 +142,11 @@ it('links an account to the organization screen only when the viewer may use it'
   fireEvent.click(screen.getByRole('link', { name: 'Xếp phòng ban' }));
   expect(onOpenDepartments).toHaveBeenCalledWith('/organization?user=u-an');
 });
+
+it('renders role chips and highlights role_operator', async () => {
+  directory();
+  const { container } = render(<People token="tok" />);
+  await screen.findByRole('cell', { name: 'An Nguyễn' });
+  expect(container.querySelector('.role-chip-list .role-chip')).not.toBeNull();
+  expect(container.querySelector('.role-chip--operator')).not.toBeNull();
+});

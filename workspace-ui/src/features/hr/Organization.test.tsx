@@ -173,3 +173,11 @@ it('hides the organization link and page without a cap-hr role', () => {
   expect(screen.getByRole('heading', { name: 'Không thể truy cập' })).toBeTruthy();
   expect(fetch.mock.calls.some(([url]) => String(url).startsWith('/api/cap/hr'))).toBe(false);
 });
+
+it('renders a master-detail split layout for departments and staff details', async () => {
+  organization();
+  const { container } = render(<Organization token="tok" />);
+  await screen.findByRole('cell', { name: 'An Nguyễn' });
+  expect(container.querySelector('.org-split-layout .org-tree-panel')).not.toBeNull();
+  expect(container.querySelector('.org-split-layout .org-detail-panel')).not.toBeNull();
+});

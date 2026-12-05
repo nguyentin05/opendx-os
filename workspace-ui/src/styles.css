@@ -3041,3 +3041,59 @@ body:has(.workspace-agent-drawer[open][aria-modal="true"]) {
   color: var(--text-muted);
   font-size: 0.8125rem;
 }
+
+
+/* === Phase 4: KnowledgeCenter, Organization Split View & People Role Chips === */
+.org-split-layout {
+  display: grid;
+  grid-template-columns: minmax(16rem, 1fr) minmax(0, 1.8fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.org-tree-panel,
+.org-detail-panel {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+@media (max-width: 960px) {
+  .org-split-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.role-chip-list {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.role-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.5rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.role-chip--operator {
+  background: var(--accent-primary-soft);
+  border-color: var(--accent-primary);
+  color: var(--accent-primary-text);
+  font-weight: 600;
+}
+
+.knowledge-tabs button[aria-pressed="true"] {
+  background: var(--bg-active-pill);
+  border-color: var(--accent-primary);
+  color: var(--accent-primary-text);
+  font-weight: 600;
+}

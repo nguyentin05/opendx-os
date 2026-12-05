@@ -125,12 +125,14 @@ export function Organization({ token, initialUserID, loadAccounts }: {
       <h1>Tổ chức</h1>
       {messages}
 
-      <section className="workspace-panel" aria-labelledby="hr-units">
-        <h2 id="hr-units">Phòng ban</h2>
-        {units.length === 0 ? <p>Chưa có phòng ban nào.</p> : <nav aria-label="Cây phòng ban">{branch(null)}</nav>}
-      </section>
+      <div className="org-split-layout">
+        <div className="org-tree-panel">
+          <section className="workspace-panel" aria-labelledby="hr-units">
+            <h2 id="hr-units">Phòng ban</h2>
+            {units.length === 0 ? <p>Chưa có phòng ban nào.</p> : <nav aria-label="Cây phòng ban">{branch(null)}</nav>}
+          </section>
 
-      <section className="workspace-panel" aria-labelledby="hr-unit-form">
+          <section className="workspace-panel" aria-labelledby="hr-unit-form">
         <h2 id="hr-unit-form">{draft.id ? 'Sửa phòng ban ' + unitName(draft.id) : 'Tạo phòng ban'}</h2>
         <form className="workspace-table-controls" onSubmit={event => {
           event.preventDefault();
@@ -156,6 +158,8 @@ export function Organization({ token, initialUserID, loadAccounts }: {
           {draft.id && <button type="button" onClick={() => setDraft(newDraft())}>Huỷ sửa</button>}
         </form>
       </section>
+        </div>
+        <div className="org-detail-panel">
 
       {current && (
         <section className="workspace-table" aria-labelledby="hr-staff">
@@ -235,6 +239,8 @@ export function Organization({ token, initialUserID, loadAccounts }: {
           <button type="submit" disabled={busy || !chosen || !placeTarget}>Xếp phòng ban</button>
         </form>
       </section>
+        </div>
+      </div>
     </>
   );
 }
