@@ -1103,7 +1103,7 @@ def test_evidence_shrinks_by_complete_hits_but_keeps_earlier_provenance(
 def test_search_with_only_oversized_hits_does_not_recover(
     client, actors, admin_db, monkeypatch, set_context_limit,
 ):
-    set_context_limit(4096)
+    set_context_limit(4608)
     library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     active_chunk(client, admin_db, library.app, library.owner, "maintenance " * 400)
     payloads, retrieved = [], []
@@ -1191,7 +1191,7 @@ def test_agent_passes_expanded_neighbor_to_the_existing_packer(
 def test_oversized_expanded_evidence_is_skipped_without_truncation(
     client, actors, admin_db, monkeypatch, set_context_limit,
 ):
-    set_context_limit(4608)
+    set_context_limit(5120)
     library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     huge = "Exception: " + "x" * 30000
     doc = chunked_document(client, admin_db, library.app, library.owner, [

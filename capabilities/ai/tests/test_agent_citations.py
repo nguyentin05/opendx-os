@@ -2,6 +2,7 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 
 import json
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -114,12 +115,20 @@ def test_citation_payload_does_not_split_a_string_section_path():
     assert row["section_path"] is None
 
 
-def test_assistant_prompt_requests_inline_citation_links_only():
-    prompt = assistant_prompt("question", frozenset({"search_knowledge"}))
+def test_knowledge_routing_prompt_requests_inline_citation_links():
+    catalog = SimpleNamespace(
+        valid_scopes=("personal",), render=lambda: "- personal (1 docs): payroll",
+    )
+    prompt = assistant_prompt("question", frozenset({"search_knowledge"}), catalog)
     assert "[short label](#cite-<citation_id>)" in prompt
     assert "citation_ids" in prompt
     assert "Nguồn tham khảo" in prompt and "References" in prompt
-    assert "Never write a raw citation ID" in prompt
+    assert "Citations:" in prompt
+
+
+def test_agent_prompt_without_knowledge_omits_citation_links():
+    prompt = assistant_prompt("question", frozenset({"search_knowledge"}))
+    assert "#cite-" not in prompt
 
 
 def test_query_only_prompt_does_not_offer_citations():
