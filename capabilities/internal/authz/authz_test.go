@@ -264,6 +264,76 @@ func TestAppsListsApplicationsOfHeldRoles(t *testing.T) {
 	}
 }
 
+func TestAppsHidesRulesOfRolesTheCallerDoesNotHold(t *testing.T) {
+	spec := json.RawMessage(`{
+		"capabilities":["cap-process"],
+		"tables":[{
+			"name":"domain.review_requests",
+			"columns":[{"name":"note","type":"text","nullable":true}],
+			"access":{
+				"select":[
+					{"role":"role_review","scope":"own","columns":["note"]},
+					{"role":"role_review_lead","scope":"department","columns":["note"],"recordFilter":{"status":{"_neq":"DRAFT"}}}
+				],
+				"insert":[{"role":"role_review","columns":["note"]}],
+				"delete":[{"role":"role_review_lead"}]
+			},
+			"ui":{"listColumns":["note"],"formFields":[],"actions":["approve","submit"]},
+			"stateMachine":{
+				"initial":"DRAFT","editableStates":["DRAFT"],"terminalStates":["APPROVED"],
+				"commands":[
+					{"name":"approve","from":["SUBMITTED"],"to":"APPROVED","allowedRoles":["role_review_lead","role_review"],"recordFilter":{"assigned_to":{"_eq":"X-Hasura-User-Id"}}},
+					{"name":"submit","from":["DRAFT"],"to":"SUBMITTED","allowedRoles":["role_review_lead"]}
+				]
+			}
+		}]
+	}`)
+	store := &fakeStore{status: "ACTIVE",
+		grants: []Grant{{Role: "role_review", AppID: "review"}},
+		apps:  []App{{AppID: "review", DisplayName: "Review", Version: "1", Spec: spec}},
+	}
+	code, body := call(t, Handler(NewResolver(&fakeAuthn{name: "Alice"}, store, time.Minute)), "/api/auth/apps", "good", "")
+	if code != http.StatusOK {
+		t.Fatalf("apps: %d %v", code, body)
+	}
+	apps, _ := body["apps"].([]any)
+	if len(apps) != 1 {
+		t.Fatalf("apps = %v", body["apps"])
+	}
+	table := apps[0].(map[string]any)["tables"].([]any)[0].(map[string]any)
+	access := table["access"].(map[string]any)
+	selectRules := access["select"].([]any)
+	if len(selectRules) != 1 || selectRules[0].(map[string]any)["role"] != "role_review" {
+		t.Fatalf("select rules = %v, want only role_review", access["select"])
+	}
+	if _, leaked := selectRules[0].(map[string]any)["recordFilter"]; leaked {
+		t.Errorf("the held role's own recordFilter must stay: %v", selectRules[0])
+	}
+	if insert := access["insert"].([]any); len(insert) != 1 || insert[0].(map[string]any)["role"] != "role_review" {
+		t.Errorf("insert rules = %v, want only role_review", access["insert"])
+	}
+	// A delete rule for another role's rule set is dropped whole.
+	if del, ok := access["delete"].([]any); !ok || len(del) != 0 {
+		t.Errorf("delete rules = %v, want an empty list for the caller's roles", access["delete"])
+	}
+	commands := table["stateMachine"].(map[string]any)["commands"].([]any)
+	if len(commands) != 1 {
+		t.Fatalf("commands = %v, want only those a held role may run", commands)
+	}
+	approve := commands[0].(map[string]any)
+	if approve["name"] != "approve" {
+		t.Fatalf("kept command = %v, want approve", approve)
+	}
+	allowed := approve["allowedRoles"].([]any)
+	if len(allowed) != 1 || allowed[0] != "role_review" {
+		t.Errorf("allowedRoles = %v, want only the caller's role", allowed)
+	}
+	// Everything else still describes the table and is untouched.
+	if table["ui"] == nil || len(table["columns"].([]any)) != 1 || len(table["stateMachine"].(map[string]any)["terminalStates"].([]any)) != 1 {
+		t.Errorf("non-role table details were dropped: %v", table)
+	}
+}
+
 func TestAppsIncludesCapabilityOnlyKnowledge(t *testing.T) {
 	store := &fakeStore{status: "ACTIVE", grants: []Grant{{Role: "role_library_user", AppID: "library"}}, apps: []App{{AppID: "library", DisplayName: "Library", Version: "1", Spec: json.RawMessage(`{"capabilities":["cap-process","cap-ai"],"roles":[{"name":"role_library_user"}],"tables":[],"knowledge":{"version":1,"personalLibrary":{"enabled":true,"allowedRoles":["role_library_user"]}}}`)}}}
 	code, body := call(t, Handler(NewResolver(&fakeAuthn{}, store, 0)), "/api/auth/apps", "good", "")

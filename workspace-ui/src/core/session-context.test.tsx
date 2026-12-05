@@ -33,6 +33,8 @@ function authResponse(identity: Session, path: string): Response {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
+  Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
 });
 
 it('resolves the held default app role from the installed app grants', () => {
@@ -126,4 +128,40 @@ it('supersedes an in-flight refresh when the requested role changes', async () =
   await waitFor(() => expect(result.current.context?.role).toBe(nextRole));
   await act(async () => finishOldApps(authResponse(alice, '/api/auth/apps')));
   expect(result.current.context?.role).toBe(nextRole);
+});
+
+it('re-reads the registry when the tab regains focus, at most once per 30 s', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(0);
+  const requests: string[] = [];
+  vi.stubGlobal('fetch', async (path: string) => {
+    requests.push(path);
+    return authResponse(alice, path);
+  });
+
+  const { unmount } = renderHook(() => useSessionContext(alice.token, routeX));
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(requests).toEqual(['/api/auth/me', '/api/auth/apps']);
+
+  // A second focus within the window neither re-fetches nor leaks requests.
+  vi.setSystemTime(10_000);
+  act(() => window.dispatchEvent(new Event('focus')));
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(requests).toHaveLength(2);
+
+  // Past the throttle, focus refreshes both endpoints through the same path.
+  vi.setSystemTime(31_000);
+  Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  act(() => document.dispatchEvent(new Event('visibilitychange')));
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(requests).toEqual(['/api/auth/me', '/api/auth/apps', '/api/auth/me', '/api/auth/apps']);
+
+  // Hidden tabs do no work.
+  Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+  vi.setSystemTime(61_000);
+  act(() => document.dispatchEvent(new Event('visibilitychange')));
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(requests).toHaveLength(4);
+
+  unmount();
 });

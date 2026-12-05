@@ -73,6 +73,10 @@ tables.
 Keycloak only proves who the caller is. The platform decides which role they
 act as, and what that role may do, from `core.user_roles` and the installed
 manifests ([ADR 0007](../../adr/0007-keycloak-authenticates-platform-authorizes.md)).
+`platform/keycloak/realm-export.json` is imported only into an empty Keycloak
+store, so nothing added to it reaches an existing installation. Anything an
+existing installation needs (clients, roles, settings) goes through the
+idempotent `platform/keycloak/service-clients.sh` instead.
 Anchoring audit checkpoints outside PostgreSQL is a requirement that is not
 implemented yet ([audit](../../reference/data-contracts/writes-and-versions.md#version-command-audit-and-retry)).
 

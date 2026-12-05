@@ -46,8 +46,9 @@ import (
 //	                  each with the roles they hold there and its tables as
 //	                  declared in the manifest (columns, access rules, state
 //	                  machine, ui), plus held roles eligible for work-item
-//	                  discovery. Hasura and cap-process enforce access on
-//	                  every request.
+//	                  discovery. Access rules and command details are narrowed
+//	                  to the roles the caller holds. Hasura and cap-process
+//	                  enforce access on every request.
 //	GET /healthz
 //
 // SubscriptionMaxAge bounds how long a subscription keeps the authorization it
@@ -144,6 +145,27 @@ func Handler(r *Resolver) http.Handler {
 					continue
 				}
 			}
+			// Access rules and command details belong to individual roles. Keep
+			// only the entries of the roles this caller holds, so one role does
+			// not learn another role's filters or commands.
+			appRoles := held[a.AppID]
+			heldRoles := map[string]bool{}
+			for _, grant := range appRoles {
+				heldRoles[grant.Role] = true
+			}
+			filtered := make([]json.RawMessage, 0, len(tables))
+			malformed := false
+			for _, table := range tables {
+				value, err := filterTable(table, heldRoles)
+				if err != nil {
+					malformed = true
+					break
+				}
+				filtered = append(filtered, value)
+			}
+			if malformed {
+				continue
+			}
 			eligible := map[string]bool{}
 			for _, access := range spec.SharedAccess {
 				if access.Table != "cap_work.work_items" {
@@ -153,7 +175,6 @@ func Handler(r *Resolver) http.Handler {
 					eligible[role] = true
 				}
 			}
-			appRoles := held[a.AppID]
 			workItemRoles := []string{}
 			for _, grant := range appRoles {
 				if eligible[grant.Role] {
@@ -180,7 +201,7 @@ func Handler(r *Resolver) http.Handler {
 				"version":         a.Version,
 				"capabilities":    spec.Capabilities,
 				"roles":           appRoles,
-				"tables":          spec.Tables,
+				"tables":          filtered,
 				"knowledge":       spec.Knowledge,
 				"work_item_roles": workItemRoles,
 				"shared_access":   sharedAccess,
@@ -192,6 +213,120 @@ func Handler(r *Resolver) http.Handler {
 		registerAdmin(mux, r)
 	}
 	return mux
+}
+
+// filterTable narrows a manifest table to heldRoles: access rules are kept only
+// for held roles, and each command keeps only those allowedRoles. Everything
+// else (columns, ui, stateMachine states, foreign keys) describes the table, not
+// a role, and is returned unchanged.
+func filterTable(raw json.RawMessage, heldRoles map[string]bool) (json.RawMessage, error) {
+	var table map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &table); err != nil {
+		return nil, err
+	}
+	if access, ok := table["access"]; ok {
+		filtered, err := filterAccess(access, heldRoles)
+		if err != nil {
+			return nil, err
+		}
+		table["access"] = filtered
+	}
+	if stateMachine, ok := table["stateMachine"]; ok {
+		filtered, err := filterStateMachine(stateMachine, heldRoles)
+		if err != nil {
+			return nil, err
+		}
+		table["stateMachine"] = filtered
+	}
+	return json.Marshal(table)
+}
+
+// filterAccess keeps only the rules whose role the caller holds, per operation.
+func filterAccess(raw json.RawMessage, heldRoles map[string]bool) (json.RawMessage, error) {
+	var access map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &access); err != nil {
+		return nil, err
+	}
+	for operation, rules := range access {
+		var entries []json.RawMessage
+		if err := json.Unmarshal(rules, &entries); err != nil {
+			return nil, err
+		}
+		kept := make([]json.RawMessage, 0, len(entries))
+		for _, entry := range entries {
+			var rule struct {
+				Role string `json:"role"`
+			}
+			if err := json.Unmarshal(entry, &rule); err != nil {
+				return nil, err
+			}
+			if heldRoles[rule.Role] {
+				kept = append(kept, entry)
+			}
+		}
+		filtered, err := json.Marshal(kept)
+		if err != nil {
+			return nil, err
+		}
+		access[operation] = filtered
+	}
+	return json.Marshal(access)
+}
+
+// filterStateMachine keeps each command's allowedRoles, narrowed to held roles.
+// A command no held role may run is dropped, along with its recordFilter and
+// payload, which the caller has no use for.
+func filterStateMachine(raw json.RawMessage, heldRoles map[string]bool) (json.RawMessage, error) {
+	var machine map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &machine); err != nil {
+		return nil, err
+	}
+	commands, ok := machine["commands"]
+	if !ok {
+		return raw, nil
+	}
+	var entries []json.RawMessage
+	if err := json.Unmarshal(commands, &entries); err != nil {
+		return nil, err
+	}
+	kept := make([]json.RawMessage, 0, len(entries))
+	for _, entry := range entries {
+		var command map[string]json.RawMessage
+		if err := json.Unmarshal(entry, &command); err != nil {
+			return nil, err
+		}
+		var allowed []string
+		if roles, ok := command["allowedRoles"]; ok {
+			if err := json.Unmarshal(roles, &allowed); err != nil {
+				return nil, err
+			}
+		}
+		narrowed := []string{}
+		for _, role := range allowed {
+			if heldRoles[role] {
+				narrowed = append(narrowed, role)
+			}
+		}
+		if len(narrowed) == 0 {
+			continue
+		}
+		encoded, err := json.Marshal(narrowed)
+		if err != nil {
+			return nil, err
+		}
+		command["allowedRoles"] = encoded
+		value, err := json.Marshal(command)
+		if err != nil {
+			return nil, err
+		}
+		kept = append(kept, value)
+	}
+	encoded, err := json.Marshal(kept)
+	if err != nil {
+		return nil, err
+	}
+	machine["commands"] = encoded
+	return json.Marshal(machine)
 }
 
 func resolve(w http.ResponseWriter, req *http.Request, r *Resolver) (*Session, bool) {
