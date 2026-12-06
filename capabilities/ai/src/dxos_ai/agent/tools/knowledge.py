@@ -76,27 +76,21 @@ def knowledge_tool(
     **kwargs: Any,
 ) -> tuple[str, tuple[ToolItem, ...]]:
     """
-    Search current organizational knowledge that the current caller may read.
+    Search authorized personal and organizational documents.
 
-    Use this tool when the answer depends on internal documents, records, procedures, policies,
-    or the caller's personal library. Do not use it for general knowledge or for actions that
-    another tool handles.
+    When to call:
+    - The request depends on internal documents, policies, procedures, records,
+      or the caller's personal library. Do not use for general knowledge.
 
-    Search query: provide a concise, specific query of 1-500 characters. Use the key terms from
-    the request rather than a full conversation or instructions.
+    Arguments:
+    - query: Concise search keywords (1-500 chars), not full conversation text.
+    - scopes: One or more exact scope IDs from the system prompt catalog
+      ("personal" for the caller's library; "app_<application_id>" for an app).
 
-    Scope:
-    - Pass one or more scope IDs from the knowledge catalog in the system prompt.
-    - "personal" selects the caller's personal library.
-    - "app_<application_id>" selects one application's knowledge.
-    - Never invent a scope ID. If no scope is listed, do not call this tool.
-
-    Results identify their scope and document title before the matching passage, with an opaque
-    citation ID. Cite those IDs only when the passage supports the answer.
-
-    An empty result names the scopes searched and the authorized scopes left untried. It does
-    not prove that the requested information does not exist. Try a different query or an
-    untried scope before concluding that evidence is unavailable.
+    Output:
+    - Passages include scope, document title, and an opaque citation_id for
+      inline [label](#cite-<citation_id>) citations.
+    - Empty results list the searched scopes and untried authorized scopes.
     """
     args = SearchKnowledgeArgs.model_validate(kwargs)
 

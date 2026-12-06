@@ -3,8 +3,8 @@ title: Các route của capability
 description: Bề mặt HTTP dự kiến của cap-hr, cap-process, cap-data và cap-ai.
 diataxis: reference
 status: active
-last_reviewed: 2026-12-03
-source_reviewed: 2026-12-03
+last_reviewed: 2026-12-06
+source_reviewed: 2026-12-06
 ---
 
 # Các route của capability
@@ -94,11 +94,15 @@ dụng, lượt phát lại và các lượt sau giữ nguyên tiêu đề. Ch�
 đã lưu từ danh sách hoặc lịch sử hội thoại.
 
 Phản hồi lượt mới có `status`, `answer` và `reason` có thể null, cùng
-`citations`. `ANSWERED` mang câu trả lời không rỗng và danh sách trích dẫn có
-thể rỗng. Một lời giải thích giới hạn hoặc một câu hỏi làm rõ cũng có thể là
-câu trả lời. `UNAVAILABLE` mang lý do lỗi và `answer` null. Phản hồi kết thúc
-đã lưu mang `message_seq` bền vững của assistant; tin nhắn người dùng liền kề
-có sequence nhỏ hơn một.
+`citations`. `answer` là Markdown; phong bì JSON cũ vẫn được chấp nhận nhưng
+không bắt buộc. Câu trả lời có thể trích dẫn trong dòng bằng liên kết
+`[nhãn](#cite-<citation_id>)` với ID nằm trong chính danh sách `citations`;
+liên kết không khớp được hiển thị dưới dạng văn bản thường, và danh sách nguồn
+dự phòng được loại trùng theo tiêu đề tài liệu. `ANSWERED` mang câu trả lời
+không rỗng và danh sách trích dẫn có thể rỗng. Một lời giải thích giới hạn hoặc
+một câu hỏi làm rõ cũng có thể là câu trả lời. `UNAVAILABLE` mang lý do lỗi và
+`answer` null. Phản hồi kết thúc đã lưu mang `message_seq` bền vững của
+assistant; tin nhắn người dùng liền kề có sequence nhỏ hơn một.
 
 Thử lại cùng key và câu hỏi sẽ dùng lại phản hồi đã lưu mà không gửi thêm đến
 model khi provenance nguồn của nó vẫn đủ điều kiện. Nếu quyền truy cập đã thay
