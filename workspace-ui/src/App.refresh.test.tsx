@@ -72,7 +72,7 @@ function stubFetch(refresh: (count: number) => Response) {
       headers.push(new Headers(init?.headers).get('Authorization') ?? '');
       return Response.json(user);
     }
-    if (url === '/api/auth/apps') return Response.json({ apps });
+    if (url === '/api/registry/apps') return Response.json({ apps });
     if (url === '/v1/graphql') return Response.json({ data: { domain_records: [] } });
     return Response.json({ documents: [] });
   });
@@ -146,7 +146,7 @@ it('forces a token refresh before reloading when "Làm mới quyền" is pressed
       const held = authorization === 'Bearer access-2' ? grants[0].concat('role_new') : grants[0];
       return Response.json({ ...user, roles: held.map(name => ({ name, app_id: 'sample' })) });
     }
-    if (url === '/api/auth/apps') return Response.json({ apps });
+    if (url === '/api/registry/apps') return Response.json({ apps });
     if (url === '/v1/graphql') return Response.json({ data: { domain_records: [] } });
     return Response.json({ documents: [] });
   }));
@@ -175,7 +175,7 @@ it('returns to sign-in when "Làm mới quyền" is refused by the token endpoin
       return Response.json({ error: 'invalid_grant' }, { status: 400 });
     }
     if (url === '/api/auth/me') return Response.json(user);
-    if (url === '/api/auth/apps') return Response.json({ apps });
+    if (url === '/api/registry/apps') return Response.json({ apps });
     if (url === '/v1/graphql') return Response.json({ data: { domain_records: [] } });
     return Response.json({ documents: [] });
   }));

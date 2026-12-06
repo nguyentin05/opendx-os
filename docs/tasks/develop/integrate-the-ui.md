@@ -58,7 +58,7 @@ browser asks for the password again.
 | Call | Returns |
 | --- | --- |
 | `GET /api/auth/me` | `id`, `email`, `display_name`, and `roles`: every role the user holds, each with `name`, `description`, and its owner (`app_id` or `cap_id`; neither for a platform role) |
-| `GET /api/auth/apps` | `apps`: the installed applications the user holds a role in |
+| `GET /api/registry/apps` | `apps`: the installed applications the user holds a role in |
 
 Each entry of `apps`:
 
@@ -248,7 +248,7 @@ body and idempotency key.
 
 When an application's workflow opens a work item (procurement opens "Review
 procurement request" when a request is submitted), use `work_item_roles` from
-`GET /api/auth/apps` to discover eligible roles for the inbox. Send an eligible
+`GET /api/registry/apps` to discover eligible roles for the inbox. Send an eligible
 role as `X-Hasura-Role` on the GraphQL request. Hasura enforces access to work
 items.
 

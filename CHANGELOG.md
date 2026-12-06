@@ -33,6 +33,7 @@ is published; see [Releasing](docs/contribute/releasing.md).
   account stops data access at once.
 - The application registry lists only the access rules and commands of the
   roles the caller holds.
+- The application registry moved to `GET /api/registry/apps`.
 
 ## [1.0.0] - 2026-12-04
 
@@ -398,7 +399,7 @@ runtime's own Alembic migrations.
 - One organization per installation with application- and department-scoped
   data, replacing the per-workspace tenant model; `dxos-authz` resolves the
   acting role from `core.user_roles` on every request, operators grant roles,
-  and `GET /api/auth/apps` serves the App Shell ([ADR 0005](docs/adr/0005-department-and-application-data-model.md),
+  and `GET /api/registry/apps` serves the App Shell ([ADR 0005](docs/adr/0005-department-and-application-data-model.md),
   [ADR 0007](docs/adr/0007-keycloak-authenticates-platform-authorizes.md)).
 - Operator: multi-table manifests with process, plain, and child tables;
   command payloads; role-scoped Hasura row and column permissions; a directory

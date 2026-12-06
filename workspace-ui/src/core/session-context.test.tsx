@@ -26,7 +26,7 @@ const routeY: WorkspaceRoute = { kind: 'app', appID: 'app-y', requestedRole: 'ro
 
 function authResponse(identity: Session, path: string): Response {
   if (path === '/api/auth/me') return Response.json(identity.user);
-  if (path === '/api/auth/apps') return Response.json({ apps: identity.apps });
+  if (path === '/api/registry/apps') return Response.json({ apps: identity.apps });
   throw new Error('Unexpected request ' + path);
 }
 
@@ -61,7 +61,7 @@ it('cannot expose the previous account and app during an identity switch', async
     const bearer = new Headers(init.headers).get('Authorization');
     requests.push(bearer + ' ' + path);
     if (bearer === 'Bearer token-a') {
-      return path === '/api/auth/apps' ? oldApps : authResponse(alice, path);
+      return path === '/api/registry/apps' ? oldApps : authResponse(alice, path);
     }
     expect(bearer).toBe('Bearer token-b');
     return authResponse(bob, path);
@@ -74,14 +74,14 @@ it('cannot expose the previous account and app during an identity switch', async
   expect(result.current.context).toMatchObject({ userID: 'a', role: 'role_x' });
   act(() => result.current.refresh());
   expect(result.current.context).toBeNull();
-  await waitFor(() => expect(requests).toContain('Bearer token-a /api/auth/apps'));
+  await waitFor(() => expect(requests).toContain('Bearer token-a /api/registry/apps'));
 
   rerender({ token: bob.token, route: routeY });
   expect(result.current.session).toBeNull();
   expect(result.current.context).toBeNull();
   await waitFor(() => expect(result.current.context).toMatchObject({ userID: 'b', role: 'role_y' }));
 
-  await act(async () => finishOldApps(authResponse(alice, '/api/auth/apps')));
+  await act(async () => finishOldApps(authResponse(alice, '/api/registry/apps')));
   expect(result.current.context).toMatchObject({ userID: 'b', role: 'role_y' });
 });
 
@@ -98,7 +98,7 @@ it('refreshes both endpoints and removes a revoked role before resolving context
   expect(result.current.pending).toBe(true);
   await waitFor(() => expect(result.current.session?.apps).toEqual([]));
 
-  expect(requests).toEqual(['/api/auth/me', '/api/auth/apps']);
+  expect(requests).toEqual(['/api/auth/me', '/api/registry/apps']);
   expect(result.current.pending).toBe(false);
   expect(result.current.context).toBeNull();
 });
@@ -113,7 +113,7 @@ it('supersedes an in-flight refresh when the requested role changes', async () =
   };
   let appsRequests = 0;
   vi.stubGlobal('fetch', async (path: string) => {
-    if (path === '/api/auth/apps' && ++appsRequests === 1) return oldApps;
+    if (path === '/api/registry/apps' && ++appsRequests === 1) return oldApps;
     return authResponse(updated, path);
   });
 
@@ -126,7 +126,7 @@ it('supersedes an in-flight refresh when the requested role changes', async () =
   rerender({ route: { ...routeX, requestedRole: nextRole } });
 
   await waitFor(() => expect(result.current.context?.role).toBe(nextRole));
-  await act(async () => finishOldApps(authResponse(alice, '/api/auth/apps')));
+  await act(async () => finishOldApps(authResponse(alice, '/api/registry/apps')));
   expect(result.current.context?.role).toBe(nextRole);
 });
 
@@ -141,7 +141,7 @@ it('re-reads the registry when the tab regains focus, at most once per 30 s', as
 
   const { unmount } = renderHook(() => useSessionContext(alice.token, routeX));
   await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-  expect(requests).toEqual(['/api/auth/me', '/api/auth/apps']);
+  expect(requests).toEqual(['/api/auth/me', '/api/registry/apps']);
 
   // A second focus within the window neither re-fetches nor leaks requests.
   vi.setSystemTime(10_000);
@@ -154,7 +154,7 @@ it('re-reads the registry when the tab regains focus, at most once per 30 s', as
   Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
   act(() => document.dispatchEvent(new Event('visibilitychange')));
   await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-  expect(requests).toEqual(['/api/auth/me', '/api/auth/apps', '/api/auth/me', '/api/auth/apps']);
+  expect(requests).toEqual(['/api/auth/me', '/api/registry/apps', '/api/auth/me', '/api/registry/apps']);
 
   // Hidden tabs do no work.
   Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });

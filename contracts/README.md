@@ -59,7 +59,7 @@ acts as the platform's workflow service account
 ([workflow deployment](../docs/reference/api/events.md#workflow-deployment)).
 
 `dxos-authz` serves two read-only calls for the UI: `GET /api/auth/me` (the
-caller's identity and roles) and `GET /api/auth/apps` (the installed
+caller's identity and roles) and `GET /api/registry/apps` (the installed
 applications the caller holds a role in, with those roles and each
 application's tables as its manifest declares them). Neither grants anything.
 For platform operators (`role_operator`) it also lists accounts and roles and

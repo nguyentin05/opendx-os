@@ -244,6 +244,7 @@ routes:
     uris:
       - /api/auth/*
       - /api/identity/*
+      - /api/registry/*
     plugins:
       opentelemetry:
         sampler: {name: "${{OTEL_APISIX_SAMPLER:=always_off}}"}

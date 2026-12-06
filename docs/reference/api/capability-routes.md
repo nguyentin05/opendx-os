@@ -16,7 +16,7 @@ routes under `/api/identity/`.
 
 | Capability | Routes | Status |
 | --- | --- | --- |
-| `dxos-authz` | `GET /api/auth/me`, `GET /api/auth/apps`; for `role_operator`: `GET /api/auth/users`, `GET /api/auth/roles`, `PUT` and `DELETE /api/auth/users/{user_id}/roles/{role}` ([UI integration](../../tasks/develop/integrate-the-ui.md#2-who-am-i-and-what-can-i-open)) | Implemented |
+| `dxos-authz` | `GET /api/auth/me`, `GET /api/registry/apps`; for `role_operator`: `GET /api/auth/users`, `GET /api/auth/roles`, `PUT` and `DELETE /api/auth/users/{user_id}/roles/{role}` ([UI integration](../../tasks/develop/integrate-the-ui.md#2-who-am-i-and-what-can-i-open)) | Implemented |
 | `dxos-authz` account administration | For `role_operator`: `POST /api/identity/users`, `GET` and `PATCH /api/identity/users/{user_id}`, `POST /api/identity/users/{user_id}/password-reset` ([Manage people](../../tasks/operate/manage-people.md)) | Implemented |
 | `cap-hr` | `GET /api/cap/hr/me`, `GET /api/cap/hr/org-units`, `GET /api/cap/hr/staff`; for `role_hr_admin`: `POST /api/cap/hr/org-units`, `PATCH /api/cap/hr/org-units/{id}`, `PUT` and `DELETE /api/cap/hr/staff/{user_id}` ([UI integration](../../tasks/develop/integrate-the-ui.md#8-administration)) | Implemented |
 | `cap-process` | `POST /api/cap/process/commands/{app_id}/{command}`, `POST /api/cap/process/files/upload`, `GET /api/cap/process/files/{file_id}`, `GET /api/cap/process/records/{app_id}/{table}/{entity_id}/history` (below); `POST /api/cap/process/files/private/upload` for personal library sources and `POST /api/cap/process/files/knowledge/upload` with `GET /api/cap/process/files/knowledge/{file_id}/status` for application knowledge ([knowledge contract](../rag/knowledge-contract.md)) | Implemented |
@@ -41,7 +41,7 @@ Command request rules are in
 | --- | --- |
 | GraphQL requests (`/v1/graphql`) | 1,200 per minute per client address |
 | `/api/cap/process/*`, `/api/cap/hr/*`, `/api/cap/ai/*` | 600 per minute per client address, each |
-| `/api/auth/*`, `/api/identity/*` | 300 per minute per client address |
+| `/api/auth/*`, `/api/identity/*`, `/api/registry/*` | 300 per minute per client address |
 | GraphQL request body | 256 KiB |
 | Command request body | 64 KiB |
 | File upload | 20 MiB |
