@@ -42,6 +42,12 @@ class WorkspaceUIImage(unittest.TestCase):
                      'proxy_set_header Connection $connection_upgrade;'):
             self.assertIn(line, api)
 
+    def test_every_api_prefix_the_ui_calls_reaches_the_gateway(self):
+        # A prefix missing here falls through to index.html, so the UI gets HTML instead of JSON.
+        prefix = re.search(r'location ~ \^/\((.*?)\) \{', self.conf).group(1)
+        for path in ('api/auth/me', 'api/identity/users', 'api/registry/apps', 'api/cap/process/x', 'v1/graphql'):
+            self.assertRegex(path, '^(' + prefix + ')', path)
+
     def test_runtime_stage_is_pinned_and_renders_the_template(self):
         self.assertRegex(self.dockerfile, r'FROM nginxinc/nginx-unprivileged:[\w.-]+@sha256:[0-9a-f]{64}')
         self.assertIn('COPY nginx.conf /etc/nginx/templates/default.conf.template', self.dockerfile)
