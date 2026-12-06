@@ -47,6 +47,8 @@ class WorkspaceUIImage(unittest.TestCase):
         prefix = re.search(r'location ~ \^/\((.*?)\) \{', self.conf).group(1)
         for path in ('api/auth/me', 'api/identity/users', 'api/registry/apps', 'api/cap/process/x', 'v1/graphql'):
             self.assertRegex(path, '^(' + prefix + ')', path)
+        # Unknown API paths must not fall back to the SPA's index.html.
+        self.assertRegex(self.conf, r'location /api/ \{\s*return 404;\s*\}')
 
     def test_runtime_stage_is_pinned_and_renders_the_template(self):
         self.assertRegex(self.dockerfile, r'FROM nginxinc/nginx-unprivileged:[\w.-]+@sha256:[0-9a-f]{64}')
