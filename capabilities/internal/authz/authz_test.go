@@ -32,17 +32,26 @@ import (
 const alice = "22222222-2222-4222-8222-222222222222"
 
 // fakeAuthn accepts the token "good" as alice, whose email is verified
-// unless unverified is set.
+// unless unverified is set. "good" carries the roles in roles; "refreshed"
+// carries refreshed, standing for the token obtained after a client refresh.
 type fakeAuthn struct {
 	name       string
 	unverified bool
+	roles      []string
+	refreshed  []string
 }
 
 func (f *fakeAuthn) Authenticate(_ context.Context, token string) (*auth.Principal, error) {
-	if token != "good" {
+	var roles []string
+	switch token {
+	case "good":
+		roles = f.roles
+	case "refreshed":
+		roles = f.refreshed
+	default:
 		return nil, errors.New("bad token")
 	}
-	return &auth.Principal{Subject: alice, Email: "alice@example.test", Name: f.name, EmailVerified: !f.unverified}, nil
+	return &auth.Principal{Subject: alice, Email: "alice@example.test", Name: f.name, EmailVerified: !f.unverified, Roles: roles}, nil
 }
 
 type fakeStore struct {
@@ -494,6 +503,88 @@ func TestRoleChangeDropsTheCachedGrants(t *testing.T) {
 	}
 	if code, _ := call(t, h, "/api/auth/me", "good", ""); code != http.StatusOK || store.reads != 2 {
 		t.Fatalf("the changed user's grants must be read again: reads=%d", store.reads)
+	}
+}
+
+// With Hasura in JWT mode the UI may act only as the roles this request's
+// token carries (ADR 0016). A grant in the mirror that the token lacks yet is
+// not listed; the token a client refresh returns lists it, even while the
+// grants themselves stay cached.
+func TestJWTModeOffersOnlyTheRolesOfThisToken(t *testing.T) {
+	store := &fakeStore{status: "ACTIVE",
+		grants: []Grant{
+			{Role: "role_review", AppID: "review"},
+			{Role: "role_review_lead", AppID: "review"},
+		},
+		apps: []App{{AppID: "review", DisplayName: "Review", Version: "1", Spec: json.RawMessage(`{"tables":[{"name":"domain.review_requests"}]}`)}},
+	}
+	authn := &fakeAuthn{name: "Alice", roles: []string{"role_member", "role_review"}, refreshed: []string{"role_member", "role_review", "role_review_lead"}}
+	r := NewResolver(authn, store, time.Minute)
+	r.MirrorAssignments(&fakeRoleDirectory{}, &fakeMirrorStore{}, MirrorApply)
+	h := Handler(r)
+
+	roleNames := func(body map[string]any) string {
+		t.Helper()
+		granted, _ := body["roles"].([]any)
+		names := []string{}
+		for _, g := range granted {
+			names = append(names, g.(map[string]any)["name"].(string))
+		}
+		return strings.Join(names, ",")
+	}
+
+	code, body := call(t, h, "/api/auth/me", "good", "")
+	if code != http.StatusOK || roleNames(body) != "role_review" {
+		t.Fatalf("me = %d %v, want only the role the token carries", code, body)
+	}
+	code, body = call(t, h, "/api/auth/apps", "good", "")
+	apps, _ := body["apps"].([]any)
+	if code != http.StatusOK || len(apps) != 1 {
+		t.Fatalf("apps = %d %v", code, body)
+	}
+	if roles := apps[0].(map[string]any)["roles"].([]any); len(roles) != 1 || roles[0].(map[string]any)["name"] != "role_review" {
+		t.Fatalf("app roles = %v, want only role_review", apps[0].(map[string]any)["roles"])
+	}
+
+	// The grant was written to the mirror after the first request. The same
+	// account keeps its cached grants, but the refreshed token carries the new
+	// role, so it is listed from now on.
+	if store.reads != 1 {
+		t.Fatalf("grants must stay cached: reads=%d", store.reads)
+	}
+	code, body = call(t, h, "/api/auth/me", "refreshed", "")
+	if code != http.StatusOK || roleNames(body) != "role_review,role_review_lead" || store.reads != 1 {
+		t.Fatalf("me after refresh = %d %v reads=%d, want both roles and cached grants", code, body, store.reads)
+	}
+
+	// The old token still lists only what it carries.
+	if code, body = call(t, h, "/api/auth/me", "good", ""); code != http.StatusOK || roleNames(body) != "role_review" {
+		t.Fatalf("me with the old token = %d %v", code, body)
+	}
+}
+
+// In webhook-shadow mode Hasura asks dxos-authz for the role, which reads the
+// mirror, so every held role is offered whatever the token carries.
+func TestShadowModeOffersEveryMirroredGrant(t *testing.T) {
+	store := &fakeStore{status: "ACTIVE", grants: []Grant{{Role: "role_review", AppID: "review"}, {Role: "role_review_lead", AppID: "review"}}}
+	r := NewResolver(&fakeAuthn{name: "Alice"}, store, time.Minute)
+	r.MirrorAssignments(&fakeRoleDirectory{}, &fakeMirrorStore{}, MirrorShadow)
+
+	code, body := call(t, Handler(r), "/api/auth/me", "good", "")
+	if granted, _ := body["roles"].([]any); code != http.StatusOK || len(granted) != 2 {
+		t.Fatalf("me = %d %v, want every mirrored grant", code, body)
+	}
+}
+
+// The webhook keeps reading the mirror in both modes: commands, files and
+// cap-ai accept a new role at once, by design.
+func TestWebhookStillUsesTheMirrorInJWTMode(t *testing.T) {
+	store := &fakeStore{status: "ACTIVE", grants: []Grant{{Role: "role_review_lead", AppID: "review"}}}
+	r := NewResolver(&fakeAuthn{name: "Alice"}, store, time.Minute)
+	r.MirrorAssignments(&fakeRoleDirectory{}, &fakeMirrorStore{}, MirrorApply)
+
+	if code, body := call(t, Handler(r), "/hasura", "good", "role_review_lead"); code != http.StatusOK || body["X-Hasura-Role"] != "role_review_lead" {
+		t.Fatalf("a role held in the mirror must be admitted by the webhook: %d %v", code, body)
 	}
 }
 

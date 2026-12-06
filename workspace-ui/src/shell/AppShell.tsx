@@ -20,6 +20,10 @@ export interface ShellProps {
   assistant: ReactNode;
   assistantDrawer?: ReactNode;
   onRefresh?: () => void;
+  // The "Làm mới quyền" button also forces a token refresh, so a newly granted
+  // role becomes visible (ADR 0016). onRefresh alone reloads with the token at
+  // hand, which is what the role switcher needs.
+  onRefreshPermissions?: () => void;
   onSignOut?: () => void;
   knowledgeCenter?: boolean;
   auxiliaryViewActive?: boolean;
@@ -52,7 +56,7 @@ export function WorkspaceLink({
 }
 
 export function AppShell({
-  session, route, context, onNavigate, onChangeRole, assistant, onRefresh, onSignOut,
+  session, route, context, onNavigate, onChangeRole, assistant, onRefresh, onRefreshPermissions, onSignOut,
   knowledgeCenter, auxiliaryViewActive, pending, error, children, assistantDrawer,
 }: ShellProps) {
   const [navOpen, setNavOpen] = useState(false);
@@ -109,7 +113,7 @@ export function AppShell({
         <div className="workspace-account">
           {assistant}
           {session && <span className="workspace-identity">{session.user.display_name}</span>}
-          {onRefresh && <button onClick={onRefresh} disabled={pending}>Làm mới quyền</button>}
+          {onRefresh && <button onClick={onRefreshPermissions ?? onRefresh} disabled={pending}>Làm mới quyền</button>}
           {onSignOut && <button onClick={onSignOut}>Đăng xuất</button>}
         </div>
       </header>

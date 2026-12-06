@@ -124,6 +124,71 @@ it('keeps the open form, its typed value and the same node across a refresh', as
   expect(JSON.stringify(sessionStorage)).not.toContain('refresh-');
 }, 15000);
 
+it('forces a token refresh before reloading when "Làm mới quyền" is pressed', async () => {
+  const grants: string[][] = [['role_sample']];
+  const meTokens: string[] = [];
+  const tokenBodies: URLSearchParams[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url === discoveryURL) return discovery();
+    if (url === tokenURL) {
+      const body = new URLSearchParams(String(init?.body));
+      tokenBodies.push(body);
+      if (body.get('grant_type') === 'authorization_code') {
+        // A long-lived access token, so the scheduled refresh plays no part.
+        return Response.json({ access_token: 'access-1', token_type: 'Bearer', expires_in: 3600, refresh_token: 'refresh-1', refresh_expires_in: 1800 });
+      }
+      return Response.json({ access_token: 'access-2', token_type: 'Bearer', expires_in: 3600, refresh_token: 'refresh-2', refresh_expires_in: 1800 });
+    }
+    if (url === '/api/auth/me') {
+      const authorization = new Headers(init?.headers).get('Authorization') ?? '';
+      meTokens.push(authorization);
+      const held = authorization === 'Bearer access-2' ? grants[0].concat('role_new') : grants[0];
+      return Response.json({ ...user, roles: held.map(name => ({ name, app_id: 'sample' })) });
+    }
+    if (url === '/api/auth/apps') return Response.json({ apps });
+    if (url === '/v1/graphql') return Response.json({ data: { domain_records: [] } });
+    return Response.json({ documents: [] });
+  }));
+  signIn();
+
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Không gian của tôi' });
+  expect(tokenBodies.filter(body => body.get('grant_type') === 'refresh_token')).toHaveLength(0);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Làm mới quyền' }));
+  await waitFor(() => expect(meTokens[meTokens.length - 1]).toBe('Bearer access-2'));
+  const refreshes = tokenBodies.filter(body => body.get('grant_type') === 'refresh_token');
+  expect(refreshes).toHaveLength(1);
+  expect(refreshes[0].get('refresh_token')).toBe('refresh-1');
+}, 15000);
+
+it('returns to sign-in when "Làm mới quyền" is refused by the token endpoint', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url === discoveryURL) return discovery();
+    if (url === tokenURL) {
+      const body = new URLSearchParams(String(init?.body));
+      if (body.get('grant_type') === 'authorization_code') {
+        return Response.json({ access_token: 'access-1', token_type: 'Bearer', expires_in: 3600, refresh_token: 'refresh-1', refresh_expires_in: 1800 });
+      }
+      return Response.json({ error: 'invalid_grant' }, { status: 400 });
+    }
+    if (url === '/api/auth/me') return Response.json(user);
+    if (url === '/api/auth/apps') return Response.json({ apps });
+    if (url === '/v1/graphql') return Response.json({ data: { domain_records: [] } });
+    return Response.json({ documents: [] });
+  }));
+  signIn();
+
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Không gian của tôi' });
+  fireEvent.click(screen.getByRole('button', { name: 'Làm mới quyền' }));
+
+  expect(await screen.findByText('Phiên đăng nhập đã kết thúc. Hãy đăng nhập lại.')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Chào mừng đến với OpenDX-OS' })).toBeTruthy();
+}, 15000);
+
 it('returns to sign-in with a message when the refresh is refused', async () => {
   stubFetch(() => Response.json({ error: 'invalid_grant' }, { status: 400 }));
   signIn();

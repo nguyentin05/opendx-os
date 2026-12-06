@@ -2,7 +2,7 @@
 // Copyright 2026 DX-OS Open-Core Contributors
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { endKeycloakSession, endSession, finishSignIn, registerSession, signIn, signedInMarker, watchSession } from './auth';
+import { endKeycloakSession, endSession, finishSignIn, refreshSession, registerSession, sessionDeadlines, signIn, signedInMarker, watchSession } from './auth';
 import type { Session } from './auth';
 import { canAdministerOrganization, canAdministerPeople, toTableURL, useWorkspaceRoute } from './core/routes';
 import { resolveAppRole, useSessionContext } from './core/session-context';
@@ -88,13 +88,14 @@ function WorkspaceRoot({ initialSession }: { initialSession?: Session }) {
   }, [initialSession]);
 
   const signInToken = credential?.token;
+  const sessionEnded = useCallback(() => {
+    setCredential(null);
+    setMessage('Phiên đăng nhập đã kết thúc. Hãy đăng nhập lại.');
+  }, []);
   useEffect(() => {
     if (!signInToken) return;
-    return watchSession(signInToken, () => {
-      setCredential(null);
-      setMessage('Phiên đăng nhập đã kết thúc. Hãy đăng nhập lại.');
-    });
-  }, [signInToken]);
+    return watchSession(signInToken, sessionEnded);
+  }, [signInToken, sessionEnded]);
 
   if (credential) {
     return (
@@ -102,6 +103,7 @@ function WorkspaceRoot({ initialSession }: { initialSession?: Session }) {
         key={credential.token}
         token={credential.token}
         initialSession={initialSession}
+        onSessionEnded={sessionEnded}
         onSignOut={() => {
           const idToken = endSession(credential.token);
           setCredential(null);
@@ -139,13 +141,38 @@ interface AssistantSession {
   turns: Record<string, Pending>;
 }
 
-function SignedInWorkspace({ token, initialSession, onSignOut }: {
+function SignedInWorkspace({ token, initialSession, onSignOut, onSessionEnded }: {
   token: string;
   initialSession?: Session;
   onSignOut: () => void;
+  onSessionEnded: () => void;
 }) {
   const { route, navigate } = useWorkspaceRoute();
   const { session, context, refresh, pending, error } = useSessionContext(token, route, initialSession);
+  // "Làm mới quyền" forces a client refresh first: a newly granted role reaches
+  // Hasura and /me only in a fresh access token (ADR 0016). The focus and
+  // visibility re-fetch keeps using the token it already has.
+  const refreshing = useRef(false);
+  const refreshPermissions = useCallback(async () => {
+    if (refreshing.current) return;
+    refreshing.current = true;
+    try {
+      // Without a refresh token there is nothing newer to fetch; the reload
+      // proceeds with the token at hand.
+      if (sessionDeadlines(token)?.refresh) {
+        const outcome = await refreshSession(token);
+        if (outcome === 'ended') {
+          onSessionEnded();
+          return;
+        }
+      }
+      // An 'unavailable' refresh keeps the session: the reload proceeds with
+      // the token at hand and the existing error message covers the failure.
+      refresh();
+    } finally {
+      refreshing.current = false;
+    }
+  }, [token, refresh, onSessionEnded]);
   const [recent, setRecent] = useState<{ userID: string; entries: RecentTarget[] }>();
   const [destination, setDestination] = useState<{ target: RecentTarget; work: boolean; href: string }>();
   const [assistantSession, setAssistantSession] = useState<AssistantSession>();
@@ -382,6 +409,7 @@ function SignedInWorkspace({ token, initialSession, onSignOut }: {
       onNavigate={go}
       onChangeRole={changeRole}
       onRefresh={refresh}
+      onRefreshPermissions={refreshPermissions}
       onSignOut={onSignOut}
       pending={pending}
       error={error}

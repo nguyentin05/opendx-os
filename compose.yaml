@@ -73,15 +73,33 @@ services:
     restart: unless-stopped
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${HASURA_PORT:-8080}:8080"
+    # Hasura refuses to start with both auth settings. Keep both defined and
+    # drop the unused one here, so AUTH_MODE (ADR 0016) alone selects the mode.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        case "$${AUTH_MODE:-webhook-shadow}" in
+          jwt) unset HASURA_GRAPHQL_AUTH_HOOK HASURA_GRAPHQL_AUTH_HOOK_MODE ;;
+          webhook-shadow) unset HASURA_GRAPHQL_JWT_SECRET ;;
+          *) echo "hasura: AUTH_MODE must be webhook-shadow or jwt (got $${AUTH_MODE})" >&2; exit 1 ;;
+        esac
+        exec /bin/sh -c '"$${HGE_BINARY}" serve'
     environment:
       HASURA_GRAPHQL_DATABASE_URL: postgres://dxos_hasura:${HASURA_DATABASE_PASSWORD:-change-me-local-hasura-db}@postgres:5432/${POSTGRES_DB:-dxos_db}
       HASURA_GRAPHQL_ADMIN_SECRET: ${HASURA_ADMIN_SECRET:-dxos_admin_secret}
       HASURA_GRAPHQL_ENABLE_CONSOLE: "false"
       HASURA_GRAPHQL_DEV_MODE: "false"
-      # Keycloak authenticates; dxos-authz decides the caller's role from
-      # core.user_roles on each request (ADR 0007). Tokens carry no roles.
+      # One switch for authentication (ADR 0016): webhook-shadow asks dxos-authz
+      # for the role, which decides from core.user_roles; jwt verifies the token
+      # locally and reads the client roles of dxos-runtime from it.
+      AUTH_MODE: ${AUTH_MODE:-webhook-shadow}
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-http://localhost:${KEYCLOAK_PORT:-8085}/realms/dxos}
       HASURA_GRAPHQL_AUTH_HOOK: http://authz:8090/hasura
       HASURA_GRAPHQL_AUTH_HOOK_MODE: GET
+      # Hasura reads x-hasura-* from the token itself: the caller's id, its
+      # dxos-runtime client roles, and role_member when no default is set.
+      HASURA_GRAPHQL_JWT_SECRET: >-
+        {"jwk_url":"http://keycloak:8085/realms/dxos/protocol/openid-connect/certs","issuer":"${OIDC_ISSUER_URL:-http://localhost:${KEYCLOAK_PORT:-8085}/realms/dxos}","audience":"dxos-runtime","claims_map":{"x-hasura-user-id":{"path":"$$.sub"},"x-hasura-allowed-roles":{"path":"$$.resource_access['dxos-runtime'].roles"},"x-hasura-default-role":{"path":"$$.dxos_default_role","default":"role_member"}}}
       # The gateway answers CORS for the Workspace UI origin; Hasura sends none.
       HASURA_GRAPHQL_DISABLE_CORS: "true"
     depends_on:

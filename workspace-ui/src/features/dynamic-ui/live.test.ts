@@ -4,6 +4,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { asSubscription, watchQuery } from './live';
+import { refreshSession, registerSession } from '../../auth';
 
 class FakeSocket {
   static OPEN = 1;
@@ -33,6 +34,7 @@ describe('live updates', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    delete (window as unknown as { DXOS_CONFIG?: unknown }).DXOS_CONFIG;
   });
 
   it('turns a query into a subscription', () => {
@@ -99,6 +101,36 @@ describe('live updates', () => {
     stopFirst();
     stopSecond();
     expect(second.closed).toBe(true);
+  });
+
+  it('reconnects with the refreshed access token when Hasura closes the socket at expiry', async () => {
+    // The token string stays for the whole session; a refresh changes only the
+    // live access token that bearer() resolves (ADR 0016, spike S2).
+    const issuer = 'http://localhost:8085/realms/dxos';
+    const tokenURL = issuer + '/protocol/openid-connect/token';
+    (window as unknown as { DXOS_CONFIG?: unknown }).DXOS_CONFIG = { issuer, clientID: 'dxos-portal' };
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === issuer + '/.well-known/openid-configuration') {
+        return Response.json({ issuer, token_endpoint: tokenURL, authorization_endpoint: issuer + '/auth' });
+      }
+      return Response.json({ access_token: 'access-expiring', token_type: 'Bearer', expires_in: 60, refresh_token: 'refresh-1' });
+    }));
+    registerSession({ token: 'session-token', expires: Date.now() + 60_000, refreshToken: 'refresh-2', refreshExpires: Date.now() + 1800_000 });
+
+    const stop = watchQuery({ token: 'session-token', role: 'role_a' }, query, {}, vi.fn());
+    const first = FakeSocket.all[0];
+    first.open();
+    expect(first.sent[0]).toMatchObject({ payload: { headers: { Authorization: 'Bearer session-token' } } });
+    first.receive({ type: 'connection_ack' });
+
+    expect(await refreshSession('session-token')).toBe('ok');
+    first.drop(); // Hasura closes the socket when the JWT expires
+    vi.advanceTimersByTime(0);
+    const second = FakeSocket.all[1];
+    second.open();
+    expect(second.sent[0]).toMatchObject({ payload: { headers: { Authorization: 'Bearer access-expiring' } } });
+    stop();
+    delete (window as unknown as { DXOS_CONFIG?: unknown }).DXOS_CONFIG;
   });
 
   it('backs off while the gateway refuses the connection', () => {

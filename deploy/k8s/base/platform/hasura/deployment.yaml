@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
-# Hasura as in compose.yaml: restricted database role, console off, roles decided
-# per request by dxos-authz (ADR 0007). Never exposed outside the cluster.
+# Hasura as in compose.yaml: restricted database role, console off. AUTH_MODE
+# (ADR 0016) selects the auth path: webhook-shadow asks dxos-authz for the role
+# from core.user_roles; jwt verifies the token locally and reads the client
+# roles of dxos-runtime from it. Never exposed outside the cluster.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -29,6 +31,17 @@ spec:
           readOnlyRootFilesystem: true
           capabilities:
             drop: [ALL]
+        # Hasura refuses to start with both auth settings. Keep both defined and
+        # drop the unused one here, so AUTH_MODE (dxos-public) selects the mode.
+        command: ["/bin/sh", "-c"]
+        args:
+        - |
+          case "${AUTH_MODE:-webhook-shadow}" in
+            jwt) unset HASURA_GRAPHQL_AUTH_HOOK HASURA_GRAPHQL_AUTH_HOOK_MODE ;;
+            webhook-shadow) unset HASURA_GRAPHQL_JWT_SECRET ;;
+            *) echo "hasura: AUTH_MODE must be webhook-shadow or jwt (got ${AUTH_MODE})" >&2; exit 1 ;;
+          esac
+          exec /bin/sh -c '"${HGE_BINARY}" serve'
         env:
         - name: DB_PASSWORD
           valueFrom: {secretKeyRef: {name: dxos-secrets, key: HASURA_DATABASE_PASSWORD}}
@@ -40,10 +53,21 @@ spec:
           value: "false"
         - name: HASURA_GRAPHQL_DEV_MODE
           value: "false"
+        # One switch for authentication (ADR 0016). The issuer comes from the
+        # same public value as the other services; K8s expands only $(NAME).
+        - name: AUTH_MODE
+          valueFrom: {configMapKeyRef: {name: dxos-public, key: AUTH_MODE}}
+        - name: OIDC_ISSUER_URL
+          valueFrom: {configMapKeyRef: {name: dxos-public, key: OIDC_ISSUER_URL}}
         - name: HASURA_GRAPHQL_AUTH_HOOK
           value: http://authz:8090/hasura
         - name: HASURA_GRAPHQL_AUTH_HOOK_MODE
           value: GET
+        # The client roles of dxos-runtime are the caller's platform roles, with
+        # role_member as the default when the token sets no default role.
+        - name: HASURA_GRAPHQL_JWT_SECRET
+          value: >-
+            {"jwk_url":"http://keycloak:8085/realms/dxos/protocol/openid-connect/certs","issuer":"$(OIDC_ISSUER_URL)","audience":"dxos-runtime","claims_map":{"x-hasura-user-id":{"path":"$.sub"},"x-hasura-allowed-roles":{"path":"$.resource_access['dxos-runtime'].roles"},"x-hasura-default-role":{"path":"$.dxos_default_role","default":"role_member"}}}
         # The gateway answers CORS for the Workspace UI origin; Hasura sends none.
         - name: HASURA_GRAPHQL_DISABLE_CORS
           value: "true"

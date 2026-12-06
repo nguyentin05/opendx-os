@@ -41,6 +41,10 @@ import (
 //	                  disabled account stops receiving updates).
 //	GET /api/auth/me  The caller's identity and the roles they hold, so the UI
 //	                  can offer a role switcher. Routed through the gateway.
+//	                  In AUTH_MODE=jwt Hasura admits only the caller's client
+//	                  roles from the token, so only the roles of this request's
+//	                  token are listed (ADR 0016): a role granted in the mirror
+//	                  appears when the token is refreshed.
 //	GET /api/auth/apps
 //	                  The installed applications the caller holds a role in,
 //	                  each with the roles they hold there and its tables as
@@ -48,7 +52,8 @@ import (
 //	                  machine, ui), plus held roles eligible for work-item
 //	                  discovery. Access rules and command details are narrowed
 //	                  to the roles the caller holds. Hasura and cap-process
-//	                  enforce access on every request.
+//	                  enforce access on every request. In AUTH_MODE=jwt only
+//	                  the roles of this request's token are listed.
 //	GET /healthz
 //
 // SubscriptionMaxAge bounds how long a subscription keeps the authorization it
@@ -108,7 +113,7 @@ func Handler(r *Resolver) http.Handler {
 			"id":           s.User.Subject,
 			"email":        s.User.Email,
 			"display_name": s.User.Name,
-			"roles":        s.Grants,
+			"roles":        offeredGrants(r, s),
 		})
 	})
 	mux.HandleFunc("GET /api/auth/apps", func(w http.ResponseWriter, req *http.Request) {
@@ -118,7 +123,7 @@ func Handler(r *Resolver) http.Handler {
 		}
 		held := map[string][]Grant{}
 		var ids []string
-		for _, g := range s.Grants {
+		for _, g := range offeredGrants(r, s) {
 			if g.AppID == "" {
 				continue
 			}
@@ -340,6 +345,28 @@ func filterStateMachine(raw json.RawMessage, heldRoles map[string]bool) (json.Ra
 	}
 	machine["commands"] = encoded
 	return json.Marshal(machine)
+}
+
+// offeredGrants narrows the caller's grants to the roles the UI may act as.
+// In MirrorApply, Hasura reads roles from the token, so a grant is offered only
+// once this request's token carries it: a role granted in the mirror but not
+// yet in the token stays hidden until the grantee refreshes. In MirrorShadow
+// Hasura asks the webhook, so every mirrored grant is offered as before.
+func offeredGrants(r *Resolver, s *Session) []Grant {
+	if r.mirrorMode != MirrorApply {
+		return s.Grants
+	}
+	inToken := make(map[string]bool, len(s.User.Roles))
+	for _, role := range s.User.Roles {
+		inToken[role] = true
+	}
+	offered := make([]Grant, 0, len(s.Grants))
+	for _, g := range s.Grants {
+		if inToken[g.Role] {
+			offered = append(offered, g)
+		}
+	}
+	return offered
 }
 
 func resolve(w http.ResponseWriter, req *http.Request, r *Resolver) (*Session, bool) {

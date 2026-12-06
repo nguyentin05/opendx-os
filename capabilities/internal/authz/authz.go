@@ -166,8 +166,11 @@ func (r *Resolver) Resolve(ctx context.Context, token string) (*Session, error) 
 	r.mu.Lock()
 	hit, ok := r.cache[p.Subject]
 	r.mu.Unlock()
-	if ok && now.Before(hit.expires) && hit.session.User == *p {
+	if ok && now.Before(hit.expires) && sameIdentity(hit.session.User, *p) {
+		// The grants stay cached, but the principal is the token of this
+		// request: its roles may differ from the cached entry's (a refresh).
 		s := hit.session
+		s.User = *p
 		return &s, nil
 	}
 
@@ -199,6 +202,13 @@ func (r *Resolver) Resolve(ctx context.Context, token string) (*Session, error) 
 	r.cache[p.Subject] = cached{session: s, expires: now.Add(r.ttl)}
 	r.mu.Unlock()
 	return &s, nil
+}
+
+// sameIdentity reports whether two principals name the same account with the
+// same displayed identity. Roles are excluded: they change on token refresh
+// and never require the mirror to run again.
+func sameIdentity(a, b auth.Principal) bool {
+	return a.Subject == b.Subject && a.Email == b.Email && a.Name == b.Name && a.EmailVerified == b.EmailVerified
 }
 
 // PostgresStore is the Store over the platform database. Its connection role

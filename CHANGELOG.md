@@ -17,6 +17,22 @@ is published; see [Releasing](docs/contribute/releasing.md).
   **Người dùng & quyền**, through `dxos-authz` and the Keycloak client
   `dxos-identity-admin`, enabled by `KEYCLOAK_IDENTITY_SECRET`
   ([Manage people](docs/tasks/operate/manage-people.md)).
+- Identity (ADR 0016): Keycloak holds role assignments as client roles of
+  `dxos-runtime`. The operator copies `core.roles` there with its own client
+  `dxos-operator-keycloak` (`KEYCLOAK_OPERATOR_SECRET`) and removes client
+  roles that do not start with `role_`. Grants and revocations write Keycloak
+  first. `dxos-authz migrate-roles` copies existing assignments.
+- Hasura JWT mode behind `AUTH_MODE=jwt`: Hasura verifies Keycloak tokens
+  itself, and **Làm mới quyền** fetches a fresh token. The default stays
+  `webhook-shadow`.
+
+### Changed
+
+- Every generated Hasura permission also requires the role in
+  `core.user_roles` and an `ACTIVE` account, so revoking a role or disabling an
+  account stops data access at once.
+- The application registry lists only the access rules and commands of the
+  roles the caller holds.
 
 ## [1.0.0] - 2026-12-04
 

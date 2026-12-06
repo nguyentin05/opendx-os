@@ -101,7 +101,7 @@ non-secret service subjects and client IDs below) when they are empty, in
 | `ROLE_CACHE_TTL` | `5s` (`0` to `1m`) | authz, cap-hr, cap-process: how long a user's role grants are reused. `compose.yaml` and `deploy/k8s` pass it to authz and cap-hr only, so cap-process keeps its built-in `5s` | No |
 | `KEYCLOAK_URL`, `KEYCLOAK_REALM` | `http://keycloak:8085` (fixed in Compose), `dxos` | authz: the Keycloak realm its directory and account-administration clients read when `KEYCLOAK_DIRECTORY_SECRET` or `KEYCLOAK_IDENTITY_SECRET` is set. Operator: the realm it maintains the platform role definitions in when `KEYCLOAK_OPERATOR_SECRET` is set | No |
 | `ACCOUNT_SYNC_INTERVAL` | `5m` (at least `1m`) | authz: directory sync period. `compose.yaml` does not pass it | No |
-| `AUTH_MODE` | `webhook-shadow` (`webhook-shadow` or `jwt`) | authz: the role mirror. `webhook-shadow` compares the Keycloak client-role mappings of `dxos-runtime` with `core.user_roles` and reports the difference on `/healthz`; `jwt` writes it through `core.mirror_user_roles`. Any other value stops the service | No |
+| `AUTH_MODE` | `webhook-shadow` (`webhook-shadow` or `jwt`) | Hasura: `webhook-shadow` asks dxos-authz for the role on each request; `jwt` verifies the Keycloak token and reads its `dxos-runtime` client roles. authz: the role mirror. `webhook-shadow` compares the Keycloak client-role mappings of `dxos-runtime` with `core.user_roles` and reports the difference on `/healthz`; `jwt` writes it through `core.mirror_user_roles`. Any other value stops the service | No |
 | `WORKFLOW_SERVICE_USER_ID` | `22222222-2222-4222-8222-000000000005` | cap-process: the workflow service account in `core.users` | No |
 | `WORKFLOW_SERVICE_ROLE` | `role_workflow` | cap-process | No |
 
