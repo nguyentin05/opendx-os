@@ -40,6 +40,8 @@ spec:
           valueFrom: {secretKeyRef: {name: dxos-secrets, key: KEYCLOAK_DIRECTORY_SECRET}}
         - name: KEYCLOAK_IDENTITY_SECRET
           valueFrom: {secretKeyRef: {name: dxos-secrets, key: KEYCLOAK_IDENTITY_SECRET}}
+        - name: KEYCLOAK_OPERATOR_SECRET
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: KEYCLOAK_OPERATOR_SECRET}}
         resources:
           requests: {cpu: 50m, memory: 128Mi}
           limits: {memory: 384Mi}

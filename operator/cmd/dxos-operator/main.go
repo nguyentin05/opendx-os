@@ -35,6 +35,7 @@ import (
 	_ "github.com/lib/pq"
 	"github.com/opendx-os/opendx-os/operator/internal/apply"
 	"github.com/opendx-os/opendx-os/operator/internal/crdconv"
+	"github.com/opendx-os/opendx-os/operator/internal/keycloak"
 	"github.com/opendx-os/opendx-os/operator/internal/manifest"
 	"github.com/opendx-os/opendx-os/operator/internal/planner"
 	"github.com/opendx-os/opendx-os/operator/internal/reconcile"
@@ -200,6 +201,15 @@ func buildRunnersFromEnv() (*sql.DB, *apply.Runner, *reconcile.Runner, error) {
 			return nil, nil, nil, err
 		}
 		applier.DeployWorkflowsTo(kestra)
+	}
+	// The platform's role definitions are kept in Keycloak when both the URL
+	// and the operator client secret are set.
+	if base, secret := os.Getenv("KEYCLOAK_URL"), os.Getenv("KEYCLOAK_OPERATOR_SECRET"); base != "" && secret != "" {
+		kc, err := keycloak.New(base, secret, nil)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		applier.SyncRolesTo(kc)
 	}
 	reconciler := reconcile.NewRunner(db, applier)
 	return db, applier, reconciler, nil

@@ -226,9 +226,17 @@ before that key existed needs it added:
 `KEYCLOAK_IDENTITY_SECRET` lets platform operators create, edit, disable and
 reset accounts in the Workspace
 ([Manage people](../docs/tasks/operate/manage-people.md)): the same Job sets up
-the Keycloak client `dxos-identity-admin` (`view-users manage-users`) with it.
+the Keycloak client `dxos-identity-admin`
+(`view-users manage-users query-clients view-clients`) with it.
 Add a missing key the same way:
 `echo "KEYCLOAK_IDENTITY_SECRET=$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | head -c 32)" >> ~/dxos-k8s.env`.
+
+`KEYCLOAK_OPERATOR_SECRET` is what dxos-controller keeps the platform's role
+definitions with: the same Job sets up the Keycloak client
+`dxos-operator-keycloak` (`manage-clients query-clients view-clients`) with it,
+and without it the controller leaves Keycloak alone. Add a missing key the same
+way:
+`echo "KEYCLOAK_OPERATOR_SECRET=$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | head -c 32)" >> ~/dxos-k8s.env`.
 
 ### Deploy
 

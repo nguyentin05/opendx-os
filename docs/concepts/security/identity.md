@@ -42,7 +42,9 @@ sequenceDiagram
 | `dxos-portal` | Public, authorization code with PKCE (`S256`); password grants disabled | The Workspace UI, for people |
 | `dxos-rag-worker`, `dxos-file-service` | Confidential, client credentials | Knowledge services; each acts as a fixed service identity that holds no business role |
 | `dxos-directory` | Confidential, read-only (`view-users`) | `dxos-authz`, to list the realm's people; created only when `KEYCLOAK_DIRECTORY_SECRET` is set |
-| `dxos-identity-admin` | Confidential, `view-users` and `manage-users` | `dxos-authz`, to create, edit, disable and reset accounts; created only when `KEYCLOAK_IDENTITY_SECRET` is set |
+| `dxos-identity-admin` | Confidential, `view-users`, `manage-users`, `query-clients` and `view-clients` | `dxos-authz`, to create, edit, disable and reset accounts; created only when `KEYCLOAK_IDENTITY_SECRET` is set |
+| `dxos-runtime` | Bearer-only, every flow off | Owns the platform's role names as client roles, so a token carries the roles its holder was granted (ADR 0016). Its role `role_member` is in the realm's `default-roles-dxos` and grants nothing |
+| `dxos-operator-keycloak` | Confidential, `manage-clients`, `query-clients` and `view-clients` | The operator, which keeps the role definitions as client roles of `dxos-runtime`; created only when `KEYCLOAK_OPERATOR_SECRET` is set |
 
 Every token the platform accepts carries the audience `dxos-runtime`. The realm
 does not allow self-registration and protects accounts against repeated wrong

@@ -104,11 +104,21 @@ type Resolver struct {
 	// Role administration; nil unless Administer was called.
 	directory      Directory
 	bootstrapEmail string
+	// Role assignments are written to the identity provider first; nil unless
+	// MapRolesWith was called.
+	mappings RoleMappings
 
 	// People who have not signed in yet; nil unless MirrorAccounts was called.
 	accounts Accounts
 	syncMu   sync.Mutex
 	synced   time.Time
+
+	// Role assignments follow Keycloak; all nil unless MirrorRoles was called.
+	mirrorer     RoleDirectory
+	mirrorStore  MirrorStore
+	mirrorMode   string
+	mirrorMu     sync.Mutex
+	mirrorReport *MirrorReport
 }
 
 type cached struct {

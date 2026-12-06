@@ -14,12 +14,19 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/opendx-os/opendx-os/capabilities/internal/auth"
+	"github.com/opendx-os/opendx-os/capabilities/internal/authz"
 	"github.com/opendx-os/opendx-os/capabilities/internal/telemetry"
 )
+
+// runtimeClientID owns the platform's role names: a client role mapping there
+// is a role assignment (ADR 0016).
+const runtimeClientID = "dxos-runtime"
 
 var accountID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
@@ -91,6 +98,9 @@ type KeycloakAdmin struct {
 	realm string
 	token auth.TokenGetter
 	http  *http.Client
+
+	mu         sync.Mutex
+	clientUUID string // internal id of the runtime client, looked up once
 }
 
 // NewKeycloakAdmin constructs an account administrator for realm at baseURL.
@@ -247,4 +257,150 @@ func (k *KeycloakAdmin) ResetPassword(ctx context.Context, id, temporaryPassword
 		return err
 	}
 	return k.logout(ctx, id)
+}
+
+// keycloakRole is the part of a client-role representation that a mapping needs.
+type keycloakRole struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// runtimeClient returns the internal id of the runtime client, looked up once
+// and cached; concurrent callers may repeat the lookup harmlessly.
+func (k *KeycloakAdmin) runtimeClient(ctx context.Context) (string, error) {
+	k.mu.Lock()
+	cached := k.clientUUID
+	k.mu.Unlock()
+	if cached != "" {
+		return cached, nil
+	}
+	target := "/admin/realms/" + url.PathEscape(k.realm) + "/clients?clientId=" + url.QueryEscape(runtimeClientID)
+	var clients []struct {
+		ID       string `json:"id"`
+		ClientID string `json:"clientId"`
+	}
+	if _, err := k.call(ctx, http.MethodGet, target, nil, &clients, http.StatusOK); err != nil {
+		return "", err
+	}
+	for _, c := range clients {
+		if c.ClientID == runtimeClientID && c.ID != "" {
+			k.mu.Lock()
+			k.clientUUID = c.ID
+			k.mu.Unlock()
+			return c.ID, nil
+		}
+	}
+	return "", fmt.Errorf("keycloak: client %s not found", runtimeClientID)
+}
+
+// role reads a client role by name; a 404 means the operator has not created
+// the role in Keycloak yet.
+func (k *KeycloakAdmin) role(ctx context.Context, clientID, name string) (keycloakRole, error) {
+	target := "/admin/realms/" + url.PathEscape(k.realm) + "/clients/" + url.PathEscape(clientID) + "/roles/" + url.PathEscape(name)
+	var role keycloakRole
+	if _, err := k.call(ctx, http.MethodGet, target, nil, &role, http.StatusOK); err != nil {
+		var provider *ProviderError
+		if errors.As(err, &provider) && provider.Status == http.StatusNotFound {
+			return keycloakRole{}, authz.ErrRoleUnavailable
+		}
+		return keycloakRole{}, err
+	}
+	return role, nil
+}
+
+func (k *KeycloakAdmin) mappingPath(clientID, userID string) string {
+	return "/admin/realms/" + url.PathEscape(k.realm) + "/users/" + url.PathEscape(userID) +
+		"/role-mappings/clients/" + url.PathEscape(clientID)
+}
+
+// setRole adds (POST) or removes (DELETE) one client-role mapping. The role is
+// resolved first, so a later 404 can only mean Keycloak does not know the user.
+func (k *KeycloakAdmin) setRole(ctx context.Context, userID, name, method string) error {
+	clientID, err := k.runtimeClient(ctx)
+	if err != nil {
+		return err
+	}
+	representation, err := k.role(ctx, clientID, name)
+	if err != nil {
+		return err
+	}
+	_, err = k.call(ctx, method, k.mappingPath(clientID, userID), []keycloakRole{representation}, nil, http.StatusNoContent)
+	if err != nil {
+		var provider *ProviderError
+		if errors.As(err, &provider) && provider.Status == http.StatusNotFound {
+			return authz.ErrUnknownUser
+		}
+	}
+	return err
+}
+
+// MapRole gives user the client role name of dxos-runtime.
+func (k *KeycloakAdmin) MapRole(ctx context.Context, userID, name string) error {
+	return k.setRole(ctx, userID, name, http.MethodPost)
+}
+
+// UnmapRole takes the client role name of dxos-runtime from user.
+func (k *KeycloakAdmin) UnmapRole(ctx context.Context, userID, name string) error {
+	return k.setRole(ctx, userID, name, http.MethodDelete)
+}
+
+// roleMemberPage bounds one page of role members.
+const roleMemberPage = 100
+
+// ClientRoles returns every client role of dxos-runtime, one page at a time.
+// The mirror treats a name that does not start with role_ as foreign: it would
+// reach Hasura as a privileged role (ADR 0016).
+func (k *KeycloakAdmin) ClientRoles(ctx context.Context) ([]string, error) {
+	clientID, err := k.runtimeClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+	target := "/admin/realms/" + url.PathEscape(k.realm) + "/clients/" + url.PathEscape(clientID) + "/roles"
+	names := []string{}
+	for first := 0; ; first += roleMemberPage {
+		pageTarget := target + "?first=" + strconv.Itoa(first) + "&max=" + strconv.Itoa(roleMemberPage)
+		var page []keycloakRole
+		if _, err := k.call(ctx, http.MethodGet, pageTarget, nil, &page, http.StatusOK); err != nil {
+			return nil, err
+		}
+		for _, role := range page {
+			names = append(names, role.Name)
+		}
+		if len(page) < roleMemberPage {
+			return names, nil
+		}
+	}
+}
+
+// RoleMembers returns the ids of the users who hold the client role name
+// directly, one page at a time. A 404 means Keycloak does not know the role.
+func (k *KeycloakAdmin) RoleMembers(ctx context.Context, name string) ([]string, error) {
+	clientID, err := k.runtimeClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+	target := "/admin/realms/" + url.PathEscape(k.realm) + "/clients/" + url.PathEscape(clientID) +
+		"/roles/" + url.PathEscape(name) + "/users"
+	members := []string{}
+	for first := 0; ; first += roleMemberPage {
+		pageTarget := target + "?first=" + strconv.Itoa(first) + "&max=" + strconv.Itoa(roleMemberPage)
+		var page []struct {
+			ID string `json:"id"`
+		}
+		if _, err := k.call(ctx, http.MethodGet, pageTarget, nil, &page, http.StatusOK); err != nil {
+			var provider *ProviderError
+			if errors.As(err, &provider) && provider.Status == http.StatusNotFound {
+				return nil, authz.ErrRoleUnavailable
+			}
+			return nil, err
+		}
+		for _, u := range page {
+			if accountID.MatchString(u.ID) {
+				members = append(members, strings.ToLower(u.ID))
+			}
+		}
+		if len(page) < roleMemberPage {
+			return members, nil
+		}
+	}
 }

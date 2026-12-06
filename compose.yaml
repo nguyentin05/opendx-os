@@ -109,6 +109,10 @@ services:
       OIDC_JWKS_URL: ${OIDC_JWKS_URL:-http://keycloak:8085/realms/dxos/protocol/openid-connect/certs}
       OIDC_AUDIENCE: ${OIDC_AUDIENCE:-dxos-runtime}
       ROLE_CACHE_TTL: ${ROLE_CACHE_TTL:-5s}
+      # One switch for the role mirror (ADR 0016): webhook-shadow compares
+      # Keycloak's assignments with core.user_roles and reports; jwt writes
+      # them. Any other value stops the service.
+      AUTH_MODE: ${AUTH_MODE:-webhook-shadow}
       # The account that becomes the first platform operator when it signs in
       # and nobody holds role_operator yet. Empty: no bootstrap.
       BOOTSTRAP_OPERATOR_EMAIL: ${BOOTSTRAP_OPERATOR_EMAIL:-}
@@ -216,6 +220,7 @@ services:
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
       KEYCLOAK_DIRECTORY_SECRET: ${KEYCLOAK_DIRECTORY_SECRET:-}
       KEYCLOAK_IDENTITY_SECRET: ${KEYCLOAK_IDENTITY_SECRET:-}
+      KEYCLOAK_OPERATOR_SECRET: ${KEYCLOAK_OPERATOR_SECRET:-}
     volumes:
       - ./platform/keycloak/service-clients.sh:/opt/dxos/service-clients.sh:ro
     depends_on:
@@ -306,6 +311,11 @@ services:
       KESTRA_URL: http://kestra:8080
       KESTRA_USER: ${KESTRA_USER:-admin@dxos.local}
       KESTRA_PASSWORD: ${KESTRA_PASSWORD:-change-me-local-kestra}
+      # Keeps the platform's role definitions as client roles of dxos-runtime
+      # (manage-clients) through the Keycloak client set up by
+      # keycloak-directory. Empty: the operator leaves Keycloak alone.
+      KEYCLOAK_URL: http://keycloak:8085
+      KEYCLOAK_OPERATOR_SECRET: ${KEYCLOAK_OPERATOR_SECRET:-}
     volumes:
       - ${OPERATOR_APPS_DIR:-./apps}:/apps:ro
     depends_on:

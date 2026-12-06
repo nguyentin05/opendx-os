@@ -58,7 +58,20 @@ const SubscriptionMaxAge = 60 * time.Second
 func Handler(r *Resolver) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		body := map[string]any{"status": "ok"}
+		if report, ok := r.MirrorHealth(); ok {
+			body["role_mirror"] = report
+			if len(report.ForeignRoles) > 0 {
+				// A client role outside the platform's naming rule would grant
+				// whatever it names (ADR 0016): report unhealthy until the
+				// operator deletes it.
+				body["status"] = "degraded"
+				body["foreign_roles"] = report.ForeignRoles
+				writeJSON(w, http.StatusServiceUnavailable, body)
+				return
+			}
+		}
+		writeJSON(w, http.StatusOK, body)
 	})
 	mux.HandleFunc("GET /hasura", func(w http.ResponseWriter, req *http.Request) {
 		token, found := strings.CutPrefix(req.Header.Get("Authorization"), "Bearer ")

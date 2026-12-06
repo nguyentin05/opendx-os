@@ -48,11 +48,13 @@ func (r *Resolver) MirrorAccounts(accounts Accounts) {
 }
 
 // RunAccountSync mirrors the identity provider every interval until ctx ends.
+// The role mirror runs on the same tick: it follows the same accounts.
 func (r *Resolver) RunAccountSync(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
 		r.SyncAccounts(ctx)
+		r.MirrorRoleAssignments(ctx)
 		select {
 		case <-ctx.Done():
 			return

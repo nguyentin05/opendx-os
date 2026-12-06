@@ -45,6 +45,11 @@ spec:
           value: dxos-runtime
         - name: ROLE_CACHE_TTL
           value: 5s
+        # One switch for the role mirror (ADR 0016): webhook-shadow compares
+        # Keycloak's assignments with core.user_roles and reports; jwt writes
+        # them. Any other value stops the service.
+        - name: AUTH_MODE
+          valueFrom: {configMapKeyRef: {name: dxos-public, key: AUTH_MODE}}
         - name: BOOTSTRAP_OPERATOR_EMAIL
           valueFrom: {configMapKeyRef: {name: dxos-public, key: BOOTSTRAP_OPERATOR_EMAIL}}
         # Reads the realm's users (view-users only) through the Keycloak client

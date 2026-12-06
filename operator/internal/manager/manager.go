@@ -38,6 +38,7 @@ import (
 	dxosv1alpha1 "github.com/opendx-os/opendx-os/operator/api/v1alpha1"
 	"github.com/opendx-os/opendx-os/operator/internal/apply"
 	"github.com/opendx-os/opendx-os/operator/internal/controller"
+	"github.com/opendx-os/opendx-os/operator/internal/keycloak"
 	"github.com/opendx-os/opendx-os/operator/internal/workflows"
 )
 
@@ -87,6 +88,17 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		applier.DeployWorkflowsTo(kestra)
+	}
+
+	// The platform's role definitions are kept in Keycloak when both the URL
+	// and the operator client secret are set.
+	if base, secret := os.Getenv("KEYCLOAK_URL"), os.Getenv("KEYCLOAK_OPERATOR_SECRET"); base != "" && secret != "" {
+		kc, err := keycloak.New(base, secret, nil)
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "keycloak: %v\n", err)
+			return 1
+		}
+		applier.SyncRolesTo(kc)
 	}
 
 	scheme := runtime.NewScheme()

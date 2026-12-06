@@ -27,10 +27,17 @@ import (
 	"strings"
 	"time"
 
+	"github.com/opendx-os/opendx-os/operator/internal/keycloak"
 	"github.com/opendx-os/opendx-os/operator/internal/manifest"
 	"github.com/opendx-os/opendx-os/operator/internal/planner"
 	"github.com/opendx-os/opendx-os/operator/internal/workflows"
 )
+
+// RoleSyncer keeps the identity provider's role definitions equal to
+// core.roles. *keycloak.Client implements it.
+type RoleSyncer interface {
+	SyncRoles(ctx context.Context, desired map[string]string) (keycloak.Result, error)
+}
 
 // Config holds endpoints and credentials for Operator apply operations.
 type Config struct {
@@ -44,6 +51,7 @@ type Runner struct {
 	cfg       Config
 	client    *http.Client
 	workflows *workflows.Syncer
+	roles     RoleSyncer
 }
 
 // DeployWorkflowsTo makes the runner deploy application workflows to engine.
@@ -53,6 +61,40 @@ func (r *Runner) DeployWorkflowsTo(engine workflows.Engine) {
 	if engine != nil && r.db != nil {
 		r.workflows = &workflows.Syncer{DB: r.db, Engine: engine}
 	}
+}
+
+// SyncRolesTo makes the runner copy core.roles to the identity provider's role
+// definitions. Without a syncer, roles are left alone.
+func (r *Runner) SyncRolesTo(kc RoleSyncer) {
+	r.roles = nil
+	if kc != nil && r.db != nil {
+		r.roles = kc
+	}
+}
+
+// SyncRoles brings the syncer's role definitions in line with core.roles; see
+// RoleSyncer.SyncRoles.
+func (r *Runner) SyncRoles(ctx context.Context) (keycloak.Result, error) {
+	if r.roles == nil {
+		return keycloak.Result{}, nil
+	}
+	rows, err := r.db.QueryContext(ctx, `SELECT name, description FROM core.roles ORDER BY name`)
+	if err != nil {
+		return keycloak.Result{}, fmt.Errorf("read core.roles: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	desired := map[string]string{}
+	for rows.Next() {
+		var name, description string
+		if err := rows.Scan(&name, &description); err != nil {
+			return keycloak.Result{}, fmt.Errorf("read core.roles: %w", err)
+		}
+		desired[name] = description
+	}
+	if err := rows.Err(); err != nil {
+		return keycloak.Result{}, fmt.Errorf("read core.roles: %w", err)
+	}
+	return r.roles.SyncRoles(ctx, desired)
 }
 
 // SyncWorkflows brings the workflow engine in line with the installed

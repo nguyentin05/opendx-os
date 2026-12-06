@@ -151,5 +151,9 @@ spec:
                 path: migrations/core/0010_retire_package_publication.sql
               - key: core-0011_account_administration.sql
                 path: migrations/core/0011_account_administration.sql
+              - key: core-0012_member_role.sql
+                path: migrations/core/0012_member_role.sql
+              - key: core-0013_mirror_user_roles.sql
+                path: migrations/core/0013_mirror_user_roles.sql
       - name: data
         emptyDir: {}

@@ -40,6 +40,7 @@ import (
 	dxosv1alpha1 "github.com/opendx-os/opendx-os/operator/api/v1alpha1"
 	"github.com/opendx-os/opendx-os/operator/internal/apply"
 	"github.com/opendx-os/opendx-os/operator/internal/crdconv"
+	"github.com/opendx-os/opendx-os/operator/internal/keycloak"
 	"github.com/opendx-os/opendx-os/operator/internal/manifest"
 	"github.com/opendx-os/opendx-os/operator/internal/planner"
 	"github.com/opendx-os/opendx-os/operator/internal/workflows"
@@ -60,6 +61,7 @@ const (
 	ReasonNotReady         = "NotReady"
 	ReasonCleanupFailed    = "CleanupFailed"
 	ReasonWorkflowsFailed  = "WorkflowsNotDeployed"
+	ReasonKeycloakDown     = "KeycloakUnavailable"
 )
 
 // Event reasons; a subset of the condition reasons, emitted for the
@@ -74,6 +76,8 @@ const (
 	EventApplyFailed      = "ApplyFailed"
 	EventCleanupFailed    = "CleanupFailed"
 	EventWorkflowsFailed  = "WorkflowsNotDeployed"
+	EventRolesSyncFailed  = "RolesSyncFailed"
+	EventForeignRoleGone  = "ForeignRoleRemoved"
 )
 
 const maxMessageLength = 1024
@@ -232,8 +236,11 @@ func (r *DXApplicationReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 			if err := r.syncWorkflows(workCtx, &app, desired, flows); err != nil {
 				return ctrl.Result{}, err
 			}
+			roles, rolesErr := r.syncRoles(workCtx, &app)
+			logRoles(workCtx, roles, rolesErr)
 			return ctrl.Result{RequeueAfter: r.requeue(&app)}, r.patchStatus(ctx, &app, func(a *dxosv1alpha1.DXApplication) {
 				markReady(a, desired.Metadata.Version)
+				markRolesSynced(a, rolesErr)
 			})
 		}
 		log.Info("repairing drift", "differences", drift)
@@ -287,9 +294,26 @@ func (r *DXApplicationReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	if err := r.syncWorkflows(workCtx, &app, desired, flows); err != nil {
 		return ctrl.Result{}, err
 	}
+	roles, rolesErr := r.syncRoles(workCtx, &app)
+	logRoles(workCtx, roles, rolesErr)
 	return ctrl.Result{RequeueAfter: r.requeue(&app)}, r.patchStatus(ctx, &app, func(a *dxosv1alpha1.DXApplication) {
 		markReady(a, desired.Metadata.Version)
+		markRolesSynced(a, rolesErr)
 	})
+}
+
+// logRoles records the outcome of a role sync without making it a problem of
+// the application.
+func logRoles(ctx context.Context, res keycloak.Result, err error) {
+	log := logf.FromContext(ctx)
+	if err != nil {
+		log.Info("keycloak roles not synced", "error", err.Error())
+		return
+	}
+	if n := len(res.Created) + len(res.Updated) + len(res.Deleted); n > 0 {
+		log.Info("keycloak roles synced", "created", len(res.Created),
+			"updated", len(res.Updated), "deleted", len(res.Deleted))
+	}
 }
 
 // requeue returns the drift-repair period: the resource's interval when set,
@@ -340,6 +364,33 @@ func (r *DXApplicationReconciler) syncWorkflows(ctx context.Context, app *dxosv1
 		a.Status.ObservedGeneration = a.Generation
 		setCondition(a, dxosv1alpha1.ConditionReady, metav1.ConditionFalse, ReasonWorkflowsFailed, err.Error())
 	}))
+}
+
+// syncRoles copies core.roles to the client roles of dxos-runtime (ADR 0016).
+// A failure, such as Keycloak being unavailable, is reported on the resource
+// but never blocks the application: the installed version keeps serving, and
+// the next reconcile retries. A foreign client role would grant Hasura admin,
+// so its removal is reported per role.
+func (r *DXApplicationReconciler) syncRoles(ctx context.Context, app *dxosv1alpha1.DXApplication) (keycloak.Result, error) {
+	res, err := r.Applier.SyncRoles(ctx)
+	for _, name := range res.Foreign {
+		r.event(app, corev1.EventTypeWarning, EventForeignRoleGone,
+			"removed client role "+name+" from dxos-runtime: it does not match role_")
+	}
+	if err != nil {
+		r.event(app, corev1.EventTypeWarning, EventRolesSyncFailed, err.Error())
+		return res, err
+	}
+	return res, nil
+}
+
+// markRolesSynced reports the outcome of copying role definitions to Keycloak.
+func markRolesSynced(a *dxosv1alpha1.DXApplication, err error) {
+	if err != nil {
+		setCondition(a, dxosv1alpha1.ConditionRolesInSync, metav1.ConditionFalse, ReasonKeycloakDown, err.Error())
+		return
+	}
+	setCondition(a, dxosv1alpha1.ConditionRolesInSync, metav1.ConditionTrue, ReasonInSync, "role definitions are client roles of dxos-runtime")
 }
 
 // cleanup uninstalls the application: its Hasura permissions are dropped, its

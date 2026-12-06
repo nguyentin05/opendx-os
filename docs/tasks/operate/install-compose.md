@@ -479,10 +479,13 @@ command-line tool above keeps working without a cluster.
     package and demonstrates drift repair.
 
 3. Read the status conditions: `Valid`, `SchemaInSync`, `PermissionsInSync`,
-   `Published`, `Ready`, plus `status.activeVersion`. A blocked schema change
-   keeps the previous version serving. Deleting the resource revokes its grants
-   and marks the `core.apps` row `Removed`; the domain tables, data, and roles
-   are kept. A resource may set `spec.interval` and `spec.suspend`, and the
+   `Published`, `RolesInSync`, `Ready`, plus `status.activeVersion`. A blocked
+   schema change keeps the previous version serving. `RolesInSync=False`
+   (`KeycloakUnavailable`) means the role definitions could not be copied to
+   Keycloak; the application keeps serving and the next reconcile retries.
+   Deleting the resource revokes its grants and marks the `core.apps` row
+   `Removed`; the domain tables, data, and roles are kept. A resource may set
+   `spec.interval` and `spec.suspend`, and the
    `dxos.io/reconcileAt` annotation requests an immediate reconciliation
    ([control plane](../../concepts/architecture/control-plane.md#kubernetes-controller)).
 4. Remove the cluster with `scripts/k8s/dev-cluster.sh down`.

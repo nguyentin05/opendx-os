@@ -23,6 +23,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -38,6 +39,13 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "migrate-roles" {
+		if err := migrateRoles(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -57,6 +65,12 @@ func main() {
 	ttl, err := time.ParseDuration(envOr("ROLE_CACHE_TTL", "5s"))
 	if err != nil || ttl < 0 || ttl > time.Minute {
 		log.Fatal("ROLE_CACHE_TTL must be a duration between 0 and 1m")
+	}
+	// One switch decides whether the role mirror writes (ADR 0016): unset or
+	// webhook-shadow reports, jwt applies. Any other value is refused.
+	mode, err := authz.ParseAuthMode(os.Getenv("AUTH_MODE"))
+	if err != nil {
+		log.Fatal(err)
 	}
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
@@ -83,25 +97,40 @@ func main() {
 	// (platform/keycloak/service-clients.sh), the platform follows Keycloak:
 	// people appear before their first sign-in, and accounts disabled or
 	// deleted there are refused here.
+	sync := false
 	if secret := os.Getenv("KEYCLOAK_DIRECTORY_SECRET"); secret != "" {
 		accounts, err := authz.NewKeycloakAccounts(envOr("KEYCLOAK_URL", "http://keycloak:8085"), envOr("KEYCLOAK_REALM", "dxos"), secret)
 		if err != nil {
 			log.Fatalf("account directory: %v", err)
 		}
 		resolver.MirrorAccounts(accounts)
+		sync = true
+	}
+	var administration identity.Accounts
+	var keycloakAdmin *identity.KeycloakAdmin
+	if secret := os.Getenv("KEYCLOAK_IDENTITY_SECRET"); secret != "" {
+		keycloakAdmin, err = identity.NewKeycloakAdmin(envOr("KEYCLOAK_URL", "http://keycloak:8085"),
+			envOr("KEYCLOAK_REALM", "dxos"), secret)
+		if err != nil {
+			log.Fatalf("identity administration: %v", err)
+		}
+		administration = keycloakAdmin
+		// Keycloak owns role assignments (ADR 0016): grant and revoke write the
+		// dxos-runtime client-role mapping first, then the database mirror.
+		resolver.MapRolesWith(keycloakAdmin)
+		// The same credential reads who holds each client role, so the mirror
+		// can compare it with core.user_roles on the account-sync tick.
+		resolver.MirrorAssignments(keycloakAdmin, store, mode)
+		sync = true
+	} else if mode == authz.MirrorApply {
+		log.Fatal("AUTH_MODE=jwt needs KEYCLOAK_IDENTITY_SECRET: the mirror cannot read the identity provider")
+	}
+	if sync {
 		every, err := time.ParseDuration(envOr("ACCOUNT_SYNC_INTERVAL", "5m"))
 		if err != nil || every < time.Minute {
 			log.Fatal("ACCOUNT_SYNC_INTERVAL must be a duration of at least 1m")
 		}
 		go resolver.RunAccountSync(ctx, every)
-	}
-	var administration identity.Accounts
-	if secret := os.Getenv("KEYCLOAK_IDENTITY_SECRET"); secret != "" {
-		administration, err = identity.NewKeycloakAdmin(envOr("KEYCLOAK_URL", "http://keycloak:8085"),
-			envOr("KEYCLOAK_REALM", "dxos"), secret)
-		if err != nil {
-			log.Fatalf("identity administration: %v", err)
-		}
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/api/identity/", identity.Handler(resolver, identity.PostgresStore{DB: db}, administration))
@@ -128,4 +157,55 @@ func envOr(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// migrateRoles backfills the identity provider's role mappings from
+// core.user_roles (ADR 0016). It is a dry run unless --apply is given, and it
+// prints counts only.
+func migrateRoles(args []string) error {
+	apply := false
+	for _, arg := range args {
+		switch arg {
+		case "--apply":
+			apply = true
+		case "--dry-run":
+		default:
+			return fmt.Errorf("migrate-roles: unknown argument %q (usage: migrate-roles [--apply])", arg)
+		}
+	}
+	secret := os.Getenv("KEYCLOAK_IDENTITY_SECRET")
+	if secret == "" {
+		return errors.New("migrate-roles: KEYCLOAK_IDENTITY_SECRET is required")
+	}
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		return errors.New("migrate-roles: DATABASE_URL is required")
+	}
+	db, err := sql.Open("postgres", dsn)
+	if err != nil {
+		return fmt.Errorf("migrate-roles: open database: %w", err)
+	}
+	defer func() { _ = db.Close() }()
+	admin, err := identity.NewKeycloakAdmin(envOr("KEYCLOAK_URL", "http://keycloak:8085"),
+		envOr("KEYCLOAK_REALM", "dxos"), secret)
+	if err != nil {
+		return fmt.Errorf("migrate-roles: identity provider: %w", err)
+	}
+	migration := identity.RoleMigration{Assignments: identity.PostgresAssignments{DB: db}, Mappings: admin}
+	report, err := migration.Run(context.Background(), apply)
+	if err != nil {
+		return fmt.Errorf("migrate-roles: %w", err)
+	}
+	mode := "dry run"
+	if apply {
+		mode = "applied"
+	}
+	if apply {
+		log.Printf("migrate-roles (%s): already mapped %d, added %d, unknown user %d, role unavailable %d",
+			mode, report.AlreadyMapped, report.Added, report.UnknownUser, report.RoleUnavailable)
+	} else {
+		log.Printf("migrate-roles (%s): already mapped %d, to add %d, unknown user %d, role unavailable %d",
+			mode, report.AlreadyMapped, report.ToAdd, report.UnknownUser, report.RoleUnavailable)
+	}
+	return nil
 }

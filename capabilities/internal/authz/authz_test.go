@@ -290,7 +290,7 @@ func TestAppsHidesRulesOfRolesTheCallerDoesNotHold(t *testing.T) {
 	}`)
 	store := &fakeStore{status: "ACTIVE",
 		grants: []Grant{{Role: "role_review", AppID: "review"}},
-		apps:  []App{{AppID: "review", DisplayName: "Review", Version: "1", Spec: spec}},
+		apps:   []App{{AppID: "review", DisplayName: "Review", Version: "1", Spec: spec}},
 	}
 	code, body := call(t, Handler(NewResolver(&fakeAuthn{name: "Alice"}, store, time.Minute)), "/api/auth/apps", "good", "")
 	if code != http.StatusOK {
