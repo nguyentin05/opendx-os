@@ -150,7 +150,7 @@ function SignedInWorkspace({ token, initialSession, onSignOut, onSessionEnded }:
   const { route, navigate } = useWorkspaceRoute();
   const { session, context, refresh, pending, error } = useSessionContext(token, route, initialSession);
   // "Làm mới quyền" forces a client refresh first: a newly granted role reaches
-  // Hasura and /me only in a fresh access token (ADR 0016). The focus and
+  // Hasura and /me only in a fresh access token (ADR 0017). The focus and
   // visibility re-fetch keeps using the token it already has.
   const refreshing = useRef(false);
   const refreshPermissions = useCallback(async () => {

@@ -56,7 +56,7 @@ def admin_token(base, values):
 def map_client_roles(keycloak, values, user_id, roles, timeout=180):
     """Maps role names to user_id as client roles of dxos-runtime, waiting for
     the operator to copy each role into Keycloak first. The client roles are
-    never created here: the operator owns role definitions (ADR 0016)."""
+    never created here: the operator owns role definitions (ADR 0017)."""
     admin = admin_token(keycloak, values)
     client_id = runtime_client(keycloak, admin)
     wait_for_client_roles(keycloak, admin, client_id, roles, timeout)
@@ -106,7 +106,7 @@ def execute(action):
         req = urllib.request.Request(base + '/admin/realms/dxos/clients/' + client['id'], data=json.dumps(client).encode(), headers={'Authorization': 'Bearer ' + admin, 'Content-Type': 'application/json'}, method='PUT')
         with urllib.request.urlopen(req, timeout=30):
             pass
-        # Keycloak owns role assignments (ADR 0016): the fixture's roles must be
+        # Keycloak owns role assignments (ADR 0017): the fixture's roles must be
         # client roles of dxos-runtime before the users can be given them.
         client_id = runtime_client(base, admin)
         wait_for_client_roles(base, admin, client_id, {role for actor in fixture.values() for role in actor['roles']})

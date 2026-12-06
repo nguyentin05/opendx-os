@@ -14,7 +14,7 @@
 // limitations under the License.
 
 // Package keycloak keeps the platform's role definitions as client roles of
-// the Keycloak client dxos-runtime (ADR 0016). It uses only the standard
+// the Keycloak client dxos-runtime (ADR 0017). It uses only the standard
 // library and the Keycloak Admin REST API.
 package keycloak
 

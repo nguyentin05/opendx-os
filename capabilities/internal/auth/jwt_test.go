@@ -227,7 +227,7 @@ func TestAuthenticateReturnsIdentityWithoutRoles(t *testing.T) {
 }
 
 // The platform roles are the dxos-runtime client roles the token carries
-// (ADR 0016); other clients' roles and a token without the claim are not read.
+// (ADR 0017); other clients' roles and a token without the claim are not read.
 func TestAuthenticateReadsRuntimeClientRoles(t *testing.T) {
 	k, _ := rsa.GenerateKey(rand.Reader, 2048)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -13,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Command dxos-identity is the platform's identity service (ADR 0016): it
+// Command dxos-identity is the platform's identity service (ADR 0017): it
 // mirrors Keycloak's accounts and role assignments into core.users and
 // core.user_roles, serves /api/auth/me and the UI registry, and administers
 // accounts and roles through the Keycloak Admin API. Hasura verifies tokens
@@ -89,7 +89,7 @@ func main() {
 			log.Fatalf("identity administration: %v", err)
 		}
 		administration = keycloakAdmin
-		// Keycloak owns role assignments (ADR 0016): grant and revoke write the
+		// Keycloak owns role assignments (ADR 0017): grant and revoke write the
 		// dxos-runtime client-role mapping first, then the database mirror.
 		resolver.MapRolesWith(keycloakAdmin)
 		// The same credential reads who holds each client role, so the mirror

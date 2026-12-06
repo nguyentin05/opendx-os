@@ -13,7 +13,7 @@ last_reviewed: 2026-11-30
   the client roles of `dxos-runtime` it holds. The role a caller acts as is named
   in `X-Hasura-Role` and accepted only when the token names it and
   `core.user_roles` grants it now
-  ([ADR 0016](../../adr/0016-keycloak-holds-roles.md)). Role
+  ([ADR 0017](../../adr/0017-keycloak-holds-roles.md)). Role
   names in a body, header, or token never create permissions by themselves.
 - Every role is owned by one application, one capability, or the platform
   (`core.roles`). The operator copies these names to client roles of

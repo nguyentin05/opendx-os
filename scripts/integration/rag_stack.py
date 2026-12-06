@@ -32,7 +32,7 @@ def main():
     secrets = {'RAG_TEST_OIDC_TOKEN_' + who: token for who, token in tokens.items()}
     secrets['RAG_TEST_HASURA_ADMIN_SECRET'] = demo.ENV.get('HASURA_ADMIN_SECRET', 'dxos_admin_secret')
     # The demo users are real Keycloak accounts: map their roles there, as a
-    # seeder does (ADR 0016), so their tokens carry the roles.
+    # seeder does (ADR 0017), so their tokens carry the roles.
     if demo.ENV.get('KEYCLOAK_ADMIN_PASSWORD'):
         secrets['RAG_TEST_KEYCLOAK_URL'] = 'http://keycloak:8085'
         secrets['RAG_TEST_KEYCLOAK_ADMIN'] = demo.ENV.get('KEYCLOAK_ADMIN', 'admin')

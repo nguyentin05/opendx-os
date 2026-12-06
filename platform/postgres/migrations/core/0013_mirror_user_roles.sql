@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Copyright 2026 DX-OS Open-Core Contributors
 
--- core.user_roles is a one-way mirror of Keycloak role assignments (ADR 0016):
--- dxos-authz makes a user's rows equal to the client-role mappings they hold on
+-- core.user_roles is a one-way mirror of Keycloak role assignments (ADR 0017):
+-- dxos-identity makes a user's rows equal to the client-role mappings they hold on
 -- dxos-runtime. The desired roles are restricted to roles core.roles knows, and
 -- role_workflow (a platform service account) and role_member (held by everyone
 -- through the realm default roles) are never touched. Each change is audited

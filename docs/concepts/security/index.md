@@ -60,7 +60,7 @@ the token names and `core.user_roles` grants now, read at most `ROLE_CACHE_TTL`
 (default 5 seconds) earlier by cap-process and cap-hr. Hasura checks it in the
 database on every permission. A role named in a header, token claim, or request
 body is a request, never a grant
-([ADR 0016](../../adr/0016-keycloak-holds-roles.md)).
+([ADR 0017](../../adr/0017-keycloak-holds-roles.md)).
 A platform operator, a person who holds the platform role `role_operator`,
 grants and revokes roles through `dxos-identity`, which writes the Keycloak
 client role and the mirror, and each change is audited.
@@ -166,7 +166,7 @@ approver, the role he acted as, and the command.
   acceptance scenarios
 - [Runtime rules](../../reference/runtime-rules.md)
 - [ADR 0005](../../adr/0005-department-and-application-data-model.md) and
-  [ADR 0016](../../adr/0016-keycloak-holds-roles.md)
+  [ADR 0017](../../adr/0017-keycloak-holds-roles.md)
 - [Users and roles](../../tasks/administer/users-and-roles.md)
 - [Files](../building-blocks/files.md): quarantine, scanning, and who may read a
   file

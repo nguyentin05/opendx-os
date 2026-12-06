@@ -211,7 +211,7 @@ can and can't provide, see
     `/api/cap/hr`. A revocation stops GraphQL data access at once; a grant
     reaches it at the user's next token refresh (at most 5 minutes, or at once
     with **Làm mới quyền**)
-    ([ADR 0016](../../adr/0016-keycloak-holds-roles.md)).
+    ([ADR 0017](../../adr/0017-keycloak-holds-roles.md)).
 
 6. If you serve the platform on other addresses, set the browser origins. The
     Workspace UI sends a `Content-Security-Policy` that lets the browser call

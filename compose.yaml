@@ -79,7 +79,7 @@ services:
       HASURA_GRAPHQL_ENABLE_CONSOLE: "false"
       HASURA_GRAPHQL_DEV_MODE: "false"
       OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-http://localhost:${KEYCLOAK_PORT:-8085}/realms/dxos}
-      # Hasura verifies Keycloak tokens locally (ADR 0016) and reads x-hasura-*
+      # Hasura verifies Keycloak tokens locally (ADR 0017) and reads x-hasura-*
       # from the token itself: the caller's id, its dxos-runtime client roles,
       # and role_member when no default is set.
       HASURA_GRAPHQL_JWT_SECRET: >-

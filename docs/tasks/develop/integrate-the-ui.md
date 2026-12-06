@@ -17,7 +17,7 @@ the user's Keycloak access token. The backend enforces every permission; the UI
 only decides what to show. The contracts are the
 [runtime rules](../../reference/runtime-rules.md), the
 [data contract](../../reference/data-contracts/index.md),
-[ADR 0016](../../adr/0016-keycloak-holds-roles.md), and
+[ADR 0017](../../adr/0017-keycloak-holds-roles.md), and
 [ADR 0008](../../adr/0008-an-application-declares-several-tables.md).
 
 The Workspace UI copy is Vietnamese; identifiers, API field names, and URLs stay

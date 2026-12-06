@@ -34,7 +34,7 @@ def tool_reply(*calls):
 
 
 def answer(text):
-    return ChatResult(json.dumps({"answer": text}), [], None, None)
+    return ChatResult(text, [], None, None)
 
 
 @pytest.fixture

@@ -34,6 +34,8 @@ class ProcessingContext:
     expected_model_revision: UUID | None = None
     assistant: bool = False
     requires_knowledge: bool = False
+    # A late worker call (for example catalog metadata) uses the background timeout.
+    background: bool = False
 
 
 def knowledge_available(session: Session, llm: ModelBinding | None) -> bool:

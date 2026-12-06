@@ -3,8 +3,8 @@ title: Xác minh
 description: Các runner có sẵn, bằng chứng và từ vựng trạng thái.
 diataxis: how-to
 status: active
-last_reviewed: 2026-11-30
-source_reviewed: 2026-11-30
+last_reviewed: 2026-12-05
+source_reviewed: 2026-12-05
 ---
 
 # Xác minh và bằng chứng
@@ -125,6 +125,7 @@ Các workflow khác bao phủ dịch vụ ngoài và quét bảo mật:
 | Workflow | What it verifies |
 | --- | --- |
 | `keycloak-conformance.yml` | Nhập realm được phân phối vào Keycloak dùng một lần và kiểm tra discovery, JWKS, audience mapper `dxos-runtime`, token claim từ `dxos-portal` và từ chối sai mật khẩu |
+| `ai-live.yml` | Chạy Model Gateway thật (LiteLLM client thật, destination guard và ledger PostgreSQL) tới một mô hình Ollama thật, với proxy chèn 500/503, timeout và reset, rồi kiểm tra số lần retry trên đường truyền và trạng thái ledger |
 | `release-gate.yml` | Test phủ định cho archive gate, sau đó đóng gói archive thật, xác minh archive và kiểm tra checksum cùng script cài đặt |
 | `security.yml` | Quét `fs` và `config` bằng Trivy, thất bại khi có HIGH hoặc CRITICAL (các finding được chấp nhận được liệt kê kèm lý do trong `.trivyignore.yaml`), gitleaks và govulncheck cho cả hai Go module, thất bại khi có lỗ hổng reachable |
 | `images.yml` | Quét Trivy mọi image được build trước khi push ([images and release](#images-and-release)) |

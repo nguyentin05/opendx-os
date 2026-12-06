@@ -30,7 +30,7 @@ type Person struct {
 
 // Accounts reads the people of the identity provider. The platform never
 // creates or changes them there: Keycloak, or the directory it federates, is
-// the only place accounts are created (ADR 0016).
+// the only place accounts are created (ADR 0017).
 type Accounts interface {
 	// List returns every account of the realm, or an error when it could not
 	// read all of them: a partial list must never disable anyone.

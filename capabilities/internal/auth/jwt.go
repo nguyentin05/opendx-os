@@ -54,7 +54,7 @@ type (
 var uuid = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 // RuntimeClient is the Keycloak client whose roles are the platform roles
-// (ADR 0016). Hasura reads the same claim.
+// (ADR 0017). Hasura reads the same claim.
 const RuntimeClient = "dxos-runtime"
 
 // NewAuthenticator fetches the issuer's signing keys and returns an
@@ -281,7 +281,7 @@ func (c standardClaims) check(cfg VerifierConfig) error {
 }
 
 // Principal is who a token says the caller is. Roles are the client roles of
-// dxos-runtime the token carries (ADR 0016); a service that needs the current
+// dxos-runtime the token carries (ADR 0017); a service that needs the current
 // grants reads core.user_roles, the mirror of Keycloak's assignments.
 type Principal struct {
 	Subject string // Keycloak user ID, the core.users primary key
@@ -315,7 +315,7 @@ func (v *jwtVerifier) authenticateWithMaxAge(ctx context.Context, token string, 
 		Verified bool   `json:"email_verified"`
 		Name     string `json:"name"`
 		Username string `json:"preferred_username"`
-		// Keycloak puts each client's roles under its own key (ADR 0016).
+		// Keycloak puts each client's roles under its own key (ADR 0017).
 		ResourceAccess map[string]struct {
 			Roles []string `json:"roles"`
 		} `json:"resource_access"`

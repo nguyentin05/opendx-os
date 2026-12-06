@@ -3,8 +3,8 @@ title: Mô hình và nhà cung cấp AI
 description: Đăng ký nhà cung cấp mô hình lưu trữ hoặc nội bộ, liên kết các khe mô hình, kiểm soát dữ liệu gửi đi và điều chỉnh thời gian chờ.
 diataxis: how-to
 status: active
-last_reviewed: 2026-12-03
-source_reviewed: 2026-12-03
+last_reviewed: 2026-12-05
+source_reviewed: 2026-12-05
 ---
 
 # Mô hình và nhà cung cấp AI
@@ -68,9 +68,9 @@ RERANKER.
    **Tên mô hình ở nhà cung cấp** (tên mô hình chính xác của nhà cung cấp) và
    **Mục đích** (purpose: `LLM`, `EMBEDDING`, `VLM` hoặc `RERANKER`). Với
    EMBEDDING, đặt **Số chiều** (dimension) bằng độ dài vector thực tế của mô
-   hình. **Ký tự đầu vào tối đa** (input characters, mặc định 24.000) và
-   **Token đầu ra tối đa** (output tokens, mặc định 1.024) là giới hạn tùy
-   chọn.
+   hình. **Ký tự đầu vào tối đa** (input characters, mặc định 24.000, phạm vi
+   1–4.000.000) và **Token đầu ra tối đa** (output tokens, mặc định 1.024,
+   phạm vi 1–65.536) là giới hạn tùy chọn.
 5. Chọn **Đăng ký mô hình** (register model). Kết quả mong đợi: mô hình xuất
    hiện dưới dạng *purpose* · *name*.
 6. Cạnh mô hình, chọn **Kiểm tra bằng dữ liệu mẫu** (test with sample data).
@@ -280,10 +280,10 @@ không-zero. Revision mô hình mới vẫn được đăng ký, chưa liên k�
 ## Ngữ cảnh làm việc của Assistant {#assistant-working-context}
 
 Trong **Quản trị AI**, dưới **Cấu hình trợ lý** (Assistant settings), đặt
-**Giới hạn ngữ cảnh làm việc (token)** thành số nguyên từ 4.096 đến 131.072,
+**Giới hạn ngữ cảnh làm việc (token)** thành số nguyên từ 4.096 đến 1.048.576,
 rồi chọn **Lưu giới hạn ngữ cảnh** (save). Mặc định toàn cài đặt là 16.384 input
-tokens. Chọn giới hạn còn chỗ cho `output_tokens` đã cấu hình và overhead của
-nhà cung cấp, đặc biệt khi mô hình có context window nhỏ.
+tokens. Chọn giới hạn khớp với cửa sổ thật của mô hình và còn chỗ cho
+`output_tokens` đã cấu hình cùng overhead của nhà cung cấp.
 
 Assistant đếm instructions, messages và tool schemas được cung cấp cho lời gọi đó, sau khi serialize, bằng model metadata
 đi kèm và local tokenizer cho mô hình đã xác minh khi có. Nó dành chỗ cho output
@@ -331,6 +331,14 @@ bao giờ gửi lại. Triệu chứng gồm:
   `accept_uncertain`;
 - Assistant trả `UNAVAILABLE` với `MODEL_CALL_UNCERTAIN` nếu một model call có
   thể đã được gửi và kết quả không rõ.
+
+Ngược lại, nhà cung cấp trả lời bằng một từ chối — 429 không kèm
+`insufficient_quota`, 503, hoặc 500/502 — được thử lại tối đa hai lần với
+backoff ngắn, tất cả trong giới hạn thời gian của cuộc gọi, trước khi thất bại
+thành `MODEL_UNAVAILABLE`; cuộc gọi bị từ chối được ghi là chưa gửi, nên việc
+lập chỉ mục có thể thử lại sau. Synthetic probe chỉ gửi một lần và không được
+thử lại. Một từ chối vì vượt context window thất bại ngay thành
+`MODEL_INPUT_TOO_LARGE`.
 
 | Tùy chọn | Mặc định | Phạm vi | Áp dụng cho |
 | --- | --- | --- | --- |

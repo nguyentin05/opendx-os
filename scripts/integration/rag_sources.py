@@ -51,7 +51,7 @@ def keycloak_admin():
     """Master-realm administrator token when bootstrap credentials are supplied.
 
     The RAG probe runs in a container with the disposable stack's bootstrap
-    environment, so it can map a role in Keycloak as a seeder does (ADR 0016).
+    environment, so it can map a role in Keycloak as a seeder does (ADR 0017).
     Without credentials the probe still writes the SQL mirror only, as before.
     """
     base = os.environ.get('RAG_TEST_KEYCLOAK_URL', '').rstrip('/')

@@ -207,4 +207,4 @@ to delete a department.
 The platform records roles in `core.user_roles` and departments in
 `cap_hr.staff`. The exact identity and scope rules are in
 [Identity, roles, and scope](../../reference/data-contracts/identity-and-roles.md)
-and [ADR 0016](../../adr/0016-keycloak-holds-roles.md).
+and [ADR 0017](../../adr/0017-keycloak-holds-roles.md).

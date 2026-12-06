@@ -104,7 +104,7 @@ sed -e "s|\${S3_ACCESS_KEY_ID}|${value[S3_ACCESS_KEY_ID]}|" \
 
 # dxos-controller installs applications with the database owner and the
 # Hasura and Kestra admin credentials, like the Compose operator. Its Keycloak
-# client keeps the platform's role definitions in dxos-runtime (ADR 0016).
+# client keeps the platform's role definitions in dxos-runtime (ADR 0017).
 cat >"$tmp/operator.env" <<EOF
 DATABASE_URL=postgres://dxos_admin:${value[POSTGRES_PASSWORD]}@postgres.${NS}.svc:5432/dxos_db?sslmode=disable
 HASURA_URL=http://hasura.${NS}.svc:8080

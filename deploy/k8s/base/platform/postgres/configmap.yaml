@@ -804,7 +804,7 @@ data:
     GRANT UPDATE(scan_status,scan_attempt_count,scan_next_attempt_at,scanned_at) ON core.files TO dxos_process;
     GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA core TO dxos_process;
     -- The dxos_authz login keeps its name because applied migrations are
-    -- checksum-verified; it belongs to dxos-identity (ADR 0016), whose connection
+    -- checksum-verified; it belongs to dxos-identity (ADR 0017), whose connection
     -- reads the registry and role grants and mirrors Keycloak identities, writing
     -- only the identity columns of core.users.
     GRANT USAGE ON SCHEMA core TO dxos_authz;
@@ -1788,7 +1788,7 @@ data:
     -- SPDX-License-Identifier: Apache-2.0
     -- Copyright 2026 DX-OS Open-Core Contributors
 
-    -- role_member (ADR 0016): the default role of the realm, held by every
+    -- role_member (ADR 0017): the default role of the realm, held by every
     -- signed-in person through Keycloak's default-roles-dxos. It grants nothing; it
     -- exists so Hasura always has a default role that is among the caller's
     -- allowed roles, and so a person holding no other role is still a known user.
@@ -1799,8 +1799,8 @@ data:
     -- SPDX-License-Identifier: Apache-2.0
     -- Copyright 2026 DX-OS Open-Core Contributors
 
-    -- core.user_roles is a one-way mirror of Keycloak role assignments (ADR 0016):
-    -- dxos-authz makes a user's rows equal to the client-role mappings they hold on
+    -- core.user_roles is a one-way mirror of Keycloak role assignments (ADR 0017):
+    -- dxos-identity makes a user's rows equal to the client-role mappings they hold on
     -- dxos-runtime. The desired roles are restricted to roles core.roles knows, and
     -- role_workflow (a platform service account) and role_member (held by everyone
     -- through the realm default roles) are never touched. Each change is audited

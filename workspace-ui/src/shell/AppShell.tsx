@@ -21,7 +21,7 @@ export interface ShellProps {
   assistantDrawer?: ReactNode;
   onRefresh?: () => void;
   // The "Làm mới quyền" button also forces a token refresh, so a newly granted
-  // role becomes visible (ADR 0016). onRefresh alone reloads with the token at
+  // role becomes visible (ADR 0017). onRefresh alone reloads with the token at
   // hand, which is what the role switcher needs.
   onRefreshPermissions?: () => void;
   onSignOut?: () => void;

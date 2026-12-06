@@ -105,7 +105,7 @@ describe('live updates', () => {
 
   it('reconnects with the refreshed access token when Hasura closes the socket at expiry', async () => {
     // The token string stays for the whole session; a refresh changes only the
-    // live access token that bearer() resolves (ADR 0016, spike S2).
+    // live access token that bearer() resolves (ADR 0017, spike S2).
     const issuer = 'http://localhost:8085/realms/dxos';
     const tokenURL = issuer + '/protocol/openid-connect/token';
     (window as unknown as { DXOS_CONFIG?: unknown }).DXOS_CONFIG = { issuer, clientID: 'dxos-portal' };

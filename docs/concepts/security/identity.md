@@ -14,7 +14,7 @@ who the caller is and names the client roles of `dxos-runtime` it holds; the
 platform mirrors the person into `core.users` and the assignments into
 `core.user_roles`, and refuses an account that is disabled there. Keycloak holds
 the role names as client roles, but the platform owns their definitions in
-`core.roles` ([ADR 0016](../../adr/0016-keycloak-holds-roles.md)).
+`core.roles` ([ADR 0017](../../adr/0017-keycloak-holds-roles.md)).
 
 ## Sign-in and the first request
 
@@ -43,7 +43,7 @@ sequenceDiagram
 | `dxos-portal` | Public, authorization code with PKCE (`S256`); password grants disabled | The Workspace UI, for people |
 | `dxos-rag-worker`, `dxos-file-service` | Confidential, client credentials | Knowledge services; each acts as a fixed service identity that holds no business role |
 | `dxos-identity-admin` | Confidential, `view-users`, `manage-users`, `query-clients` and `view-clients` | `dxos-identity`, to create, edit, disable and reset accounts and to read the realm's people and role assignments for the mirror; created only when `KEYCLOAK_IDENTITY_SECRET` is set |
-| `dxos-runtime` | Bearer-only, every flow off | Owns the platform's role names as client roles, so a token carries the roles its holder was granted (ADR 0016). Its role `role_member` is in the realm's `default-roles-dxos` and grants nothing |
+| `dxos-runtime` | Bearer-only, every flow off | Owns the platform's role names as client roles, so a token carries the roles its holder was granted (ADR 0017). Its role `role_member` is in the realm's `default-roles-dxos` and grants nothing |
 | `dxos-operator-keycloak` | Confidential, `manage-clients`, `query-clients` and `view-clients` | The operator, which keeps the role definitions as client roles of `dxos-runtime`; created only when `KEYCLOAK_OPERATOR_SECRET` is set |
 
 Every token the platform accepts carries the audience `dxos-runtime`. The realm
@@ -171,4 +171,4 @@ and audit rows keep his identity.
 - [Shared tables](../../reference/data-contracts/shared-tables.md)
 - [Users and roles](../../tasks/administer/users-and-roles.md)
 - [Integrate the UI: sign in](../../tasks/develop/integrate-the-ui.md#1-sign-in)
-- [ADR 0016](../../adr/0016-keycloak-holds-roles.md)
+- [ADR 0017](../../adr/0017-keycloak-holds-roles.md)

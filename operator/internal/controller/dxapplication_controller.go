@@ -366,7 +366,7 @@ func (r *DXApplicationReconciler) syncWorkflows(ctx context.Context, app *dxosv1
 	}))
 }
 
-// syncRoles copies core.roles to the client roles of dxos-runtime (ADR 0016).
+// syncRoles copies core.roles to the client roles of dxos-runtime (ADR 0017).
 // A failure, such as Keycloak being unavailable, is reported on the resource
 // but never blocks the application: the installed version keeps serving, and
 // the next reconcile retries. A foreign client role would grant Hasura admin,

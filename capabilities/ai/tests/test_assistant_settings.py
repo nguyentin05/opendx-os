@@ -105,6 +105,15 @@ def test_patch_updates_assistant_setting_only(client, actors, admin_db, restore_
         ]
 
 
+def test_context_limit_boundary_is_accepted(client, actors, restore_defaults):
+    auth = client.actor_headers(actors["admin"])
+    response = client.patch(f"{PREFIX}/assistant-settings", headers=auth, json={
+        "working_context_limit": 1_048_576,
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()["working_context_limit"] == 1_048_576
+
+
 def test_patch_updates_tool_inline_threshold_only(client, actors, restore_defaults):
     auth = client.actor_headers(actors["admin"])
     response = client.patch(f"{PREFIX}/assistant-settings", headers=auth, json={
@@ -162,10 +171,20 @@ def test_database_rejects_incompatible_recursion_limit(admin_db):
             """))
 
 
+def test_database_rejects_context_limit_above_max(admin_db):
+    with pytest.raises(IntegrityError):
+        with admin_db.begin() as db:
+            db.execute(text("""
+                UPDATE cap_ai.assistant_settings
+                SET working_context_limit=1048577
+                WHERE singleton
+            """))
+
+
 @pytest.mark.parametrize("body", [
     {},
     {"working_context_limit": 4095},
-    {"working_context_limit": 131073},
+    {"working_context_limit": 1048577},
     {"working_context_limit": True},
     {"working_context_limit": "16384"},
     {"working_context_limit": None},

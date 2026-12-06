@@ -25,7 +25,7 @@ import (
 )
 
 // runtimeClientID owns the platform's role names: a client role mapping there
-// is a role assignment (ADR 0016).
+// is a role assignment (ADR 0017).
 const runtimeClientID = "dxos-runtime"
 
 var accountID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -349,7 +349,7 @@ const roleMemberPage = 100
 
 // ClientRoles returns every client role of dxos-runtime, one page at a time.
 // The mirror treats a name that does not start with role_ as foreign: it would
-// reach Hasura as a privileged role (ADR 0016).
+// reach Hasura as a privileged role (ADR 0017).
 func (k *KeycloakAdmin) ClientRoles(ctx context.Context) ([]string, error) {
 	clientID, err := k.runtimeClient(ctx)
 	if err != nil {

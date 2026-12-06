@@ -95,8 +95,9 @@ def exchange_from_observation(
         source for item in observation.items for source in item.sources
     ))
     refs = _item_refs(observation)
-    content = json.dumps(
-        [item.content for item in observation.items], ensure_ascii=False,
+    content = (
+        observation.content if observation.content is not None and not observation.items
+        else json.dumps([item.content for item in observation.items], ensure_ascii=False)
     )
     if is_error or len(content.encode("utf-8")) <= max_inline_bytes:
         return ToolExchange(

@@ -267,7 +267,7 @@ INSERT INTO core.roles (name, app_id, description) VALUES ('role_ready', 'ready_
 		if names["role_ready"] != "ready_app" || names["role_operator"] != "" {
 			t.Fatalf("roles in force: %v", names)
 		}
-		// Every signed-in person holds role_member already (ADR 0016), so it is
+		// Every signed-in person holds role_member already (ADR 0017), so it is
 		// not offered as a role an operator may assign.
 		if _, listed := names["role_member"]; listed {
 			t.Fatal("role_member must not be offered for assignment")

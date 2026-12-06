@@ -30,7 +30,7 @@ def normalize(args, *, limit=5):
 def ledger(client, admin_db, actors):
     library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance valve")
-    normalized = normalize({"query": "valve"})
+    normalized = normalize({"query": "valve", "scopes": ["personal"]})
     with admin_db.begin() as db:
         conversation = db.scalar(text("""
             INSERT INTO cap_ai.conversations(owner_id,title) VALUES (:owner,'Ledger')
@@ -57,7 +57,7 @@ def insert_row(
             conversation_id, tool_call_id, tool_name, tool_version,
             normalized_args, args_hash, result_refs, source_ids, status, expires_at
         ) VALUES (
-            :conversation, 'tool-1', 'search_knowledge', '1',
+            :conversation, 'tool-1', 'search_knowledge', '2',
             CAST(:args AS jsonb), :hash, CAST(:refs AS jsonb), CAST(:sources AS jsonb),
             :status, clock_timestamp() + make_interval(secs => :ttl)
         ) RETURNING id
@@ -89,23 +89,31 @@ def test_exact_match_rehydrates_current_evidence(ledger):
     assert items[0].citation.text
 
 
-def test_normalization_makes_omitted_defaults_equivalent(ledger):
+def test_normalization_canonicalizes_scope_order_and_duplicates(ledger):
     actor, conversation, _, normalized, _ = ledger
-    assert normalize({"query": "valve"}) == normalized
-    assert normalize({"query": "valve", "scope": "all"}) == normalized
+    assert normalize({"query": "valve", "scopes": ["personal"]}) == normalized
+    assert normalize({
+        "query": "valve", "scopes": ["personal", "personal"],
+    }) == normalized
     assert lookup(actor, conversation, normalized) is not None
 
 
 def test_normalization_includes_the_current_retrieval_limit(ledger):
     _, _, _, normalized, _ = ledger
     assert normalized["limit"] == 5
-    assert normalize({"query": "valve"}, limit=8)["limit"] == 8
+    assert normalize(
+        {"query": "valve", "scopes": ["personal"]}, limit=8,
+    )["limit"] == 8
 
 
 def test_changing_the_retrieval_limit_is_a_cache_miss(ledger):
     actor, conversation, _, normalized, _ = ledger
-    assert lookup(actor, conversation, normalize({"query": "valve"}, limit=5)) is not None
-    assert lookup(actor, conversation, normalize({"query": "valve"}, limit=8)) is None
+    assert lookup(actor, conversation, normalize(
+        {"query": "valve", "scopes": ["personal"]}, limit=5,
+    )) is not None
+    assert lookup(actor, conversation, normalize(
+        {"query": "valve", "scopes": ["personal"]}, limit=8,
+    )) is None
 
 
 def test_empty_results_are_not_cached(ledger):
@@ -122,7 +130,7 @@ def test_empty_search_then_new_document_is_not_hidden_by_a_ledger_hit(
 ):
     library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     actor = library.owner
-    normalized = normalize({"query": "newly readable valve"})
+    normalized = normalize({"query": "newly readable valve", "scopes": ["personal"]})
     with admin_db.begin() as db:
         conversation = db.scalar(text("""
             INSERT INTO cap_ai.conversations(owner_id,title) VALUES (:owner,'Empty')

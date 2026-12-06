@@ -273,7 +273,7 @@ def test_runtime_schema_upgrade_preserves_personal():
             migrate_to("head")
         with db.connect() as connection:
             assert (
-                connection.scalar(text("SELECT version_num FROM cap_ai.alembic_version")) == "0019"
+                connection.scalar(text("SELECT version_num FROM cap_ai.alembic_version")) == "0021"
             )
             assert connection.execute(
                 text("""

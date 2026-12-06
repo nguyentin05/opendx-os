@@ -6,13 +6,14 @@ import {
   AgentClient,
   AgentError,
   Citation,
+  CitationPreview,
   Conversation,
   errorMessage,
   Message,
   Result,
 } from "./client";
 import { AgentIcon, AgentIconButton } from "./AgentIcons";
-import { CopyButton, MarkdownRenderer } from "./MarkdownRenderer";
+import { CopyButton, MarkdownRenderer, hasInlineCitation } from "./MarkdownRenderer";
 
 const skills = [{ command: "/personal", description: "Tìm trong thư viện cá nhân" }];
 
@@ -158,7 +159,7 @@ export function AgentChat({
   const [transcriptReady, setTranscriptReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [preview, setPreview] = useState<Citation | null>(null);
+  const [preview, setPreview] = useState<CitationPreview | null>(null);
   const [previewError, setPreviewError] = useState("");
   const scope = useRef(new AbortController());
   const pendingByConversation = useRef<Record<string, Pending>>(
@@ -613,19 +614,35 @@ export function AgentChat({
                       const result = role === "assistant" ? message.response : undefined;
                       const answer = result?.answer ?? (result ? "" : message.content);
                       const incomplete = result?.warnings?.includes("SEARCH_INCOMPLETE") ?? false;
+                      const citations = (result?.citations ?? []).filter(
+                        (citation): citation is Citation & { id: string } => Boolean(citation.id),
+                      );
+                      const citationMap = Object.fromEntries(
+                        citations.map((citation) => [citation.id, citation]),
+                      );
+                      const referenced = Boolean(answer) && hasInlineCitation(answer, citationMap);
+                      const references = (result?.citations ?? []).filter(
+                        (citation, index, all) =>
+                          all.findIndex(
+                            (candidate) =>
+                              (candidate.title || candidate.id) ===
+                              (citation.title || citation.id),
+                          ) === index,
+                      );
                       return (
                         <li key={message.id} className={role === "user" ? "agent-user-message" : "agent-message"}>
                           {role === "assistant" && <span className="agent-mark agent-avatar" aria-hidden="true">AI</span>}
                           <div className="agent-message-content">
                             <span className="agent-sr-only">{role === "user" ? "Bạn" : role === "assistant" ? "Trợ lý" : "Tin nhắn"}</span>
                             {role === "assistant" && answer
-                              ? <MarkdownRenderer content={answer} />
+                              ? <MarkdownRenderer content={answer} citations={citationMap}
+                                  onCitation={(citation, source) => showCitation(citation, source)} />
                               : <p className="agent-plain">{result ? emptyResultMessage(result, incomplete) : message.content}</p>}
                             {incomplete && <p>Một số nguồn chưa tìm được. Hãy thử lại.</p>}
-                            {Boolean(result?.citations?.length) && (
+                            {references.length > 0 && !referenced && (
                               <div className="agent-citations">
                                 <p>Nguồn tham khảo</p>
-                                {result?.citations.map((citation, index) => (
+                                {references.map((citation, index) => (
                                   <button className="agent-citation" type="button" key={index}
                                     aria-label={citation.title || "Trích dẫn"} aria-description="Xem trích dẫn tài liệu"
                                     onClick={(event) => showCitation(citation, event.currentTarget)}>

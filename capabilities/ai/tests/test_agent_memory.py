@@ -19,8 +19,16 @@ from test_model_gateway import bind, flags, register
 from test_retrieval import active_chunk, ready_chunk
 
 from dxos_ai.agent import conversations, memory
-from dxos_ai.agent.compaction import SummaryUpdate, compact
-from dxos_ai.agent.context import budget_for, fits, load_capabilities
+from dxos_ai.agent.compaction import SummaryUpdate, compact, select_compaction_prefix
+from dxos_ai.agent.context import (
+    Budget,
+    RuntimeCapabilities,
+    budget_for,
+    fits,
+    generation_messages,
+    load_capabilities,
+    measure_payload,
+)
 from dxos_ai.agent.conversations import (
     compact_conversation,
     save_background_summary,
@@ -28,6 +36,8 @@ from dxos_ai.agent.conversations import (
 )
 from dxos_ai.agent.memory import (
     Context,
+    MemoryPair,
+    MemorySnapshot,
     assemble_context,
     load_memory,
     memory_messages,
@@ -1091,6 +1101,88 @@ def test_pair_from_row_is_content_first_and_drops_ungrounded_content(monkeypatch
     assert memory.pair_from_row(None, None, row(
         answer="Ungrounded", response={"citations": [{"id": "x"}]},
     )) is None
+
+
+def test_pair_from_row_sets_completed_from_sql_gate_rules(monkeypatch):
+    source = SourceRef(uuid4(), uuid4())
+    monkeypatch.setattr(
+        memory, "readable_sources",
+        lambda session, actor, value: (source,) if value else (),
+    )
+    monkeypatch.setattr(memory, "usable", lambda session, actor, sources: True)
+
+    def row(*, answer, status="ANSWERED", response=None, sources=()):
+        return SimpleNamespace(
+            assistant_seq=2, question="Q", status=status, answer=answer,
+            sources=list(sources), response=response, tool_exchanges=[],
+        )
+
+    assert memory.pair_from_row(
+        None, None, row(answer="OK", response={"mode": "GENERAL"}),
+    ).completed is True
+    assert memory.pair_from_row(
+        None, None, row(answer="OK", response={"mode": "GROUNDED"}, sources=[{"id": "1"}]),
+    ).completed is True
+    assert memory.pair_from_row(
+        None, None,
+        row(answer="OK", response={"status": "ANSWERED", "answer": "OK", "citations": []}),
+    ).completed is True
+
+    assert memory.pair_from_row(
+        None, None, row(answer="Saved content", status="UNAVAILABLE", response={"mode": "GENERAL"}),
+    ).completed is False
+    assert memory.pair_from_row(
+        None, None, row(answer="   ", status="ANSWERED", response={"mode": "GENERAL"}),
+    ).completed is False
+    assert memory.pair_from_row(
+        None, None,
+        row(
+            answer="Content wins",
+            response={"status": "ANSWERED", "answer": "stale copy", "citations": []},
+        ),
+    ).completed is False
+    assert memory.pair_from_row(
+        None, None, row(answer="OK", response={}),
+    ).completed is False
+
+
+def test_select_compaction_prefix_trims_trailing_incomplete_pairs():
+    def pair(seq: int, *, completed: bool) -> MemoryPair:
+        return MemoryPair(
+            seq, f"Question {seq}: " + "q" * 180, f"Answer {seq}: " + "a" * 180,
+            (), completed=completed,
+        )
+
+    pairs = (
+        pair(2, completed=True),
+        pair(4, completed=False),
+        pair(6, completed=True),
+        pair(8, completed=False),
+        pair(10, completed=True),
+    )
+    probe_budget = Budget(16384, 100_000, uuid4(), "gpt-4o")
+    probe_caps = RuntimeCapabilities(
+        probe_budget, (), memory_allowed=True, requires_knowledge=False,
+    )
+    _, tail_chars = measure_payload(
+        generation_messages(probe_caps, "Next?", memory_messages("", pairs[4:])),
+        None, probe_budget,
+    )
+    budget = Budget(16384, (tail_chars + 50) * 2, probe_budget.model_revision, "gpt-4o")
+    caps = RuntimeCapabilities(budget, (), memory_allowed=True, requires_knowledge=False)
+
+    prefix = select_compaction_prefix(MemorySnapshot("", (), 0, pairs), "Next?", caps)
+    assert [p.assistant_seq for p in prefix] == [2, 4, 6]
+    assert prefix[-1].completed is True
+
+    all_incomplete = tuple(replace(p, completed=False) for p in pairs)
+    assert select_compaction_prefix(MemorySnapshot("", (), 0, all_incomplete), "Next?", caps) == ()
+
+    all_completed = tuple(replace(p, completed=True) for p in pairs)
+    assert [
+        p.assistant_seq
+        for p in select_compaction_prefix(MemorySnapshot("", (), 0, all_completed), "Next?", caps)
+    ] == [2, 4, 6, 8]
 
 
 def test_pair_from_row_unions_tool_sources(monkeypatch):

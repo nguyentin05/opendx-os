@@ -3,6 +3,7 @@
 
 import json
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Literal, TypedDict
@@ -30,6 +31,7 @@ from dxos_ai.agent.tools import (
 from dxos_ai.database import engine
 from dxos_ai.knowledge.retrieval import Evidence
 from dxos_ai.models.gateway import ChatResult, ModelError, ModelGateway
+from dxos_ai.models.gateway import attempt_guard as gateway_attempt_guard
 from dxos_ai.security.identity import Actor
 from dxos_ai.security.processing import ProcessingContext, SourceRef
 
@@ -44,6 +46,113 @@ class Turn:
     sources: tuple[SourceRef, ...] = ()
     reason: str | None = None
     tool_exchanges: tuple[ToolExchange, ...] = ()
+
+
+INLINE_CITATION = re.compile(r"#cite-([0-9a-fA-F-]{36})")
+FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+
+
+def _strip_fenced_code(content: str) -> str:
+    """Drop CommonMark-style fenced code blocks, including unclosed fences."""
+    kept: list[str] = []
+    fence: tuple[str, int] | None = None
+    for line in content.split("\n"):
+        marker = FENCE_OPEN.match(line)
+        if fence is None:
+            if marker is not None:
+                fence = (marker.group(1)[0], len(marker.group(1)))
+                kept.append("")
+            else:
+                kept.append(line)
+            continue
+        if (
+            marker is not None
+            and marker.group(1)[0] == fence[0]
+            and len(marker.group(1)) >= fence[1]
+            and not line[marker.end():].strip()
+        ):
+            fence = None
+        kept.append("")
+    return "\n".join(kept)
+
+
+def _closing_backticks(content: str, start: int, size: int) -> int | None:
+    position = start
+    while position < len(content):
+        position = content.find("`", position)
+        if position == -1:
+            return None
+        end = position
+        while end < len(content) and content[end] == "`":
+            end += 1
+        if end - position == size:
+            return position
+        position = end
+    return None
+
+
+def _strip_inline_code(content: str) -> str:
+    """Drop code spans, which may use any backtick-run length and span lines."""
+    kept: list[str] = []
+    index = 0
+    while index < len(content):
+        if content[index] != "`":
+            kept.append(content[index])
+            index += 1
+            continue
+        run_end = index
+        while run_end < len(content) and content[run_end] == "`":
+            run_end += 1
+        size = run_end - index
+        close = _closing_backticks(content, run_end, size)
+        if close is None:
+            kept.append(content[index:run_end])
+            index = run_end
+        else:
+            kept.append(" ")
+            index = close + size
+    return "".join(kept)
+
+
+def _inline_citation_ids(content: str) -> list[str]:
+    """Best-effort extraction of inline citation links from non-code text."""
+    try:
+        prose = _strip_fenced_code(content)
+        prose = _strip_inline_code(prose)
+        return INLINE_CITATION.findall(prose)
+    except (TypeError, RecursionError):
+        return []
+
+
+class _InvalidAnswer(Exception):
+    """A legacy JSON envelope is present but malformed."""
+
+
+def _parse_final_text(text: str) -> tuple[str, list[str]]:
+    """Return the answer and legacy citation IDs from provider text.
+
+    Plain Markdown is returned verbatim. A legacy ``{"answer", "citation_ids"}``
+    envelope is unwrapped for backward compatibility only when it looks like one.
+    """
+    if text.lstrip().startswith("{"):
+        try:
+            payload = json.loads(text)
+        except (ValueError, TypeError, RecursionError):
+            payload = None
+        if isinstance(payload, dict) and (
+            "answer" in payload or "citation_ids" in payload
+        ):
+            content = payload.get("answer")
+            ids = payload.get("citation_ids", [])
+            if not isinstance(content, str):
+                raise _InvalidAnswer
+            if not isinstance(ids, list) or not all(
+                isinstance(item, str) for item in ids
+            ):
+                raise _InvalidAnswer
+            return content, ids
+    return text, []
+
 
 
 class State(TypedDict, total=False):
@@ -62,27 +171,24 @@ def _final_answer(
     if result.tool_calls:
         return invalid
 
+    text = result.text
+    if not isinstance(text, str):
+        return invalid
     try:
-        answer = json.loads(result.text or "")
-    except (ValueError, TypeError, RecursionError):
+        content, ids = _parse_final_text(text)
+    except _InvalidAnswer:
         return invalid
 
-    if not isinstance(answer, dict) or answer.keys() - {"answer", "citation_ids"}:
-        return invalid
-
-    content = answer.get("answer")
-    ids = answer.get("citation_ids", [])
-    if not isinstance(content, str) or not content.strip() or "\x00" in content:
+    if not content.strip() or "\x00" in content:
         return invalid
     try:
         content.encode("utf-8")
     except UnicodeEncodeError:
         return invalid
-    if not isinstance(ids, list) or not all(isinstance(item, str) for item in ids):
-        return invalid
 
+    requested = [*ids, *_inline_citation_ids(content)]
     citations = tuple(
-        evidence[item] for item in dict.fromkeys(ids) if evidence and item in evidence
+        evidence[item] for item in dict.fromkeys(requested) if evidence and item in evidence
     )
     return Turn("ANSWERED", answer=content, citations=citations, sources=sources)
 
@@ -99,10 +205,14 @@ def _generate_clean(
         return Turn("UNAVAILABLE", reason="MODEL_INPUT_TOO_LARGE")
     try:
         require_time()
-        result = ModelGateway().generate(messages, ProcessingContext(
-            actor, operation_key,
-            expected_model_revision=capabilities.budget.model_revision, assistant=True,
-        ))
+        token = gateway_attempt_guard.set(require_time)
+        try:
+            result = ModelGateway().generate(messages, ProcessingContext(
+                actor, operation_key,
+                expected_model_revision=capabilities.budget.model_revision, assistant=True,
+            ))
+        finally:
+            gateway_attempt_guard.reset(token)
     except ModelError as error:
         return Turn("UNAVAILABLE", reason=str(error))
 
@@ -161,10 +271,12 @@ def pack_for_generation(
     tool_messages = []
     for observation in observations:
         call = observation.call
-        content = (
-            json.dumps(observation.error, ensure_ascii=False)
-            if observation.error is not None else "[]"
-        )
+        if observation.error is not None:
+            content = json.dumps(observation.error, ensure_ascii=False)
+        elif observation.content is not None and not observation.items:
+            content = observation.content
+        else:
+            content = "[]"
         tool_messages.extend([
             {"role": "assistant", "content": None, "tool_calls": [call]},
             {"role": "tool", "tool_call_id": call["id"], "content": content},
@@ -248,6 +360,14 @@ def _with_exchanges(
 ) -> Turn:
     exchanges = _collected_exchanges({"observations": observations}, capabilities)
     return replace(turn, tool_exchanges=exchanges) if exchanges else turn
+
+
+def _catalog_processing_sources(
+    capabilities: RuntimeCapabilities, sources: tuple[SourceRef, ...],
+) -> tuple[SourceRef, ...]:
+    """Attach catalog metadata sources to a model call without changing turn provenance."""
+    catalog = capabilities.knowledge_catalog
+    return tuple(dict.fromkeys((*(catalog.sources if catalog is not None else ()), *sources)))
 
 
 def run_agent(
@@ -373,7 +493,17 @@ def run_agent(
         ):
             raise RuntimeError("INVALID_TOOL_RESULT")
         ledger_id = record(registration, tool_call, normalized, message.artifact)
-        return ToolObservation(operation, message.artifact, ledger_id=ledger_id)
+        content = (
+            message.content
+            if isinstance(message.content, str)
+            and not message.artifact
+            and registration is not None
+            and registration.content_when_empty
+            else None
+        )
+        return ToolObservation(
+            operation, message.artifact, ledger_id=ledger_id, content=content,
+        )
 
     def model(state: State) -> dict:
         observations = state["observations"]
@@ -392,11 +522,16 @@ def run_agent(
             )}
         require_time()
 
-        result = gateway.generate(messages, ProcessingContext(
-            actor, f"{key}:generate:{calls}", sources=sources,
-            expected_model_revision=revision, assistant=True,
-            requires_knowledge=capabilities.requires_knowledge,
-        ), tools=tools)
+        token = gateway_attempt_guard.set(require_time)
+        try:
+            result = gateway.generate(messages, ProcessingContext(
+                actor, f"{key}:generate:{calls}",
+                sources=_catalog_processing_sources(capabilities, sources),
+                expected_model_revision=revision, assistant=True,
+                requires_knowledge=capabilities.requires_knowledge,
+            ), tools=tools)
+        finally:
+            gateway_attempt_guard.reset(token)
 
         if result.tool_calls:
             if not tools or calls >= capabilities.max_tool_calls_per_turn:

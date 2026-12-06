@@ -244,7 +244,7 @@ def wait_for_client_roles(admin: str, client_id: str, names: set[str]) -> dict[s
 
 def map_roles(admin: str, client_id: str, user_id: str, roles: list[dict]) -> None:
     """Adds the dxos-runtime client-role mappings of user, so their token carries
-    the roles (ADR 0016). Adding a mapping the user already holds is a no-op."""
+    the roles (ADR 0017). Adding a mapping the user already holds is a no-op."""
     if not roles:
         return
     status, body = http(f"{KEYCLOAK}/admin/realms/dxos/users/{user_id}/role-mappings/clients/{client_id}",
@@ -269,7 +269,7 @@ def seed() -> dict[str, str]:
                    f"ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name;")
     for username, first, last, dept, position, roles in PEOPLE:
         uid = lit(ids[username])
-        # Keycloak owns role assignments (ADR 0016): map the client roles first,
+        # Keycloak owns role assignments (ADR 0017): map the client roles first,
         # so the user's token carries them; the SQL rows below stay their mirror.
         map_roles(admin, client_id, ids[username], [client_roles[r] for r in roles])
         # The mirror of the Keycloak account, as dxos-identity or the sync writes it.

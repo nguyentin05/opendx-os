@@ -9,7 +9,7 @@ last_reviewed: 2026-11-13
 # ADR 0007: Keycloak Authenticates, the Platform Authorizes
 
 - **Status:** Accepted; superseded by
-  [ADR 0016](0016-keycloak-holds-roles.md)
+  [ADR 0017](0017-keycloak-holds-roles.md)
 - **Date:** 2026-11-13
 
 ## Context

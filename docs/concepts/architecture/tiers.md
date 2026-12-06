@@ -73,7 +73,7 @@ its own database or engine. Tier 1 never references Tier 2 or Tier 3 tables.
 
 Keycloak owns accounts and role assignments: each platform role is a client role
 of the client `dxos-runtime`, and a role mapping on a user is the assignment
-([ADR 0016](../../adr/0016-keycloak-holds-roles.md)). Hasura verifies a token
+([ADR 0017](../../adr/0017-keycloak-holds-roles.md)). Hasura verifies a token
 itself and reads the caller's roles from it, then re-checks `core.user_roles` and
 `core.users` in every generated permission. `dxos-identity`, a Tier 2 service,
 administers accounts and role mappings through the Keycloak Admin API and mirrors

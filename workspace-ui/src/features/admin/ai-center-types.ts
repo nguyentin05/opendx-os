@@ -71,7 +71,9 @@ export interface Binding {
 }
 
 export const minContextLimit = 4096;
-export const maxContextLimit = 131072;
+export const maxContextLimit = 1048576;
+export const maxInputChars = 4000000;
+export const maxOutputTokens = 65536;
 
 export const operationStates = [
   { value: 'MAY_HAVE_SENT', label: 'Đang chờ', tone: 'pending' },

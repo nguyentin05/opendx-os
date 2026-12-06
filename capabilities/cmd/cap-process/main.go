@@ -70,7 +70,7 @@ func main() {
 	defer func() { _ = db.Close() }()
 
 	// Keycloak authenticates; the role a caller acts as is read from
-	// core.user_roles (ADR 0016), the mirror dxos-identity keeps. This
+	// core.user_roles (ADR 0017), the mirror dxos-identity keeps. This
 	// connection only reads it.
 	authn, err := auth.WaitForAuthenticator(ctx, auth.VerifierConfig{IssuerURL: os.Getenv("OIDC_ISSUER_URL"), JWKSURL: os.Getenv("OIDC_JWKS_URL"), Audience: os.Getenv("OIDC_AUDIENCE")}, time.Minute, log.Printf)
 	if err != nil {

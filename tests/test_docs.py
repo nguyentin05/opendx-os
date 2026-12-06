@@ -50,6 +50,10 @@ REQUIRED_META = {
 # ADRs are historical records; their original vocabulary is preserved.
 STALE_TERM_ALLOWLIST = ("adr/",)
 
+# Vietnamese pages known to trail their English source. Remove an entry once its
+# translation records the current source revision.
+KNOWN_STALE_SOURCE_REVISION = {"tasks/use/requests.vi.md"}
+
 STALE_TERMS = (
     "workspace_id",
     "core.workspaces",
@@ -232,6 +236,14 @@ class DocsTest(unittest.TestCase):
                 reviewed = str((front_matter(path) or {}).get("source_reviewed", ""))
                 self.assertRegex(reviewed, r"^\d{4}-\d{2}-\d{2}$")
                 date.fromisoformat(reviewed)
+                if rel not in KNOWN_STALE_SOURCE_REVISION:
+                    source_meta = front_matter(self.sources[source]) or {}
+                    source_reviewed = str(source_meta.get("last_reviewed", ""))
+                    self.assertGreaterEqual(
+                        reviewed, source_reviewed,
+                        f"{rel} source_reviewed {reviewed} is older than "
+                        f"{source} last_reviewed {source_reviewed}",
+                    )
 
     def test_english_site_excludes_translations(self):
         english = excluded_patterns(load_config(MKDOCS_EN))

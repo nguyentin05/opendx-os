@@ -229,4 +229,4 @@ the budget as `role_procurement_finance`.
 - [Users and roles](../../tasks/administer/users-and-roles.md)
 - [Commands and states](../building-blocks/commands-and-states.md) and
   [Files](../building-blocks/files.md)
-- [ADR 0016](../../adr/0016-keycloak-holds-roles.md)
+- [ADR 0017](../../adr/0017-keycloak-holds-roles.md)

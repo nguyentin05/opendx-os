@@ -33,7 +33,7 @@ const (
 	// with the application's roles and capabilities.
 	ConditionPublished = "Published"
 	// ConditionRolesInSync: the role definitions in core.roles exist as client
-	// roles of dxos-runtime, which Hasura reads (ADR 0016). It does not gate
+	// roles of dxos-runtime, which Hasura reads (ADR 0017). It does not gate
 	// Ready: a Keycloak outage leaves the installed version serving.
 	ConditionRolesInSync = "RolesInSync"
 	// ConditionReady: all of the above hold for the observed generation.

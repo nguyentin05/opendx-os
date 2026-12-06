@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
 # Hasura as in compose.yaml: restricted database role, console off. It verifies
-# Keycloak tokens locally in JWT mode (ADR 0016) and reads the client roles of
+# Keycloak tokens locally in JWT mode (ADR 0017) and reads the client roles of
 # dxos-runtime from the token. Never exposed outside the cluster.
 apiVersion: apps/v1
 kind: Deployment

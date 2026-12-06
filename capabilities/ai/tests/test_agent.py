@@ -67,15 +67,18 @@ def ask(client, actor, conversation, query="question", key=None):
 
 
 def final(answer, ids=()):
+    if not ids:
+        return ChatResult(answer, [], None, None)
     return ChatResult(json.dumps({
         "answer": answer, "citation_ids": list(ids),
     }), [], None, None)
 
 
-def tool(query="maintenance", *, call_id="tool-1", call_type="function", **scope):
+def tool(query="maintenance", *, call_id="tool-1", call_type="function", scopes=("personal",)):
     return ChatResult(None, [{
         "id": call_id, "type": call_type, "function": {
-            "name": "search_knowledge", "arguments": json.dumps({"query": query, **scope}),
+            "name": "search_knowledge",
+            "arguments": json.dumps({"query": query, "scopes": list(scopes)}),
         },
     }], None, None)
 
@@ -128,7 +131,7 @@ def test_agent_uses_knowledge_tool(client, actors, admin_db, monkeypatch, allow_
             return tool()
         assert doc["chunk_id"] in messages[-1]["content"]
         if sum(message["role"] == "tool" for message in messages) == 1:
-            return tool("safety valve", call_id="tool-2", scope="personal")
+            return tool("safety valve", call_id="tool-2")
         return final("Inspect the valve.", [doc["chunk_id"]])
 
     monkeypatch.setattr(ModelGateway, "embed", embed)
@@ -150,9 +153,11 @@ def test_configured_tool_retrieval_limit_reaches_the_search(
     client, actors, admin_db, monkeypatch, set_retrieval_limit,
 ):
     set_retrieval_limit(3)
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
+    active_chunk(client, admin_db, library.app, library.owner, "maintenance valve")
     searches = []
 
-    def search(actor, query, scope, **kwargs):
+    def search(actor, query, *, scopes, **kwargs):
         searches.append(kwargs["limit"])
         return []
 
@@ -170,9 +175,11 @@ def test_configured_tool_retrieval_limit_reaches_the_search(
 
 
 def test_multiple_tool_calls_execute_in_one_step(client, actors, admin_db, monkeypatch):
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
+    active_chunk(client, admin_db, library.app, library.owner, "maintenance valve")
     searches, calls = [], []
 
-    def search(actor, query, scope, **kwargs):
+    def search(actor, query, *, scopes, **kwargs):
         searches.append(query)
         return []
 
@@ -217,7 +224,7 @@ def test_exact_match_ledger_reuses_without_search(client, actors, admin_db, monk
     )
     searches, calls = [], []
 
-    def search(actor, query, scope, **kwargs):
+    def search(actor, query, *, scopes, **kwargs):
         searches.append(query)
         return [evidence]
 
@@ -285,7 +292,7 @@ def test_general_after_personal_hit_returns_answer(client, actors, admin_db, mon
     def generate(self, messages, context, **kwargs):
         keys.append(context.operation_key.rsplit(":", 2)[-2:])
         if messages[-1]["role"] != "tool":
-            return tool("maintenance", scope="personal")
+            return tool("maintenance")
         assert "maintenance procedure" in messages[-1]["content"]
         return final("Docker chạy ứng dụng trong container.")
 
@@ -423,14 +430,6 @@ def test_historical_no_evidence_response_is_readable_and_replayed(
     pytest.param(final("unsafe\x00answer"), "INVALID_MODEL_OUTPUT", id="nul"),
     pytest.param(final("\ud800"), "INVALID_MODEL_OUTPUT", id="invalid-unicode"),
     pytest.param(
-        ChatResult('{"mode":"GENERAL","answer":"Old reply"}', [], None, None),
-        "INVALID_MODEL_OUTPUT", id="obsolete-mode",
-    ),
-    pytest.param(
-        ChatResult('{"answer":"Unknown field","details":{}}', [], None, None),
-        "INVALID_MODEL_OUTPUT", id="extra-field",
-    ),
-    pytest.param(
         ChatResult('{"citation_ids":[]}', [], None, None),
         "INVALID_MODEL_OUTPUT", id="missing-answer",
     ),
@@ -439,22 +438,24 @@ def test_historical_no_evidence_response_is_readable_and_replayed(
         "INVALID_MODEL_OUTPUT", id="non-string-answer",
     ),
     pytest.param(
-        ChatResult('"not an object"', [], None, None), "INVALID_MODEL_OUTPUT", id="non-object",
+        ChatResult('{"answer":"Unverified","citation_ids":"bad"}', [], None, None),
+        "INVALID_MODEL_OUTPUT", id="non-list-citation-ids",
     ),
-    pytest.param(ChatResult("not JSON", [], None, None), "INVALID_MODEL_OUTPUT", id="malformed"),
     (tool(call_id=""), "INVALID_TOOL_CALL"),
     pytest.param(tool(call_type="bogus"), "INVALID_TOOL_CALL", id="unsupported-tool-type"),
 ])
 def test_invalid_output_after_empty_search_cannot_recover(
-    client, actors, monkeypatch, response, reason,
+    client, actors, admin_db, monkeypatch, response, reason,
 ):
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
+    active_chunk(client, admin_db, library.app, library.owner, "maintenance valve")
     calls, searches = [], []
 
     def generate(self, messages, context, **kwargs):
         calls.append(context.operation_key.rsplit(":", 2)[-2:])
         return tool() if messages[-1]["role"] == "user" else response
 
-    def search(actor, query, scope, **kwargs):
+    def search(actor, query, *, scopes, **kwargs):
         searches.append(query)
         return []
 
@@ -612,11 +613,15 @@ def test_hosted_source_denial_recovers_through_model_gateway(
     "Which procedure do you mean?",
     "I could not find a matching procedure.",
 ])
-def test_valid_reply_after_empty_search_finishes_turn(client, actors, monkeypatch, answer):
+def test_valid_reply_after_empty_search_finishes_turn(
+    client, actors, admin_db, monkeypatch, answer,
+):
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
+    active_chunk(client, admin_db, library.app, library.owner, "maintenance valve")
     calls = []
     searches = []
 
-    def search(actor, query, scope, **kwargs):
+    def search(actor, query, *, scopes, **kwargs):
         searches.append(query)
         return []
 
@@ -625,7 +630,9 @@ def test_valid_reply_after_empty_search_finishes_turn(client, actors, monkeypatc
         if messages[-1]["role"] == "user":
             return tool("missing internal procedure")
         assert messages[-1]["role"] == "tool"
-        assert messages[-1]["content"] == "[]"
+        assert messages[-1]["content"] == (
+            "Không có kết quả trong [personal]. Chưa thử: []."
+        )
         return final(answer)
 
     monkeypatch.setattr(knowledge, "search_knowledge", search)
@@ -644,7 +651,7 @@ def test_valid_reply_after_empty_search_finishes_turn(client, actors, monkeypatc
 
 @pytest.mark.parametrize(("response", "reason"), [
     (tool(), "INVALID_TOOL_CALL"),
-    (ChatResult("not JSON", [], None, None), "INVALID_MODEL_OUTPUT"),
+    (ChatResult('{"answer": 9}', [], None, None), "INVALID_MODEL_OUTPUT"),
     (final("  "), "INVALID_MODEL_OUTPUT"),
     (ChatResult('{"answer":"Unverified","citation_ids":"bad"}', [], None, None),
      "INVALID_MODEL_OUTPUT"),
@@ -1031,7 +1038,7 @@ def test_short_search_can_run_at_maximum_supported_timeout(client, actors, admin
 def test_evidence_shrinks_by_complete_hits_but_keeps_earlier_provenance(
     client, actors, admin_db, monkeypatch, set_context_limit, cite_earlier,
 ):
-    limit = 5600
+    limit = 7000
     set_context_limit(limit)
     library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     earlier_text = "alpha " + "a" * 1340
@@ -1090,7 +1097,7 @@ def test_evidence_shrinks_by_complete_hits_but_keeps_earlier_provenance(
 def test_search_with_only_oversized_hits_does_not_recover(
     client, actors, admin_db, monkeypatch, set_context_limit,
 ):
-    set_context_limit(4096)
+    set_context_limit(4608)
     library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     active_chunk(client, admin_db, library.app, library.owner, "maintenance " * 400)
     payloads, retrieved = [], []
@@ -1122,22 +1129,25 @@ def test_agent_requests_markdown_and_preserves_grounding(client, actors, admin_d
     library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance safety valve")
     answer = "# Inspection\n\n| Step | Result |\n| --- | --- |\n| 1 | Pass |\n\n```text\nOK\n```"
+    cited = f"{answer}\n\nSee [Inspection](#cite-{doc['chunk_id']})."
     prompts = []
 
     def generate(self, messages, context, **kwargs):
         prompts.append(messages[0]["content"])
         if messages[-1]["role"] != "tool":
             return tool()
-        return final(answer, [doc["chunk_id"]])
+        return ChatResult(cited, [], None, None)
 
     monkeypatch.setattr(ModelGateway, "generate", generate)
     actor = actors["user"]
     result = ask(client, actor, create(client, actor))
-    assert result["answer"] == answer
+    assert result["answer"] == cited
     assert [row["id"] for row in result["citations"]] == [doc["chunk_id"]]
     for prompt in prompts:
-        assert "Markdown" in prompt and "Do not use raw HTML" in prompt
-        assert "exactly one valid JSON object" in prompt and "citation_ids" in prompt
+        assert "Markdown" in prompt and "no raw HTML" in prompt
+        assert "outer JSON wrapper" in prompt and "#cite-<citation_id>" in prompt
+        assert "exactly one valid JSON object" not in prompt
+        assert "citation_ids" not in prompt
 
 
 def test_agent_passes_expanded_neighbor_to_the_existing_packer(
@@ -1178,7 +1188,7 @@ def test_agent_passes_expanded_neighbor_to_the_existing_packer(
 def test_oversized_expanded_evidence_is_skipped_without_truncation(
     client, actors, admin_db, monkeypatch, set_context_limit,
 ):
-    set_context_limit(4608)
+    set_context_limit(5120)
     library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     huge = "Exception: " + "x" * 30000
     doc = chunked_document(client, admin_db, library.app, library.owner, [
@@ -1307,7 +1317,7 @@ def test_grounded_answer_keeps_more_than_eight_citations(
     searches = []
     calls = []
 
-    def search(actor, query, scope, **kwargs):
+    def search(actor, query, *, scopes, **kwargs):
         assert kwargs["limit"] == 5
         searches.append(query)
         return rows[:5] if query == "maintenance" else rows[5:]
@@ -1372,14 +1382,16 @@ def test_nonempty_search_still_requires_valid_answer(
     assert len(calls) == 2
 
 
-def test_tool_call_limit_is_unavailable(client, actors, monkeypatch):
+def test_tool_call_limit_is_unavailable(client, actors, admin_db, monkeypatch):
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
+    active_chunk(client, admin_db, library.app, library.owner, "maintenance valve")
     calls, searches = [], []
 
     def generate(self, messages, context, *, tools=None):
         calls.append(context.operation_key)
         return tool(call_id=f"tool-{len(calls)}")
 
-    def search(actor, query, scope, **kwargs):
+    def search(actor, query, *, scopes, **kwargs):
         searches.append(query)
         return []
 

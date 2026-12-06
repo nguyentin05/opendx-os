@@ -34,7 +34,7 @@ from dxos_ai.agent.memory import (
 from dxos_ai.agent.title import DEFAULT_TITLE, DEFAULT_TITLES, generate_conversation_title
 from dxos_ai.agent.tool_history import pack_exchanges
 from dxos_ai.database import engine
-from dxos_ai.knowledge.retrieval import resolve_citation
+from dxos_ai.knowledge.retrieval import Evidence, resolve_citation
 from dxos_ai.models.gateway import ModelError, model_timeout
 from dxos_ai.models.registry import Input, model_lock
 from dxos_ai.security.identity import Actor, SessionDep, holds_role, subject
@@ -142,19 +142,41 @@ def delete_conversation(
     return Response(status_code=204)
 
 
+def _section_path(provenance: object) -> str | None:
+    """Flatten a provenance section path defensively; bad shapes yield no path."""
+    if not isinstance(provenance, dict):
+        return None
+    parts = provenance.get("section_path")
+    if not isinstance(parts, (list, tuple)):
+        return None
+    path = " > ".join(
+        part.strip() for part in parts if isinstance(part, str) and part.strip()
+    )
+    return path or None
+
+
+def _citation_payload(
+    conversation_id: UUID, message_seq: int, citations: tuple[Evidence, ...],
+) -> list[dict]:
+    payload = []
+    for item in citations:
+        url = (
+            f"/api/cap/ai/conversations/{conversation_id}/citations/{item.citation_id}"
+            f"?document_id={item.document_id}&message_seq={message_seq}"
+            f"&version_id={item.version_id}"
+        )
+        path = _section_path(item.provenance)
+        payload.append({
+            "id": str(item.citation_id), "title": item.title, "snippet": item.text[:500],
+            "url": url, "section_path": path,
+        })
+    return payload
+
+
 def store_turn(
     session: Session, conversation_id: UUID, seq: int, result: Turn,
 ) -> dict:
-    citations = []
-    for item in result.citations:
-        url = (
-            f"/api/cap/ai/conversations/{conversation_id}/citations/{item.citation_id}"
-            f"?document_id={item.document_id}&message_seq={seq + 1}"
-            f"&version_id={item.version_id}"
-        )
-        citations.append({
-            "id": item.citation_id, "title": item.title, "snippet": item.text[:500], "url": url,
-        })
+    citations = _citation_payload(conversation_id, seq + 1, result.citations)
     payload = jsonable_encoder({
         "status": result.status, "answer": result.answer,
         "reason": result.reason, "citations": citations, "message_seq": seq + 1,
@@ -366,7 +388,16 @@ def compact_conversation(actor: Actor, conversation_id: UUID) -> None:
                 if update is None:
                     return
                 with session.begin():
-                    save_background_summary(session, actor, conversation_id, update)
+                    saved = save_background_summary(session, actor, conversation_id, update)
+                    if not saved:
+                        logger.warning(
+                            "Background conversation summary rejected",
+                            extra={
+                                "conversation_id": str(conversation_id),
+                                "expected_through_seq": update.expected_seq,
+                                "through_seq": update.through_seq,
+                            },
+                        )
             finally:
                 session.rollback()
                 session.execute(
@@ -375,7 +406,7 @@ def compact_conversation(actor: Actor, conversation_id: UUID) -> None:
                 )
                 session.commit()
     except Exception:
-        logger.warning("Background conversation compaction failed")
+        logger.warning("Background conversation compaction failed", exc_info=True)
 
 
 def prepare_context(

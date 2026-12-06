@@ -30,7 +30,7 @@ import (
 //	                  can offer a role switcher. Routed through the gateway.
 //	                  Hasura admits only the caller's client roles from the
 //	                  token, so only the roles of this request's token are
-//	                  listed (ADR 0016): a role granted in the mirror appears
+//	                  listed (ADR 0017): a role granted in the mirror appears
 //	                  when the token is refreshed.
 //	GET /api/registry/apps
 //	                  The installed applications the caller holds a role in,
@@ -50,7 +50,7 @@ func Handler(r *Resolver) http.Handler {
 			body["role_mirror"] = report
 			if len(report.ForeignRoles) > 0 {
 				// A client role outside the platform's naming rule would grant
-				// whatever it names (ADR 0016): report unhealthy until the
+				// whatever it names (ADR 0017): report unhealthy until the
 				// operator deletes it.
 				body["status"] = "degraded"
 				body["foreign_roles"] = report.ForeignRoles

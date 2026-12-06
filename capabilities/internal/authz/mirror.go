@@ -26,7 +26,7 @@ import (
 	"github.com/lib/pq"
 )
 
-// Role assignments live in Keycloak (ADR 0016) and core.user_roles is their
+// Role assignments live in Keycloak (ADR 0017) and core.user_roles is their
 // one-way mirror. The mirror runs on the account sync ticker and always applies
 // the difference through core.mirror_user_roles.
 const (
@@ -61,7 +61,7 @@ type MirrorStore interface {
 
 // mirrorExcluded roles are never part of the mirror: role_workflow belongs to
 // the workflow service account, and role_member is held by everyone through
-// the realm default roles (ADR 0016).
+// the realm default roles (ADR 0017).
 var mirrorExcluded = map[string]bool{workflowRole: true, memberRole: true}
 
 // mirrored reports whether role is part of the mirror.

@@ -3,7 +3,7 @@ title: AI models and providers
 description: Register hosted or local model providers, bind model slots, control what is sent, and tune timeouts.
 diataxis: how-to
 status: active
-last_reviewed: 2026-12-03
+last_reviewed: 2026-12-05
 ---
 
 # AI models and providers
@@ -67,8 +67,9 @@ RERANKER.
    fill in **Tên mô hình ở nhà cung cấp** (the provider's exact model name) and
    **Mục đích** (purpose: `LLM`, `EMBEDDING`, `VLM`, or `RERANKER`). For
    EMBEDDING, set **Số chiều** (dimension) to the model's actual vector length.
-   **Ký tự đầu vào tối đa** (input characters, default 24,000) and
-   **Token đầu ra tối đa** (output tokens, default 1,024) are optional limits.
+   **Ký tự đầu vào tối đa** (input characters, default 24,000, range 1–4,000,000)
+   and **Token đầu ra tối đa** (output tokens, default 1,024, range 1–65,536)
+   are optional limits.
 5. Choose **Đăng ký mô hình** (register model). Expected result: the model
    appears as *purpose* · *name*.
 6. Next to the model, choose **Kiểm tra bằng dữ liệu mẫu** (test with sample
@@ -281,11 +282,11 @@ script exits non-zero. The new model revision stays registered, unbound.
 ## Assistant working context
 
 In **Quản trị AI**, under **Cấu hình trợ lý** (Assistant settings), set
-**Giới hạn ngữ cảnh làm việc (token)** to an integer from 4,096 through 131,072,
-and choose **Lưu giới hạn ngữ cảnh** (save). The installation-wide default is
-16,384 input tokens. Choose a limit that leaves room for the configured
-`output_tokens` and provider overhead, especially if your model has a smaller
-context window.
+**Giới hạn ngữ cảnh làm việc (token)** to an integer from 4,096 through
+1,048,576, and choose **Lưu giới hạn ngữ cảnh** (save). The installation-wide
+default is 16,384 input tokens. Choose a limit that matches the model's actual
+window and leaves room for the configured `output_tokens` and provider
+overhead.
 
 The Assistant counts the serialized instructions, messages, and tool schemas offered for that call
 using bundled model metadata and a local tokenizer for verified models
@@ -336,6 +337,13 @@ follows:
   retry with `accept_uncertain`;
 - the Assistant returns `UNAVAILABLE` with `MODEL_CALL_UNCERTAIN` if a
   model call may have been sent and its outcome is unknown.
+
+A provider that answers with a rejection instead (429 without
+`insufficient_quota`, 503, or 500/502) is retried at most twice with a short
+backoff, all within the call's time limit, before it fails as
+`MODEL_UNAVAILABLE`; the rejected call is recorded unsent, so indexing can try
+it again later. The synthetic probe sends once and is not retried. A context
+window rejection fails at once as `MODEL_INPUT_TOO_LARGE`.
 
 | Setting | Default | Range | Applies to |
 | --- | --- | --- | --- |

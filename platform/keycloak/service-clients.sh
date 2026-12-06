@@ -3,7 +3,7 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 #
 # Creates or updates the clients that call the Keycloak Admin API, plus the
-# client that only owns the platform's role names (ADR 0016).
+# client that only owns the platform's role names (ADR 0017).
 # dxos-identity-admin creates, updates, disables and resets accounts and reads
 # the realm's people and role assignments; dxos-operator-keycloak maintains the
 # role definitions in dxos-runtime. A confidential client is disabled (or never
@@ -61,7 +61,7 @@ provision() {
 }
 
 # The client that owns the platform's role names: a client role of
-# dxos-runtime is a role assignment, so a user's token carries it (ADR 0016).
+# dxos-runtime is a role assignment, so a user's token carries it (ADR 0017).
 # It is never used to obtain a token, so every flow stays off. role_member is
 # the default role of the realm: it carries no permission.
 runtime_client() {

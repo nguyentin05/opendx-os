@@ -3,7 +3,7 @@ title: Native knowledge metadata and jobs
 description: cap-ai metadata ownership, jobs, leases, delegations, and migration.
 diataxis: reference
 status: active
-last_reviewed: 2026-12-03
+last_reviewed: 2026-12-04
 ---
 
 # Knowledge metadata and jobs
@@ -39,6 +39,58 @@ A revision switch immediately hides incompatible indexes from all live
 retrieval. The dispatcher requeues current desired versions and reuses
 their staged text. Disabling the slot pauses dispatch. Reenabling the same
 revision can restore compatible published versions immediately.
+
+## Knowledge catalog for routing
+
+The Assistant derives a routing catalog from `cap_ai.documents` for each turn.
+A document is included only when its active version exists,
+`cap_ai.can_search_source` authorizes the current actor and acting role for
+that document and version, and `cap_ai.embedding_ready` accepts the active
+version. The catalog ID is `personal` for an owned document and
+`app_<application_id>` for an application document. Documents are grouped by
+scope with an exact authorized count and topics ranked by frequency; a rendered
+catalog is capped by `ai_kb_catalog_max_chars` (default 1200 characters). A
+scope that has extracted topics renders only its label, count, and top topics,
+for example `- personal (12 docs): payroll, leave, policy`, so document titles
+and filenames stay out of the prompt. A scope whose documents have no topics
+yet, such as `PENDING` or policy-`SKIPPED` versions, falls back to up to three
+quoted sanitized titles, for example
+`- app_hr (4 docs): "Leave policy.pdf"; "Handbook.docx"; "Travel.pdf"`. The
+catalog also carries one `SourceRef` per surfaced document.
+
+The catalog is prompt metadata, not a new table. It is rebuilt on every turn
+and never stored in `cap_ai.messages`. A later grant, role removal, version
+activation, or embedding-revision switch changes the next catalog without
+migrating data. Because the rendered catalog is derived from the surfaced
+documents, whether as topics or as titles, the Assistant adds the catalog's
+source references to each generation's processing context. Only passages
+returned by a tool contribute persisted turn provenance; catalog metadata does
+not.
+
+### Ingest metadata
+
+Revision `0020` adds `summary`, `topics`, `metadata_status`, and
+`metadata_updated_at` to `cap_ai.document_versions`. The columns are derived from
+an immutable version and are never required for search. After the worker
+finalizes a READY version, it builds a bounded excerpt from the title, section
+headings, and leading 2,500 characters of the staged chunks, and asks the bound
+`LLM` for one JSON object with a summary and three or four concise keyword
+topics in the document's own language. The call uses the document
+uploader's identity with `can_read` on the version and the normal model
+processing policy; no new model purpose is added. Invalid output records
+`FAILED`; a processing denial records `SKIPPED`; neither raises. The uploader
+identity must currently be able to read the version. An uploader who cannot read
+it, for example a manager who uploaded for a role they do not hold, leaves the
+metadata `SKIPPED` rather than deriving content the uploader may not read.
+
+The write is one conditional `UPDATE` fenced on the version ID, `status='READY'`,
+and the `indexed_embedding_revision` the excerpt was generated for. A version
+that a rebuild reset, or that was re-indexed to another revision, makes the
+write a no-op. The worker role receives `UPDATE` on the four metadata columns
+and `EXECUTE` on `cap_ai.source_uploader`; the API role keeps `SELECT` and may
+also write the same columns. There is no backfill and no standalone metadata
+job: existing versions stay `PENDING` until an ingestion or rebuild finalizes
+them again.
 
 Alembic revision `0008` preserves the originals, document/version IDs,
 grants, messages, chunks, and model ledger. It keeps complete compatible
@@ -127,7 +179,10 @@ ratios) to the same singleton and grants only their columns to the API.
 Revision `0018` enforces
 `recursion_limit >= 2 * max_tool_calls_per_turn + 2`, the compatibility bound
 for the sequential single-tool loop. Revision `0019` adds the metadata-only
-`cap_ai.tool_calls` ledger described above.
+`cap_ai.tool_calls` ledger described above. The `search_knowledge` tool uses
+ledger version `2`; its normalized arguments are the query, the sorted unique
+scope IDs, and the current retrieval limit, so argument order and duplicate
+scopes resolve to one cache entry.
 
 ## Contextual index profile
 

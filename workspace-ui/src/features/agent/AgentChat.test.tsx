@@ -104,6 +104,90 @@ it("dismisses an authenticated citation preview and clears it on thread selectio
   expect(screen.queryByText("Protected text")).toBeNull();
 });
 
+const inlineKey = "33333333-3333-4333-8333-333333333333";
+
+function inlineCitationThread(answer: string) {
+  return { status: "ANSWERED", answer, message_seq: 2, citations: [{
+    id: inlineKey,
+    title: "Safety handbook",
+    section_path: "Safety > Valves",
+    snippet: "Wear gloves.",
+    url: `/api/cap/ai/conversations/c1/citations/${inlineKey}?document_id=d&version_id=v&message_seq=2`,
+  }] };
+}
+
+async function openInlineThread(response: object) {
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input).endsWith("/c1"))
+      return Response.json({ messages: [
+        { id: "a", seq: 2, role: "ASSISTANT", status: "COMPLETE", content: "", response },
+      ], next_after_seq: null });
+    return Response.json({ conversations: [{ id: "c1", title: "Existing" }], next_cursor: null });
+  }));
+  render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
+}
+
+it("hides the bottom reference list when an inline citation link matched", async () => {
+  await openInlineThread(inlineCitationThread(
+    `Wear gloves ([Valves](#cite-${inlineKey})).`,
+  ));
+  const valves = await screen.findByRole("button", { name: "Valves" });
+  expect(valves.getAttribute("title")).toBe("Safety handbook — Safety > Valves");
+  expect(screen.queryByText("Nguồn tham khảo")).toBeNull();
+});
+
+it("keeps the bottom reference list when the answer has no inline links", async () => {
+  await openInlineThread(inlineCitationThread("Wear gloves."));
+  expect(await screen.findByText("Nguồn tham khảo")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Safety handbook" })).toBeTruthy();
+});
+
+it("deduplicates the bottom reference list by document title", async () => {
+  const secondKey = "44444444-4444-4444-8444-444444444444";
+  await openInlineThread({
+    status: "ANSWERED", answer: "Wear gloves.", message_seq: 2,
+    citations: [
+      inlineCitationThread("").citations[0],
+      {
+        id: secondKey,
+        title: "Safety handbook",
+        section_path: "Safety > Gloves",
+        snippet: "Wear rated gloves.",
+        url: `/api/cap/ai/conversations/c1/citations/${secondKey}?document_id=d&version_id=v&message_seq=2`,
+      },
+    ],
+  });
+  expect(await screen.findByText("Nguồn tham khảo")).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: "Safety handbook" })).toHaveLength(1);
+});
+
+it("opens the citation preview from an inline chip", async () => {
+  const requested: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("/citations/")) {
+      requested.push(url);
+      return Response.json({ title: "Safety handbook", snippet: "Wear rated gloves." });
+    }
+    if (url.endsWith("/c1"))
+      return Response.json({ messages: [
+        { id: "a", seq: 2, role: "ASSISTANT", status: "COMPLETE", content: "",
+          response: inlineCitationThread(`Wear gloves ([Valves](#cite-${inlineKey})).`) },
+      ], next_after_seq: null });
+    return Response.json({ conversations: [{ id: "c1", title: "Existing" }], next_cursor: null });
+  }));
+  render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Valves" }));
+  expect(await screen.findByText("Wear rated gloves.")).toBeTruthy();
+  expect(requested).toEqual([
+    `/api/cap/ai/conversations/c1/citations/${inlineKey}?document_id=d&version_id=v&message_seq=2`,
+  ]);
+});
+
 it("does not display a delayed response after unmount", async () => {
   let resolve!: (r: Response) => void;
   vi.stubGlobal(

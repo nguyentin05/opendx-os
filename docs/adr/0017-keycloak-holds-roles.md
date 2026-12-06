@@ -6,7 +6,7 @@ status: active
 last_reviewed: 2026-12-05
 ---
 
-# ADR 0016: Keycloak Holds Accounts and Role Assignments
+# ADR 0017: Keycloak Holds Accounts and Role Assignments
 
 - **Status:** Accepted; implemented
 - **Date:** 2026-12-05

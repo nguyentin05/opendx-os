@@ -17,7 +17,7 @@ is published; see [Releasing](docs/contribute/releasing.md).
   **Người dùng & quyền**, through `dxos-identity` and the Keycloak client
   `dxos-identity-admin`, enabled by `KEYCLOAK_IDENTITY_SECRET`
   ([Manage people](docs/tasks/operate/manage-people.md)).
-- Identity (ADR 0016): Keycloak holds role assignments as client roles of
+- Identity (ADR 0017): Keycloak holds role assignments as client roles of
   `dxos-runtime`. The operator copies `core.roles` there with its own client
   `dxos-operator-keycloak` (`KEYCLOAK_OPERATOR_SECRET`) and removes client
   roles that do not start with `role_`. Grants and revocations write Keycloak
@@ -71,6 +71,9 @@ is published; see [Releasing](docs/contribute/releasing.md).
 
 ### Changed
 
+- AI: administrators can configure output limits up to 65,536 tokens, input
+  limits up to 4,000,000 characters, and an Assistant working context up to
+  1,048,576 input tokens. Defaults and lower bounds are unchanged.
 - AI: the Assistant is a general-purpose agent. It selects its tools for each
   turn, may answer without citations (for example to explain a limitation or
   ask a clarifying question), and records completed replies as `ANSWERED` and

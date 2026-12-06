@@ -2,7 +2,7 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 # dxos-identity: mirrors Keycloak's accounts and role assignments, serves
 # /api/auth/me and the UI registry, and administers accounts and roles. Hasura
-# verifies tokens itself (ADR 0016). Connects with its own restricted database
+# verifies tokens itself (ADR 0017). Connects with its own restricted database
 # role; tokens are verified against the public issuer (dxos-public) with keys
 # fetched in the cluster.
 apiVersion: apps/v1

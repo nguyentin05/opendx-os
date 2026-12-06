@@ -37,7 +37,7 @@ const (
 	// assigned to a person.
 	workflowRole = "role_workflow"
 	// memberRole is the default role of the realm, held by every signed-in
-	// person (ADR 0016). It grants nothing, so nobody grants it by hand and it
+	// person (ADR 0017). It grants nothing, so nobody grants it by hand and it
 	// is never offered as a role an operator may assign.
 	memberRole = "role_member"
 )
@@ -64,7 +64,7 @@ var (
 )
 
 // RoleMappings writes role assignments to the identity provider, which owns
-// them (ADR 0016). It is optional: without it, a change writes only the
+// them (ADR 0017). It is optional: without it, a change writes only the
 // database mirror.
 type RoleMappings interface {
 	// MapRole gives user a role in the identity provider. It returns
@@ -115,7 +115,7 @@ func (r *Resolver) Administer(dir Directory, bootstrapEmail string) {
 	r.bootstrapEmail = strings.TrimSpace(bootstrapEmail)
 }
 
-// MapRolesWith makes the identity provider own role assignments (ADR 0016):
+// MapRolesWith makes the identity provider own role assignments (ADR 0017):
 // changeRole writes the mapping there first, then the database mirror here.
 func (r *Resolver) MapRolesWith(m RoleMappings) {
 	r.mappings = m
@@ -154,7 +154,7 @@ func (r *Resolver) changeRole(ctx context.Context, s *Session, user, role string
 	if role == workflowRole || (!grant && role == OperatorRole && strings.EqualFold(user, s.User.Subject)) {
 		return ErrReserved
 	}
-	// Keycloak owns the assignment (ADR 0016): write it there first.
+	// Keycloak owns the assignment (ADR 0017): write it there first.
 	if r.mappings != nil {
 		var err error
 		if grant {

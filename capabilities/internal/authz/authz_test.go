@@ -315,7 +315,7 @@ func TestRoleChangeDropsTheCachedGrants(t *testing.T) {
 	}
 }
 
-// The UI may act only as the roles this request's token carries (ADR 0016). A
+// The UI may act only as the roles this request's token carries (ADR 0017). A
 // grant in the mirror that the token lacks yet is not listed; the token a client
 // refresh returns lists it, even while the grants themselves stay cached.
 func TestOffersOnlyTheRolesOfThisToken(t *testing.T) {
