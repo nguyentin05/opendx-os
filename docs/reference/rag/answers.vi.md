@@ -3,7 +3,7 @@ title: Câu trả lời từ model
 description: Gateway trả lời tùy chọn, trích dẫn và quy tắc xử lý hosted.
 diataxis: reference
 status: active
-last_reviewed: 2026-12-05
+last_reviewed: 2026-12-06
 source_reviewed: 2026-12-05
 ---
 
@@ -116,31 +116,32 @@ payload vẫn phải qua [chính sách xử lý](authorization.md#model-processi
 Khi cả hai switch đều tắt hoặc thiếu hàng chính sách cho lượt chạy hosted,
 Assistant chỉ gửi chỉ dẫn đáng tin cậy và câu hỏi gốc.
 
-Với câu trả lời cuối, model trả về một đối tượng JSON gồm `answer` không rỗng
-và `citation_ids` tùy chọn. Để trích dẫn một đoạn ngay trong câu trả lời, model
-viết liên kết Markdown chuẩn `[nhãn ngắn](#cite-<citation_id>)`, dùng tiêu đề
-mục hoặc tiêu đề tài liệu làm nhãn và đúng `citation_id` từ kết quả tool, đồng
-thời liệt kê các ID đó trong `citation_ids`. Trusted instructions cấm viết ID
-trích dẫn thô thành văn bản hiển thị, khối văn xuôi `Citations: ...`, hoặc danh
-sách `Nguồn tham khảo` hay `References` ở cuối `answer`. Workspace hiển thị liên
-kết nội tuyến khớp thành một chip bấm được để mở phần xem trước trích dẫn; khi
-có ít nhất một liên kết nội tuyến khớp với trích dẫn đã lưu cùng lượt, danh sách
-nguồn ở cuối được ẩn đi, còn các lượt cũ không có liên kết nội tuyến vẫn giữ
-danh sách đó. Liên kết có ID không nằm trong trích dẫn của lượt được hiển thị
-dưới dạng văn bản thường.
+Với câu trả lời cuối, model viết trực tiếp Markdown sạch; không có lớp bọc JSON
+bên ngoài. Để trích dẫn một đoạn ngay trong câu trả lời, model viết liên kết
+Markdown chuẩn `[nhãn ngắn](#cite-<citation_id>)`, dùng tiêu đề mục hoặc tiêu đề
+tài liệu làm nhãn và đúng `citation_id` từ kết quả tool. Trusted instructions cấm
+viết UUID thô thành văn bản hiển thị, khối văn xuôi `Citations: ...`, hoặc danh
+sách `Nguồn tham khảo` hay `References` ở cuối câu trả lời. Workspace hiển thị
+liên kết nội tuyến khớp thành một chip bấm được để mở phần xem trước trích dẫn;
+khi có ít nhất một liên kết nội tuyến khớp với trích dẫn đã lưu cùng lượt, danh
+sách nguồn ở cuối được ẩn đi, còn các lượt cũ không có liên kết nội tuyến vẫn
+giữ danh sách đó, đã loại trùng theo tiêu đề tài liệu. Liên kết có ID không nằm
+trong trích dẫn của lượt được hiển thị dưới dạng văn bản thường.
 
-Runtime loại ID trích dẫn trùng, đồng thời đọc các liên kết `#cite-<uuid>` trong
-câu trả lời, và chỉ giữ các ID nằm trong bằng chứng đã cung cấp cho lượt tạo
-cuối. Việc xử lý trích dẫn theo hướng fail-open: liên kết nội tuyến hoặc mục
-`citation_ids` bị thiếu, không xác định hay không khớp không bao giờ làm hỏng
-lượt, và `answer` đã lưu không bao giờ bị viết lại hay cắt bỏ. Một câu trả lời
-hợp lệ có thể không có trích dẫn và có thể giải thích một giới hạn hoặc đặt câu
-hỏi làm rõ, kể cả sau khi tool trả kết quả rỗng. Runtime ghi câu trả lời hợp lệ
-đã hoàn tất là `ANSWERED`. Runtime ghi lỗi thực thi là `UNAVAILABLE` kèm lý do,
-gồm cả đầu ra cuối sai định dạng và lời gọi tool không hợp lệ. Provenance đáng
-tin cậy bao phủ tài liệu nguồn đã dùng trong lượt, không phụ thuộc vào việc model
-chọn trích dẫn nào. Mỗi trích dẫn đã lưu mang `id`, `title`, `snippet`, `url` và
-`section_path` từ provenance.
+Runtime đọc các liên kết `#cite-<uuid>` trong phần văn bản không phải code của
+câu trả lời, bỏ qua khối code có rào và code nội tuyến, loại ID trùng, và chỉ
+giữ các ID nằm trong bằng chứng đã cung cấp cho lượt tạo cuối. Payload cũ
+`{"answer": ..., "citation_ids": [...]}` vẫn được bóc tách để tương thích ngược,
+nhưng câu trả lời Markdown thuần không bao giờ cần đến nó. Việc xử lý trích dẫn
+theo hướng fail-open: liên kết nội tuyến bị thiếu, không xác định hay không khớp
+không bao giờ làm hỏng lượt, và `answer` đã lưu không bao giờ bị viết lại hay cắt
+bỏ. Một câu trả lời hợp lệ có thể không có trích dẫn và có thể giải thích một
+giới hạn hoặc đặt câu hỏi làm rõ, kể cả sau khi tool trả kết quả rỗng. Runtime
+ghi câu trả lời hợp lệ đã hoàn tất là `ANSWERED`. Runtime ghi lỗi thực thi là
+`UNAVAILABLE` kèm lý do, gồm cả đầu ra cuối rỗng hoặc sai định dạng và lời gọi
+tool không hợp lệ. Provenance đáng tin cậy bao phủ tài liệu nguồn đã dùng trong
+lượt, không phụ thuộc vào việc model chọn trích dẫn nào. Mỗi trích dẫn đã lưu
+mang `id`, `title`, `snippet`, `url` và `section_path` từ provenance.
 
 Một lần từ chối xử lý đã được xác định có thể dẫn đến một lượt tạo độc lập dưới
 operation key riêng. Lượt này chỉ nhận chỉ dẫn đáng tin cậy và câu hỏi gốc, và
