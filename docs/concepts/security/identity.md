@@ -8,12 +8,13 @@ last_reviewed: 2026-11-30
 
 # Identity
 
-Keycloak is the only authenticator. It owns accounts, passwords, and sign-in, and
-issues access tokens for the realm `dxos`. A token proves who the caller is and
-nothing more: it carries no application roles. The platform checks the token on
-every request, mirrors the person into `core.users`, and refuses an account that
-is disabled there. The platform decides roles and departments, never
-Keycloak ([ADR 0007](../../adr/0007-keycloak-authenticates-platform-authorizes.md)).
+Keycloak is the only authenticator. It owns accounts, passwords, sign-in, and the
+role assignments, and issues access tokens for the realm `dxos`. A token proves
+who the caller is and names the client roles of `dxos-runtime` it holds; the
+platform mirrors the person into `core.users` and the assignments into
+`core.user_roles`, and refuses an account that is disabled there. Keycloak holds
+the role names as client roles, but the platform owns their definitions in
+`core.roles` ([ADR 0016](../../adr/0016-keycloak-holds-roles.md)).
 
 ## Sign-in and the first request
 
@@ -22,16 +23,16 @@ sequenceDiagram
     participant U as Browser (Workspace UI)
     participant KC as Keycloak (realm dxos)
     participant G as APISIX
-    participant Z as dxos-authz
+    participant Z as dxos-identity
     participant DB as core.users, core.user_roles
     U->>KC: authorization code flow with PKCE (client dxos-portal)
-    KC-->>U: access token (sub, email, name, aud dxos-runtime)
+    KC-->>U: access token (sub, email, name, aud dxos-runtime, resource_access['dxos-runtime'].roles)
     U->>G: GET /api/auth/me, Bearer token
     G->>Z: forward
     Z->>Z: verify signature, issuer, audience, expiry
     Z->>DB: mirror identity (insert, or update email and name)
     DB-->>Z: status ACTIVE
-    Z->>DB: read roles in force
+    Z->>DB: read roles held
     Z-->>U: identity and held roles
 ```
 
@@ -41,7 +42,7 @@ sequenceDiagram
 | --- | --- | --- |
 | `dxos-portal` | Public, authorization code with PKCE (`S256`); password grants disabled | The Workspace UI, for people |
 | `dxos-rag-worker`, `dxos-file-service` | Confidential, client credentials | Knowledge services; each acts as a fixed service identity that holds no business role |
-| `dxos-identity-admin` | Confidential, `view-users`, `manage-users`, `query-clients` and `view-clients` | `dxos-authz`, to create, edit, disable and reset accounts and to read the realm's people and role assignments for the mirror; created only when `KEYCLOAK_IDENTITY_SECRET` is set |
+| `dxos-identity-admin` | Confidential, `view-users`, `manage-users`, `query-clients` and `view-clients` | `dxos-identity`, to create, edit, disable and reset accounts and to read the realm's people and role assignments for the mirror; created only when `KEYCLOAK_IDENTITY_SECRET` is set |
 | `dxos-runtime` | Bearer-only, every flow off | Owns the platform's role names as client roles, so a token carries the roles its holder was granted (ADR 0016). Its role `role_member` is in the realm's `default-roles-dxos` and grants nothing |
 | `dxos-operator-keycloak` | Confidential, `manage-clients`, `query-clients` and `view-clients` | The operator, which keeps the role definitions as client roles of `dxos-runtime`; created only when `KEYCLOAK_OPERATOR_SECRET` is set |
 
@@ -60,16 +61,20 @@ published signing keys:
 - the subject is a UUID.
 
 The verified token yields a principal: the subject, the email, the display name,
-and whether Keycloak verified the email. A failed check answers `401`.
+whether Keycloak verified the email, and the roles of `dxos-runtime` the caller
+holds. Hasura uses the same token: `claims_map` reads `x-hasura-allowed-roles`
+from `resource_access['dxos-runtime'].roles` and the user id from `sub`, and the
+default role is `role_member`, which carries no permissions. A failed check
+answers `401`.
 
 ## The mirror in `core.users`
 
 `core.users` is a one-way mirror of Keycloak identity. Its `id` is the token
-subject. `dxos-authz` inserts the row on a person's first request and updates
+subject. `dxos-identity` inserts the row on a person's first request and updates
 the email and display name when the token shows a change. Records and audit rows
 refer to this `id`, so a person keeps one identity across applications.
 
-With the `dxos-identity-admin` client (`view-users`), `dxos-authz` also reads
+With the `dxos-identity-admin` client (`view-users`), `dxos-identity` also reads
 the realm's people every `ACCOUNT_SYNC_INTERVAL` (default 5 minutes):
 
 - people appear before their first sign-in, so an operator can give them roles
@@ -79,16 +84,22 @@ the realm's people every `ACCOUNT_SYNC_INTERVAL` (default 5 minutes):
   chain, recorded with the acting role `identity_provider`;
 - a row is never deleted, because records and audit rows refer to it.
 
-Every service refuses a `DISABLED` account, whatever its token says.
-Capability services read the mirror but never write it, so a person is known to
-them once `dxos-authz` has seen one request from them, which the UI's
-`/api/auth/me` call at sign-in provides.
+`core.user_roles` is the matching mirror of assignments: Keycloak holds each as
+a client role of `dxos-runtime`, and `dxos-identity` rewrites the table to match on
+the same sync. Granting and revoking through the Workspace writes Keycloak first,
+then the mirror. A change made directly in Keycloak reaches the mirror at the
+next sync.
+
+Every service refuses a `DISABLED` account, whatever its token says. Hasura's
+generated permissions require an `ACTIVE` row, so a disabled account loses data
+access at once. Capability services read the mirror but never write it, so a
+person is known to them once `dxos-identity` has seen one request from them,
+which the UI's `/api/auth/me` call at sign-in provides.
 
 ## Identity the client cannot claim
 
 - The gateway removes `X-Hasura-User-Id` and `X-Hasura-Admin-Secret` from every
-  client request. Hasura receives the user id only from `dxos-authz`, which takes
-  it from the verified token.
+  client request. Hasura takes the user id from the verified token itself.
 - Database triggers set the creator of a record and its department from that
   verified identity, never from the request body.
 - The uploader of a [file](../building-blocks/files.md) is the verified caller,
@@ -116,21 +127,23 @@ once, while nobody holds `role_operator`. The token must carry
 ## Example: procurement
 
 The account `an.nguyen` is created in Keycloak, as `scripts/seed-demo.py` does
-for the demo. With the directory client set, he appears in the operator's user
-list within minutes. The operator `quan.tri` grants him
-`role_procurement_requester` and, as HR administrator, places him in Phòng Kinh
-doanh, both before he signs in. On his first sign-in, the UI calls
+for the demo, or by the operator through **Người dùng & quyền**. He appears in the
+operator's user list within minutes. The operator `quan.tri` grants him
+`role_procurement_requester`, which maps the client role in Keycloak, and, as HR
+administrator, places him in Phòng Kinh doanh, both before he signs in. On his
+first sign-in, the token carries the role, and the UI calls
 `/api/auth/me`; he sees the procurement application and can create requests,
 which the database stamps with his subject and department. When he leaves and
-his account is disabled in Keycloak, the next sync marks him `DISABLED`. His
-requests and audit rows keep his identity.
+his account is disabled in Keycloak, the next sync marks him `DISABLED`, and the
+`ACTIVE` check in every permission stops his data access at once. His requests
+and audit rows keep his identity.
 
 ## What guarantees you get
 
 - The platform accepts only tokens signed by the realm for the audience
   `dxos-runtime`.
-- A token never grants a role, and a disabled account is refused even with a
-  valid token.
+- A token never grants a role by itself: the platform confirms every role against
+  `core.user_roles`, and a disabled account is refused even with a valid token.
 - The user id that Hasura and the database see comes from the verified token.
 - Accounts are never deleted from the platform, so history keeps its actors.
 
@@ -145,6 +158,9 @@ requests and audit rows keep his identity.
   access token expires.
 - With the identity client, a status change reaches the platform at the next
   sync.
+- A newly granted role reaches GraphQL only in the next access token, at most one
+  token lifetime (5 minutes) later, or at once with **Làm mới quyền**. A revoked
+  role stops data access immediately.
 
 ## Related
 
@@ -155,4 +171,4 @@ requests and audit rows keep his identity.
 - [Shared tables](../../reference/data-contracts/shared-tables.md)
 - [Users and roles](../../tasks/administer/users-and-roles.md)
 - [Integrate the UI: sign in](../../tasks/develop/integrate-the-ui.md#1-sign-in)
-- [ADR 0007](../../adr/0007-keycloak-authenticates-platform-authorizes.md)
+- [ADR 0016](../../adr/0016-keycloak-holds-roles.md)

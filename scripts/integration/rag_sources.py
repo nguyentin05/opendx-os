@@ -163,7 +163,7 @@ def probe_app_knowledge(actors, private_file):
 
     for who, selected in [('A', manager), ('A', reader), ('B', reader), ('ADMIN', 'role_operator')]:
         grant_role(who, selected)
-    # Grants written in SQL only skip the authz cache flush; wait out ROLE_CACHE_TTL (default 5 s).
+    # Grants written in SQL only skip the role-cache flush; wait out ROLE_CACHE_TTL (default 5 s).
     time.sleep(6)
 
     def ai(who, role, path, *, payload=None, method='GET', revision=None, expected=200):

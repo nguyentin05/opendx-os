@@ -17,7 +17,7 @@ the user's Keycloak access token. The backend enforces every permission; the UI
 only decides what to show. The contracts are the
 [runtime rules](../../reference/runtime-rules.md), the
 [data contract](../../reference/data-contracts/index.md),
-[ADR 0007](../../adr/0007-keycloak-authenticates-platform-authorizes.md), and
+[ADR 0016](../../adr/0016-keycloak-holds-roles.md), and
 [ADR 0008](../../adr/0008-an-application-declares-several-tables.md).
 
 The Workspace UI copy is Vietnamese; identifiers, API field names, and URLs stay
@@ -37,8 +37,8 @@ acting role, and the server checks which rows it can read.
 | Flow | Authorization code with PKCE (`S256`); password logins are disabled |
 | Redirect URIs | `${DXOS_APP_URL}/*`, `http://localhost:5173/*`, `http://127.0.0.1:5173/*`, `http://localhost:15173/*`, `http://127.0.0.1:15173/*`, `http://localhost:9080/*` |
 
-The access token carries identity only. Send it as `Authorization: Bearer
-<token>` on every call below.
+The access token carries the caller's identity and the client roles it holds.
+Send it as `Authorization: Bearer <token>` on every call below.
 
 The portal keeps the access, refresh, and ID tokens in memory only. Before the
 shorter of the two lifetimes ends, it exchanges the refresh token for a new
@@ -308,15 +308,16 @@ roles there. The 404 and 409 reasons are shown as the API returns them.
 | 404 | Unknown user, or a role that doesn't exist or isn't in force (its application isn't installed) |
 | 409 | An assignment nobody changes here: `role_workflow` belongs to the workflow service, and an operator can't revoke their own `role_operator` |
 
-A change shows in the user's `/api/auth/me` and GraphQL on their next request
-(dxos-authz drops their cached grants), in cap-process and cap-hr within
+A granted role reaches the user's `/api/auth/me` and GraphQL in their next
+access token, at most 5 minutes later, or at once when they choose **Làm mới
+quyền**, which forces a refresh. It reaches cap-process and cap-hr within
 `ROLE_CACHE_TTL` (default 5 s; Compose doesn't pass it to cap-process, which
-always uses 5 s), and in cap-ai on the next request, without a new
-sign-in. Every change is
+always uses 5 s), and cap-ai on the next request. A revoked role stops data
+access at once, on the next request. Every change is
 recorded with the operator who made it. An account is listed once it has signed
 in, or, when the installation sets `KEYCLOAK_IDENTITY_SECRET`, as soon as it
 exists in Keycloak: listing reads the identity provider (at most every 10 s, and
-dxos-authz also reads it every 5 minutes, its `ACCOUNT_SYNC_INTERVAL`, which
+dxos-identity also reads it every 5 minutes, its `ACCOUNT_SYNC_INTERVAL`, which
 `compose.yaml` doesn't pass), so an operator can grant roles before the
 person's first sign-in. With that identity client, an account disabled or
 deleted in Keycloak shows `status: DISABLED` and is refused; without it, a

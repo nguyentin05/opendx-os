@@ -92,19 +92,19 @@ services:
       keycloak:
         condition: service_healthy
 
-  authz:
+  identity:
     build:
       context: ./capabilities
       additional_contexts:
         legal: .
       dockerfile: Dockerfile
       args:
-        SERVICE: dxos-authz
+        SERVICE: dxos-identity
     restart: unless-stopped
     environment:
       PORT: "8090"
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
-      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-dxos-authz}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-dxos-identity}
       OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-}
       DATABASE_URL: postgres://dxos_authz:${AUTHZ_DATABASE_PASSWORD:-change-me-local-authz-db}@postgres:5432/${POSTGRES_DB:-dxos_db}?sslmode=disable
       OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-http://localhost:${KEYCLOAK_PORT:-8085}/realms/dxos}
@@ -204,7 +204,7 @@ services:
       postgres:
         condition: service_healthy
 
-  # One-shot: creates or disables the Keycloak service clients dxos-authz reads
+  # One-shot: creates or disables the Keycloak service clients dxos-identity reads
   # and administers users with (platform/keycloak/service-clients.sh), then exits.
   keycloak-directory:
     image: quay.io/keycloak/keycloak:26.0.8@sha256:09a381c715ab0b111835b70f2905955274843a219c6f27efb348e4d9f4086858
@@ -383,7 +383,7 @@ services:
       - ./platform/apisix/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
     depends_on:
       - hasura
-      - authz
+      - identity
       - cap-process
       - cap-hr
       - keycloak

@@ -160,7 +160,7 @@ image when `main` or a `v*` tag is pushed:
 | --- | --- | --- | --- |
 | `opendx-operator` | `operator` | `operator/Dockerfile` | |
 | `opendx-dxos-controller` | `operator` | `operator/Dockerfile.controller` | |
-| `opendx-dxos-authz` | `capabilities` | `capabilities/Dockerfile` | `SERVICE=dxos-authz` |
+| `opendx-dxos-identity` | `capabilities` | `capabilities/Dockerfile` | `SERVICE=dxos-identity` |
 | `opendx-cap-process` | `capabilities` | `capabilities/Dockerfile` | `SERVICE=cap-process` |
 | `opendx-cap-hr` | `capabilities` | `capabilities/Dockerfile` | `SERVICE=cap-hr` |
 | `opendx-cap-data` | `capabilities` | `capabilities/Dockerfile` | `SERVICE=cap-data` |

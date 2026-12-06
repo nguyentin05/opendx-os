@@ -71,9 +71,9 @@ only when the PostgreSQL volume is first initialized.
 | `KESTRA_DATABASE_PASSWORD` | Placeholder | postgres init, kestra | Yes |
 | `HASURA_DATABASE_PASSWORD` | Placeholder | postgres init, hasura | Yes |
 | `PROCESS_DATABASE_PASSWORD` | Placeholder | postgres init, cap-process | Yes |
-| `AUTHZ_DATABASE_PASSWORD` | Placeholder | postgres init, authz | Yes |
+| `AUTHZ_DATABASE_PASSWORD` | Placeholder | postgres init, identity | Yes |
 | `HR_DATABASE_PASSWORD` | Placeholder | postgres init, cap-hr | Yes |
-| `KEYCLOAK_IDENTITY_SECRET` | Empty: account administration is unavailable | authz, keycloak-directory | Yes |
+| `KEYCLOAK_IDENTITY_SECRET` | Empty: account administration is unavailable | identity, keycloak-directory | Yes |
 | `KEYCLOAK_OPERATOR_SECRET` | Empty: the operator leaves Keycloak alone | operator, keycloak-directory | Yes |
 | `KEYCLOAK_DATABASE_PASSWORD` | Placeholder | Kubernetes only: Keycloak's own database login. Compose keeps Keycloak's file store and ignores it | Yes |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Placeholder | seaweedfs, cap-process | Yes |
@@ -89,17 +89,17 @@ non-secret service subjects and client IDs below) when they are empty, in
 
 | Variable | Default | Read by | Secret |
 | --- | --- | --- | --- |
-| `OIDC_ISSUER_URL` | `http://localhost:<KEYCLOAK_PORT>/realms/dxos` | authz, cap-hr, cap-process, cap-ai; workspace-ui as `DXOS_OIDC_ISSUER` | No |
-| `OIDC_JWKS_URL` | `http://keycloak:8085/realms/dxos/protocol/openid-connect/certs` | authz, cap-hr, cap-process, cap-ai | No |
-| `OIDC_AUDIENCE` | `dxos-runtime` | authz, cap-hr, cap-process, cap-ai | No |
+| `OIDC_ISSUER_URL` | `http://localhost:<KEYCLOAK_PORT>/realms/dxos` | identity, cap-hr, cap-process, cap-ai; workspace-ui as `DXOS_OIDC_ISSUER` | No |
+| `OIDC_JWKS_URL` | `http://keycloak:8085/realms/dxos/protocol/openid-connect/certs` | identity, cap-hr, cap-process, cap-ai | No |
+| `OIDC_AUDIENCE` | `dxos-runtime` | identity, cap-hr, cap-process, cap-ai | No |
 | `OIDC_TOKEN_URL` | `http://keycloak:8085/realms/dxos/protocol/openid-connect/token` | AI overlay: cap-process, cap-ai, cap-ai-worker | No |
 | `KEYCLOAK_HOSTNAME` | `http://localhost:<KEYCLOAK_PORT>` | keycloak (`KC_HOSTNAME`): the public origin in the token issuer; must match the origin of `OIDC_ISSUER_URL` | No |
 | `DXOS_OIDC_ORIGIN` | `http://localhost:<KEYCLOAK_PORT>` | workspace-ui: Keycloak origin allowed in the Content-Security-Policy | No |
 | `KEYCLOAK_ADMIN` | `admin` | keycloak, keycloak-directory, `seed-demo.py` | No |
-| `BOOTSTRAP_OPERATOR_EMAIL` | Empty: no bootstrap | authz: the account that becomes `role_operator` at its first sign-in while nobody holds that role | No |
-| `ROLE_CACHE_TTL` | `5s` (`0` to `1m`) | authz, cap-hr, cap-process: how long a user's role grants are reused. `compose.yaml` and `deploy/k8s` pass it to authz and cap-hr only, so cap-process keeps its built-in `5s` | No |
-| `KEYCLOAK_URL`, `KEYCLOAK_REALM` | `http://keycloak:8085` (fixed in Compose), `dxos` | authz: the Keycloak realm its account-administration client reads and writes when `KEYCLOAK_IDENTITY_SECRET` is set. Operator: the realm it maintains the platform role definitions in when `KEYCLOAK_OPERATOR_SECRET` is set | No |
-| `ACCOUNT_SYNC_INTERVAL` | `5m` (at least `1m`) | authz: directory sync period. `compose.yaml` does not pass it | No |
+| `BOOTSTRAP_OPERATOR_EMAIL` | Empty: no bootstrap | identity: the account that becomes `role_operator` at its first sign-in while nobody holds that role | No |
+| `ROLE_CACHE_TTL` | `5s` (`0` to `1m`) | identity, cap-hr, cap-process: how long a user's role grants are reused. `compose.yaml` and `deploy/k8s` pass it to identity and cap-hr only, so cap-process keeps its built-in `5s` | No |
+| `KEYCLOAK_URL`, `KEYCLOAK_REALM` | `http://keycloak:8085` (fixed in Compose), `dxos` | identity: the Keycloak realm its account-administration client reads and writes when `KEYCLOAK_IDENTITY_SECRET` is set. Operator: the realm it maintains the platform role definitions in when `KEYCLOAK_OPERATOR_SECRET` is set | No |
+| `ACCOUNT_SYNC_INTERVAL` | `5m` (at least `1m`) | identity: directory sync period. `compose.yaml` does not pass it | No |
 | `WORKFLOW_SERVICE_USER_ID` | `22222222-2222-4222-8222-000000000005` | cap-process: the workflow service account in `core.users` | No |
 | `WORKFLOW_SERVICE_ROLE` | `role_workflow` | cap-process | No |
 
@@ -188,9 +188,9 @@ describes each one.
 
 | Variable | Default | Read by | Secret |
 | --- | --- | --- | --- |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Empty: exporters off | authz, cap-hr, cap-process, kestra | No |
-| `OTEL_SERVICE_NAME` | Set per service (`dxos-authz`, `cap-hr`, `cap-process`) | authz, cap-hr, cap-process | No |
-| `OTEL_RESOURCE_ATTRIBUTES` | Empty | authz, cap-hr, cap-process | No |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Empty: exporters off | identity, cap-hr, cap-process, kestra | No |
+| `OTEL_SERVICE_NAME` | Set per service (`dxos-identity`, `cap-hr`, `cap-process`) | identity, cap-hr, cap-process | No |
+| `OTEL_RESOURCE_ATTRIBUTES` | Empty | identity, cap-hr, cap-process | No |
 | `OTEL_TRACES_EXPORTER` | `otlp` | kestra | No |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` in `.env.example` | None: `compose.yaml` does not pass it | No |
 | `OTEL_APISIX_SAMPLER` | `always_off` | apisix | No |
@@ -259,12 +259,12 @@ Compose on localhost; an overlay sets the deployment's own origins.
 | Key | Base value | Read by |
 | --- | --- | --- |
 | `KEYCLOAK_HOSTNAME` | `http://localhost:8085` | keycloak |
-| `OIDC_ISSUER_URL` | `http://localhost:8085/realms/dxos` | authz, cap-hr, cap-process, workspace-ui |
+| `OIDC_ISSUER_URL` | `http://localhost:8085/realms/dxos` | identity, cap-hr, cap-process, workspace-ui |
 | `DXOS_OIDC_ORIGIN` | `http://localhost:8085` | workspace-ui |
 | `DXOS_APP_URL` | `http://localhost:5173` | apisix, keycloak |
 | `APISIX_TRUSTED_PROXY` | `127.0.0.1/32` (the `eks` overlay sets `192.168.0.0/16`) | apisix |
 | `KESTRA_USER` | `admin@dxos.local` | kestra, cap-process |
-| `BOOTSTRAP_OPERATOR_EMAIL` | Empty | authz |
+| `BOOTSTRAP_OPERATOR_EMAIL` | Empty | identity |
 
 `apply.sh` itself reads `KUBECTL` (default `kubectl`). The
 [`dxos-operator` reference](cli/dxos-operator.md#dxos-controller-flags) lists

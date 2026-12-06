@@ -208,7 +208,6 @@ routes:
       nodes:
         "cap-ai:8084": 1
 
-  # The caller's identity and the roles they hold (dxos-authz, ADR 0007).
   - id: cap-hr
     uri: /api/cap/hr/*
     plugins:
@@ -240,7 +239,7 @@ routes:
       nodes:
         "cap-hr:8083": 1
 
-  - id: authz-me
+  - id: identity-api
     uris:
       - /api/auth/*
       - /api/identity/*
@@ -265,7 +264,7 @@ routes:
       retries: 0
       timeout: {connect: 2, send: 10, read: 10}
       nodes:
-        "authz:8090": 1
+        "identity:8090": 1
 
   # Only the platform realm (discovery, keys, tokens). Any other realm, master
   # included, and the admin console get 404 here: the console answers on

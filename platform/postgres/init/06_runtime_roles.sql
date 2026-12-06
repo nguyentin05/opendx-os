@@ -34,8 +34,10 @@ GRANT INSERT, UPDATE ON core.outbox_events TO dxos_process;
 GRANT INSERT ON core.files TO dxos_process;
 GRANT UPDATE(scan_status,scan_attempt_count,scan_next_attempt_at,scanned_at) ON core.files TO dxos_process;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA core TO dxos_process;
--- dxos-authz (ADR 0007) reads the registry and role grants, and mirrors
--- Keycloak identities: it writes only the identity columns of core.users.
+-- The dxos_authz login keeps its name because applied migrations are
+-- checksum-verified; it belongs to dxos-identity (ADR 0016), whose connection
+-- reads the registry and role grants and mirrors Keycloak identities, writing
+-- only the identity columns of core.users.
 GRANT USAGE ON SCHEMA core TO dxos_authz;
 GRANT SELECT ON core.roles, core.user_roles, core.apps, core.capabilities TO dxos_authz;
 GRANT SELECT, INSERT ON core.users TO dxos_authz;

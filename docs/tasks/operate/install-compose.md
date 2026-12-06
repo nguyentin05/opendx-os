@@ -25,7 +25,7 @@ The stack uses these Compose files:
 
 | File | Adds |
 | --- | --- |
-| `compose.yaml` | PostgreSQL, Hasura, `dxos-authz`, Keycloak, SeaweedFS, ClamAV, Kestra, the Operator, cap-process, cap-hr, APISIX, and the Workspace UI |
+| `compose.yaml` | PostgreSQL, Hasura, `dxos-identity`, Keycloak, SeaweedFS, ClamAV, Kestra, the Operator, cap-process, cap-hr, APISIX, and the Workspace UI |
 | `compose.rag.yaml` | Python AI API and worker, one-shot Alembic, and PostgreSQL with pgvector and PGMQ. Start with [the AI installation steps](../administer/ai-models.md#compose-installation). |
 | `compose.integration.yaml` | Fixtures for the integration test suite only |
 
@@ -182,7 +182,7 @@ can and can't provide, see
       `KEYCLOAK_IDENTITY_SECRET` set, people appear as soon as an operator
       lists accounts, so you can give roles and a department before their first
       sign-in. An account disabled or deleted in Keycloak is refused within
-      minutes (the dxos-authz `ACCOUNT_SYNC_INTERVAL`, default `5m`, which
+      minutes (the dxos-identity `ACCOUNT_SYNC_INTERVAL`, default `5m`, which
       `compose.yaml` doesn't pass). Without it, a disabled account keeps working
       until its access token expires. The `dxos-identity-admin` client may only
       read the users of realm `dxos`.
@@ -190,7 +190,7 @@ can and can't provide, see
       administers the installation, and mark that email verified in Keycloak.
       Its first sign-in makes it the platform operator (`role_operator`), once,
       while nobody holds that role. An unverified email is ignored. To check,
-      run `docker compose logs authz | grep "now the platform operator"`. It
+      run `docker compose logs identity | grep "now the platform operator"`. It
       shows `<email> is now the platform operator (first sign-in of
       BOOTSTRAP_OPERATOR_EMAIL)`.
     - Users can't change their own email or name, and the realm locks an account
@@ -208,9 +208,10 @@ can and can't provide, see
     `/api/auth/users/{id}/roles/{role}`
     ([integrating the UI](../develop/integrate-the-ui.md#8-administration)), and
     users who hold `role_hr_admin` maintain departments and staff through
-    `/api/cap/hr`. Roles take effect within `ROLE_CACHE_TTL` (default `5s`), with
-    no new token
-    ([ADR 0007](../../adr/0007-keycloak-authenticates-platform-authorizes.md)).
+    `/api/cap/hr`. A revocation stops GraphQL data access at once; a grant
+    reaches it at the user's next token refresh (at most 5 minutes, or at once
+    with **Làm mới quyền**)
+    ([ADR 0016](../../adr/0016-keycloak-holds-roles.md)).
 
 6. If you serve the platform on other addresses, set the browser origins. The
     Workspace UI sends a `Content-Security-Policy` that lets the browser call
@@ -330,7 +331,7 @@ role and the service that logs in with it together:
 | `.env` variable | Role | Service |
 | --- | --- | --- |
 | `HASURA_DATABASE_PASSWORD` | `dxos_hasura` | `hasura` |
-| `AUTHZ_DATABASE_PASSWORD` | `dxos_authz` | `authz` |
+| `AUTHZ_DATABASE_PASSWORD` | `dxos_authz` | `identity` |
 | `PROCESS_DATABASE_PASSWORD` | `dxos_process` | `cap-process` |
 | `HR_DATABASE_PASSWORD` | `dxos_hr` | `cap-hr` |
 | `KESTRA_DATABASE_PASSWORD` | `dxos_kestra` | `kestra` |

@@ -22,7 +22,7 @@ Phát hành ngày 2026-11-09.
 Phát hành ngày 2026-11-16.
 
 - [x] Mỗi bản cài đặt phục vụ một tổ chức, dữ liệu phân theo ứng dụng và phòng ban ([ADR 0005](docs/adr/0005-department-and-application-data-model.md)).
-- [x] Keycloak xác thực, `dxos-authz` phân quyền ([ADR 0007](docs/adr/0007-keycloak-authenticates-platform-authorizes.md)).
+- [x] Keycloak xác thực, nền tảng phân quyền ([ADR 0007](docs/adr/0007-keycloak-authenticates-platform-authorizes.md)); từ v1.1.0, Keycloak giữ cả tài khoản và phân công vai trò, Hasura tự xác minh token, còn dịch vụ `dxos-identity` quản trị tài khoản và vai trò ([ADR 0016](docs/adr/0016-keycloak-holds-roles.md)).
 - [x] Manifest nhiều bảng, payload cho lệnh và triển khai workflow Kestra ([ADR 0006](docs/adr/0006-where-application-business-logic-lives.md), [ADR 0008](docs/adr/0008-an-application-declares-several-tables.md)).
 - [x] CRD `DXApplication` và controller có khôi phục sai lệch cấu hình Hasura ([ADR 0004](docs/adr/0004-kubernetes-crd-operator.md)).
 - [x] `cap-hr`, và nạp tri thức gốc trong `cap-ai` với truy xuất theo phạm vi ([ADR 0009](docs/adr/0009-native-rag-identity-and-source-boundaries.md)).

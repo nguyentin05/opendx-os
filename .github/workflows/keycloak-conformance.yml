@@ -25,7 +25,7 @@ on:
     paths:
       - "platform/keycloak/**"
       - "capabilities/internal/auth/**"
-      - "capabilities/cmd/dxos-authz/**"
+      - "capabilities/cmd/dxos-identity/**"
       - "scripts/integration/keycloak_conformance.py"
       - ".github/workflows/keycloak-conformance.yml"
   push:
@@ -33,7 +33,7 @@ on:
     paths:
       - "platform/keycloak/**"
       - "capabilities/internal/auth/**"
-      - "capabilities/cmd/dxos-authz/**"
+      - "capabilities/cmd/dxos-identity/**"
       - "scripts/integration/keycloak_conformance.py"
       - ".github/workflows/keycloak-conformance.yml"
   workflow_dispatch:

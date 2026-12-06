@@ -179,9 +179,10 @@ change the `dxos.io/reconcileAt` annotation
   arrives during the upgrade runs under the previous definition.
 - New workflow files are deployed only once the new definition is installed.
   Until then, the previous flows keep receiving events.
-- A role change reaches authz and GraphQL on the next request, and cap-process
-  and cap-hr within `ROLE_CACHE_TTL` (default `5s`; Compose doesn't pass it to
-  cap-process, which always uses `5s`).
+- A revocation stops GraphQL data access at once; a new grant reaches GraphQL at
+  the next token refresh (at most 5 minutes, or at once with **Làm mới quyền**),
+  and cap-process and cap-hr within `ROLE_CACHE_TTL` (default `5s`; Compose
+  doesn't pass it to cap-process, which always uses `5s`).
 
 ## Roll back
 

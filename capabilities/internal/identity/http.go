@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 DX-OS Open-Core Contributors
 
-// Package identity serves account administration through the existing
-// dxos-authz binary. Keycloak owns accounts; the platform only mirrors them and
+// Package identity serves account administration through the dxos-identity
+// binary. Keycloak owns accounts; the platform only mirrors them and
 // records the operator's audit actions. Departments remain cap-hr data.
 package identity
 

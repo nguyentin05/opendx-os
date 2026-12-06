@@ -16,8 +16,8 @@ routes under `/api/identity/`.
 
 | Capability | Routes | Status |
 | --- | --- | --- |
-| `dxos-authz` | `GET /api/auth/me`, `GET /api/registry/apps`; for `role_operator`: `GET /api/auth/users`, `GET /api/auth/roles`, `PUT` and `DELETE /api/auth/users/{user_id}/roles/{role}` ([UI integration](../../tasks/develop/integrate-the-ui.md#2-who-am-i-and-what-can-i-open)) | Implemented |
-| `dxos-authz` account administration | For `role_operator`: `POST /api/identity/users`, `GET` and `PATCH /api/identity/users/{user_id}`, `POST /api/identity/users/{user_id}/password-reset` ([Manage people](../../tasks/operate/manage-people.md)) | Implemented |
+| `dxos-identity` | `GET /api/auth/me`, `GET /api/registry/apps`; for `role_operator`: `GET /api/auth/users`, `GET /api/auth/roles`, `PUT` and `DELETE /api/auth/users/{user_id}/roles/{role}` ([UI integration](../../tasks/develop/integrate-the-ui.md#2-who-am-i-and-what-can-i-open)) | Implemented |
+| `dxos-identity` account administration | For `role_operator`: `POST /api/identity/users`, `GET` and `PATCH /api/identity/users/{user_id}`, `POST /api/identity/users/{user_id}/password-reset` ([Manage people](../../tasks/operate/manage-people.md)) | Implemented |
 | `cap-hr` | `GET /api/cap/hr/me`, `GET /api/cap/hr/org-units`, `GET /api/cap/hr/staff`; for `role_hr_admin`: `POST /api/cap/hr/org-units`, `PATCH /api/cap/hr/org-units/{id}`, `PUT` and `DELETE /api/cap/hr/staff/{user_id}` ([UI integration](../../tasks/develop/integrate-the-ui.md#8-administration)) | Implemented |
 | `cap-process` | `POST /api/cap/process/commands/{app_id}/{command}`, `POST /api/cap/process/files/upload`, `GET /api/cap/process/files/{file_id}`, `GET /api/cap/process/records/{app_id}/{table}/{entity_id}/history` (below); `POST /api/cap/process/files/private/upload` for personal library sources and `POST /api/cap/process/files/knowledge/upload` with `GET /api/cap/process/files/knowledge/{file_id}/status` for application knowledge ([knowledge contract](../rag/knowledge-contract.md)) | Implemented |
 | `cap-process` effects | `POST /api/cap/process/effects/work-item`, for the workflow service only; the gateway does not route it ([events](events.md#workflow-deployment)) | Implemented |
@@ -32,7 +32,7 @@ Each service answers a refusal with its own error body:
 | --- | --- |
 | cap-process | `{"error":{"code":"<HTTP status text>","message":"<HTTP status text>"}}`. A refused command payload instead returns `{"error":{"code","message","field"}}` with the code `FIELD_REQUIRED`, `INVALID_PAYLOAD`, or `INVALID_CHARACTER` ([writes and versions](../data-contracts/writes-and-versions.md)) |
 | cap-ai | `{"error":{"code","message","field"}}` for a refusal the caller can correct ([Knowledge API](../rag/api.md)); other refusals use the FastAPI body `{"detail":"<text>"}` |
-| `dxos-authz`, cap-hr | `{"error":"<text>"}` |
+| `dxos-identity`, cap-hr | `{"error":"<text>"}` |
 
 Command request rules are in
 [UI integration](../../tasks/develop/integrate-the-ui.md#5-change-a-records-state-commands).

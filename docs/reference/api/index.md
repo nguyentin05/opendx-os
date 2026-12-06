@@ -10,7 +10,7 @@ last_reviewed: 2026-11-30
 
 | Page | Covers |
 | --- | --- |
-| [Capability routes](capability-routes.md) | HTTP routes of `dxos-authz`, cap-hr, cap-process, cap-data and cap-ai, and which are in service |
+| [Capability routes](capability-routes.md) | HTTP routes of `dxos-identity`, cap-hr, cap-process, cap-data and cap-ai, and which are in service |
 | [Workflow deployment and events](events.md) | Kestra flow admission, event routing, and effect callbacks |
 
 The routes page marks which routes are in service; the cap-data routes are not

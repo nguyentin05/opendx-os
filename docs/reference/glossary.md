@@ -22,7 +22,7 @@ adds the longer explanation and the link to the canonical contract.
 | **Command** | A declared state transition with an expected version, allowed roles, optional payload, and optional record filter. |
 | **CRD** | Custom Resource Definition. `DXApplication` is the cluster-scoped resource the Kubernetes controller reconciles. |
 | **Data class** | The label the Model Gateway gives each part of a model payload: `QUERY` (text the user typed), `PERSONAL` (from a personal library document), or `APPLICATION` (from application knowledge). Derived content keeps its source's class. See [Data processing](../concepts/intelligence/data-processing.md). |
-| **`dxos-authz`** | The Tier 1 service that verifies tokens for Hasura, resolves the acting role from `core.user_roles`, mirrors accounts into `core.users`, and serves `/api/auth/*`, including role grants. |
+| **`dxos-identity`** | The Tier 2 service that mirrors Keycloak accounts and role assignments into `core.users` and `core.user_roles`, serves `/api/auth/*` and the application registry, and administers accounts and roles through the Keycloak Admin API. |
 | **DDL** | Data Definition Language: the SQL that creates and alters tables. The Operator generates it from the manifest. |
 | **Domain table** | A table in `domain.*` owned by one application. It is a process, plain, or child table. |
 | **Effect** | A business step a workflow asks cap-process to run for a committed event, such as opening or closing a work item. It runs at most once per event and step. |

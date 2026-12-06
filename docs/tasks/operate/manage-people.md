@@ -12,7 +12,7 @@ Goal: create an account and maintain it from the Workspace instead of the
 Keycloak admin console.
 
 Keycloak still owns accounts, passwords and sign-in. The Workspace calls
-`dxos-authz`, which uses the confidential Keycloak client
+`dxos-identity`, which uses the confidential Keycloak client
 `dxos-identity-admin` to create, edit, disable and reset accounts, then records
 the account mirror and an audit row in the platform. [Users and roles](../administer/users-and-roles.md)
 covers roles and departments.
@@ -24,7 +24,7 @@ covers roles and departments.
 
     - Compose: in `.env`. `scripts/init-env.sh` writes one. Recreate the two
       services that read it with
-      `docker compose up -d authz keycloak-directory`.
+      `docker compose up -d identity keycloak-directory`.
     - Kubernetes: in the `dxos-secrets` Secret, which `deploy/k8s/apply.sh`
       reads from the secrets file. The Job `keycloak-directory` creates the
       client; run `apply.sh` again after you add the value.
@@ -99,7 +99,7 @@ must change it at the next sign-in.
 ## When Keycloak is unavailable
 
 Every account change goes to Keycloak first. If Keycloak does not answer,
-`dxos-authz` returns `503`, and the Workspace shows **Dịch vụ tài khoản tạm thời
+`dxos-identity` returns `503`, and the Workspace shows **Dịch vụ tài khoản tạm thời
 không phản hồi. Hãy thử lại sau ít phút.** Nothing is recorded; retry when
 Keycloak is back. If Keycloak does answer but the platform cannot record the
 change, the call also fails; for a create, the body names the account so a

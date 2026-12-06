@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
-# Sets up the Keycloak service clients dxos-authz and the operator call with
+# Sets up the Keycloak service clients dxos-identity and the operator call with
 # (platform/keycloak/service-clients.sh), like keycloak-directory in compose.yaml.
 # A finished Job is removed after an hour, so the next apply runs it again
 # (it is idempotent) and picks up a new secret or a re-created realm.

@@ -94,8 +94,8 @@ CREATE TABLE IF NOT EXISTS core.user_roles (
 
 CREATE INDEX IF NOT EXISTS idx_user_roles_role ON core.user_roles (role_name);
 
--- Role administration. dxos-authz changes role assignments only through these
--- functions, so its connection needs no write access to core.user_roles and
+-- Role administration. dxos-identity changes role assignments only through
+-- these functions, so its connection needs no write access to core.user_roles and
 -- every change is audited in the 'core' chain in the same transaction.
 -- p_actor is the administrator and p_acting_role the role they act as (NULL
 -- when the platform assigns the first operator).

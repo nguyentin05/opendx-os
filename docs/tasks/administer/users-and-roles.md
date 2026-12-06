@@ -95,16 +95,18 @@ it.
 
 ### When a change takes effect
 
-- `dxos-authz` drops that user's cached grants at once, so their next
-  `/api/auth/me` and GraphQL request uses the change.
-- cap-process (commands) and cap-hr keep their own cache and follow within
-  `ROLE_CACHE_TTL` (default 5 seconds). cap-ai checks the database on every
-  request.
-- An open GraphQL subscription, such as a list that updates live, follows within
-  60 seconds.
+- A grant takes effect in GraphQL at the user's next token refresh, at most
+  5 minutes later, or at once with **Làm mới quyền** (refresh permissions) in the
+  top bar, which forces one. It takes effect at once in cap-process (commands),
+  within `ROLE_CACHE_TTL` (default 5 seconds) in cap-hr, and on the next request
+  in cap-ai.
+- A revocation takes effect at once, on the next request: Hasura's generated
+  permissions and every service re-check `core.user_roles`.
+- An open GraphQL subscription, such as a list that updates live, returns no new
+  rows once its token expires (5 minutes); the client reconnects with a fresh
+  token.
 
-The user doesn't need to sign in again. **Làm mới quyền** (refresh permissions)
-in the top bar reloads their roles at once. The full timing is in
+The full timing is in
 [when changes take effect](../../concepts/security/authorization.md#when-changes-take-effect).
 
 ### Use the API instead
@@ -205,4 +207,4 @@ to delete a department.
 The platform records roles in `core.user_roles` and departments in
 `cap_hr.staff`. The exact identity and scope rules are in
 [Identity, roles, and scope](../../reference/data-contracts/identity-and-roles.md)
-and [ADR 0007](../../adr/0007-keycloak-authenticates-platform-authorizes.md).
+and [ADR 0016](../../adr/0016-keycloak-holds-roles.md).

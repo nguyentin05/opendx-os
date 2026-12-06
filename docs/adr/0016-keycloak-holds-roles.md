@@ -8,7 +8,7 @@ last_reviewed: 2026-12-05
 
 # ADR 0016: Keycloak Holds Accounts and Role Assignments
 
-- **Status:** Accepted; being implemented in phases (account administration first)
+- **Status:** Accepted; implemented
 - **Date:** 2026-12-05
 - **Supersedes:** [ADR 0007](0007-keycloak-authenticates-platform-authorizes.md)
 

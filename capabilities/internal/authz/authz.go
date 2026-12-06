@@ -215,7 +215,7 @@ func sameIdentity(a, b auth.Principal) bool {
 // (dxos_authz) may read the registry and grants and write only the identity
 // columns of core.users. With ReadOnly (capability services, whose connection
 // may not write core.users) Mirror only reads the account; a user who has not
-// yet been mirrored by dxos-authz is unknown.
+// yet been mirrored by dxos-identity is unknown.
 type PostgresStore struct {
 	DB       *sql.DB
 	ReadOnly bool

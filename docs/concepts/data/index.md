@@ -43,7 +43,7 @@ flowchart TB
 
 | Layer | Holds | Written by |
 | --- | --- | --- |
-| `core` | Identity, roles and who holds them, the application and capability registry, files, the audit log, and the event outbox | Platform services through narrow grants and audited functions (`dxos-authz`, cap-process, the Operator) |
+| `core` | Identity, roles and who holds them, the application and capability registry, files, the audit log, and the event outbox | Platform services through narrow grants and audited functions (`dxos-identity`, cap-process, the Operator) |
 | Capability schemas (`cap_*`) | What a capability needs: departments and staff, work items, command receipts, knowledge, and model settings | The capability's own service; department and staff changes go only through audited database functions |
 | `domain` | The tables each application declares in its manifest | Hasura (create and edit, under the role's permissions) and cap-process (commands) |
 

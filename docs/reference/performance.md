@@ -242,7 +242,7 @@ package lands relative to a pass.
 ### Faults and recovery (suite F)
 
 Requests through the gateway while an upstream service is stopped or killed
-(R3 Compose, fault matrix over authz, Hasura, cap-process, Kestra, and APISIX):
+(R3 Compose, fault matrix over identity, Hasura, cap-process, Kestra, and APISIX):
 
 | Measurement | Result |
 | --- | --- |
@@ -258,7 +258,7 @@ is stopped with `docker stop`, or killed with `SIGKILL`, for 12 s):
 | --- | --- | --- |
 | PostgreSQL | 6.9 s | 2.0 s |
 | Keycloak | 0.8 s (no errors while down: cached keys and tokens) | 0.4 s |
-| dxos-authz | 0.2 s | 0.6 s |
+| dxos-identity | 0.2 s | 0.6 s |
 | Hasura | 0.9 s | 5.1 s |
 | APISIX | 2.3 s | 3.2 s |
 | cap-process | 29.2 s | 16.5 s |
