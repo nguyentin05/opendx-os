@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from test_knowledge_access import register_application, seed_app
 from test_retrieval import active_chunk, ready_chunk
 
+from dxos_ai.agent.tools.knowledge import knowledge_tool
 from dxos_ai.database import engine
 from dxos_ai.knowledge.catalog import (
     MAX_CATALOG_CHARS,
@@ -373,3 +374,9 @@ def test_catalog_sources_cover_every_authorized_row():
         SourceRef(second["id"], second["active_version"]),
     )
 
+
+
+def test_knowledge_tool_description_guides_inline_markdown_citations():
+    description = knowledge_tool.description
+    assert "[label](#cite-<citation_id>)" in description
+    assert "Empty results list the searched scopes and untried authorized scopes." in description

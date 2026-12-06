@@ -144,6 +144,25 @@ it("keeps the bottom reference list when the answer has no inline links", async 
   expect(screen.getByRole("button", { name: "Safety handbook" })).toBeTruthy();
 });
 
+it("deduplicates the bottom reference list by document title", async () => {
+  const secondKey = "44444444-4444-4444-8444-444444444444";
+  await openInlineThread({
+    status: "ANSWERED", answer: "Wear gloves.", message_seq: 2,
+    citations: [
+      inlineCitationThread("").citations[0],
+      {
+        id: secondKey,
+        title: "Safety handbook",
+        section_path: "Safety > Gloves",
+        snippet: "Wear rated gloves.",
+        url: `/api/cap/ai/conversations/c1/citations/${secondKey}?document_id=d&version_id=v&message_seq=2`,
+      },
+    ],
+  });
+  expect(await screen.findByText("Nguồn tham khảo")).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: "Safety handbook" })).toHaveLength(1);
+});
+
 it("opens the citation preview from an inline chip", async () => {
   const requested: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {

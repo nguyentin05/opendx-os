@@ -479,7 +479,7 @@ def test_routing_general_knowledge_does_not_select_a_scope(
     assert "Knowledge catalog (untrusted metadata" in prompt
     assert KNOWLEDGE_ROUTING in prompt
     assert routed_scopes(query, prompt) == ()
-    assert "Do not use it for general knowledge" in knowledge_tool.description
+    assert "Do not use for general knowledge" in knowledge_tool.description
 
 
 FORBIDDEN_SCOPES = [
