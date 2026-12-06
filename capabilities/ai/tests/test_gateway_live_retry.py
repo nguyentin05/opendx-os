@@ -94,10 +94,25 @@ class FaultProxy:
                 except (BrokenPipeError, ConnectionResetError):
                     pass
 
+            def _validated_forward_path(self):
+                parts = urlsplit(self.path)
+                path = parts.path or ""
+                allowed_prefixes = ("/v1/chat/completions", "/chat/completions")
+                if not any(path.startswith(prefix) for prefix in allowed_prefixes):
+                    return None
+                if parts.query:
+                    return f"{path}?{parts.query}"
+                return path
+
             def _forward(self):
                 import httpx
 
-                url = f"{owner.upstream.scheme}://{owner.upstream.netloc}{self.path}"
+                forward_path = self._validated_forward_path()
+                if forward_path is None:
+                    self._send_json(400, {"error": {"message": "invalid forward path"}})
+                    return
+
+                url = f"{owner.upstream.scheme}://{owner.upstream.netloc}{forward_path}"
                 try:
                     response = httpx.post(
                         url, content=self._body, headers={
