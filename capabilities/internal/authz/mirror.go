@@ -176,9 +176,19 @@ func (r *Resolver) mirrorDiff(ctx context.Context, roles RoleDirectory, store Mi
 	if err != nil {
 		return report, err
 	}
+	// The users the identity provider knows. core.users also holds platform
+	// service principals and fixture-only accounts that never sign in; their
+	// rows stay SQL-only and are never reconciled against the provider. A user
+	// the provider lists among a client role's members is known even when the
+	// account directory is not wired.
+	known, haveAccounts, err := r.knownAccounts(ctx)
+	if err != nil {
+		return report, err
+	}
 
 	desired := make(map[string]map[string]bool)
 	checked := make([]string, 0, len(names))
+	inRoleList := make(map[string]bool)
 	for _, role := range names {
 		if !mirrored(role) {
 			continue
@@ -196,6 +206,7 @@ func (r *Resolver) mirrorDiff(ctx context.Context, roles RoleDirectory, store Mi
 		checked = append(checked, role)
 		for _, id := range members {
 			id = strings.ToLower(id)
+			inRoleList[id] = true
 			if !present[id] {
 				continue
 			}
@@ -205,10 +216,20 @@ func (r *Resolver) mirrorDiff(ctx context.Context, roles RoleDirectory, store Mi
 			desired[id][role] = true
 		}
 	}
+	// A user is reconciled only when the identity provider knows the account:
+	// the account directory lists it, or it appears in a client role's
+	// membership. Without the directory, fall back to every recorded account so
+	// behaviour is unchanged where the directory is not wired.
+	reconcilable := func(id string) bool {
+		if known[id] || inRoleList[id] {
+			return true
+		}
+		return !haveAccounts && present[id]
+	}
 
 	current := make(map[string]map[string]bool)
-	// Skipped rows stay as they are: a role Keycloak cannot confirm must not
-	// be revoked on the strength of a failed read.
+	// Skipped rows stay as they are: a role Keycloak cannot confirm, or a user
+	// Keycloak does not know, must not be revoked on the strength of a read.
 	skipped := make(map[string]map[string]bool)
 	for role, users := range recorded {
 		if !mirrored(role) {
@@ -216,8 +237,7 @@ func (r *Resolver) mirrorDiff(ctx context.Context, roles RoleDirectory, store Mi
 		}
 		target := current
 		if !slices.Contains(checked, role) {
-			// role_workflow and role_member are the function's own business;
-			// a role core.roles no longer knows is outside the mirror's reach.
+			// A role core.roles no longer knows is outside the mirror's reach.
 			if !slices.Contains(names, role) {
 				continue
 			}
@@ -225,10 +245,14 @@ func (r *Resolver) mirrorDiff(ctx context.Context, roles RoleDirectory, store Mi
 		}
 		for _, id := range users {
 			id = strings.ToLower(id)
-			if target[id] == nil {
-				target[id] = map[string]bool{}
+			row := target
+			if !reconcilable(id) {
+				row = skipped
 			}
-			target[id][role] = true
+			if row[id] == nil {
+				row[id] = map[string]bool{}
+			}
+			row[id][role] = true
 		}
 	}
 
@@ -263,6 +287,26 @@ func (r *Resolver) mirrorDiff(ctx context.Context, roles RoleDirectory, store Mi
 		r.forget(user)
 	}
 	return report, nil
+}
+
+// knownAccounts returns the accounts the identity provider knows and whether
+// that list is available. It is only available when MirrorAccounts wired the
+// account directory. A user the provider lists among a client role's members
+// counts as known even without the directory, but a real account that holds no
+// client role is only known through it.
+func (r *Resolver) knownAccounts(ctx context.Context) (map[string]bool, bool, error) {
+	if r.accounts == nil {
+		return nil, false, nil
+	}
+	people, err := r.accounts.List(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	known := make(map[string]bool, len(people))
+	for _, p := range people {
+		known[strings.ToLower(p.Subject)] = true
+	}
+	return known, true, nil
 }
 
 // compareAssignments lists the assignments to grant and to revoke, sorted by

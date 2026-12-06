@@ -26,9 +26,16 @@ class AccountAdministrationCases(unittest.TestCase):
         cls.keycloak = 'http://localhost:' + cls.config.get('KEYCLOAK_PORT','18085')
         cls.gateway = 'http://localhost:' + cls.config.get('APISIX_GATEWAY_PORT','19080')
         cls.operator = json.loads((ROOT/'tests/fixtures/actors.json').read_text())['actors']['operator']
-        # Who holds a role is platform data: grant the fixture operator here.
+        # Keycloak owns role assignments (ADR 0016): map role_operator there so
+        # the fixture operator's token carries it, then record its mirror row.
+        cls.map_operator_role()
         cls.db("INSERT INTO core.users(id,email,display_name) VALUES('{0}','operator@integration.invalid','Integration operator') ON CONFLICT(id) DO NOTHING;\n"
                "INSERT INTO core.user_roles(user_id,role_name,granted_by) VALUES('{0}','role_operator','{0}') ON CONFLICT DO NOTHING;".format(cls.operator['sub']))
+
+    @classmethod
+    def map_operator_role(cls):
+        from scripts.integration.identity import map_client_roles
+        map_client_roles(cls.keycloak, cls.config, cls.operator['sub'], ['role_operator'])
 
     @classmethod
     def db(cls, sql):

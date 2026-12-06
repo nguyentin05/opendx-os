@@ -213,6 +213,44 @@ func TestRoleMirrorExclusions(t *testing.T) {
 	}
 }
 
+// A user is reconciled only when the identity provider knows the account:
+// the account directory lists it, or it appears in a client role's
+// membership. Without the directory, fall back to every recorded account so
+// behaviour is unchanged where the directory is not wired.
+func TestRoleMirrorLeavesAccountsKeycloakDoesNotKnow(t *testing.T) {
+	// service is a platform service principal and fixture is a user that never
+	// signs in; neither is a real Keycloak account, so their SQL rows stay.
+	const service = "33333333-3333-4333-8333-000000000001"
+	const fixture = "77777777-7777-4777-8777-777777777777"
+	roles := &fakeRoleDirectory{
+		members:     map[string][]string{"role_review": {hoa}},
+		clientRoles: []string{"role_review"},
+	}
+	store := &fakeMirrorStore{
+		names: []string{"role_review"},
+		users: []string{hoa, service, fixture},
+		recorded: map[string][]string{
+			"role_review": {service, fixture},
+		},
+	}
+	r, _ := mirrorFixture(t, roles, store, MirrorApply)
+	// The account directory lists only the real person; the other two are not
+	// accounts Keycloak knows.
+	r.MirrorAccounts(&fakeAccounts{people: []Person{person(hoa, "hoa@example.org", true, false)}})
+	r.MirrorRoleAssignments(context.Background())
+
+	report, _ := r.MirrorHealth()
+	if report.ToGrant != 1 || report.ToRevoke != 0 {
+		t.Fatalf("report = %+v, want one grant and no revoke", report)
+	}
+	if _, wrote := store.applied[service]; wrote {
+		t.Fatal("a platform service principal's rows must stay SQL-only")
+	}
+	if _, wrote := store.applied[fixture]; wrote {
+		t.Fatal("a fixture-only account's rows must stay SQL-only")
+	}
+}
+
 // A foreign client role fails health until it is gone, without changing the
 // status for mere differences.
 func TestForeignRoleHealth(t *testing.T) {

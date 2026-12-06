@@ -47,6 +47,61 @@ def headers(who, role):
             'X-Hasura-Role': role}
 
 
+def keycloak_admin():
+    """Master-realm administrator token when bootstrap credentials are supplied.
+
+    The RAG probe runs in a container with the disposable stack's bootstrap
+    environment, so it can map a role in Keycloak as a seeder does (ADR 0016).
+    Without credentials the probe still writes the SQL mirror only, as before.
+    """
+    base = os.environ.get('RAG_TEST_KEYCLOAK_URL', '').rstrip('/')
+    password = os.environ.get('RAG_TEST_KEYCLOAK_ADMIN_PASSWORD', '')
+    if not base or not password:
+        return None, None
+    status, raw = request(base + '/realms/master/protocol/openid-connect/token',
+                          ('grant_type=password&client_id=admin-cli&username=' +
+                           quote(os.environ.get('RAG_TEST_KEYCLOAK_ADMIN', 'admin')) +
+                           '&password=' + quote(password)).encode(),
+                          {'Content-Type': 'application/x-www-form-urlencoded'})
+    require(status == 200, 'Keycloak administrator sign-in failed')
+    admin = json.loads(raw)['access_token']
+    status, raw = request(base + '/admin/realms/dxos/clients?clientId=dxos-runtime', headers={'Authorization': 'Bearer ' + admin})
+    require(status == 200, 'Keycloak client lookup failed')
+    for client in json.loads(raw):
+        if client.get('clientId') == 'dxos-runtime':
+            return base, (admin, client['id'])
+    raise RuntimeError('Keycloak has no client dxos-runtime')
+
+
+def map_role(actor, role, grant=True):
+    """Maps (grant) or unmaps (revoke) role for actor in Keycloak, then writes
+    the SQL mirror row. A fixture-only account the identity provider does not
+    know keeps its SQL row only. Without administrator credentials the mirror
+    write still happens, so webhook-shadow qualification is unchanged; jwt
+    mode needs the mapping for a real account."""
+    base, admin = KC_BASE, KC_ADMIN
+    if admin is not None:
+        admin_token, client_id = admin
+        status, _ = request(base + '/admin/realms/dxos/users/' + actor,
+                            headers={'Authorization': 'Bearer ' + admin_token})
+        if status == 200:
+            status, raw = request(base + '/admin/realms/dxos/clients/' + client_id + '/roles/' + quote(role),
+                                  headers={'Authorization': 'Bearer ' + admin_token})
+            require(status == 200, 'role is not yet a client role of dxos-runtime: ' + role)
+            representation = json.loads(raw)
+            method = 'POST' if grant else 'DELETE'
+            request(base + '/admin/realms/dxos/users/' + actor + '/role-mappings/clients/' + client_id,
+                    json.dumps([representation]).encode(),
+                    {'Authorization': 'Bearer ' + admin_token, 'Content-Type': 'application/json'}, method)
+    if grant:
+        db(f"INSERT INTO core.user_roles(user_id,role_name) VALUES ('{actor}','{role}') ON CONFLICT DO NOTHING;")
+    else:
+        db(f"DELETE FROM core.user_roles WHERE user_id='{actor}' AND role_name='{role}'")
+
+
+KC_BASE, KC_ADMIN = None, None
+
+
 def gql(query, who, role):
     h = headers(who, role)
     h['Content-Type'] = 'application/json'
@@ -104,14 +159,11 @@ def probe_app_knowledge(actors, private_file):
             'NOT_RUN: install the procurement knowledge policy from the application knowledge guide')
 
     def grant_role(who, role):
-        db(f"""
-            INSERT INTO core.user_roles(user_id,role_name) VALUES ('{actors[who]}','{role}')
-            ON CONFLICT DO NOTHING;
-        """)
+        map_role(actors[who], role)
 
     for who, selected in [('A', manager), ('A', reader), ('B', reader), ('ADMIN', 'role_operator')]:
         grant_role(who, selected)
-    # Grants written in SQL skip the authz cache flush; wait out ROLE_CACHE_TTL (default 5 s).
+    # Grants written in SQL only skip the authz cache flush; wait out ROLE_CACHE_TTL (default 5 s).
     time.sleep(6)
 
     def ai(who, role, path, *, payload=None, method='GET', revision=None, expected=200):
@@ -183,7 +235,7 @@ def probe_app_knowledge(actors, private_file):
     rev += 1
     require(request(original, headers=headers('B', reader)) == (200, content),
             'named reader could not fetch the exact verified original')
-    db(f"DELETE FROM core.user_roles WHERE user_id='{actors['A']}' AND role_name='{manager}'")
+    map_role(actors['A'], manager, grant=False)
     try:
         require(request(scan_url, headers=headers('A', manager))[0] in (401, 403, 404),
                 'revoked uploader could still poll')
@@ -254,9 +306,12 @@ def main():
         claims = json.loads(base64.urlsafe_b64decode(token.split('.')[1] + '==='))
         actors[who] = str(uuid.UUID(claims['sub']))
     require(len(set(actors.values())) == 3, 'NOT_RUN: three distinct fixture users required')
+    global KC_BASE, KC_ADMIN
+    KC_BASE, KC_ADMIN = keycloak_admin()
     for who, actor in actors.items():
         # UUID-derived fixture email avoids interpolation of untrusted token strings.
-        db(f"INSERT INTO core.users(id,email,display_name) VALUES('{actor}','{actor}@rag-test.invalid','RAG fixture') ON CONFLICT(id) DO NOTHING; INSERT INTO core.user_roles(user_id,role_name) VALUES('{actor}','{role}') ON CONFLICT DO NOTHING;")
+        db(f"INSERT INTO core.users(id,email,display_name) VALUES('{actor}','{actor}@rag-test.invalid','RAG fixture') ON CONFLICT(id) DO NOTHING;")
+        map_role(actor, role)
     content = b'%PDF-1.7\nNative source isolation fixture\n'
     a = upload('A', app, role, content)
     b = upload('B', app, role, content)
@@ -296,7 +351,8 @@ def main():
                     return msg['payload']['data']['core_files_by_pk']
             raise RuntimeError('subscription produced no data')
         require(next_data() is not None, 'initial owner subscription missing')
-        db(f"DELETE FROM core.user_roles WHERE user_id='{actors['A']}' AND role_name='{role}'; UPDATE core.files SET scanned_at=now() WHERE id='{a}';")
+        map_role(actors['A'], role, grant=False)
+        db(f"UPDATE core.files SET scanned_at=now() WHERE id='{a}';")
         require(next_data() is None, 'stale subscription disclosed revoked metadata')
         status, _ = request(endpoint, headers=headers('A', role))
         require(status in (401, 403, 404), 'stale JWT retained original access')
@@ -307,7 +363,7 @@ def main():
         assert_revoked_metadata(status, raw)
     finally:
         ws.close()
-        db(f"INSERT INTO core.user_roles(user_id,role_name) VALUES('{actors['A']}','{role}') ON CONFLICT DO NOTHING;")
+        map_role(actors['A'], role)
     infected = upload('A', app, role, infected_pdf())
     for _ in range(60):
         state = db(f"SELECT scan_status FROM core.files WHERE id='{infected}'")
