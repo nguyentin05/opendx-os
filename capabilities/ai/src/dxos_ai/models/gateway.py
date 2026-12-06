@@ -22,7 +22,7 @@ import httpx
 import httpx2
 from fastapi import HTTPException
 from langsmith import traceable
-from openai import OpenAI
+from openai import APIConnectionError, OpenAI
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -79,13 +79,43 @@ def _rejection_text(error: Exception) -> str:
     return " ".join(parts).lower()
 
 
+def _transport_failure(error: BaseException) -> bool:
+    """True when the exception chain records a failure below HTTP.
+
+    LiteLLM wraps a post-send connection failure in ``InternalServerError`` and
+    attaches a synthesized HTTP response, so the wrapper's ``response`` cannot
+    prove the provider answered. A transport error anywhere in the chain proves
+    it did not, which keeps the call uncertain instead of retryable.
+    """
+    seen: set[int] = set()
+    pending: list[BaseException] = [error]
+    while pending:
+        item = pending.pop()
+        if id(item) in seen:
+            continue
+        seen.add(id(item))
+        if isinstance(
+            item, (APIConnectionError, httpx.TransportError, httpx2.TransportError, OSError)
+        ):
+            return True
+        for link in (item.__cause__, item.__context__):
+            if link is not None:
+                pending.append(link)
+    return False
+
+
 def rejection_kind(error: Exception) -> str | None:
-    """Classify a LiteLLM error that carries a provider response.
+    """Classify a LiteLLM error by whether the provider answered.
 
     ``"retry"`` for a transient rejection, ``"fail"`` for a permanent one, and
     ``None`` when the outcome is ambiguous (a timeout or connection failure) so
     the caller keeps the uncertainty signal and never resends.
     """
+    # A reset after the request was sent arrives as a retryable 5xx wrapper, but
+    # no HTTP reply was received. Classify the transport failure first so the
+    # gateway records UNCERTAIN instead of resending the POST.
+    if _transport_failure(error):
+        return None
     litellm = litellm_sdk()
     if isinstance(error, litellm.RateLimitError):
         return "fail" if _QUOTA_MARKER in _rejection_text(error) else "retry"

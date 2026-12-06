@@ -44,6 +44,38 @@ pytestmark = pytest.mark.skipif(
     reason="set AI_LIVE_MODEL_ENDPOINT and AI_LIVE_MODEL_NAME to run the live retry check",
 )
 
+# Forwarding is an exact allowlist: the outbound path is always one of these
+# static constants, never the inbound request path or query.
+_ALLOWED_PATHS = {
+    "/v1/chat/completions": "/v1/chat/completions",
+    "/chat/completions": "/chat/completions",
+}
+
+
+def _validated_upstream(endpoint: str) -> tuple[str, str, int]:
+    """Return the trusted ``(scheme, host, port)`` base of the live upstream.
+
+    ``AI_LIVE_MODEL_ENDPOINT`` is operator configuration, but the proxy must not
+    let it smuggle userinfo, a query, or a fragment into the outbound request.
+    The base path is deliberately ignored: forwarding uses ``_ALLOWED_PATHS``.
+    """
+    parts = urlsplit(endpoint)
+    if parts.scheme not in {"http", "https"}:
+        raise ValueError("AI_LIVE_MODEL_ENDPOINT must use http or https")
+    if not parts.hostname:
+        raise ValueError("AI_LIVE_MODEL_ENDPOINT must name a host")
+    if parts.username is not None or parts.password is not None:
+        raise ValueError("AI_LIVE_MODEL_ENDPOINT must not carry userinfo")
+    if parts.query or parts.fragment:
+        raise ValueError("AI_LIVE_MODEL_ENDPOINT must not carry a query or fragment")
+    try:
+        port = parts.port
+    except ValueError:
+        raise ValueError("AI_LIVE_MODEL_ENDPOINT has an invalid port") from None
+    if port is None:
+        port = 443 if parts.scheme == "https" else 80
+    return parts.scheme, parts.hostname, port
+
 
 class FaultProxy:
     """Forward to a real model server, but fail the next N calls on request."""
@@ -51,8 +83,7 @@ class FaultProxy:
     def __init__(self) -> None:
         self.posts = 0
         self.actions: list[str] = []
-        upstream = urlsplit(UPSTREAM)
-        self.upstream = upstream
+        self.scheme, self.host, self.port = _validated_upstream(UPSTREAM)
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -94,32 +125,32 @@ class FaultProxy:
                 except (BrokenPipeError, ConnectionResetError):
                     pass
 
-            def _validated_forward_path(self):
-                parts = urlsplit(self.path)
-                path = parts.path or ""
-                allowed_prefixes = ("/v1/chat/completions", "/chat/completions")
-                if not any(path.startswith(prefix) for prefix in allowed_prefixes):
-                    return None
-                if parts.query:
-                    return f"{path}?{parts.query}"
-                return path
-
             def _forward(self):
                 import httpx
 
-                forward_path = self._validated_forward_path()
-                if forward_path is None:
-                    self._send_json(400, {"error": {"message": "invalid forward path"}})
+                target_path = _ALLOWED_PATHS.get(self.path)
+                if target_path is None:
+                    self._send_json(404, {"error": {"message": "unsupported path"}})
                     return
-
-                url = f"{owner.upstream.scheme}://{owner.upstream.netloc}{forward_path}"
+                url = httpx.URL(
+                    scheme=owner.scheme,
+                    host=owner.host,
+                    port=owner.port,
+                    path=target_path,
+                )
                 try:
                     response = httpx.post(
-                        url, content=self._body, headers={
+                        url,
+                        content=self._body,
+                        headers={
                             "Content-Type": self.headers.get(
-                                "Content-Type", "application/json",
+                                "Content-Type",
+                                "application/json",
                             ),
-                        }, timeout=60.0,
+                        },
+                        timeout=60.0,
+                        follow_redirects=False,
+                        trust_env=False,
                     )
                     self._send_json(response.status_code, response.json())
                 except Exception as error:  # upstream refused: surface as 502
