@@ -27,29 +27,12 @@ import (
 )
 
 // Role assignments live in Keycloak (ADR 0016) and core.user_roles is their
-// one-way mirror. The mirror runs on the account sync ticker: both modes
-// compare, and only MirrorApply writes.
+// one-way mirror. The mirror runs on the account sync ticker and always applies
+// the difference through core.mirror_user_roles.
 const (
-	// MirrorShadow reports the differences and writes nothing.
-	MirrorShadow = "webhook-shadow"
-	// MirrorApply writes the differences through core.mirror_user_roles.
-	MirrorApply = "jwt"
 	// mirrorExamples bounds the examples carried in a report.
 	mirrorExamples = 5
 )
-
-// ParseAuthMode reads the single switch AUTH_MODE. Unset means MirrorShadow;
-// every other value is refused, so a mistyped mode cannot silently disable
-// the mirror.
-func ParseAuthMode(value string) (string, error) {
-	switch value {
-	case "", MirrorShadow:
-		return MirrorShadow, nil
-	case MirrorApply:
-		return MirrorApply, nil
-	}
-	return "", fmt.Errorf("AUTH_MODE must be empty, %q or %q (got %q)", MirrorShadow, MirrorApply, value)
-}
 
 // RoleDirectory reads role assignments and role definitions from the
 // identity provider.
@@ -93,10 +76,8 @@ type MirrorExample struct {
 
 // MirrorReport is the outcome of the last role mirror run.
 type MirrorReport struct {
-	Mode      string          `json:"mode"`
 	ToGrant   int             `json:"to_grant"`
 	ToRevoke  int             `json:"to_revoke"`
-	Applied   bool            `json:"applied"`
 	Examples  []MirrorExample `json:"examples,omitempty"`
 	CheckedAt *time.Time      `json:"checked_at,omitempty"`
 	// ForeignRoles are client roles of the runtime client whose names do not
@@ -104,30 +85,29 @@ type MirrorReport struct {
 	ForeignRoles []string `json:"foreign_roles,omitempty"`
 }
 
-// MirrorAssignments turns role mirroring on. mode is MirrorShadow or
-// MirrorApply; main refuses any other value before calling this.
-func (r *Resolver) MirrorAssignments(roles RoleDirectory, store MirrorStore, mode string) {
-	r.mirrorer, r.mirrorStore, r.mirrorMode = roles, store, mode
+// MirrorAssignments turns role mirroring on.
+func (r *Resolver) MirrorAssignments(roles RoleDirectory, store MirrorStore) {
+	r.mirrorer, r.mirrorStore = roles, store
 }
 
 // roleMirror is nil unless MirrorAssignments was called.
-func (r *Resolver) roleMirror() (RoleDirectory, MirrorStore, string, bool) {
+func (r *Resolver) roleMirror() (RoleDirectory, MirrorStore, bool) {
 	if r.mirrorer == nil || r.mirrorStore == nil {
-		return nil, nil, "", false
+		return nil, nil, false
 	}
-	return r.mirrorer, r.mirrorStore, r.mirrorMode, true
+	return r.mirrorer, r.mirrorStore, true
 }
 
-// MirrorRoleAssignments compares Keycloak's role assignments with
-// core.user_roles. In MirrorShadow it reports; in MirrorApply it writes the
-// difference through core.mirror_user_roles and drops the changed users'
-// cached grants. Failures are logged and the previous report stays.
+// MirrorRoleAssignments makes core.user_roles match Keycloak's role
+// assignments: it writes the difference through core.mirror_user_roles and
+// drops the changed users' cached grants. Failures are logged and the previous
+// report stays.
 func (r *Resolver) MirrorRoleAssignments(ctx context.Context) {
-	roles, store, mode, ok := r.roleMirror()
+	roles, store, ok := r.roleMirror()
 	if !ok {
 		return
 	}
-	report, err := r.mirrorDiff(ctx, roles, store, mode)
+	report, err := r.mirrorDiff(ctx, roles, store)
 	if err != nil {
 		logf("role mirror failed: %v", err)
 		return
@@ -140,9 +120,9 @@ func (r *Resolver) MirrorRoleAssignments(ctx context.Context) {
 	case len(report.ForeignRoles) > 0:
 		logf("the identity provider has client roles that are not platform roles: %s", strings.Join(report.ForeignRoles, ", "))
 	case report.ToGrant > 0 || report.ToRevoke > 0:
-		logf("role mirror (%s): to grant %d, to revoke %d", mode, report.ToGrant, report.ToRevoke)
+		logf("role mirror: granted %d, revoked %d", report.ToGrant, report.ToRevoke)
 		for _, e := range report.Examples {
-			logf("role mirror (%s): %s %s for user %s", mode, e.Action, e.Role, e.User)
+			logf("role mirror: %s %s for user %s", e.Action, e.Role, e.User)
 		}
 	}
 }
@@ -157,9 +137,9 @@ func (r *Resolver) MirrorHealth() (MirrorReport, bool) {
 	return *r.mirrorReport, true
 }
 
-// mirrorDiff computes the difference and, in MirrorApply, applies it.
-func (r *Resolver) mirrorDiff(ctx context.Context, roles RoleDirectory, store MirrorStore, mode string) (MirrorReport, error) {
-	report := MirrorReport{Mode: mode, Applied: mode == MirrorApply}
+// mirrorDiff computes the difference and applies it.
+func (r *Resolver) mirrorDiff(ctx context.Context, roles RoleDirectory, store MirrorStore) (MirrorReport, error) {
+	report := MirrorReport{}
 	names, err := store.RoleNames(ctx)
 	if err != nil {
 		return report, err
@@ -272,9 +252,6 @@ func (r *Resolver) mirrorDiff(ctx context.Context, roles RoleDirectory, store Mi
 
 	now := r.now().UTC()
 	report.CheckedAt = &now
-	if mode != MirrorApply {
-		return report, nil
-	}
 	for _, user := range sortedUnion(desired, current) {
 		if sameSet(desired[user], current[user]) {
 			continue

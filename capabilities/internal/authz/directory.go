@@ -30,7 +30,7 @@ type Person struct {
 
 // Accounts reads the people of the identity provider. The platform never
 // creates or changes them there: Keycloak, or the directory it federates, is
-// the only place people are created (ADR 0007).
+// the only place accounts are created (ADR 0016).
 type Accounts interface {
 	// List returns every account of the realm, or an error when it could not
 	// read all of them: a partial list must never disable anyone.
@@ -123,7 +123,8 @@ func (r *Resolver) SyncAccounts(ctx context.Context) {
 }
 
 // KeycloakAccounts reads a realm's users with the Keycloak Admin REST API, as
-// the service account of the client dxos-directory, which holds only view-users.
+// the service account of the client dxos-identity-admin, whose view-users role
+// lets it read every account of the realm.
 type KeycloakAccounts struct {
 	BaseURL string // internal address, for example http://keycloak:8085
 	Realm   string
@@ -131,11 +132,11 @@ type KeycloakAccounts struct {
 	Client  *http.Client
 }
 
-// NewKeycloakAccounts uses the client dxos-directory of realm at baseURL.
+// NewKeycloakAccounts uses the client dxos-identity-admin of realm at baseURL.
 func NewKeycloakAccounts(baseURL, realm, clientSecret string) (*KeycloakAccounts, error) {
 	base := strings.TrimRight(baseURL, "/")
 	cc, err := auth.NewClientCredentials(base+"/realms/"+url.PathEscape(realm)+"/protocol/openid-connect/token",
-		"dxos-directory", clientSecret)
+		"dxos-identity-admin", clientSecret)
 	if err != nil {
 		return nil, err
 	}

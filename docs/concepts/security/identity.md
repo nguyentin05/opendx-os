@@ -41,8 +41,7 @@ sequenceDiagram
 | --- | --- | --- |
 | `dxos-portal` | Public, authorization code with PKCE (`S256`); password grants disabled | The Workspace UI, for people |
 | `dxos-rag-worker`, `dxos-file-service` | Confidential, client credentials | Knowledge services; each acts as a fixed service identity that holds no business role |
-| `dxos-directory` | Confidential, read-only (`view-users`) | `dxos-authz`, to list the realm's people; created only when `KEYCLOAK_DIRECTORY_SECRET` is set |
-| `dxos-identity-admin` | Confidential, `view-users`, `manage-users`, `query-clients` and `view-clients` | `dxos-authz`, to create, edit, disable and reset accounts; created only when `KEYCLOAK_IDENTITY_SECRET` is set |
+| `dxos-identity-admin` | Confidential, `view-users`, `manage-users`, `query-clients` and `view-clients` | `dxos-authz`, to create, edit, disable and reset accounts and to read the realm's people and role assignments for the mirror; created only when `KEYCLOAK_IDENTITY_SECRET` is set |
 | `dxos-runtime` | Bearer-only, every flow off | Owns the platform's role names as client roles, so a token carries the roles its holder was granted (ADR 0016). Its role `role_member` is in the realm's `default-roles-dxos` and grants nothing |
 | `dxos-operator-keycloak` | Confidential, `manage-clients`, `query-clients` and `view-clients` | The operator, which keeps the role definitions as client roles of `dxos-runtime`; created only when `KEYCLOAK_OPERATOR_SECRET` is set |
 
@@ -70,8 +69,8 @@ subject. `dxos-authz` inserts the row on a person's first request and updates
 the email and display name when the token shows a change. Records and audit rows
 refer to this `id`, so a person keeps one identity across applications.
 
-With the `dxos-directory` client configured, `dxos-authz` also reads the realm's
-people every `ACCOUNT_SYNC_INTERVAL` (default 5 minutes):
+With the `dxos-identity-admin` client (`view-users`), `dxos-authz` also reads
+the realm's people every `ACCOUNT_SYNC_INTERVAL` (default 5 minutes):
 
 - people appear before their first sign-in, so an operator can give them roles
   and a department in advance;
@@ -141,10 +140,10 @@ requests and audit rows keep his identity.
   through Keycloak's admin API ([Manage people](../../tasks/operate/manage-people.md)).
   Without `KEYCLOAK_IDENTITY_SECRET`, people are managed in Keycloak or in the
   directory that Keycloak federates.
-- Without the `dxos-directory` client, a person is known only after their first
+- Without `KEYCLOAK_IDENTITY_SECRET`, a person is known only after their first
   sign-in, and an account disabled in Keycloak stops working when its current
   access token expires.
-- With the directory client, a status change reaches the platform at the next
+- With the identity client, a status change reaches the platform at the next
   sync.
 
 ## Related

@@ -113,10 +113,10 @@ type Resolver struct {
 	syncMu   sync.Mutex
 	synced   time.Time
 
-	// Role assignments follow Keycloak; all nil unless MirrorRoles was called.
+	// Role assignments follow Keycloak; both nil unless MirrorAssignments was
+	// called.
 	mirrorer     RoleDirectory
 	mirrorStore  MirrorStore
-	mirrorMode   string
 	mirrorMu     sync.Mutex
 	mirrorReport *MirrorReport
 }

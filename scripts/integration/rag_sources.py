@@ -77,8 +77,8 @@ def map_role(actor, role, grant=True):
     """Maps (grant) or unmaps (revoke) role for actor in Keycloak, then writes
     the SQL mirror row. A fixture-only account the identity provider does not
     know keeps its SQL row only. Without administrator credentials the mirror
-    write still happens, so webhook-shadow qualification is unchanged; jwt
-    mode needs the mapping for a real account."""
+    write still happens, but a real account's token needs the mapping to carry
+    the role."""
     base, admin = KC_BASE, KC_ADMIN
     if admin is not None:
         admin_token, client_id = admin

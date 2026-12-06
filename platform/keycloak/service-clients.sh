@@ -4,15 +4,14 @@
 #
 # Creates or updates the clients that call the Keycloak Admin API, plus the
 # client that only owns the platform's role names (ADR 0016).
-# dxos-directory only reads accounts; dxos-identity-admin also creates, updates,
-# disables and resets them; dxos-operator-keycloak maintains the role
-# definitions in dxos-runtime. A confidential client is disabled (or never
+# dxos-identity-admin creates, updates, disables and resets accounts and reads
+# the realm's people and role assignments; dxos-operator-keycloak maintains the
+# role definitions in dxos-runtime. A confidential client is disabled (or never
 # created) when its secret is empty because it must never have one. The script
 # also enables master-realm lockout and is safe to run again.
 set -euo pipefail
 
 realm="${KEYCLOAK_REALM:-dxos}"
-directory_secret="${KEYCLOAK_DIRECTORY_SECRET:-}"
 identity_secret="${KEYCLOAK_IDENTITY_SECRET:-}"
 operator_secret="${KEYCLOAK_OPERATOR_SECRET:-}"
 kc() { /opt/keycloak/bin/kcadm.sh "$@" --config /tmp/kcadm.config; }
@@ -89,7 +88,6 @@ runtime_client() {
     kc add-roles -r "$realm" --rname default-roles-dxos --cclientid dxos-runtime --rolename role_member
 }
 
-provision dxos-directory "$directory_secret" KEYCLOAK_DIRECTORY_SECRET view-users
 provision dxos-identity-admin "$identity_secret" KEYCLOAK_IDENTITY_SECRET \
     "view-users manage-users query-clients view-clients"
 runtime_client

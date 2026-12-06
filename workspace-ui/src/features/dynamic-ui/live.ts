@@ -11,11 +11,9 @@ import type { RequestContext } from './graphql';
 // checks stay in one place. Best effort: without a connection, views load as
 // before.
 //
-// Hasura authorizes a WebSocket once, for the role in its connection headers.
-// The connection is closed when that authorization expires — in webhook mode
-// dxos-authz answers with a one-minute max-age (ADR 0007), and in JWT mode
-// Hasura closes it at the access token's expiry (ADR 0016, spike S2) — and is
-// then opened again with the current token, so a revoked role stops receiving
+// Hasura authorizes a WebSocket once, for the role in its connection headers,
+// and closes it at the access token's expiry (ADR 0016, spike S2). The view
+// then reconnects with the current token, so a revoked role stops receiving
 // updates. The token string is stable for the session; bearer() resolves the
 // access token the latest refresh stored.
 

@@ -77,16 +77,16 @@ var mirrorNow = time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
 
 // mirrorFixture wires a resolver whose account cache holds both users, so a
 // write can be shown to drop their cached grants.
-func mirrorFixture(t *testing.T, roles *fakeRoleDirectory, store *fakeMirrorStore, mode string) (*Resolver, http.Handler) {
+func mirrorFixture(t *testing.T, roles *fakeRoleDirectory, store *fakeMirrorStore) (*Resolver, http.Handler) {
 	t.Helper()
 	r := NewResolver(&fakeAuthn{name: "Alice"}, &fakeStore{status: "ACTIVE"}, time.Minute)
 	r.Administer(&fakeDirectory{}, "")
 	r.now = func() time.Time { return mirrorNow }
-	r.MirrorAssignments(roles, store, mode)
+	r.MirrorAssignments(roles, store)
 	return r, Handler(r)
 }
 
-func TestRoleMirrorShadowReportsWithoutWriting(t *testing.T) {
+func TestRoleMirrorAppliesAndReportsOnHealth(t *testing.T) {
 	roles := &fakeRoleDirectory{
 		members: map[string][]string{
 			"role_review": {hoa, lan},
@@ -103,7 +103,7 @@ func TestRoleMirrorShadowReportsWithoutWriting(t *testing.T) {
 			"role_operator": {alice},
 		},
 	}
-	r, h := mirrorFixture(t, roles, store, MirrorShadow)
+	r, h := mirrorFixture(t, roles, store)
 	r.MirrorRoleAssignments(context.Background())
 
 	report, ok := r.MirrorHealth()
@@ -111,8 +111,8 @@ func TestRoleMirrorShadowReportsWithoutWriting(t *testing.T) {
 		t.Fatal("a report must be kept after the first run")
 	}
 	// role_audit is held in Keycloak by an account core.users does not know.
-	if report.Mode != MirrorShadow || report.ToGrant != 1 || report.ToRevoke != 1 || report.Applied {
-		t.Fatalf("report = %+v, want one shadow grant of role_review and one revoke of role_operator", report)
+	if report.ToGrant != 1 || report.ToRevoke != 1 {
+		t.Fatalf("report = %+v, want one grant of role_review and one revoke of role_operator", report)
 	}
 	if report.CheckedAt == nil || !report.CheckedAt.Equal(mirrorNow) {
 		t.Fatalf("checked_at = %v", report.CheckedAt)
@@ -124,15 +124,15 @@ func TestRoleMirrorShadowReportsWithoutWriting(t *testing.T) {
 	if len(report.Examples) != len(want) || report.Examples[0] != want[0] || report.Examples[1] != want[1] {
 		t.Fatalf("examples = %+v, want %+v", report.Examples, want)
 	}
-	if len(store.writes) != 0 {
-		t.Fatalf("shadow mode wrote %v", store.writes)
+	if len(store.writes) != 2 {
+		t.Fatalf("the mirror must write every changed user: %v", store.writes)
 	}
 	code, body := call(t, h, "/healthz", "", "")
 	if code != http.StatusOK {
 		t.Fatalf("healthz: %d", code)
 	}
 	mirror := body["role_mirror"].(map[string]any)
-	if mirror["mode"] != MirrorShadow || mirror["to_grant"].(float64) != 1 || mirror["to_revoke"].(float64) != 1 {
+	if mirror["to_grant"].(float64) != 1 || mirror["to_revoke"].(float64) != 1 {
 		t.Fatalf("role_mirror = %v", mirror)
 	}
 	if _, leaked := mirror["checked_at"]; !leaked {
@@ -140,7 +140,7 @@ func TestRoleMirrorShadowReportsWithoutWriting(t *testing.T) {
 	}
 }
 
-func TestRoleMirrorJWTAppliesAndForgetsTheCache(t *testing.T) {
+func TestRoleMirrorAppliesAndForgetsTheCache(t *testing.T) {
 	roles := &fakeRoleDirectory{
 		members: map[string][]string{
 			"role_review": {hoa, lan},
@@ -157,7 +157,7 @@ func TestRoleMirrorJWTAppliesAndForgetsTheCache(t *testing.T) {
 			"role_operator": {lan},
 		},
 	}
-	r, _ := mirrorFixture(t, roles, store, MirrorApply)
+	r, _ := mirrorFixture(t, roles, store)
 	// Cache a session for both users, to observe forget.
 	r.mu.Lock()
 	r.cache[hoa] = cached{session: Session{User: auth.Principal{Subject: hoa}}, expires: mirrorNow.Add(time.Minute)}
@@ -167,8 +167,8 @@ func TestRoleMirrorJWTAppliesAndForgetsTheCache(t *testing.T) {
 	r.MirrorRoleAssignments(context.Background())
 
 	report, _ := r.MirrorHealth()
-	if report.ToGrant != 2 || report.ToRevoke != 1 || !report.Applied {
-		t.Fatalf("report = %+v, want 2 grants, 1 revoke and applied", report)
+	if report.ToGrant != 2 || report.ToRevoke != 1 {
+		t.Fatalf("report = %+v, want 2 grants and 1 revoke", report)
 	}
 	if got := strings.Join(store.applied[hoa], ","); got != "role_audit,role_review" {
 		t.Fatalf("hoa = %q, want role_audit,role_review", got)
@@ -198,7 +198,7 @@ func TestRoleMirrorExclusions(t *testing.T) {
 		users:    []string{hoa},
 		recorded: map[string][]string{"role_member": {hoa}, "role_workflow": {hoa}},
 	}
-	r, _ := mirrorFixture(t, roles, store, MirrorApply)
+	r, _ := mirrorFixture(t, roles, store)
 	r.MirrorRoleAssignments(context.Background())
 
 	report, _ := r.MirrorHealth()
@@ -233,7 +233,7 @@ func TestRoleMirrorLeavesAccountsKeycloakDoesNotKnow(t *testing.T) {
 			"role_review": {service, fixture},
 		},
 	}
-	r, _ := mirrorFixture(t, roles, store, MirrorApply)
+	r, _ := mirrorFixture(t, roles, store)
 	// The account directory lists only the real person; the other two are not
 	// accounts Keycloak knows.
 	r.MirrorAccounts(&fakeAccounts{people: []Person{person(hoa, "hoa@example.org", true, false)}})
@@ -259,7 +259,7 @@ func TestForeignRoleHealth(t *testing.T) {
 		clientRoles: []string{"role_review", "admin"},
 	}
 	store := &fakeMirrorStore{names: []string{"role_review"}, users: []string{hoa}}
-	r, h := mirrorFixture(t, roles, store, MirrorShadow)
+	r, h := mirrorFixture(t, roles, store)
 	r.MirrorRoleAssignments(context.Background())
 
 	code, body := call(t, h, "/healthz", "", "")
@@ -296,7 +296,7 @@ func TestRoleMirrorFailureKeepsTheLastReport(t *testing.T) {
 	logf = func(format string, args ...any) { _, _ = fmt.Fprintf(&logs, format+"\n", args...) }
 	defer func() { logf = previous }()
 
-	r, _ := mirrorFixture(t, roles, store, MirrorApply)
+	r, _ := mirrorFixture(t, roles, store)
 	r.MirrorRoleAssignments(context.Background())
 	before, _ := r.MirrorHealth()
 
@@ -326,7 +326,7 @@ func TestUnavailableRoleIsSkipped(t *testing.T) {
 		users:    []string{hoa},
 		recorded: map[string][]string{"role_pending": {hoa}},
 	}
-	r, _ := mirrorFixture(t, roles, store, MirrorApply)
+	r, _ := mirrorFixture(t, roles, store)
 	r.MirrorRoleAssignments(context.Background())
 
 	report, _ := r.MirrorHealth()
@@ -338,28 +338,15 @@ func TestUnavailableRoleIsSkipped(t *testing.T) {
 	}
 }
 
-func TestParseAuthMode(t *testing.T) {
-	for value, want := range map[string]string{"": MirrorShadow, MirrorShadow: MirrorShadow, MirrorApply: MirrorApply} {
-		if got, err := ParseAuthMode(value); err != nil || got != want {
-			t.Errorf("ParseAuthMode(%q) = %q, %v", value, got, err)
-		}
-	}
-	for _, value := range []string{"jwt-mode", "shadow", "JWT", "webhook"} {
-		if _, err := ParseAuthMode(value); err == nil {
-			t.Errorf("ParseAuthMode(%q) must fail", value)
-		}
-	}
-}
-
 // The health report is JSON the way /healthz advertises it.
 func TestMirrorReportJSON(t *testing.T) {
 	checked := mirrorNow
-	encoded, err := json.Marshal(MirrorReport{Mode: MirrorApply, ToGrant: 2, ToRevoke: 1,
+	encoded, err := json.Marshal(MirrorReport{ToGrant: 2, ToRevoke: 1,
 		Examples: []MirrorExample{{User: hoa, Role: "role_review", Action: "grant"}}, CheckedAt: &checked})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{`"mode":"jwt"`, `"to_grant":2`, `"to_revoke":1`, `"checked_at":"2026-12-06T09:00:00Z"`} {
+	for _, field := range []string{`"to_grant":2`, `"to_revoke":1`, `"checked_at":"2026-12-06T09:00:00Z"`} {
 		if !strings.Contains(string(encoded), field) {
 			t.Errorf("report %s lacks %s", encoded, field)
 		}

@@ -49,7 +49,8 @@ func TestAppsListsApplicationsOfHeldRoles(t *testing.T) {
 			// Stored before spec.tables: nothing to show until it is reinstalled.
 			{AppID: "old_app", DisplayName: "Old", Version: "1", Spec: json.RawMessage(`{"domainTable":{"name":"domain.old"}}`)},
 		}}
-	h := Handler(NewResolver(&fakeAuthn{name: "Alice"}, store, time.Minute))
+	authn := &fakeAuthn{name: "Alice", roles: []string{"role_review", "role_review_lead", "role_auditor", "role_old_user"}}
+	h := Handler(NewResolver(authn, store, time.Minute))
 	code, body := call(t, h, "/api/registry/apps", "good", "")
 	if code != http.StatusOK {
 		t.Fatalf("apps: %d %v", code, body)
@@ -87,7 +88,7 @@ func TestAppsListsApplicationsOfHeldRoles(t *testing.T) {
 	if code, _ := call(t, h, "/api/registry/apps", "", ""); code != http.StatusUnauthorized {
 		t.Fatalf("without a token: %d, want 401", code)
 	}
-	none := Handler(NewResolver(&fakeAuthn{name: "Alice"}, &fakeStore{status: "ACTIVE", grants: []Grant{{Role: "role_auditor"}}}, time.Minute))
+	none := Handler(NewResolver(&fakeAuthn{name: "Alice", roles: []string{"role_auditor"}}, &fakeStore{status: "ACTIVE", grants: []Grant{{Role: "role_auditor"}}}, time.Minute))
 	code, body = call(t, none, "/api/registry/apps", "good", "")
 	if list, ok := body["apps"].([]any); code != http.StatusOK || !ok || len(list) != 0 {
 		t.Fatalf("a caller without application roles: %d %v, want an empty list", code, body)
@@ -122,7 +123,7 @@ func TestAppsHidesRulesOfRolesTheCallerDoesNotHold(t *testing.T) {
 		grants: []Grant{{Role: "role_review", AppID: "review"}},
 		apps:   []App{{AppID: "review", DisplayName: "Review", Version: "1", Spec: spec}},
 	}
-	code, body := call(t, Handler(NewResolver(&fakeAuthn{name: "Alice"}, store, time.Minute)), "/api/registry/apps", "good", "")
+	code, body := call(t, Handler(NewResolver(&fakeAuthn{name: "Alice", roles: []string{"role_review"}}, store, time.Minute)), "/api/registry/apps", "good", "")
 	if code != http.StatusOK {
 		t.Fatalf("apps: %d %v", code, body)
 	}
@@ -166,7 +167,7 @@ func TestAppsHidesRulesOfRolesTheCallerDoesNotHold(t *testing.T) {
 
 func TestAppsIncludesCapabilityOnlyKnowledge(t *testing.T) {
 	store := &fakeStore{status: "ACTIVE", grants: []Grant{{Role: "role_library_user", AppID: "library"}}, apps: []App{{AppID: "library", DisplayName: "Library", Version: "1", Spec: json.RawMessage(`{"capabilities":["cap-process","cap-ai"],"roles":[{"name":"role_library_user"}],"tables":[],"knowledge":{"version":1,"personalLibrary":{"enabled":true,"allowedRoles":["role_library_user"]}}}`)}}}
-	code, body := call(t, Handler(NewResolver(&fakeAuthn{}, store, 0)), "/api/registry/apps", "good", "")
+	code, body := call(t, Handler(NewResolver(&fakeAuthn{roles: []string{"role_library_user"}}, store, 0)), "/api/registry/apps", "good", "")
 	apps, _ := body["apps"].([]any)
 	if code != 200 || len(apps) != 1 {
 		t.Fatal("capability-only library not discoverable", code, body)

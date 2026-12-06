@@ -27,9 +27,6 @@ configMapGenerator:
   - APISIX_TRUSTED_PROXY=127.0.0.1/32
   - KESTRA_USER=admin@dxos.local
   - BOOTSTRAP_OPERATOR_EMAIL=
-  # The role mirror (ADR 0016) reports by default; an operator flips it to jwt
-  # once Keycloak's assignments and core.user_roles agree.
-  - AUTH_MODE=webhook-shadow
 images:
 - name: controller
   newName: ghcr.io/nguyentin05/opendx-dxos-controller

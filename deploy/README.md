@@ -217,14 +217,9 @@ scripts/init-env.sh ~/dxos-k8s.env
 Keep the file: PostgreSQL takes its passwords only when it first initializes its
 volume.
 
-`KEYCLOAK_DIRECTORY_SECRET` lets operators see people who have not signed in
-yet, to grant them roles: the Job `keycloak-directory` sets up the read-only
-Keycloak client `dxos-directory` (`view-users`) with it. A secrets file written
-before that key existed needs it added:
-`echo "KEYCLOAK_DIRECTORY_SECRET=$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | head -c 32)" >> ~/dxos-k8s.env`.
-
 `KEYCLOAK_IDENTITY_SECRET` lets platform operators create, edit, disable and
-reset accounts in the Workspace
+reset accounts in the Workspace, and lets dxos-authz read the realm's people and
+role assignments to keep the mirror equal to Keycloak
 ([Manage people](../docs/tasks/operate/manage-people.md)): the same Job sets up
 the Keycloak client `dxos-identity-admin`
 (`view-users manage-users query-clients view-clients`) with it.

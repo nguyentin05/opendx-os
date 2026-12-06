@@ -103,44 +103,13 @@ func call(t *testing.T, h http.Handler, path, token, role string) (int, map[stri
 	return w.Code, body
 }
 
-func TestHasuraWebhookActsOnlyAsHeldRoles(t *testing.T) {
-	store := &fakeStore{status: "ACTIVE", grants: []Grant{{Role: "role_procurement_manager", AppID: "procurement"}, {Role: "role_procurement_requester", AppID: "procurement"}}}
-	h := Handler(NewResolver(&fakeAuthn{name: "Alice"}, store, time.Minute))
-
-	code, body := call(t, h, "/hasura", "good", "role_procurement_manager")
-	if code != http.StatusOK || body["X-Hasura-User-Id"] != alice || body["X-Hasura-Role"] != "role_procurement_manager" {
-		t.Fatalf("held role: %d %v", code, body)
-	}
-	// A subscription's WebSocket must authorize again within a minute.
-	if body["Cache-Control"] != "max-age=60" {
-		t.Fatalf("Cache-Control = %v, want max-age=60", body["Cache-Control"])
-	}
-	for name, tc := range map[string]struct{ token, role string }{
-		"role not held":     {"good", "role_procurement_finance"},
-		"no role, several":  {"good", ""},
-		"bad token":         {"forged", "role_procurement_manager"},
-		"no token":          {"", "role_procurement_manager"},
-		"platform role ask": {"good", "role_operator"},
-	} {
-		if code, _ := call(t, h, "/hasura", tc.token, tc.role); code != http.StatusUnauthorized {
-			t.Fatalf("%s: status %d, want 401", name, code)
-		}
-	}
-
-	// A caller holding exactly one role acts as it without naming it.
-	one := &fakeStore{status: "ACTIVE", grants: []Grant{{Role: "role_review"}}}
-	if code, body := call(t, Handler(NewResolver(&fakeAuthn{name: "Alice"}, one, time.Minute)), "/hasura", "good", ""); code != http.StatusOK || body["X-Hasura-Role"] != "role_review" {
-		t.Fatalf("single role: %d %v", code, body)
-	}
-}
-
 func TestDisabledAccountAndStoreFailure(t *testing.T) {
 	disabled := &fakeStore{status: "DISABLED", grants: []Grant{{Role: "role_review"}}}
-	if code, _ := call(t, Handler(NewResolver(&fakeAuthn{name: "Alice"}, disabled, time.Minute)), "/hasura", "good", "role_review"); code != http.StatusUnauthorized {
+	if code, _ := call(t, Handler(NewResolver(&fakeAuthn{name: "Alice"}, disabled, time.Minute)), "/api/auth/me", "good", ""); code != http.StatusUnauthorized {
 		t.Fatalf("disabled account: status %d, want 401", code)
 	}
 	broken := &fakeStore{err: errors.New("connection refused")}
-	if code, _ := call(t, Handler(NewResolver(&fakeAuthn{name: "Alice"}, broken, time.Minute)), "/hasura", "good", "role_review"); code != http.StatusServiceUnavailable {
+	if code, _ := call(t, Handler(NewResolver(&fakeAuthn{name: "Alice"}, broken, time.Minute)), "/api/auth/me", "good", ""); code != http.StatusServiceUnavailable {
 		t.Fatalf("store failure: status %d, want 503", code)
 	}
 }
@@ -178,7 +147,7 @@ func TestGrantsAreCachedForTheTTLOnly(t *testing.T) {
 
 func TestMeListsIdentityAndRoles(t *testing.T) {
 	store := &fakeStore{status: "ACTIVE", grants: []Grant{{Role: "role_review", AppID: "process_fixture", Description: "Creates review requests"}}}
-	code, body := call(t, Handler(NewResolver(&fakeAuthn{name: "Alice"}, store, time.Minute)), "/api/auth/me", "good", "")
+	code, body := call(t, Handler(NewResolver(&fakeAuthn{name: "Alice", roles: []string{"role_review"}}, store, time.Minute)), "/api/auth/me", "good", "")
 	if code != http.StatusOK || body["id"] != alice || body["display_name"] != "Alice" {
 		t.Fatalf("me: %d %v", code, body)
 	}
@@ -192,13 +161,13 @@ func TestMeListsIdentityAndRoles(t *testing.T) {
 // out, even if a registry row held it.
 func TestPrivilegedRoleNamesAreNeverGranted(t *testing.T) {
 	store := &fakeStore{status: "ACTIVE", grants: []Grant{{Role: "admin"}, {Role: "role_review"}}}
-	h := Handler(NewResolver(&fakeAuthn{name: "Alice"}, store, time.Minute))
-	if code, body := call(t, h, "/hasura", "good", "admin"); code != http.StatusUnauthorized {
-		t.Fatalf("admin role: %d %v", code, body)
+	r := NewResolver(&fakeAuthn{name: "Alice"}, store, time.Minute)
+	if _, err := r.Authorize(context.Background(), "good", "admin"); !errors.Is(err, auth.ErrForbidden) {
+		t.Fatalf("admin role: %v, want ErrForbidden", err)
 	}
 	only := &fakeStore{status: "ACTIVE", grants: []Grant{{Role: "admin"}}}
-	if code, _ := call(t, Handler(NewResolver(&fakeAuthn{name: "Alice"}, only, time.Minute)), "/hasura", "good", ""); code != http.StatusUnauthorized {
-		t.Fatalf("single admin grant used implicitly: %d", code)
+	if _, err := NewResolver(&fakeAuthn{name: "Alice"}, only, time.Minute).Authorize(context.Background(), "good", ""); !errors.Is(err, auth.ErrForbidden) {
+		t.Fatalf("single admin grant used implicitly: %v, want ErrForbidden", err)
 	}
 }
 
@@ -346,11 +315,10 @@ func TestRoleChangeDropsTheCachedGrants(t *testing.T) {
 	}
 }
 
-// With Hasura in JWT mode the UI may act only as the roles this request's
-// token carries (ADR 0016). A grant in the mirror that the token lacks yet is
-// not listed; the token a client refresh returns lists it, even while the
-// grants themselves stay cached.
-func TestJWTModeOffersOnlyTheRolesOfThisToken(t *testing.T) {
+// The UI may act only as the roles this request's token carries (ADR 0016). A
+// grant in the mirror that the token lacks yet is not listed; the token a client
+// refresh returns lists it, even while the grants themselves stay cached.
+func TestOffersOnlyTheRolesOfThisToken(t *testing.T) {
 	store := &fakeStore{status: "ACTIVE",
 		grants: []Grant{
 			{Role: "role_review", AppID: "review"},
@@ -360,7 +328,7 @@ func TestJWTModeOffersOnlyTheRolesOfThisToken(t *testing.T) {
 	}
 	authn := &fakeAuthn{name: "Alice", roles: []string{"role_member", "role_review"}, refreshed: []string{"role_member", "role_review", "role_review_lead"}}
 	r := NewResolver(authn, store, time.Minute)
-	r.MirrorAssignments(&fakeRoleDirectory{}, &fakeMirrorStore{}, MirrorApply)
+	r.MirrorAssignments(&fakeRoleDirectory{}, &fakeMirrorStore{})
 	h := Handler(r)
 
 	roleNames := func(body map[string]any) string {
@@ -400,31 +368,6 @@ func TestJWTModeOffersOnlyTheRolesOfThisToken(t *testing.T) {
 	// The old token still lists only what it carries.
 	if code, body = call(t, h, "/api/auth/me", "good", ""); code != http.StatusOK || roleNames(body) != "role_review" {
 		t.Fatalf("me with the old token = %d %v", code, body)
-	}
-}
-
-// In webhook-shadow mode Hasura asks dxos-authz for the role, which reads the
-// mirror, so every held role is offered whatever the token carries.
-func TestShadowModeOffersEveryMirroredGrant(t *testing.T) {
-	store := &fakeStore{status: "ACTIVE", grants: []Grant{{Role: "role_review", AppID: "review"}, {Role: "role_review_lead", AppID: "review"}}}
-	r := NewResolver(&fakeAuthn{name: "Alice"}, store, time.Minute)
-	r.MirrorAssignments(&fakeRoleDirectory{}, &fakeMirrorStore{}, MirrorShadow)
-
-	code, body := call(t, Handler(r), "/api/auth/me", "good", "")
-	if granted, _ := body["roles"].([]any); code != http.StatusOK || len(granted) != 2 {
-		t.Fatalf("me = %d %v, want every mirrored grant", code, body)
-	}
-}
-
-// The webhook keeps reading the mirror in both modes: commands, files and
-// cap-ai accept a new role at once, by design.
-func TestWebhookStillUsesTheMirrorInJWTMode(t *testing.T) {
-	store := &fakeStore{status: "ACTIVE", grants: []Grant{{Role: "role_review_lead", AppID: "review"}}}
-	r := NewResolver(&fakeAuthn{name: "Alice"}, store, time.Minute)
-	r.MirrorAssignments(&fakeRoleDirectory{}, &fakeMirrorStore{}, MirrorApply)
-
-	if code, body := call(t, Handler(r), "/hasura", "good", "role_review_lead"); code != http.StatusOK || body["X-Hasura-Role"] != "role_review_lead" {
-		t.Fatalf("a role held in the mirror must be admitted by the webhook: %d %v", code, body)
 	}
 }
 

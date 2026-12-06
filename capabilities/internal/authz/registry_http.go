@@ -33,8 +33,8 @@ import (
 //	                  machine, ui), plus held roles eligible for work-item
 //	                  discovery. Access rules and command details are narrowed
 //	                  to the roles the caller holds. Hasura and cap-process
-//	                  enforce access on every request. In AUTH_MODE=jwt only
-//	                  the roles of this request's token are listed.
+//	                  enforce access on every request. Only the roles of this
+//	                  request's token are listed.
 func registerRegistry(mux *http.ServeMux, r *Resolver) {
 	mux.HandleFunc("GET /api/registry/apps", func(w http.ResponseWriter, req *http.Request) {
 		s, ok := resolve(w, req, r)
@@ -43,7 +43,7 @@ func registerRegistry(mux *http.ServeMux, r *Resolver) {
 		}
 		held := map[string][]Grant{}
 		var ids []string
-		for _, g := range offeredGrants(r, s) {
+		for _, g := range offeredGrants(s) {
 			if g.AppID == "" {
 				continue
 			}

@@ -164,9 +164,9 @@ what reads it:
 kubectl -n dxos rollout restart deployment
 ```
 
-`KEYCLOAK_DIRECTORY_SECRET` and `KEYCLOAK_IDENTITY_SECRET` are also set in
-Keycloak, on the clients `dxos-directory` (read only) and `dxos-identity-admin`
-(create, edit, disable and reset accounts), by the Job `keycloak-directory` that
+`KEYCLOAK_IDENTITY_SECRET` is also set in Keycloak, on the client
+`dxos-identity-admin` (create, edit, disable and reset accounts, and read the
+realm's people and role assignments), by the Job `keycloak-directory` that
 `apply.sh` runs again.
 `KEDA_DATABASE_PASSWORD` is set on the login `dxos_keda` by `keda-setup` in the
 same way, and `KEYCLOAK_DATABASE_PASSWORD` on the login `dxos_keycloak` by the

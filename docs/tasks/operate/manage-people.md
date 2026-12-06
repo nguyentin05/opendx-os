@@ -57,7 +57,7 @@ If the username or email already belongs to an account, the dialog shows
 **Tên đăng nhập hoặc email đã tồn tại.** and nothing is created. If the dialog
 says the account was created in Keycloak but not recorded, the platform
 database did not accept the mirror; reset that account's password to recover it
-(with `KEYCLOAK_DIRECTORY_SECRET`, the next listing shows it) instead of
+(the next listing shows it) instead of
 creating it again.
 
 ## Edit an account
@@ -106,7 +106,7 @@ change, the call also fails; for a create, the body names the account so a
 password reset can recover it.
 
 The account list does not depend on Keycloak: it reads the platform mirror, so
-it stays available. With `KEYCLOAK_DIRECTORY_SECRET` set, listing also reads the
+it stays available. With `KEYCLOAK_IDENTITY_SECRET` set, listing also reads the
 realm; a failed read is logged and the recorded state stays as it was.
 
 ## Use the API instead

@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
-# dxos-authz: resolves the caller's roles on every request (Hasura webhook and
-# /api/auth). Connects with its own restricted database role; tokens are
-# verified against the public issuer (dxos-public) with keys fetched in the cluster.
+# dxos-authz: mirrors Keycloak's accounts and role assignments, serves
+# /api/auth/me and the UI registry, and administers accounts and roles. Hasura
+# verifies tokens itself (ADR 0016). Connects with its own restricted database
+# role; tokens are verified against the public issuer (dxos-public) with keys
+# fetched in the cluster.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -45,21 +47,14 @@ spec:
           value: dxos-runtime
         - name: ROLE_CACHE_TTL
           value: 5s
-        # One switch for the role mirror (ADR 0016): webhook-shadow compares
-        # Keycloak's assignments with core.user_roles and reports; jwt writes
-        # them. Any other value stops the service.
-        - name: AUTH_MODE
-          valueFrom: {configMapKeyRef: {name: dxos-public, key: AUTH_MODE}}
         - name: BOOTSTRAP_OPERATOR_EMAIL
           valueFrom: {configMapKeyRef: {name: dxos-public, key: BOOTSTRAP_OPERATOR_EMAIL}}
-        # Reads the realm's users (view-users only) through the Keycloak client
-        # set up by the keycloak-directory Job.
+        # Creates, edits, disables and resets accounts (manage-users) and reads
+        # the realm's people and role assignments (view-users, query-clients,
+        # view-clients) to keep the mirror equal to Keycloak. Empty: the API
+        # refuses every call and the mirror does not follow Keycloak.
         - name: KEYCLOAK_URL
           value: http://keycloak:8085
-        - name: KEYCLOAK_DIRECTORY_SECRET
-          valueFrom: {secretKeyRef: {name: dxos-secrets, key: KEYCLOAK_DIRECTORY_SECRET}}
-        # Creates, edits, disables and resets accounts (manage-users) through the
-        # /api/identity/* API. Empty: the API refuses every call.
         - name: KEYCLOAK_IDENTITY_SECRET
           valueFrom: {secretKeyRef: {name: dxos-secrets, key: KEYCLOAK_IDENTITY_SECRET}}
         ports:

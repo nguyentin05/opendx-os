@@ -314,11 +314,11 @@ A change shows in the user's `/api/auth/me` and GraphQL on their next request
 always uses 5 s), and in cap-ai on the next request, without a new
 sign-in. Every change is
 recorded with the operator who made it. An account is listed once it has signed
-in, or, when the installation sets `KEYCLOAK_DIRECTORY_SECRET`, as soon as it
+in, or, when the installation sets `KEYCLOAK_IDENTITY_SECRET`, as soon as it
 exists in Keycloak: listing reads the identity provider (at most every 10 s, and
 dxos-authz also reads it every 5 minutes, its `ACCOUNT_SYNC_INTERVAL`, which
 `compose.yaml` doesn't pass), so an operator can grant roles before the
-person's first sign-in. With that directory client, an account disabled or
+person's first sign-in. With that identity client, an account disabled or
 deleted in Keycloak shows `status: DISABLED` and is refused; without it, a
 disabled account stops working when its access token expires.
 Accounts themselves are created and maintained through `/api/identity/*`

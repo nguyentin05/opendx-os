@@ -60,7 +60,7 @@ Keycloak admin console, or in the directory that realm federates. Under Compose,
 the console is at <http://localhost:8085/admin>; on Kubernetes, it isn't public,
 so use `kubectl -n dxos port-forward svc/keycloak 8085:8085`. Check
 **Người dùng & quyền**: the account appears after its first sign-in. When the
-installation also sets `KEYCLOAK_DIRECTORY_SECRET`, it can appear as soon as it
+installation also sets `KEYCLOAK_IDENTITY_SECRET`, it can appear as soon as it
 exists in Keycloak, so you can grant roles before the first sign-in.
 
 ## Disable an account or reset its password
@@ -69,7 +69,7 @@ Use [Manage people](../operate/manage-people.md#disable-or-enable-an-account)
 and [Reset a password](../operate/manage-people.md#reset-a-password).
 
 Without `KEYCLOAK_IDENTITY_SECRET`, disable the account or reset its password in
-the `dxos` realm of the Keycloak admin console. With `KEYCLOAK_DIRECTORY_SECRET`
+the `dxos` realm of the Keycloak admin console. With `KEYCLOAK_IDENTITY_SECRET`
 set, a disabled account shows **Đã khoá** (`status: DISABLED`) and is refused
 after the next sync; without it, nothing syncs the status, so the account stops
 working when its current access token expires (5 minutes in the shipped realm).
