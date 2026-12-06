@@ -346,7 +346,7 @@ def main():
         check("dxos-runtime" in audiences, f"token audience is {audience!r}, expected dxos-runtime")
         check(claims.get("email_verified") is True, "token lacks email_verified: true")
 
-        # dxos-authz trusts the email and name in the token, so a user must not
+        # dxos-identity trusts the email and name in the token, so a user must not
         # edit them in the account console.
         try:
             request(

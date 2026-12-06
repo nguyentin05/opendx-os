@@ -13,8 +13,8 @@ resources:
 - keycloak/job.yaml
 - keycloak/pvc.yaml
 - keycloak/service.yaml
-- authz/deployment.yaml
-- authz/service.yaml
+- identity/deployment.yaml
+- identity/service.yaml
 - hasura/deployment.yaml
 - hasura/service.yaml
 - apisix/configmap.yaml

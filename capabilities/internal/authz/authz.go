@@ -104,11 +104,21 @@ type Resolver struct {
 	// Role administration; nil unless Administer was called.
 	directory      Directory
 	bootstrapEmail string
+	// Role assignments are written to the identity provider first; nil unless
+	// MapRolesWith was called.
+	mappings RoleMappings
 
 	// People who have not signed in yet; nil unless MirrorAccounts was called.
 	accounts Accounts
 	syncMu   sync.Mutex
 	synced   time.Time
+
+	// Role assignments follow Keycloak; both nil unless MirrorAssignments was
+	// called.
+	mirrorer     RoleDirectory
+	mirrorStore  MirrorStore
+	mirrorMu     sync.Mutex
+	mirrorReport *MirrorReport
 }
 
 type cached struct {
@@ -156,8 +166,11 @@ func (r *Resolver) Resolve(ctx context.Context, token string) (*Session, error) 
 	r.mu.Lock()
 	hit, ok := r.cache[p.Subject]
 	r.mu.Unlock()
-	if ok && now.Before(hit.expires) && hit.session.User == *p {
+	if ok && now.Before(hit.expires) && sameIdentity(hit.session.User, *p) {
+		// The grants stay cached, but the principal is the token of this
+		// request: its roles may differ from the cached entry's (a refresh).
 		s := hit.session
+		s.User = *p
 		return &s, nil
 	}
 
@@ -191,11 +204,18 @@ func (r *Resolver) Resolve(ctx context.Context, token string) (*Session, error) 
 	return &s, nil
 }
 
+// sameIdentity reports whether two principals name the same account with the
+// same displayed identity. Roles are excluded: they change on token refresh
+// and never require the mirror to run again.
+func sameIdentity(a, b auth.Principal) bool {
+	return a.Subject == b.Subject && a.Email == b.Email && a.Name == b.Name && a.EmailVerified == b.EmailVerified
+}
+
 // PostgresStore is the Store over the platform database. Its connection role
 // (dxos_authz) may read the registry and grants and write only the identity
 // columns of core.users. With ReadOnly (capability services, whose connection
 // may not write core.users) Mirror only reads the account; a user who has not
-// yet been mirrored by dxos-authz is unknown.
+// yet been mirrored by dxos-identity is unknown.
 type PostgresStore struct {
 	DB       *sql.DB
 	ReadOnly bool

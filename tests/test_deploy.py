@@ -449,7 +449,7 @@ class OtelComponent(unittest.TestCase):
 
     def test_component_enables_every_signal(self):
         env = self.env_by_workload(self.otel)
-        for service in ('authz', 'cap-hr', 'cap-process'):
+        for service in ('identity', 'cap-hr', 'cap-process'):
             self.assertLessEqual({'OTEL_EXPORTER_OTLP_ENDPOINT', 'OTEL_SERVICE_NAME',
                                   'OTEL_RESOURCE_ATTRIBUTES'}, env[service], service)
         self.assertLessEqual({'KC_FEATURES', 'KC_TRACING_ENABLED', 'KC_TRACING_ENDPOINT',

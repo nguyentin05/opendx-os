@@ -65,8 +65,8 @@ func TestGeneratedWorkItemPermissionAndRelationships(t *testing.T) {
 			relationships[args["name"].(string)] = args["using"].(map[string]any)["manual_configuration"].(map[string]any)
 		}
 	}
-	assertJSON(t, "generated work item permission", workItemsFilter,
-		`{"_and":[{"app_id":{"_eq":"procurement"}},{"_or":[{"source_type":{"_is_null":true}},{"source_procurement_requests":{"_and":[{"org_unit":{"staff":{"user_id":{"_eq":"X-Hasura-User-Id"}}}},{"status":{"_neq":"DRAFT"}}]},"source_type":{"_eq":"domain.procurement_requests"}},{"source_procurement_vendors":{},"source_type":{"_eq":"domain.procurement_vendors"}}]}]}`)
+	assertJSON(t, "generated work item permission", workItemsFilter, withAuthority("role_procurement_manager",
+		`{"_and":[{"app_id":{"_eq":"procurement"}},{"_or":[{"source_type":{"_is_null":true}},{"source_procurement_requests":{"_and":[{"org_unit":{"staff":{"user_id":{"_eq":"X-Hasura-User-Id"}}}},{"status":{"_neq":"DRAFT"}}]},"source_type":{"_eq":"domain.procurement_requests"}},{"source_procurement_vendors":{},"source_type":{"_eq":"domain.procurement_vendors"}}]}]}`))
 
 	link, ok := relationships["source_procurement_requests"]
 	if !ok {

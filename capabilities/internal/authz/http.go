@@ -18,72 +18,47 @@ package authz
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
-	"slices"
 	"strings"
-	"time"
 
-	"github.com/opendx-os/opendx-os/capabilities/internal/auth"
-	"github.com/opendx-os/opendx-os/capabilities/internal/registry"
 	"github.com/opendx-os/opendx-os/capabilities/internal/telemetry"
 )
 
 // Handler serves:
 //
-//	GET /hasura       Hasura's authentication webhook (GET mode). Hasura
-//	                  forwards the client's headers; the caller acts as the
-//	                  role named in X-Hasura-Role, which they must hold. With
-//	                  no X-Hasura-Role, a caller holding exactly one role acts
-//	                  as it. The answer expires after SubscriptionMaxAge, so
-//	                  Hasura closes a subscription's WebSocket then and the
-//	                  client must authorize again (a revoked role or a
-//	                  disabled account stops receiving updates).
 //	GET /api/auth/me  The caller's identity and the roles they hold, so the UI
 //	                  can offer a role switcher. Routed through the gateway.
-//	GET /api/auth/apps
+//	                  Hasura admits only the caller's client roles from the
+//	                  token, so only the roles of this request's token are
+//	                  listed (ADR 0017): a role granted in the mirror appears
+//	                  when the token is refreshed.
+//	GET /api/registry/apps
 //	                  The installed applications the caller holds a role in,
 //	                  each with the roles they hold there and its tables as
 //	                  declared in the manifest (columns, access rules, state
 //	                  machine, ui), plus held roles eligible for work-item
-//	                  discovery. Hasura and cap-process enforce access on
-//	                  every request.
+//	                  discovery. Access rules and command details are narrowed
+//	                  to the roles the caller holds. Hasura and cap-process
+//	                  enforce access on every request. Only the roles of this
+//	                  request's token are listed.
 //	GET /healthz
-//
-// SubscriptionMaxAge bounds how long a subscription keeps the authorization it
-// opened with: Hasura authorizes a WebSocket once, at connection time.
-const SubscriptionMaxAge = 60 * time.Second
-
 func Handler(r *Resolver) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-	})
-	mux.HandleFunc("GET /hasura", func(w http.ResponseWriter, req *http.Request) {
-		token, found := strings.CutPrefix(req.Header.Get("Authorization"), "Bearer ")
-		if !found || strings.TrimSpace(token) == "" {
-			deny(w, "bearer token required")
-			return
+		body := map[string]any{"status": "ok"}
+		if report, ok := r.MirrorHealth(); ok {
+			body["role_mirror"] = report
+			if len(report.ForeignRoles) > 0 {
+				// A client role outside the platform's naming rule would grant
+				// whatever it names (ADR 0017): report unhealthy until the
+				// operator deletes it.
+				body["status"] = "degraded"
+				body["foreign_roles"] = report.ForeignRoles
+				writeJSON(w, http.StatusServiceUnavailable, body)
+				return
+			}
 		}
-		id, err := r.Authorize(req.Context(), strings.TrimSpace(token), strings.TrimSpace(req.Header.Get("X-Hasura-Role")))
-		switch {
-		case errors.Is(err, auth.ErrUnauthenticated):
-			deny(w, "invalid token or disabled account")
-			return
-		case errors.Is(err, auth.ErrForbidden):
-			deny(w, "role not held; name one held role in X-Hasura-Role")
-			return
-		case err != nil:
-			telemetry.Logger(req.Context()).Error("authorization lookup failed", "error", err)
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "authorization unavailable"})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]string{
-			"X-Hasura-User-Id": id.UserID,
-			"X-Hasura-Role":    id.Role,
-			// Read by Hasura for WebSocket connections only (ADR 0007).
-			"Cache-Control": fmt.Sprintf("max-age=%d", int(SubscriptionMaxAge.Seconds())),
-		})
+		writeJSON(w, http.StatusOK, body)
 	})
 	mux.HandleFunc("GET /api/auth/me", func(w http.ResponseWriter, req *http.Request) {
 		s, ok := resolve(w, req, r)
@@ -94,104 +69,31 @@ func Handler(r *Resolver) http.Handler {
 			"id":           s.User.Subject,
 			"email":        s.User.Email,
 			"display_name": s.User.Name,
-			"roles":        s.Grants,
+			"roles":        offeredGrants(s),
 		})
 	})
-	mux.HandleFunc("GET /api/auth/apps", func(w http.ResponseWriter, req *http.Request) {
-		s, ok := resolve(w, req, r)
-		if !ok {
-			return
-		}
-		held := map[string][]Grant{}
-		var ids []string
-		for _, g := range s.Grants {
-			if g.AppID == "" {
-				continue
-			}
-			if held[g.AppID] == nil {
-				ids = append(ids, g.AppID)
-			}
-			held[g.AppID] = append(held[g.AppID], g)
-		}
-		apps, err := r.store.Apps(req.Context(), ids)
-		if err != nil {
-			telemetry.Logger(req.Context()).Error("application lookup failed", "error", err)
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "registry unavailable"})
-			return
-		}
-		out := []map[string]any{}
-		for _, a := range apps {
-			var spec struct {
-				Capabilities []string               `json:"capabilities"`
-				Knowledge    *registry.KnowledgeDef `json:"knowledge,omitempty"`
-				Tables       json.RawMessage        `json:"tables"`
-				SharedAccess []struct {
-					Table   string   `json:"table"`
-					Roles   []string `json:"roles"`
-					Columns []string `json:"columns"`
-				} `json:"sharedAccess"`
-			}
-			// A definition stored before spec.tables has nothing the UI can show.
-			if json.Unmarshal(a.Spec, &spec) != nil || len(spec.Tables) == 0 {
-				continue
-			}
-			var tables []json.RawMessage
-			if json.Unmarshal(spec.Tables, &tables) != nil {
-				continue
-			}
-			if len(tables) == 0 {
-				if _, err := registry.Decode(a.AppID, a.DisplayName, a.Version, a.Spec); err != nil {
-					continue
-				}
-			}
-			eligible := map[string]bool{}
-			for _, access := range spec.SharedAccess {
-				if access.Table != "cap_work.work_items" {
-					continue
-				}
-				for _, role := range access.Roles {
-					eligible[role] = true
-				}
-			}
-			appRoles := held[a.AppID]
-			workItemRoles := []string{}
-			for _, grant := range appRoles {
-				if eligible[grant.Role] {
-					workItemRoles = append(workItemRoles, grant.Role)
-				}
-			}
-			// The shared tables the caller's own roles may read; roles the caller
-			// does not hold stay private, like the rest of sharedAccess.
-			sharedAccess := []map[string]any{}
-			for _, access := range spec.SharedAccess {
-				roles := []string{}
-				for _, grant := range appRoles {
-					if slices.Contains(access.Roles, grant.Role) {
-						roles = append(roles, grant.Role)
-					}
-				}
-				if len(roles) > 0 {
-					sharedAccess = append(sharedAccess, map[string]any{"table": access.Table, "roles": roles, "columns": access.Columns})
-				}
-			}
-			out = append(out, map[string]any{
-				"app_id":          a.AppID,
-				"display_name":    a.DisplayName,
-				"version":         a.Version,
-				"capabilities":    spec.Capabilities,
-				"roles":           appRoles,
-				"tables":          spec.Tables,
-				"knowledge":       spec.Knowledge,
-				"work_item_roles": workItemRoles,
-				"shared_access":   sharedAccess,
-			})
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"apps": out})
-	})
+	registerRegistry(mux, r)
 	if r.directory != nil {
 		registerAdmin(mux, r)
 	}
 	return mux
+}
+
+// offeredGrants narrows the caller's grants to the roles this request's token
+// carries. Hasura admits only roles from the token, so a grant in the mirror
+// that the token lacks yet stays hidden until the grantee refreshes.
+func offeredGrants(s *Session) []Grant {
+	inToken := make(map[string]bool, len(s.User.Roles))
+	for _, role := range s.User.Roles {
+		inToken[role] = true
+	}
+	offered := make([]Grant, 0, len(s.Grants))
+	for _, g := range s.Grants {
+		if inToken[g.Role] {
+			offered = append(offered, g)
+		}
+	}
+	return offered
 }
 
 func resolve(w http.ResponseWriter, req *http.Request, r *Resolver) (*Session, bool) {
@@ -213,7 +115,7 @@ func resolve(w http.ResponseWriter, req *http.Request, r *Resolver) (*Session, b
 	return s, true
 }
 
-// deny answers 401, which Hasura turns into an access-denied response.
+// deny answers 401.
 func deny(w http.ResponseWriter, reason string) {
 	writeJSON(w, http.StatusUnauthorized, map[string]string{"error": reason})
 }

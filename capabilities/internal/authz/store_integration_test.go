@@ -62,12 +62,14 @@ func platformDB(t *testing.T) *sql.DB {
 		t.Fatal(err)
 	}
 	// Core migrations after the init files, as 09_core_migrations.sh applies them.
-	b, err := os.ReadFile(filepath.Join("..", "..", "..", "platform", "postgres", "migrations", "core", "0008_account_status.sql"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(string(b)); err != nil {
-		t.Fatalf("0008_account_status.sql: %v", err)
+	for _, m := range []string{"0008_account_status.sql", "0012_member_role.sql", "0013_mirror_user_roles.sql"} {
+		b, err := os.ReadFile(filepath.Join("..", "..", "..", "platform", "postgres", "migrations", "core", m))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(string(b)); err != nil {
+			t.Fatalf("%s: %v", m, err)
+		}
 	}
 	return db
 }
@@ -265,6 +267,11 @@ INSERT INTO core.roles (name, app_id, description) VALUES ('role_ready', 'ready_
 		if names["role_ready"] != "ready_app" || names["role_operator"] != "" {
 			t.Fatalf("roles in force: %v", names)
 		}
+		// Every signed-in person holds role_member already (ADR 0017), so it is
+		// not offered as a role an operator may assign.
+		if _, listed := names["role_member"]; listed {
+			t.Fatal("role_member must not be offered for assignment")
+		}
 		if _, listed := names["role_gone"]; listed {
 			t.Fatal("a role of a removed application is not in force")
 		}
@@ -299,6 +306,75 @@ INSERT INTO core.roles (name, app_id, description) VALUES ('role_ready', 'ready_
 	// Another connection cannot use the functions, even a privileged one.
 	if _, err := db.Exec(`SELECT core.grant_role($1, 'role_operator', $2, 'role_ready')`, admin, user); err == nil || !strings.Contains(err.Error(), "untrusted database connection") {
 		t.Fatalf("role functions must refuse other connections, got %v", err)
+	}
+}
+
+// The role mirror makes a user's rows equal to the desired set, restricted to
+// roles that exist, never touching role_workflow or role_member, and audits
+// one row per change with the identity provider as actor role.
+func TestPostgresStoreMirrorsRoleAssignmentsIntegration(t *testing.T) {
+	db := platformDB(t)
+	ctx := context.Background()
+	const person = "55555555-5555-4555-8555-555555555555"
+	if _, err := db.Exec(`
+INSERT INTO core.users (id, email, display_name) VALUES ('` + person + `', 'lan@example.test', 'Lan');
+INSERT INTO core.roles (name, description) VALUES ('role_ready', ''), ('role_gone', '') ON CONFLICT DO NOTHING;
+INSERT INTO core.user_roles (user_id, role_name) VALUES
+  ('` + person + `', 'role_gone'), ('` + person + `', 'role_member'), ('` + person + `', 'role_workflow');`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`SELECT core.mirror_user_roles($1, ARRAY['role_ready'])`, person); err == nil ||
+		!strings.Contains(err.Error(), "untrusted database connection") {
+		t.Fatalf("mirror_user_roles outside dxos_authz: %v", err)
+	}
+	asAuthz(t, db, func(store PostgresStore) {
+		// Grant role_ready, revoke role_gone; role_member and role_workflow
+		// stay, and an unknown role is ignored.
+		if err := store.MirrorRoles(ctx, person, []string{"role_ready", "role_member", "role_unknown"}); err != nil {
+			t.Fatal(err)
+		}
+		recorded, err := store.RecordedAssignments(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(recorded["role_ready"], ","); got != person {
+			t.Fatalf("role_ready = %q, want the user", got)
+		}
+		if _, kept := recorded["role_gone"]; kept {
+			t.Fatalf("role_gone = %v, want it revoked", recorded["role_gone"])
+		}
+		// Running again changes nothing.
+		if err := store.MirrorRoles(ctx, person, []string{"role_ready"}); err != nil {
+			t.Fatal(err)
+		}
+		names, err := store.RoleNames(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range names {
+			if name == "role_member" || name == "role_workflow" {
+				t.Fatalf("RoleNames must exclude %s: %v", name, names)
+			}
+		}
+	})
+	var rows, actions string
+	if err := db.QueryRow(`SELECT coalesce(string_agg(role_name, ',' ORDER BY role_name), '') FROM core.user_roles WHERE user_id = $1`, person).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != "role_member,role_ready,role_workflow" {
+		t.Fatalf("rows = %q, want role_member, role_workflow and role_ready (the two excluded roles stay)", rows)
+	}
+	if err := db.QueryRow(`SELECT string_agg(action || ':' || (payload ->> 'role') || ':' || (payload ->> 'source') || ':' || coalesce(acting_role, '-'), ',' ORDER BY seq)
+		FROM core.audit_logs WHERE entity_id = $1`, person).Scan(&actions); err != nil {
+		t.Fatalf("audit = %q (%v)", actions, err)
+	}
+	if actions != "MIRROR_GRANT:role_ready:keycloak:identity_provider,MIRROR_REVOKE:role_gone:keycloak:identity_provider" {
+		t.Fatalf("audit = %q", actions)
+	}
+	var held int
+	if err := db.QueryRow(`SELECT count(*) FROM core.user_roles ur JOIN core.users u ON u.id = ur.user_id
+		WHERE ur.role_name = 'role_workflow' AND u.email LIKE '%@dxos.internal'`).Scan(&held); err != nil || held != 1 {
+		t.Fatalf("the workflow account's role changed: %d (%v)", held, err)
 	}
 }
 

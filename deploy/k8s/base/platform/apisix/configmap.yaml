@@ -203,7 +203,6 @@ data:
           nodes:
             "cap-ai:8084": 1
 
-      # The caller's identity and the roles they hold (dxos-authz, ADR 0007).
       - id: cap-hr
         uri: /api/cap/hr/*
         plugins:
@@ -235,15 +234,18 @@ data:
           nodes:
             "cap-hr:8083": 1
 
-      - id: authz-me
-        uri: /api/auth/*
+      - id: identity-api
+        uris:
+          - /api/auth/*
+          - /api/identity/*
+          - /api/registry/*
         plugins:
           opentelemetry:
             sampler: {name: "${{OTEL_APISIX_SAMPLER:=always_off}}"}
           prometheus: {}
           cors:
             allow_origins: "${{DXOS_APP_URL:=http://localhost:5173}}"
-            allow_methods: "GET,PUT,DELETE,OPTIONS"
+            allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
             allow_headers: "Authorization,Content-Type"
           limit-count:
             count: 300
@@ -257,7 +259,7 @@ data:
           retries: 0
           timeout: {connect: 2, send: 10, read: 10}
           nodes:
-            "authz:8090": 1
+            "identity:8090": 1
 
       # Only the platform realm (discovery, keys, tokens). Any other realm, master
       # included, and the admin console get 404 here: the console answers on

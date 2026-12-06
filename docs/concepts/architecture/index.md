@@ -39,7 +39,7 @@ flowchart LR
         UI["workspace-ui"]
         GW["APISIX"]
         HASURA["Hasura"]
-        AUTHZ["dxos-authz"]
+        IDENT["dxos-identity"]
         PROC["cap-process"]
         HR["cap-hr"]
         AI["cap-ai"]
@@ -67,13 +67,13 @@ flowchart LR
     UI -- "sign-in" --> KC
     UI --> GW
     GW -- "/v1/graphql" --> HASURA
-    GW -- "/api/auth/*" --> AUTHZ
+    GW -- "/api/auth/*, /api/identity/*" --> IDENT
     GW -- "/api/cap/process/*" --> PROC
     GW -- "/api/cap/hr/*" --> HR
     GW -- "/api/cap/ai/*" --> AI
-    HASURA -- "auth webhook" --> AUTHZ
-    AUTHZ & PROC & HR & AI -- "signing keys" --> KC
-    AUTHZ -- "core.user_roles" --> PG
+    HASURA & IDENT & PROC & HR & AI -- "signing keys" --> KC
+    IDENT -- "account and role administration" --> KC
+    IDENT -- "accounts, role mirror" --> PG
     HASURA & PROC & HR & AI --> PG
     PROC --> S3
     PROC -- "scan" --> SCAN
@@ -86,10 +86,10 @@ flowchart LR
 
 | Component | Tier | Role |
 | --- | --- | --- |
-| Keycloak | 1 | Identity provider: sign-in and OpenID Connect access tokens that carry identity only |
+| Keycloak | 1 | Identity provider: accounts, sign-in, and the role assignments as client roles of `dxos-runtime`; access tokens carry identity and the roles held |
 | APISIX | 1 | API gateway: routes, request size and rate limits, and removal of identity headers a client must not set; it does not validate tokens |
-| Hasura | 1 | GraphQL API over PostgreSQL that enforces per-role table, row, and column permissions |
-| `dxos-authz` | 1 | Resolves the caller's acting role (the one role a request acts in) from `core.user_roles` for Hasura and the App Shell, and grants and revokes roles |
+| Hasura | 1 | GraphQL API over PostgreSQL that verifies Keycloak tokens itself and enforces per-role table, row, and column permissions |
+| `dxos-identity` | 2 | Mirrors Keycloak accounts and role assignments into `core.users` and `core.user_roles`, serves `/api/auth/me` and the application registry, and administers accounts and roles through the Keycloak Admin API |
 | PostgreSQL | 1 | All state: the application registry, records, audit, outbox, and capability schemas; with Intelligence also the PGMQ queue and the pgvector index |
 | Kestra | 1 | Workflow engine that runs the application flows the Operator deploys |
 | SeaweedFS | 1 | S3-compatible object storage for uploaded files |
@@ -139,10 +139,11 @@ sequenceDiagram
    `X-Hasura-Admin-Secret` so a client cannot claim an identity by header. The
    gateway does not validate tokens; each service behind it does.
 2. **Identity and role.** cap-process verifies the token signature against
-   Keycloak's published keys. The token carries identity only. The acting role
-   comes from the `X-Hasura-Role` header, which keeps Hasura's name because
-   GraphQL requests use the same header, and is accepted only when
-   `core.user_roles` grants it now.
+   Keycloak's published keys. The token carries the caller's identity and the
+   client roles it holds. The acting role comes from the `X-Hasura-Role`
+   header, which keeps Hasura's name because GraphQL requests use the same
+   header, and is accepted only when the token names it and `core.user_roles`
+   grants it now.
 3. **Command.** cap-process loads the application's `Ready` definition from
    `core.apps`. It then runs the record checks and the write in one
    transaction: the record's scope (which records the role may reach), the
@@ -167,9 +168,12 @@ sequenceDiagram
 
 ### Reads and edits through GraphQL
 
-A read takes a different path. The App Shell queries `/v1/graphql`; Hasura asks
-`dxos-authz`, its auth webhook, for the caller's acting role, and applies that
-role's row and column permissions in PostgreSQL.
+A read takes a different path. The App Shell queries `/v1/graphql`; Hasura
+verifies the Keycloak token itself, reads the caller's user id and held roles
+from it, and applies that role's row and column permissions in PostgreSQL. Every
+generated permission also requires the role in `core.user_roles` and an `ACTIVE`
+row in `core.users`, so revoking a role or disabling an account stops data access
+at once, whatever the token says.
 
 GraphQL also accepts edits, but never state changes. Through Hasura a role may
 create a record, edit its business columns while the record is in an editable
@@ -186,11 +190,12 @@ again. The UI is never the authority on either path. See
 ## Architecture boundaries
 
 - **Tier 1** provides shared infrastructure in `platform/`. Every application
-  shares PostgreSQL, Hasura, Keycloak, `dxos-authz`, APISIX, Kestra, object
-  storage, and scanning.
+  shares PostgreSQL, Hasura, Keycloak, APISIX, Kestra, object storage, and
+  scanning.
 - **Tier 2** provides reusable capabilities in `capabilities/`, grouped as
-  H-P-D-I (Human, Process, Data, Intelligence), and the schema-driven App Shell
-  in `workspace-ui/`.
+  H-P-D-I (Human, Process, Data, Intelligence), the schema-driven App Shell in
+  `workspace-ui/`, and `dxos-identity`, which every application depends on and
+  ships with the platform services.
 - **Tier 3** packages domain declarations in `apps/<app>/manifest.yaml`,
   `workflows/*.yaml` (Kestra flows), and `knowledge/*.md`; there is no per-app
   backend.
@@ -216,13 +221,14 @@ again. The UI is never the authority on either path. See
   receipt exist together or not at all.
 - Runtime services read only published configuration, so a failed install or
   upgrade never changes what users are served.
-- The backend authorizes every read and write against the role that
-  `core.user_roles` grants: Hasura through `dxos-authz` for GraphQL, and
-  cap-process, cap-hr, and cap-ai for their own routes. Each of these services
-  verifies the token itself. `dxos-authz`, cap-process, and cap-hr reuse a
-  user's grants for up to `ROLE_CACHE_TTL` (default 5 seconds, at most
-  1 minute); `dxos-authz` drops that cache when a role changes through it.
-  cap-ai checks `core.user_roles` on every request.
+- The backend authorizes every read and write against the role the token names
+  and the mirror confirms: Hasura against `core.user_roles` and `core.users` on
+  every GraphQL request, and cap-process, cap-hr, and cap-ai for their own
+  routes. Each of these services verifies the token itself. cap-process and
+  cap-hr reuse a user's grants for up to `ROLE_CACHE_TTL` (default 5 seconds, at
+  most 1 minute); cap-ai checks `core.user_roles` on every request. A token
+  carries a newly granted role only after it is refreshed, at most one token
+  lifetime (5 minutes) later.
 
 ## Failure behavior
 
@@ -235,7 +241,7 @@ part of it.
 | --- | --- |
 | Operator | No new installs, upgrades, or drift repair. Applications already `Ready` keep serving. |
 | Keycloak | Nobody can sign in or refresh a token. Services keep verifying tokens already issued with the signing keys they last fetched, for at most one hour, and refuse every token after that. |
-| `dxos-authz` | Hasura refuses GraphQL requests, because its auth webhook fails closed. The App Shell cannot load the session, and roles cannot be granted or revoked. cap-process, cap-hr, and cap-ai read `core.user_roles` themselves, so their routes do not depend on it. |
+| `dxos-identity` | Hasura keeps serving GraphQL reads and commands keep working, because both verify tokens locally. The App Shell cannot load the session or the application registry, and accounts and roles cannot be administered or synced from Keycloak. cap-process, cap-hr, and cap-ai read `core.user_roles` themselves, so their routes do not depend on it. |
 | Hasura | GraphQL reads and edits fail, so the App Shell cannot list or open records. Commands go through cap-process and do not use Hasura. |
 | PostgreSQL | Every request fails; role checks fail closed. A transaction commits whole or not at all, and the background loops resume from their stored state. The Compose stack runs one PostgreSQL instance. |
 | Kestra | Commands still succeed. Their events wait in the outbox and are delivered, with backoff, when Kestra returns; workflow effects are late, not lost. |

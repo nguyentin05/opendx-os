@@ -31,6 +31,12 @@ def main():
     # Secrets reach the container through the environment, never the command line.
     secrets = {'RAG_TEST_OIDC_TOKEN_' + who: token for who, token in tokens.items()}
     secrets['RAG_TEST_HASURA_ADMIN_SECRET'] = demo.ENV.get('HASURA_ADMIN_SECRET', 'dxos_admin_secret')
+    # The demo users are real Keycloak accounts: map their roles there, as a
+    # seeder does (ADR 0017), so their tokens carry the roles.
+    if demo.ENV.get('KEYCLOAK_ADMIN_PASSWORD'):
+        secrets['RAG_TEST_KEYCLOAK_URL'] = 'http://keycloak:8085'
+        secrets['RAG_TEST_KEYCLOAK_ADMIN'] = demo.ENV.get('KEYCLOAK_ADMIN', 'admin')
+        secrets['RAG_TEST_KEYCLOAK_ADMIN_PASSWORD'] = demo.ENV['KEYCLOAK_ADMIN_PASSWORD']
     settings = {'RAG_TEST_HASURA_URL': 'http://hasura:8080',
                 'RAG_TEST_FILE_API_URL': 'http://cap-process:8081',
                 'RAG_TEST_AI_API_URL': 'http://cap-ai:8084',

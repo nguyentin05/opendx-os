@@ -36,6 +36,55 @@ def private_write(path, value):
         json.dump(value, stream)
 
 
+def runtime_client(base, admin):
+    """The internal id of client dxos-runtime, which owns the platform roles."""
+    clients = request(base + '/admin/realms/dxos/clients?clientId=dxos-runtime', token=admin) or []
+    for client in clients:
+        if client.get('clientId') == 'dxos-runtime':
+            return client['id']
+    raise RuntimeError('Keycloak has no client dxos-runtime')
+
+
+def admin_token(base, values):
+    """A master-realm administrator token, used to map roles in Keycloak."""
+    return request(base + '/realms/master/protocol/openid-connect/token',
+                   {'grant_type': 'password', 'client_id': 'admin-cli',
+                    'username': values.get('KEYCLOAK_ADMIN', 'admin'),
+                    'password': values['KEYCLOAK_ADMIN_PASSWORD']}, form=True)['access_token']
+
+
+def map_client_roles(keycloak, values, user_id, roles, timeout=180):
+    """Maps role names to user_id as client roles of dxos-runtime, waiting for
+    the operator to copy each role into Keycloak first. The client roles are
+    never created here: the operator owns role definitions (ADR 0017)."""
+    admin = admin_token(keycloak, values)
+    client_id = runtime_client(keycloak, admin)
+    wait_for_client_roles(keycloak, admin, client_id, roles, timeout)
+    representations = [request(keycloak + '/admin/realms/dxos/clients/' + client_id + '/roles/' + urllib.parse.quote(role), token=admin) for role in roles]
+    request(keycloak + '/admin/realms/dxos/users/' + user_id + '/role-mappings/clients/' + client_id, representations, admin)
+
+
+def wait_for_client_roles(base, admin, client_id, names, timeout=180):
+    """Waits until the operator has copied the roles into dxos-runtime as client
+    roles. Seeders never create them; a missing role stays a clear error."""
+    deadline = time.time() + timeout
+    while True:
+        present = set()
+        for name in names:
+            try:
+                role = request(base + '/admin/realms/dxos/clients/' + client_id + '/roles/' + urllib.parse.quote(name), token=admin)
+            except urllib.error.HTTPError:
+                role = None
+            if role and role.get('id'):
+                present.add(name)
+        missing = set(names) - present
+        if not missing:
+            return
+        if time.time() > deadline:
+            raise RuntimeError('roles not yet client roles of dxos-runtime: ' + ', '.join(sorted(missing)))
+        time.sleep(3)
+
+
 def execute(action):
     config = ROOT / '.env.integration'
     if config.stat().st_mode & 0o077:
@@ -57,9 +106,13 @@ def execute(action):
         req = urllib.request.Request(base + '/admin/realms/dxos/clients/' + client['id'], data=json.dumps(client).encode(), headers={'Authorization': 'Bearer ' + admin, 'Content-Type': 'application/json'}, method='PUT')
         with urllib.request.urlopen(req, timeout=30):
             pass
+        # Keycloak owns role assignments (ADR 0017): the fixture's roles must be
+        # client roles of dxos-runtime before the users can be given them.
+        client_id = runtime_client(base, admin)
+        wait_for_client_roles(base, admin, client_id, {role for actor in fixture.values() for role in actor['roles']})
         users = []
         for name, actor in fixture.items():
-            users.append({'id': actor['sub'], 'username': name, 'enabled': True, 'email': name+'@integration.invalid', 'emailVerified': True, 'firstName': name, 'lastName': 'Integration', 'requiredActions': [], 'attributes': {'workspace_id': [actor['workspace_id']], 'default_role': [actor['roles'][0]], 'allowed_roles': actor['roles']}, 'credentials': [{'type': 'password', 'value': credentials[name], 'temporary': False}]})
+            users.append({'id': actor['sub'], 'username': name, 'enabled': True, 'email': name+'@integration.invalid', 'emailVerified': True, 'firstName': name, 'lastName': 'Integration', 'requiredActions': [], 'attributes': {'workspace_id': [actor['workspace_id']], 'default_role': [actor['roles'][0]]}, 'clientRoles': {'dxos-runtime': actor['roles']}, 'credentials': [{'type': 'password', 'value': credentials[name], 'temporary': False}]})
         result = request(base + '/admin/realms/dxos/partialImport', {'ifResourceExists': 'OVERWRITE', 'users': users}, admin)
         if result.get('errors'):
             raise RuntimeError('identity import rejected')

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
-# Sets up the read-only Keycloak client dxos-authz lists users with
-# (platform/keycloak/directory-client.sh), like keycloak-directory in compose.yaml.
+# Sets up the Keycloak service clients dxos-identity and the operator call with
+# (platform/keycloak/service-clients.sh), like keycloak-directory in compose.yaml.
 # A finished Job is removed after an hour, so the next apply runs it again
 # (it is idempotent) and picks up a new secret or a re-created realm.
 apiVersion: batch/v1
@@ -28,7 +28,7 @@ spec:
           readOnlyRootFilesystem: true
           capabilities:
             drop: [ALL]
-        command: ["bash", "/opt/dxos/directory-client.sh"]
+        command: ["bash", "/opt/dxos/service-clients.sh"]
         env:
         - name: KEYCLOAK_URL
           value: http://keycloak:8085
@@ -36,15 +36,17 @@ spec:
           value: admin
         - name: KEYCLOAK_ADMIN_PASSWORD
           valueFrom: {secretKeyRef: {name: dxos-secrets, key: KEYCLOAK_ADMIN_PASSWORD}}
-        - name: KEYCLOAK_DIRECTORY_SECRET
-          valueFrom: {secretKeyRef: {name: dxos-secrets, key: KEYCLOAK_DIRECTORY_SECRET}}
+        - name: KEYCLOAK_IDENTITY_SECRET
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: KEYCLOAK_IDENTITY_SECRET}}
+        - name: KEYCLOAK_OPERATOR_SECRET
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: KEYCLOAK_OPERATOR_SECRET}}
         resources:
           requests: {cpu: 50m, memory: 128Mi}
           limits: {memory: 384Mi}
         volumeMounts:
         - name: script
-          mountPath: /opt/dxos/directory-client.sh
-          subPath: directory-client.sh
+          mountPath: /opt/dxos/service-clients.sh
+          subPath: service-clients.sh
           readOnly: true
         - name: tmp
           mountPath: /tmp

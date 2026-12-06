@@ -32,17 +32,26 @@ import (
 const alice = "22222222-2222-4222-8222-222222222222"
 
 // fakeAuthn accepts the token "good" as alice, whose email is verified
-// unless unverified is set.
+// unless unverified is set. "good" carries the roles in roles; "refreshed"
+// carries refreshed, standing for the token obtained after a client refresh.
 type fakeAuthn struct {
 	name       string
 	unverified bool
+	roles      []string
+	refreshed  []string
 }
 
 func (f *fakeAuthn) Authenticate(_ context.Context, token string) (*auth.Principal, error) {
-	if token != "good" {
+	var roles []string
+	switch token {
+	case "good":
+		roles = f.roles
+	case "refreshed":
+		roles = f.refreshed
+	default:
 		return nil, errors.New("bad token")
 	}
-	return &auth.Principal{Subject: alice, Email: "alice@example.test", Name: f.name, EmailVerified: !f.unverified}, nil
+	return &auth.Principal{Subject: alice, Email: "alice@example.test", Name: f.name, EmailVerified: !f.unverified, Roles: roles}, nil
 }
 
 type fakeStore struct {
@@ -94,44 +103,13 @@ func call(t *testing.T, h http.Handler, path, token, role string) (int, map[stri
 	return w.Code, body
 }
 
-func TestHasuraWebhookActsOnlyAsHeldRoles(t *testing.T) {
-	store := &fakeStore{status: "ACTIVE", grants: []Grant{{Role: "role_procurement_manager", AppID: "procurement"}, {Role: "role_procurement_requester", AppID: "procurement"}}}
-	h := Handler(NewResolver(&fakeAuthn{name: "Alice"}, store, time.Minute))
-
-	code, body := call(t, h, "/hasura", "good", "role_procurement_manager")
-	if code != http.StatusOK || body["X-Hasura-User-Id"] != alice || body["X-Hasura-Role"] != "role_procurement_manager" {
-		t.Fatalf("held role: %d %v", code, body)
-	}
-	// A subscription's WebSocket must authorize again within a minute.
-	if body["Cache-Control"] != "max-age=60" {
-		t.Fatalf("Cache-Control = %v, want max-age=60", body["Cache-Control"])
-	}
-	for name, tc := range map[string]struct{ token, role string }{
-		"role not held":     {"good", "role_procurement_finance"},
-		"no role, several":  {"good", ""},
-		"bad token":         {"forged", "role_procurement_manager"},
-		"no token":          {"", "role_procurement_manager"},
-		"platform role ask": {"good", "role_operator"},
-	} {
-		if code, _ := call(t, h, "/hasura", tc.token, tc.role); code != http.StatusUnauthorized {
-			t.Fatalf("%s: status %d, want 401", name, code)
-		}
-	}
-
-	// A caller holding exactly one role acts as it without naming it.
-	one := &fakeStore{status: "ACTIVE", grants: []Grant{{Role: "role_review"}}}
-	if code, body := call(t, Handler(NewResolver(&fakeAuthn{name: "Alice"}, one, time.Minute)), "/hasura", "good", ""); code != http.StatusOK || body["X-Hasura-Role"] != "role_review" {
-		t.Fatalf("single role: %d %v", code, body)
-	}
-}
-
 func TestDisabledAccountAndStoreFailure(t *testing.T) {
 	disabled := &fakeStore{status: "DISABLED", grants: []Grant{{Role: "role_review"}}}
-	if code, _ := call(t, Handler(NewResolver(&fakeAuthn{name: "Alice"}, disabled, time.Minute)), "/hasura", "good", "role_review"); code != http.StatusUnauthorized {
+	if code, _ := call(t, Handler(NewResolver(&fakeAuthn{name: "Alice"}, disabled, time.Minute)), "/api/auth/me", "good", ""); code != http.StatusUnauthorized {
 		t.Fatalf("disabled account: status %d, want 401", code)
 	}
 	broken := &fakeStore{err: errors.New("connection refused")}
-	if code, _ := call(t, Handler(NewResolver(&fakeAuthn{name: "Alice"}, broken, time.Minute)), "/hasura", "good", "role_review"); code != http.StatusServiceUnavailable {
+	if code, _ := call(t, Handler(NewResolver(&fakeAuthn{name: "Alice"}, broken, time.Minute)), "/api/auth/me", "good", ""); code != http.StatusServiceUnavailable {
 		t.Fatalf("store failure: status %d, want 503", code)
 	}
 }
@@ -169,7 +147,7 @@ func TestGrantsAreCachedForTheTTLOnly(t *testing.T) {
 
 func TestMeListsIdentityAndRoles(t *testing.T) {
 	store := &fakeStore{status: "ACTIVE", grants: []Grant{{Role: "role_review", AppID: "process_fixture", Description: "Creates review requests"}}}
-	code, body := call(t, Handler(NewResolver(&fakeAuthn{name: "Alice"}, store, time.Minute)), "/api/auth/me", "good", "")
+	code, body := call(t, Handler(NewResolver(&fakeAuthn{name: "Alice", roles: []string{"role_review"}}, store, time.Minute)), "/api/auth/me", "good", "")
 	if code != http.StatusOK || body["id"] != alice || body["display_name"] != "Alice" {
 		t.Fatalf("me: %d %v", code, body)
 	}
@@ -183,103 +161,13 @@ func TestMeListsIdentityAndRoles(t *testing.T) {
 // out, even if a registry row held it.
 func TestPrivilegedRoleNamesAreNeverGranted(t *testing.T) {
 	store := &fakeStore{status: "ACTIVE", grants: []Grant{{Role: "admin"}, {Role: "role_review"}}}
-	h := Handler(NewResolver(&fakeAuthn{name: "Alice"}, store, time.Minute))
-	if code, body := call(t, h, "/hasura", "good", "admin"); code != http.StatusUnauthorized {
-		t.Fatalf("admin role: %d %v", code, body)
+	r := NewResolver(&fakeAuthn{name: "Alice"}, store, time.Minute)
+	if _, err := r.Authorize(context.Background(), "good", "admin"); !errors.Is(err, auth.ErrForbidden) {
+		t.Fatalf("admin role: %v, want ErrForbidden", err)
 	}
 	only := &fakeStore{status: "ACTIVE", grants: []Grant{{Role: "admin"}}}
-	if code, _ := call(t, Handler(NewResolver(&fakeAuthn{name: "Alice"}, only, time.Minute)), "/hasura", "good", ""); code != http.StatusUnauthorized {
-		t.Fatalf("single admin grant used implicitly: %d", code)
-	}
-}
-
-// The UI learns which applications to show, and their tables, from the
-// registry: only applications the caller holds a role in, with those roles.
-func TestAppsListsApplicationsOfHeldRoles(t *testing.T) {
-	store := &fakeStore{status: "ACTIVE",
-		grants: []Grant{
-			{Role: "role_review", AppID: "process_fixture"},
-			{Role: "role_review_lead", AppID: "process_fixture"},
-			{Role: "role_auditor"},
-			{Role: "role_old_user", AppID: "old_app"},
-		},
-		apps: []App{
-			{AppID: "process_fixture", DisplayName: "Review", Version: "0.2.0",
-				Spec: json.RawMessage(`{
-					"capabilities":["cap-process","cap-work"],
-					"tables":[{"name":"domain.review_requests","ui":{"listColumns":["note"]}}],
-					"sharedAccess":[
-						{"table":"cap_work.work_items","roles":["role_review_lead","role_unheld"],"columns":["id","title"]},
-						{"table":"core.users","roles":["role_review"],"columns":["id"]}
-					],
-					"workflows":[{"name":"private_workflow"}],
-					"privateMetadata":{"value":"internal"}
-				}`)},
-			{AppID: "other_app", DisplayName: "Other", Version: "1", Spec: json.RawMessage(`{"tables":[{"name":"domain.other"}]}`)},
-			// Stored before spec.tables: nothing to show until it is reinstalled.
-			{AppID: "old_app", DisplayName: "Old", Version: "1", Spec: json.RawMessage(`{"domainTable":{"name":"domain.old"}}`)},
-		}}
-	h := Handler(NewResolver(&fakeAuthn{name: "Alice"}, store, time.Minute))
-	code, body := call(t, h, "/api/auth/apps", "good", "")
-	if code != http.StatusOK {
-		t.Fatalf("apps: %d %v", code, body)
-	}
-	if got := strings.Join(store.asked, ","); got != "process_fixture,old_app" {
-		t.Fatalf("asked the registry for %q, want only applications of held roles", got)
-	}
-	apps, _ := body["apps"].([]any)
-	if len(apps) != 1 {
-		t.Fatalf("apps = %v, want the one application with tables", body["apps"])
-	}
-	app := apps[0].(map[string]any)
-	roles, _ := app["roles"].([]any)
-	tables, _ := app["tables"].([]any)
-	if app["app_id"] != "process_fixture" || app["version"] != "0.2.0" || len(roles) != 2 || len(tables) != 1 ||
-		tables[0].(map[string]any)["name"] != "domain.review_requests" {
-		t.Fatalf("app = %v", app)
-	}
-	workItemRoles, _ := app["work_item_roles"].([]any)
-	if len(workItemRoles) != 1 || workItemRoles[0] != "role_review_lead" {
-		t.Errorf("work_item_roles = %v, want [role_review_lead]", app["work_item_roles"])
-	}
-	// Only the caller's own roles are listed: role_unheld stays private.
-	shared, _ := json.Marshal(app["shared_access"])
-	if want := `[{"columns":["id","title"],"roles":["role_review_lead"],"table":"cap_work.work_items"},` +
-		`{"columns":["id"],"roles":["role_review"],"table":"core.users"}]`; string(shared) != want {
-		t.Errorf("shared_access = %s, want %s", shared, want)
-	}
-	for _, field := range []string{"sharedAccess", "columns", "workflows", "privateMetadata"} {
-		if _, leaked := app[field]; leaked {
-			t.Errorf("apps response exposed %s", field)
-		}
-	}
-
-	if code, _ := call(t, h, "/api/auth/apps", "", ""); code != http.StatusUnauthorized {
-		t.Fatalf("without a token: %d, want 401", code)
-	}
-	none := Handler(NewResolver(&fakeAuthn{name: "Alice"}, &fakeStore{status: "ACTIVE", grants: []Grant{{Role: "role_auditor"}}}, time.Minute))
-	code, body = call(t, none, "/api/auth/apps", "good", "")
-	if list, ok := body["apps"].([]any); code != http.StatusOK || !ok || len(list) != 0 {
-		t.Fatalf("a caller without application roles: %d %v, want an empty list", code, body)
-	}
-}
-
-func TestAppsIncludesCapabilityOnlyKnowledge(t *testing.T) {
-	store := &fakeStore{status: "ACTIVE", grants: []Grant{{Role: "role_library_user", AppID: "library"}}, apps: []App{{AppID: "library", DisplayName: "Library", Version: "1", Spec: json.RawMessage(`{"capabilities":["cap-process","cap-ai"],"roles":[{"name":"role_library_user"}],"tables":[],"knowledge":{"version":1,"personalLibrary":{"enabled":true,"allowedRoles":["role_library_user"]}}}`)}}}
-	code, body := call(t, Handler(NewResolver(&fakeAuthn{}, store, 0)), "/api/auth/apps", "good", "")
-	apps, _ := body["apps"].([]any)
-	if code != 200 || len(apps) != 1 {
-		t.Fatal("capability-only library not discoverable", code, body)
-	}
-	app := apps[0].(map[string]any)
-	if app["knowledge"] == nil {
-		t.Fatal("knowledge metadata lost")
-	}
-	if roles, ok := app["work_item_roles"].([]any); !ok || len(roles) != 0 {
-		t.Errorf("work_item_roles = %v, want an empty JSON array", app["work_item_roles"])
-	}
-	if shared, ok := app["shared_access"].([]any); !ok || len(shared) != 0 {
-		t.Errorf("shared_access = %v, want an empty JSON array", app["shared_access"])
+	if _, err := NewResolver(&fakeAuthn{name: "Alice"}, only, time.Minute).Authorize(context.Background(), "good", ""); !errors.Is(err, auth.ErrForbidden) {
+		t.Fatalf("single admin grant used implicitly: %v, want ErrForbidden", err)
 	}
 }
 
@@ -424,6 +312,62 @@ func TestRoleChangeDropsTheCachedGrants(t *testing.T) {
 	}
 	if code, _ := call(t, h, "/api/auth/me", "good", ""); code != http.StatusOK || store.reads != 2 {
 		t.Fatalf("the changed user's grants must be read again: reads=%d", store.reads)
+	}
+}
+
+// The UI may act only as the roles this request's token carries (ADR 0017). A
+// grant in the mirror that the token lacks yet is not listed; the token a client
+// refresh returns lists it, even while the grants themselves stay cached.
+func TestOffersOnlyTheRolesOfThisToken(t *testing.T) {
+	store := &fakeStore{status: "ACTIVE",
+		grants: []Grant{
+			{Role: "role_review", AppID: "review"},
+			{Role: "role_review_lead", AppID: "review"},
+		},
+		apps: []App{{AppID: "review", DisplayName: "Review", Version: "1", Spec: json.RawMessage(`{"tables":[{"name":"domain.review_requests"}]}`)}},
+	}
+	authn := &fakeAuthn{name: "Alice", roles: []string{"role_member", "role_review"}, refreshed: []string{"role_member", "role_review", "role_review_lead"}}
+	r := NewResolver(authn, store, time.Minute)
+	r.MirrorAssignments(&fakeRoleDirectory{}, &fakeMirrorStore{})
+	h := Handler(r)
+
+	roleNames := func(body map[string]any) string {
+		t.Helper()
+		granted, _ := body["roles"].([]any)
+		names := []string{}
+		for _, g := range granted {
+			names = append(names, g.(map[string]any)["name"].(string))
+		}
+		return strings.Join(names, ",")
+	}
+
+	code, body := call(t, h, "/api/auth/me", "good", "")
+	if code != http.StatusOK || roleNames(body) != "role_review" {
+		t.Fatalf("me = %d %v, want only the role the token carries", code, body)
+	}
+	code, body = call(t, h, "/api/registry/apps", "good", "")
+	apps, _ := body["apps"].([]any)
+	if code != http.StatusOK || len(apps) != 1 {
+		t.Fatalf("apps = %d %v", code, body)
+	}
+	if roles := apps[0].(map[string]any)["roles"].([]any); len(roles) != 1 || roles[0].(map[string]any)["name"] != "role_review" {
+		t.Fatalf("app roles = %v, want only role_review", apps[0].(map[string]any)["roles"])
+	}
+
+	// The grant was written to the mirror after the first request. The same
+	// account keeps its cached grants, but the refreshed token carries the new
+	// role, so it is listed from now on.
+	if store.reads != 1 {
+		t.Fatalf("grants must stay cached: reads=%d", store.reads)
+	}
+	code, body = call(t, h, "/api/auth/me", "refreshed", "")
+	if code != http.StatusOK || roleNames(body) != "role_review,role_review_lead" || store.reads != 1 {
+		t.Fatalf("me after refresh = %d %v reads=%d, want both roles and cached grants", code, body, store.reads)
+	}
+
+	// The old token still lists only what it carries.
+	if code, body = call(t, h, "/api/auth/me", "good", ""); code != http.StatusOK || roleNames(body) != "role_review" {
+		t.Fatalf("me with the old token = %d %v", code, body)
 	}
 }
 

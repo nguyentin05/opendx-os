@@ -8,13 +8,17 @@ last_reviewed: 2026-11-30
 
 # Identity, roles, and scope
 
-- One installation serves one organization. Keycloak authenticates; tokens
-  carry identity only (`sub`, email, name). The role a caller acts as is named
-  in `X-Hasura-Role` and accepted only when `core.user_roles` grants it now
-  ([ADR 0007](../../adr/0007-keycloak-authenticates-platform-authorizes.md)). Role
+- One installation serves one organization. Keycloak authenticates and holds the
+  role assignments: tokens carry the caller's identity (`sub`, email, name) and
+  the client roles of `dxos-runtime` it holds. The role a caller acts as is named
+  in `X-Hasura-Role` and accepted only when the token names it and
+  `core.user_roles` grants it now
+  ([ADR 0017](../../adr/0017-keycloak-holds-roles.md)). Role
   names in a body, header, or token never create permissions by themselves.
 - Every role is owned by one application, one capability, or the platform
-  (`core.roles`). An application declares, per role and operation, a **scope**:
+  (`core.roles`). The operator copies these names to client roles of
+  `dxos-runtime` in Keycloak; `core.user_roles` is the mirror of who holds them.
+  An application declares, per role and operation, a **scope**:
   `own` (records the caller created), `department` (records of the caller's
   department in `cap_hr.staff`), or `organization`, plus an optional
   `recordFilter`. Hasura permissions and cap-process commands apply the same

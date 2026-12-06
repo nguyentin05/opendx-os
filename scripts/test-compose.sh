@@ -37,7 +37,7 @@ if [ -f .env ]; then
 fi
 
 WAIT_SECONDS="${WAIT_SECONDS:-300}"
-SERVICES=(postgres authz hasura keycloak seaweedfs clamav kestra operator cap-process cap-hr apisix workspace-ui)
+SERVICES=(postgres identity hasura keycloak seaweedfs clamav kestra operator cap-process cap-hr apisix workspace-ui)
 failures=0
 
 pass() { echo "  PASS  $*"; }
@@ -158,9 +158,9 @@ for header in "Content-Security-Policy: .*frame-ancestors 'none'" 'X-Content-Typ
 done
 # Kestra's API sits behind basic auth: 401 without credentials means it is serving.
 probe kestra "http://localhost:${KESTRA_PORT:-8082}/api/v1/configs" 401
-# Without a Keycloak token nothing is served: authz answers 401, and Hasura
-# (webhook mode) refuses the GraphQL request.
-probe authz "http://localhost:${APISIX_GATEWAY_PORT:-9080}/api/auth/me" 401
+# Without a Keycloak token nothing is served: identity answers 401, and Hasura
+# refuses the GraphQL request.
+probe identity "http://localhost:${APISIX_GATEWAY_PORT:-9080}/api/auth/me" 401
 probe cap-hr "http://localhost:${APISIX_GATEWAY_PORT:-9080}/api/cap/hr/me" 401
 out="$(curl -s -m 10 -H 'Content-Type: application/json' -H 'X-Hasura-Role: role_procurement_manager' \
     -H 'X-Hasura-User-Id: 22222222-2222-4222-8222-222222222222' \

@@ -7,7 +7,7 @@ identity and authorization follow
 
 | File | Defines |
 | --- | --- |
-| `runtime-v1.openapi.yaml` | cap-process HTTP boundary: commands, workflow effects, file upload and download |
+| `runtime-v1.openapi.yaml` | cap-process HTTP boundary (commands, workflow effects, file upload and download) and the `role_operator` account-administration routes under `/api/identity/` |
 | `events-v1.schema.json` | the `command.committed` event envelope |
 | `manifest-v1.schema.json` | structural schema of the application manifest, generated from the `DXApplication` CRD by `scripts/gen-manifest-schema.py`; the operator's validator enforces the semantic rules ([manifest schema](../docs/reference/manifest/schema.md)) |
 | `fixtures/procurement.yaml` | equals `apps/procurement/manifest.yaml` |
@@ -39,7 +39,7 @@ corrupted row:
 - attachments are `uuid` columns with a foreign key to `core.files`; workflow
   effects are `create_work_item` steps on declared commands;
 - role names start with `role_`, so no role can take a name Hasura treats as
-  privileged (`admin`); `dxos-authz` never hands one out.
+  privileged (`admin`); `dxos-identity` never hands one out.
 
 An attachment may point only at a file of the same application that the acting
 user uploaded (`core.enforce_attachments`, a trigger on every generated domain
@@ -49,17 +49,18 @@ attached to a record the role may read.
 ## Identity, roles and commands
 
 `fixtures/identity-claims.json` shows the decoded claims of a Keycloak access
-token. It is not a signed token. Tokens carry identity only (`sub`, email,
-name, audience `dxos-runtime`). The caller names the role they act as in
-`X-Hasura-Role`; it is accepted only when `core.user_roles` grants it now, and a
-caller holding exactly one role may omit it. Raw `X-Hasura-User-Id` headers
+token. It is not a signed token. Tokens carry the caller's identity (`sub`,
+email, name, audience `dxos-runtime`) and the client roles of `dxos-runtime` it
+holds. The caller names the role they act as in `X-Hasura-Role`; it is accepted
+only when the token names it and `core.user_roles` grants it now, and a caller
+holding exactly one role may omit it. Raw `X-Hasura-User-Id` headers
 never create authority. Workflow effect calls come from the workflow engine,
 which presents the workflow service credential instead of a user token and
 acts as the platform's workflow service account
 ([workflow deployment](../docs/reference/api/events.md#workflow-deployment)).
 
-`dxos-authz` serves two read-only calls for the UI: `GET /api/auth/me` (the
-caller's identity and roles) and `GET /api/auth/apps` (the installed
+`dxos-identity` serves two read-only calls for the UI: `GET /api/auth/me` (the
+caller's identity and roles) and `GET /api/registry/apps` (the installed
 applications the caller holds a role in, with those roles and each
 application's tables as its manifest declares them). Neither grants anything.
 For platform operators (`role_operator`) it also lists accounts and roles and

@@ -59,7 +59,8 @@ reference examples. To deploy, follow these steps:
 
 ## What runs
 
-Tier 1 (PostgreSQL, Keycloak, dxos-authz, Hasura, APISIX, Kestra, SeaweedFS)
+Tier 1 (PostgreSQL, Keycloak, Hasura, APISIX, Kestra, SeaweedFS) and the
+identity service
 always runs. With the optional component `components/keda`, cap-hr,
 cap-process, and ClamAV run only while they have work, and start when work
 arrives. The first request after a quiet period then takes a few seconds, and
@@ -164,21 +165,32 @@ what reads it:
 kubectl -n dxos rollout restart deployment
 ```
 
-`KEYCLOAK_DIRECTORY_SECRET` is also set in Keycloak, on the client
-`dxos-directory`, by the Job `keycloak-directory` that `apply.sh` runs again.
+Three Keycloak-related secrets matter here. `KEYCLOAK_IDENTITY_SECRET` is set in
+Keycloak, on the client `dxos-identity-admin` (create, edit, disable and reset
+accounts, and read the realm's people and role assignments), by the Job
+`keycloak-directory` that `apply.sh` runs again;
+`KEYCLOAK_OPERATOR_SECRET` is set on the client `dxos-operator-keycloak`, which
+keeps the role definitions as client roles of `dxos-runtime`, by the same Job.
+Hasura has no secret of its own for tokens: it verifies them with
+`HASURA_GRAPHQL_JWT_SECRET` (Keycloak's JWKS URL, issuer, audience
+`dxos-runtime`, and the `claims_map`), which its Deployment sets from
+`dxos-public` and fixed values, not from `dxos-secrets`.
 `KEDA_DATABASE_PASSWORD` is set on the login `dxos_keda` by `keda-setup` in the
 same way, and `KEYCLOAK_DATABASE_PASSWORD` on the login `dxos_keycloak` by the
 init container of the Keycloak Pod, at its next start.
 
 ## Accounts
 
-Create people in Keycloak, or in the directory that Keycloak federates. The
-admin console isn't public; reach it with
-`kubectl -n dxos port-forward svc/keycloak 8085:8085` and
-`http://localhost:8085/admin`. dxos-authz reads the realm every five minutes and
-when an operator lists accounts. A new person can therefore get roles and a
-department before their first sign-in. An account disabled or deleted in
-Keycloak is refused within that time. Grant roles in the Workspace UI
+With `KEYCLOAK_IDENTITY_SECRET` set, platform operators create, edit, disable
+and reset accounts in the Workspace
+([Manage people](manage-people.md)). Without it, create people in Keycloak, or
+in the directory that Keycloak federates. The admin console isn't public; reach
+it with `kubectl -n dxos port-forward svc/keycloak 8085:8085` and
+`http://localhost:8085/admin`. dxos-identity reads the realm every five minutes and
+when an operator lists accounts, so a new person can get roles and a department
+before their first sign-in, and an account disabled or deleted in Keycloak is
+refused within that time (its data access stops at once, because Hasura checks
+`core.users` on every permission). Grant roles in the Workspace UI
 (**Người dùng & quyền**), and manage departments under **Tổ chức**.
 
 ## Demo data

@@ -19,8 +19,8 @@ configMapGenerator:
   - KESTRA_OTEL_ENDPOINT=http://otel-collector.observability.svc.cluster.local:4317
   - OTEL_COLLECTOR_ADDRESS=otel-collector.observability.svc.cluster.local:4318
 patches:
-# dxos-authz
-- target: {kind: Deployment, name: authz}
+# dxos-identity
+- target: {kind: Deployment, name: identity}
   patch: |-
     - op: add
       path: /spec/template/spec/containers/0/env/-
@@ -29,7 +29,7 @@ patches:
         valueFrom: {configMapKeyRef: {name: dxos-otel, key: OTEL_EXPORTER_OTLP_ENDPOINT}}
     - op: add
       path: /spec/template/spec/containers/0/env/-
-      value: {name: OTEL_SERVICE_NAME, value: dxos-authz}
+      value: {name: OTEL_SERVICE_NAME, value: dxos-identity}
     - op: add
       path: /spec/template/spec/containers/0/env/-
       value: {name: OTEL_RESOURCE_ATTRIBUTES, value: deployment.environment=kubernetes,service.namespace=dxos}

@@ -65,5 +65,55 @@
     "expected": "403",
     "assertion": "A role the caller does not hold in core.user_roles is refused",
     "status": "TESTED"
+  },
+  {
+    "name": "jwt-role-not-in-token",
+    "input": {
+      "auth_mode": "jwt",
+      "X-Hasura-Role": "role_procurement_finance",
+      "token_roles": [
+        "role_member",
+        "role_procurement_requester"
+      ]
+    },
+    "expected": "access-denied",
+    "assertion": "Hasura refuses a role that is not among the token's allowed roles",
+    "status": "DESIGN_ONLY"
+  },
+  {
+    "name": "jwt-expired-token",
+    "input": {
+      "auth_mode": "jwt",
+      "token": "expired"
+    },
+    "expected": "401",
+    "assertion": "Hasura denies an expired token",
+    "status": "DESIGN_ONLY"
+  },
+  {
+    "name": "jwt-wrong-audience",
+    "input": {
+      "auth_mode": "jwt",
+      "aud": [
+        "other-client"
+      ]
+    },
+    "expected": "401",
+    "assertion": "Hasura denies a token whose aud does not contain dxos-runtime",
+    "status": "DESIGN_ONLY"
+  },
+  {
+    "name": "jwt-role-revoked-in-mirror",
+    "input": {
+      "auth_mode": "jwt",
+      "X-Hasura-Role": "role_procurement_finance",
+      "token_roles": [
+        "role_procurement_finance"
+      ],
+      "mirror_roles": []
+    },
+    "expected": "empty",
+    "assertion": "A role still in the token but revoked in core.user_roles returns no rows",
+    "status": "DESIGN_ONLY"
   }
 ]

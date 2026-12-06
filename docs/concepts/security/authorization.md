@@ -9,11 +9,11 @@ last_reviewed: 2026-11-30
 # Authorization
 
 The platform authorizes every request itself. The caller names one role to act
-as; the platform accepts it only if `core.user_roles` grants it now. The
-permissions of that role, generated from the application's manifest, then decide
-which rows and columns the caller sees and which changes and commands they may
-make. Hasura enforces this for reads and edits; cap-process checks it again for
-every command; database triggers stamp what no role may set.
+as; the platform accepts it only if the token names it and `core.user_roles`
+grants it now. The permissions of that role, generated from the application's
+manifest, then decide which rows and columns the caller sees and which changes
+and commands they may make. Hasura enforces this for reads and edits; cap-process
+checks it again for every command; database triggers stamp what no role may set.
 
 ## Roles and who holds them
 
@@ -26,22 +26,24 @@ or the platform. Role names start with `role_`.
 | Capability | `role_hr_admin` (cap-hr) | Maintaining departments and staff |
 | Application | `role_procurement_requester`, `role_procurement_manager`, `role_procurement_finance` | Work inside that one application |
 
-`core.user_roles` is the only record of who holds which role. A role is in
-force only while its owner is: a role of an application that is not `Ready`, or
-of a disabled capability, grants nothing. An application role grants nothing
-outside its application, whatever its name suggests.
+`core.user_roles` is the mirror of who holds which role: Keycloak is the source,
+as the client roles of `dxos-runtime`, and `dxos-identity` keeps the table equal
+to it. A role is in force only while its owner is: a role of an application that
+is not `Ready`, or of a disabled capability, grants nothing. An application role
+grants nothing outside its application, whatever its name suggests.
 
-Platform operators grant and revoke roles through `dxos-authz`, which calls the
-database functions `core.grant_role` and `core.revoke_role`. Each change writes
-its audit row in the same transaction. An operator cannot revoke their own
-`role_operator`, and `role_workflow` is never given to a person.
+Platform operators grant and revoke roles through `dxos-identity`, which maps the
+client role in Keycloak first and then writes the mirror; each change writes its
+audit row. An operator cannot revoke their own `role_operator`, and
+`role_workflow` is never given to a person.
 
 ## Choosing the acting role
 
 A person may hold several roles. Each request acts as one of them, named in the
 `X-Hasura-Role` header. A caller who holds exactly one role may omit it. The platform
-refuses a role the caller does not hold; the UI's role switcher changes which
-role it sends. The audit row of a change records the role the caller acted as.
+refuses a role the caller does not hold, or that the token does not name; the UI's
+role switcher changes which role it sends. The audit row of a change records the
+role the caller acted as.
 
 ## The decision for one GraphQL request
 
@@ -50,25 +52,22 @@ sequenceDiagram
     participant C as Client
     participant G as APISIX
     participant H as Hasura
-    participant Z as dxos-authz
     participant DB as PostgreSQL
     C->>G: POST /v1/graphql, Bearer token, X-Hasura-Role role_procurement_manager
     G->>G: rate limit, size limits, remove X-Hasura-User-Id
     G->>H: forward
-    H->>Z: auth webhook with the client's headers
-    Z->>Z: verify token
-    Z->>DB: account ACTIVE? role held and in force?
-    Z-->>H: X-Hasura-User-Id, X-Hasura-Role (or 401)
-    H->>H: permission of that role on each table: columns and row filter
-    H->>DB: query as dxos_hasura with the session user and role
+    H->>H: verify token (Keycloak JWKS), read x-hasura-allowed-roles
+    H->>DB: permission of that role: role in core.user_roles, account ACTIVE, columns, filter
     DB-->>H: only rows the filter admits
     H-->>C: data
 ```
 
-If `dxos-authz` cannot decide, for example because the database is unreachable,
-the request is refused, so GraphQL fails closed. An open subscription keeps its
-authorization for at most 60 seconds; Hasura then closes it, and the client
-authorizes again.
+Hasura fails closed: an invalid or expired token, a role the token does not
+name, or a revoked role returns no data. Revoking a role or disabling the
+account stops data access on the next request, because every generated permission
+checks `core.user_roles` and `core.users`. An open subscription keeps serving
+until its token expires; Hasura closes it at expiry, and the client authorizes
+again with a fresh token.
 
 ## Scopes
 
@@ -110,9 +109,9 @@ that table is readable.
 
 ## Commands
 
-cap-process resolves the acting role with the same code as `dxos-authz`,
-reading `core.user_roles` itself; it never asks the client which roles it
-holds. For a command, it then checks, in order:
+cap-process resolves the acting role the same way, reading `core.user_roles`
+itself; it never asks the client which roles it holds. For a command, it then
+checks, in order:
 
 1. the command allows the acting role (`403` otherwise);
 2. the role may read the record, under its scope and record filter (`404`
@@ -132,20 +131,20 @@ actor and status when the role's select rule does not expose those columns.
   require `role_hr_admin` and go through audited database functions.
 - cap-ai: every request names its acting role, which cap-ai checks in the
   database on that request. Model administration requires acting as `role_operator`.
-- `dxos-authz`: listing accounts and granting or revoking roles require
-  `role_operator`.
+- `dxos-identity`: listing accounts and granting or revoking roles require
+  `role_operator`; creating, editing, disabling and resetting accounts also
+  requires `role_operator` and the `dxos-identity-admin` Keycloak client.
 
 ## When changes take effect
 
 | Change | Takes effect |
 | --- | --- |
-| Role granted or revoked through `dxos-authz` | GraphQL and `/api/auth/*`: the next request; cap-process and cap-hr: within `ROLE_CACHE_TTL` (default 5 seconds, at most 1 minute); cap-ai: the next request |
-| Open GraphQL subscription after a revoke | Within 60 seconds |
+| Role granted through `dxos-identity` | cap-process and cap-hr: within `ROLE_CACHE_TTL` (default 5 seconds, at most 1 minute); cap-ai: the next request. GraphQL and `/api/auth/*`: at the next token refresh, at most 5 minutes later, or at once with **Làm mới quyền**, which forces a refresh |
+| Role revoked through `dxos-identity` | At once, on the next request: Hasura's generated permissions and cap-process, cap-hr and cap-ai all re-check `core.user_roles` |
+| Open GraphQL subscription after a revoke or a grant | No new rows once its token expires (5 minutes); the client reconnects with a fresh token |
 | Application leaves `Ready` or a capability is disabled | Its roles stop applying within the same cache time |
 | Person moved to another department | The next request; their earlier records stay with the old department |
-| Account disabled in Keycloak | See [Identity](identity.md#the-mirror-in-coreusers) |
-
-A new token is never needed: tokens carry no roles.
+| Account disabled in Keycloak | At once; every generated permission requires an `ACTIVE` row in `core.users`. See [Identity](identity.md#the-mirror-in-coreusers) |
 
 ## Database grants
 
@@ -183,9 +182,10 @@ runaway clients; they are not per-user quotas. The numbers are in
 | Finance | `organization`, not `DRAFT` | None | `approve_budget` (not on requests they created), `reject` |
 
 The demo data (`scripts/seed-demo.py`) shows each rule. `cuong.le`, manager of
-Phòng Kinh doanh, lists requests as `role_procurement_manager`. Hasura returns
-submitted requests whose department has him among its staff; drafts and other
-departments' requests are not returned at all. `dung.pham`, manager of Phòng Kỹ
+Phòng Kinh doanh, lists requests as `role_procurement_manager`. The role is in his
+token, and Hasura returns submitted requests whose department has him among its
+staff; drafts and other departments' requests are not returned at all.
+`dung.pham`, manager of Phòng Kỹ
 thuật, tries to approve a request of Phòng Kinh doanh by its id: cap-process
 answers `404`, because the record is outside his scope. `cuong.le` also holds
 the requester role and submitted a request of his own; when he tries to approve
@@ -203,7 +203,9 @@ the budget as `role_procurement_finance`.
 - A record outside the role's scope is not returned and answers `404` to
   commands and history.
 - No role can write identity, ownership, department, state, or version columns.
-- A revoked role stops working within seconds, without a new sign-in.
+- A revoked role stops data access at once; a newly granted role reaches GraphQL
+  at the next token refresh, at most five minutes later or at once with
+  **Làm mới quyền**.
 
 ## Limits
 
@@ -227,4 +229,4 @@ the budget as `role_procurement_finance`.
 - [Users and roles](../../tasks/administer/users-and-roles.md)
 - [Commands and states](../building-blocks/commands-and-states.md) and
   [Files](../building-blocks/files.md)
-- [ADR 0007](../../adr/0007-keycloak-authenticates-platform-authorizes.md)
+- [ADR 0017](../../adr/0017-keycloak-holds-roles.md)

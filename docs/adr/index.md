@@ -21,7 +21,7 @@ decisions; this page lists and links every record.
 | [0004](0004-kubernetes-crd-operator.md) | Kubernetes CRD operator | A cluster-scoped `DXApplication` resource is reconciled by a controller using the same planner and applier. | Accepted; workspace clauses superseded by 0005 | 2026-11-11 |
 | [0005](0005-department-and-application-data-model.md) | Department and application data model | One organization per installation; application and department are independent labels. | Accepted | 2026-11-13 |
 | [0006](0006-where-application-business-logic-lives.md) | Where application business logic lives | Logic lives in declared commands and reviewed workflows, never in an application service. | Accepted | 2026-11-15 |
-| [0007](0007-keycloak-authenticates-platform-authorizes.md) | Keycloak authenticates, the platform authorizes | Tokens carry identity; `core.user_roles` and `dxos-authz` decide the acting role. | Accepted | 2026-11-13 |
+| [0007](0007-keycloak-authenticates-platform-authorizes.md) | Keycloak authenticates, the platform authorizes | Tokens carry identity; `core.user_roles` and `dxos-authz` decide the acting role. | Accepted; superseded by 0016 | 2026-11-13 |
 | [0008](0008-an-application-declares-several-tables.md) | An application declares several tables | An application may declare process, plain and child tables, including none for a knowledge-only app. | Accepted | 2026-11-14 |
 | [0009](0009-native-rag-identity-and-source-boundaries.md) | Native RAG identity and source boundaries | Knowledge keeps Core source identity, owner-only transcripts and current-read authorization. | Accepted; partly implemented; operation and processing clauses superseded by 0010 and 0014 | 2026-11-13 |
 | [0010](0010-model-operations-without-monetary-admission.md) | Model operations without monetary admission | A durable per-operation state replaces budgets, reservations and a usage ledger. | Accepted; retry handling refined by 0016 | 2026-11-23 |
@@ -31,6 +31,7 @@ decisions; this page lists and links every record.
 | [0014](0014-global-model-processing-policy.md) | Global model processing policy | Two installation-wide hosted knowledge switches replace per-purpose processing approvals. | Accepted | 2026-11-29 |
 | [0015](0015-runtime-application-knowledge-policy.md) | Runtime application knowledge policy | Application documents are uploaded at runtime under a manifest policy (`allowedRoles`, `manageRoles`); package knowledge sources are removed. | Accepted; package-source decisions of 0009 superseded | 2026-11-30 |
 | [0016](0016-bounded-retry-of-rejected-model-responses.md) | Bounded retry of rejected model responses | The gateway retries an explicit provider rejection (429 without quota, 503, 500/502) up to twice, and never an ambiguous send. | Accepted | 2026-12-05 |
+| [0017](0017-keycloak-holds-roles.md) | Keycloak holds accounts and role assignments | Keycloak owns accounts and role mappings, Hasura verifies JWTs, and a Tier 2 identity service administers both. | Accepted; implemented | 2026-12-05 |
 
 ## Read the older decisions
 

@@ -30,13 +30,13 @@ flowchart TB
         CWORK["cap-work<br/>work items (schema, read through Hasura)"]
         CAI["cap-ai (I)<br/>knowledge ingestion, scoped search, Assistant"]
         CDATA["cap-data (D)<br/>OT and BI: planned for v1.1.0"]
+        IDENT["dxos-identity<br/>accounts, role mirror, registry"]
     end
 
     subgraph T1["Tier 1: Headless open-core PaaS (platform/)"]
         GW["Apache APISIX gateway"]
-        KC["Keycloak OIDC"]
-        AUTHZ["dxos-authz<br/>acting role from core.user_roles"]
-        HASURA["Hasura GraphQL Engine<br/>row, column, relationship permissions"]
+        KC["Keycloak OIDC<br/>accounts and client roles"]
+        HASURA["Hasura GraphQL Engine<br/>verifies tokens, row/column permissions"]
         KESTRA["Kestra workflow engine"]
         PG[("PostgreSQL 17<br/>core.* shared + domain.* per app<br/>(pgvector and PGMQ for cap-ai)")]
         S3[("SeaweedFS + ClamAV<br/>quarantined files")]
@@ -50,9 +50,11 @@ flowchart TB
     T3 -. "manifest.yaml" .-> OP & CTRL
     OP & CTRL -. "DDL, triggers, Hasura metadata, flows, registry" .-> T1
     UI ==> GW
-    GW ==> HASURA & CPROC & CHR & CAI & AUTHZ & KC
-    HASURA -. "auth webhook" .-> AUTHZ
+    GW ==> HASURA & CPROC & CHR & CAI & IDENT & KC
+    HASURA -. "verifies token and roles" .-> KC
+    IDENT -. "Admin API" .-> KC
     HASURA ==> PG
+    IDENT ==> PG
     CPROC ==> PG & S3
     CPROC -. "work items" .-> CWORK
     CHR ==> PG
@@ -64,15 +66,23 @@ flowchart TB
 
 ## Tier 1: shared infrastructure
 
-Tier 1 is the headless platform. It provides the database, authentication
-(Keycloak) and authorization (`dxos-authz`), the gateway, the workflow engine,
-object storage, and scanning. Every application shares the same instances; none
-gets its own database or engine. Tier 1 never references Tier 2 or Tier 3
-tables.
+Tier 1 is the headless platform. It provides the database, Keycloak for
+accounts and role assignments, the gateway, the workflow engine, object
+storage, and scanning. Every application shares the same instances; none gets
+its own database or engine. Tier 1 never references Tier 2 or Tier 3 tables.
 
-Keycloak only proves who the caller is. The platform decides which role they
-act as, and what that role may do, from `core.user_roles` and the installed
-manifests ([ADR 0007](../../adr/0007-keycloak-authenticates-platform-authorizes.md)).
+Keycloak owns accounts and role assignments: each platform role is a client role
+of the client `dxos-runtime`, and a role mapping on a user is the assignment
+([ADR 0017](../../adr/0017-keycloak-holds-roles.md)). Hasura verifies a token
+itself and reads the caller's roles from it, then re-checks `core.user_roles` and
+`core.users` in every generated permission. `dxos-identity`, a Tier 2 service,
+administers accounts and role mappings through the Keycloak Admin API and mirrors
+them into the platform; the platform still owns the role definitions in
+`core.roles`.
+`platform/keycloak/realm-export.json` is imported only into an empty Keycloak
+store, so nothing added to it reaches an existing installation. Anything an
+existing installation needs (clients, roles, settings) goes through the
+idempotent `platform/keycloak/service-clients.sh` instead.
 Anchoring audit checkpoints outside PostgreSQL is a requirement that is not
 implemented yet ([audit](../../reference/data-contracts/writes-and-versions.md#version-command-audit-and-retry)).
 
