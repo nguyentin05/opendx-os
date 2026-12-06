@@ -1129,18 +1129,19 @@ def test_agent_requests_markdown_and_preserves_grounding(client, actors, admin_d
     library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance safety valve")
     answer = "# Inspection\n\n| Step | Result |\n| --- | --- |\n| 1 | Pass |\n\n```text\nOK\n```"
+    cited = f"{answer}\n\nSee [Inspection](#cite-{doc['chunk_id']})."
     prompts = []
 
     def generate(self, messages, context, **kwargs):
         prompts.append(messages[0]["content"])
         if messages[-1]["role"] != "tool":
             return tool()
-        return final(answer, [doc["chunk_id"]])
+        return ChatResult(cited, [], None, None)
 
     monkeypatch.setattr(ModelGateway, "generate", generate)
     actor = actors["user"]
     result = ask(client, actor, create(client, actor))
-    assert result["answer"] == answer
+    assert result["answer"] == cited
     assert [row["id"] for row in result["citations"]] == [doc["chunk_id"]]
     for prompt in prompts:
         assert "Markdown" in prompt and "no raw HTML" in prompt

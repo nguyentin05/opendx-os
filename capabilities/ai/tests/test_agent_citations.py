@@ -113,6 +113,26 @@ def test_inline_ids_inside_fenced_and_inline_code_are_ignored():
     assert (turn.status, turn.answer, turn.citations) == ("ANSWERED", text, ())
 
 
+@pytest.mark.parametrize("template", [
+    "Use ``#cite-{id}`` as an example.",
+    "`start\n#cite-{id}\nend`",
+    "```text\n#cite-{id}\nno closing fence",
+    "````text\n```\n#cite-{id}\n````",
+])
+def test_markdown_code_forms_do_not_supply_citations(template):
+    item = evidence()
+    text = template.format(id=item.citation_id)
+    turn = _final_answer(markdown(text), {str(item.citation_id): item})
+    assert (turn.status, turn.answer, turn.citations) == ("ANSWERED", text, ())
+
+
+def test_a_prose_fence_marker_does_not_hide_a_later_citation():
+    item = evidence()
+    text = f"Use ``` to open a code block, then see [Safety](#cite-{item.citation_id})."
+    turn = _final_answer(markdown(text), {str(item.citation_id): item})
+    assert (turn.status, turn.answer, turn.citations) == ("ANSWERED", text, (item,))
+
+
 def test_content_that_only_looks_like_json_is_still_markdown():
     text = '{"key": "value"}'
     turn = _final_answer(markdown(text))

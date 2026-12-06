@@ -4,7 +4,7 @@ description: Bề mặt HTTP dự kiến của cap-hr, cap-process, cap-data và
 diataxis: reference
 status: active
 last_reviewed: 2026-12-06
-source_reviewed: 2026-12-03
+source_reviewed: 2026-12-06
 ---
 
 # Các route của capability

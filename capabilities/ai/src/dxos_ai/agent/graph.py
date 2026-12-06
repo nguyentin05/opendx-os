@@ -48,15 +48,76 @@ class Turn:
 
 
 INLINE_CITATION = re.compile(r"#cite-([0-9a-fA-F-]{36})")
-FENCED_CODE = re.compile(r"```.*?(?:```|$)|~~~.*?(?:~~~|$)", re.DOTALL)
-INLINE_CODE = re.compile(r"`[^`\n]*`")
+FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+
+
+def _strip_fenced_code(content: str) -> str:
+    """Drop CommonMark-style fenced code blocks, including unclosed fences."""
+    kept: list[str] = []
+    fence: tuple[str, int] | None = None
+    for line in content.split("\n"):
+        marker = FENCE_OPEN.match(line)
+        if fence is None:
+            if marker is not None:
+                fence = (marker.group(1)[0], len(marker.group(1)))
+                kept.append("")
+            else:
+                kept.append(line)
+            continue
+        if (
+            marker is not None
+            and marker.group(1)[0] == fence[0]
+            and len(marker.group(1)) >= fence[1]
+            and not line[marker.end():].strip()
+        ):
+            fence = None
+        kept.append("")
+    return "\n".join(kept)
+
+
+def _closing_backticks(content: str, start: int, size: int) -> int | None:
+    position = start
+    while position < len(content):
+        position = content.find("`", position)
+        if position == -1:
+            return None
+        end = position
+        while end < len(content) and content[end] == "`":
+            end += 1
+        if end - position == size:
+            return position
+        position = end
+    return None
+
+
+def _strip_inline_code(content: str) -> str:
+    """Drop code spans, which may use any backtick-run length and span lines."""
+    kept: list[str] = []
+    index = 0
+    while index < len(content):
+        if content[index] != "`":
+            kept.append(content[index])
+            index += 1
+            continue
+        run_end = index
+        while run_end < len(content) and content[run_end] == "`":
+            run_end += 1
+        size = run_end - index
+        close = _closing_backticks(content, run_end, size)
+        if close is None:
+            kept.append(content[index:run_end])
+            index = run_end
+        else:
+            kept.append(" ")
+            index = close + size
+    return "".join(kept)
 
 
 def _inline_citation_ids(content: str) -> list[str]:
     """Best-effort extraction of inline citation links from non-code text."""
     try:
-        prose = FENCED_CODE.sub(" ", content)
-        prose = INLINE_CODE.sub(" ", prose)
+        prose = _strip_fenced_code(content)
+        prose = _strip_inline_code(prose)
         return INLINE_CITATION.findall(prose)
     except (TypeError, RecursionError):
         return []

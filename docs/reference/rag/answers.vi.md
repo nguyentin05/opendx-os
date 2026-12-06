@@ -4,7 +4,7 @@ description: Gateway trả lời tùy chọn, trích dẫn và quy tắc xử l�
 diataxis: reference
 status: active
 last_reviewed: 2026-12-06
-source_reviewed: 2026-12-05
+source_reviewed: 2026-12-06
 ---
 
 # Câu trả lời từ model và Assistant
