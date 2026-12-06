@@ -48,14 +48,49 @@ class Turn:
 
 
 INLINE_CITATION = re.compile(r"#cite-([0-9a-fA-F-]{36})")
+FENCED_CODE = re.compile(r"```.*?(?:```|$)|~~~.*?(?:~~~|$)", re.DOTALL)
+INLINE_CODE = re.compile(r"`[^`\n]*`")
 
 
 def _inline_citation_ids(content: str) -> list[str]:
-    """Best-effort extraction of inline citation links; never raises for content."""
+    """Best-effort extraction of inline citation links from non-code text."""
     try:
-        return INLINE_CITATION.findall(content)
+        prose = FENCED_CODE.sub(" ", content)
+        prose = INLINE_CODE.sub(" ", prose)
+        return INLINE_CITATION.findall(prose)
     except (TypeError, RecursionError):
         return []
+
+
+class _InvalidAnswer(Exception):
+    """A legacy JSON envelope is present but malformed."""
+
+
+def _parse_final_text(text: str) -> tuple[str, list[str]]:
+    """Return the answer and legacy citation IDs from provider text.
+
+    Plain Markdown is returned verbatim. A legacy ``{"answer", "citation_ids"}``
+    envelope is unwrapped for backward compatibility only when it looks like one.
+    """
+    if text.lstrip().startswith("{"):
+        try:
+            payload = json.loads(text)
+        except (ValueError, TypeError, RecursionError):
+            payload = None
+        if isinstance(payload, dict) and (
+            "answer" in payload or "citation_ids" in payload
+        ):
+            content = payload.get("answer")
+            ids = payload.get("citation_ids", [])
+            if not isinstance(content, str):
+                raise _InvalidAnswer
+            if not isinstance(ids, list) or not all(
+                isinstance(item, str) for item in ids
+            ):
+                raise _InvalidAnswer
+            return content, ids
+    return text, []
+
 
 
 class State(TypedDict, total=False):
@@ -74,23 +109,19 @@ def _final_answer(
     if result.tool_calls:
         return invalid
 
+    text = result.text
+    if not isinstance(text, str):
+        return invalid
     try:
-        answer = json.loads(result.text or "")
-    except (ValueError, TypeError, RecursionError):
+        content, ids = _parse_final_text(text)
+    except _InvalidAnswer:
         return invalid
 
-    if not isinstance(answer, dict) or answer.keys() - {"answer", "citation_ids"}:
-        return invalid
-
-    content = answer.get("answer")
-    ids = answer.get("citation_ids", [])
-    if not isinstance(content, str) or not content.strip() or "\x00" in content:
+    if not content.strip() or "\x00" in content:
         return invalid
     try:
         content.encode("utf-8")
     except UnicodeEncodeError:
-        return invalid
-    if not isinstance(ids, list) or not all(isinstance(item, str) for item in ids):
         return invalid
 
     requested = [*ids, *_inline_citation_ids(content)]

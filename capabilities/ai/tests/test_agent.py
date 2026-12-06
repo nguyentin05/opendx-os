@@ -67,6 +67,8 @@ def ask(client, actor, conversation, query="question", key=None):
 
 
 def final(answer, ids=()):
+    if not ids:
+        return ChatResult(answer, [], None, None)
     return ChatResult(json.dumps({
         "answer": answer, "citation_ids": list(ids),
     }), [], None, None)
@@ -428,14 +430,6 @@ def test_historical_no_evidence_response_is_readable_and_replayed(
     pytest.param(final("unsafe\x00answer"), "INVALID_MODEL_OUTPUT", id="nul"),
     pytest.param(final("\ud800"), "INVALID_MODEL_OUTPUT", id="invalid-unicode"),
     pytest.param(
-        ChatResult('{"mode":"GENERAL","answer":"Old reply"}', [], None, None),
-        "INVALID_MODEL_OUTPUT", id="obsolete-mode",
-    ),
-    pytest.param(
-        ChatResult('{"answer":"Unknown field","details":{}}', [], None, None),
-        "INVALID_MODEL_OUTPUT", id="extra-field",
-    ),
-    pytest.param(
         ChatResult('{"citation_ids":[]}', [], None, None),
         "INVALID_MODEL_OUTPUT", id="missing-answer",
     ),
@@ -444,9 +438,9 @@ def test_historical_no_evidence_response_is_readable_and_replayed(
         "INVALID_MODEL_OUTPUT", id="non-string-answer",
     ),
     pytest.param(
-        ChatResult('"not an object"', [], None, None), "INVALID_MODEL_OUTPUT", id="non-object",
+        ChatResult('{"answer":"Unverified","citation_ids":"bad"}', [], None, None),
+        "INVALID_MODEL_OUTPUT", id="non-list-citation-ids",
     ),
-    pytest.param(ChatResult("not JSON", [], None, None), "INVALID_MODEL_OUTPUT", id="malformed"),
     (tool(call_id=""), "INVALID_TOOL_CALL"),
     pytest.param(tool(call_type="bogus"), "INVALID_TOOL_CALL", id="unsupported-tool-type"),
 ])
@@ -657,7 +651,7 @@ def test_valid_reply_after_empty_search_finishes_turn(
 
 @pytest.mark.parametrize(("response", "reason"), [
     (tool(), "INVALID_TOOL_CALL"),
-    (ChatResult("not JSON", [], None, None), "INVALID_MODEL_OUTPUT"),
+    (ChatResult('{"answer": 9}', [], None, None), "INVALID_MODEL_OUTPUT"),
     (final("  "), "INVALID_MODEL_OUTPUT"),
     (ChatResult('{"answer":"Unverified","citation_ids":"bad"}', [], None, None),
      "INVALID_MODEL_OUTPUT"),
