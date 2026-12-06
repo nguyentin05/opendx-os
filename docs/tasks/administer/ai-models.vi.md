@@ -332,6 +332,14 @@ bao giờ gửi lại. Triệu chứng gồm:
 - Assistant trả `UNAVAILABLE` với `MODEL_CALL_UNCERTAIN` nếu một model call có
   thể đã được gửi và kết quả không rõ.
 
+Ngược lại, nhà cung cấp trả lời bằng một từ chối — 429 không kèm
+`insufficient_quota`, 503, hoặc 500/502 — được thử lại tối đa hai lần với
+backoff ngắn, tất cả trong giới hạn thời gian của cuộc gọi, trước khi thất bại
+thành `MODEL_UNAVAILABLE`; cuộc gọi bị từ chối được ghi là chưa gửi, nên việc
+lập chỉ mục có thể thử lại sau. Synthetic probe chỉ gửi một lần và không được
+thử lại. Một từ chối vì vượt context window thất bại ngay thành
+`MODEL_INPUT_TOO_LARGE`.
+
 | Tùy chọn | Mặc định | Phạm vi | Áp dụng cho |
 | --- | --- | --- | --- |
 | `AI_MODEL_TIMEOUT_SECONDS` | 18 | trên 0, tối đa 120 | Interactive calls: câu trả lời Assistant, query embedding và reranking trong search, và probe LLM/RERANKER |

@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 DX-OS Open-Core Contributors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Drives the real Model Gateway (real LiteLLM client, real destination guard,
+# real PostgreSQL operation ledger) toward a real model server: Ollama serving
+# one small chat model. A local proxy injects 500/503 responses, timeouts, and
+# connection resets so the retry policy is exercised on the wire and every POST
+# that leaves the process is counted. Nothing about the provider is mocked.
+
+name: AI live retry
+
+on:
+  pull_request:
+    paths:
+      - "capabilities/ai/src/dxos_ai/models/**"
+      - "capabilities/ai/tests/test_gateway_live_retry.py"
+      - "capabilities/ai/migrations/**"
+      - "scripts/test-ai-live.sh"
+      - ".github/workflows/ai-live.yml"
+  push:
+    branches: [main]
+    paths:
+      - "capabilities/ai/src/dxos_ai/models/**"
+      - "capabilities/ai/tests/test_gateway_live_retry.py"
+      - "capabilities/ai/migrations/**"
+      - "scripts/test-ai-live.sh"
+      - ".github/workflows/ai-live.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-live-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ai-live:
+    name: ai-live
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the Python tooling
+        run: python3 -m pip install uv==0.13.3
+
+      - name: Live gateway retry against a real model
+        run: make test-ai-live
+
+      - name: The suite must not modify the working tree
+        if: always()
+        uses: ./.github/actions/assert-clean-tree

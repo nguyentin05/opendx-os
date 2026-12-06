@@ -31,6 +31,7 @@ from dxos_ai.agent.tools import (
 from dxos_ai.database import engine
 from dxos_ai.knowledge.retrieval import Evidence
 from dxos_ai.models.gateway import ChatResult, ModelError, ModelGateway
+from dxos_ai.models.gateway import attempt_guard as gateway_attempt_guard
 from dxos_ai.security.identity import Actor
 from dxos_ai.security.processing import ProcessingContext, SourceRef
 
@@ -204,10 +205,14 @@ def _generate_clean(
         return Turn("UNAVAILABLE", reason="MODEL_INPUT_TOO_LARGE")
     try:
         require_time()
-        result = ModelGateway().generate(messages, ProcessingContext(
-            actor, operation_key,
-            expected_model_revision=capabilities.budget.model_revision, assistant=True,
-        ))
+        token = gateway_attempt_guard.set(require_time)
+        try:
+            result = ModelGateway().generate(messages, ProcessingContext(
+                actor, operation_key,
+                expected_model_revision=capabilities.budget.model_revision, assistant=True,
+            ))
+        finally:
+            gateway_attempt_guard.reset(token)
     except ModelError as error:
         return Turn("UNAVAILABLE", reason=str(error))
 
@@ -517,12 +522,16 @@ def run_agent(
             )}
         require_time()
 
-        result = gateway.generate(messages, ProcessingContext(
-            actor, f"{key}:generate:{calls}",
-            sources=_catalog_processing_sources(capabilities, sources),
-            expected_model_revision=revision, assistant=True,
-            requires_knowledge=capabilities.requires_knowledge,
-        ), tools=tools)
+        token = gateway_attempt_guard.set(require_time)
+        try:
+            result = gateway.generate(messages, ProcessingContext(
+                actor, f"{key}:generate:{calls}",
+                sources=_catalog_processing_sources(capabilities, sources),
+                expected_model_revision=revision, assistant=True,
+                requires_knowledge=capabilities.requires_knowledge,
+            ), tools=tools)
+        finally:
+            gateway_attempt_guard.reset(token)
 
         if result.tool_calls:
             if not tools or calls >= capabilities.max_tool_calls_per_turn:

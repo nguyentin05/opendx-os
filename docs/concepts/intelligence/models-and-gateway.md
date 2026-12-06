@@ -3,7 +3,7 @@ title: Models and gateway
 description: How providers, the four model slots, immutable model revisions and the audited Model Gateway decide where model data goes.
 diataxis: explanation
 status: active
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-05
 ---
 
 # Models and gateway
@@ -94,8 +94,12 @@ sequenceDiagram
     end
     G->>G: payload size and context budget
     G->>G: final fence: same binding, policy, exact URL, pinned address
-    G->>P: one POST, no retries, no redirects
-    P-->>G: response
+    G->>P: POST, no redirects
+    P-->>G: response or rejection
+    alt transient rejection (429, 503, 500/502)
+        G->>G: bounded backoff, re-check lease and policy
+        G->>P: resend, at most two retries
+    end
     G->>G: validate shape (dimension, indexes)
     G->>DB: SUCCEEDED, FAILED_UNSENT or UNCERTAIN
     G-->>C: result or explicit error
@@ -119,22 +123,36 @@ Before anything leaves the process, the gateway:
    allows only a `POST` to the registered scheme, host, port, and path.
 
 The SDK runs with retries, fallbacks, caching, proxies from the environment,
-and redirects all turned off. The gateway checks responses before use: an embedding must
-have the registered dimension and finite values, and a reranker must return
-valid, distinct indexes (`MODEL_INVALID_RESPONSE` otherwise).
+and redirects all turned off. The gateway itself retries only a *rejected*
+response: an explicit HTTP rejection that proves the provider answered without
+processing the call (429 without `insufficient_quota`, 503, and 500/502). A 429
+or 503 is a definitive refusal; a 500/502 is treated as transient, though a
+provider could in principle generate before failing, which the bounded retry
+accepts. Each retry waits a short exponential backoff, re-checks the call's time
+limit and the binding and policy fence, and never switches model, with at most
+two retries and all attempts sharing one time limit. A timeout or dropped
+connection stays ambiguous and is never resent. Permanent rejections (context
+window exceeded, authentication, permission, bad request, not found,
+unprocessable input, and content policy) fail at once, mapping to
+`MODEL_INPUT_TOO_LARGE` or `MODEL_UNAVAILABLE`. The gateway checks responses
+before use: an embedding must have the registered dimension and finite values,
+and a reranker must return valid, distinct indexes (`MODEL_INVALID_RESPONSE`
+otherwise).
 
 ## Uncertain operations are never replayed
 
 A call can fail after the request left the process: a timeout, a dropped
 connection, a provider error. The gateway cannot know whether the provider
-processed it, and a second send could duplicate cost or disclosure. Every call
-therefore ends in one ledger state:
+processed it, and a second send could duplicate cost or disclosure. A rejected
+response is different: the provider answered, so nothing was processed. That is
+the only case the gateway retries, and it stays bounded. Every call therefore
+ends in one ledger state:
 
 | State | Meaning |
 | --- | --- |
 | `MAY_HAVE_SENT` | Claimed; the outcome is not yet recorded |
 | `SUCCEEDED` | The response arrived and passed validation; token counts are kept when reported |
-| `FAILED_UNSENT` | The call stopped before anything was sent |
+| `FAILED_UNSENT` | No model result was processed: the call stopped before sending, or the provider definitively rejected it |
 | `UNCERTAIN` | The request may have reached the provider and failed afterwards |
 
 An operation key can be claimed only once. A caller that retries with the same
@@ -206,8 +224,8 @@ confirms a retry.
   `VLM`, and Cohere or Infinity for `RERANKER`.
 - One active revision per slot; there is no automatic failover to another
   model.
-- Model calls are not retried automatically; raising a time limit does not add
-  retries.
+- Only a rejected response is retried, at most twice; a timeout or dropped
+  connection is never resent, and raising a time limit does not add retries.
 - An embedding dimension above 4,096 cannot be registered.
 - Rotating the master key requires replacing every provider key; see
   [Credentials and model-operation logs](../../tasks/administer/ai-models.md#credentials-and-model-operation-logs).

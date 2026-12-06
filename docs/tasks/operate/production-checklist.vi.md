@@ -84,7 +84,9 @@ Danh sách này tóm tắt các yêu cầu được các trang được liên k�
 - [ ] Hosted provider chỉ được đăng ký và bind sau khi destination và data class
       của nó đã được xem xét. Local provider không cần hosted switch.
 - [ ] Model timeout bao phủ provider chậm nhất đang sử dụng; một timeout được
-      ghi nhận là uncertain và không bao giờ được retry tự động.
+      ghi nhận là uncertain và không bao giờ được retry, còn một từ chối dứt
+      khoát từ provider được retry tối đa hai lần trong giới hạn thời gian của
+      cuộc gọi.
 - [ ] Trust boundary của parser đã được chấp nhận. Trong lần triển khai này,
       Docling chạy trong worker mà không có sandbox, nên parser bị compromise có
       thể truy cập worker credential.

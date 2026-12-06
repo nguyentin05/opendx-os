@@ -338,6 +338,13 @@ follows:
 - the Assistant returns `UNAVAILABLE` with `MODEL_CALL_UNCERTAIN` if a
   model call may have been sent and its outcome is unknown.
 
+A provider that answers with a rejection instead (429 without
+`insufficient_quota`, 503, or 500/502) is retried at most twice with a short
+backoff, all within the call's time limit, before it fails as
+`MODEL_UNAVAILABLE`; the rejected call is recorded unsent, so indexing can try
+it again later. The synthetic probe sends once and is not retried. A context
+window rejection fails at once as `MODEL_INPUT_TOO_LARGE`.
+
 | Setting | Default | Range | Applies to |
 | --- | --- | --- | --- |
 | `AI_MODEL_TIMEOUT_SECONDS` | 18 | over 0, up to 120 | Interactive calls: Assistant answers, query embedding and reranking during search, and the LLM and RERANKER probes |
