@@ -173,22 +173,26 @@ def test_citation_payload_does_not_split_a_string_section_path():
     assert row["section_path"] is None
 
 
-def test_knowledge_routing_prompt_requests_inline_citation_links():
+def test_knowledge_routing_prompt_requests_inline_markdown_citations():
     catalog = SimpleNamespace(
         valid_scopes=("personal",), render=lambda: "- personal (1 docs): payroll",
     )
     prompt = assistant_prompt("question", frozenset({"search_knowledge"}), catalog)
     assert "[short label](#cite-<citation_id>)" in prompt
-    assert "citation_ids" in prompt
+    assert "outer JSON wrapper" in prompt
+    assert "citation_ids" not in prompt
     assert "Nguồn tham khảo" in prompt and "References" in prompt
     assert "Citations:" in prompt
 
 
-def test_agent_prompt_without_knowledge_omits_citation_links():
+def test_agent_prompt_without_knowledge_omits_the_catalog():
     prompt = assistant_prompt("question", frozenset({"search_knowledge"}))
-    assert "#cite-" not in prompt
+    assert "[short label](#cite-<citation_id>)" in prompt
+    assert "Knowledge routing" not in prompt
+    assert "personal (1 docs)" not in prompt
 
 
-def test_query_only_prompt_does_not_offer_citations():
+def test_query_only_prompt_forbids_citation_links():
     prompt = query_only_prompt()
-    assert "#cite-" not in prompt and "citation_ids" in prompt
+    assert "Do not emit citation links." in prompt
+    assert "citation_ids" not in prompt
