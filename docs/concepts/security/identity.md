@@ -151,12 +151,9 @@ and audit rows keep his identity.
 
 - Platform operators create, edit, disable and reset accounts from the Workspace,
   through Keycloak's admin API ([Manage people](../../tasks/operate/manage-people.md)).
-  Without `KEYCLOAK_IDENTITY_SECRET`, people are managed in Keycloak or in the
-  directory that Keycloak federates.
-- Without `KEYCLOAK_IDENTITY_SECRET`, a person is known only after their first
-  sign-in, and an account disabled in Keycloak stops working when its current
-  access token expires.
-- With the identity client, a status change reaches the platform at the next
+  People can also be managed in Keycloak or in the directory that Keycloak
+  federates.
+- A status change made in Keycloak reaches the platform at the next account
   sync.
 - A newly granted role reaches GraphQL only in the next access token, at most one
   token lifetime (5 minutes) later, or at once with **Làm mới quyền**. A revoked

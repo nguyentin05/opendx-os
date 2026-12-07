@@ -13,10 +13,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package authz resolves what an authenticated caller may act as (ADR 0007).
-// Keycloak only says who the caller is; the roles they hold come from
-// core.user_roles on every request, so granting or revoking a role takes
-// effect within the cache lifetime, without a new token.
+// Package authz resolves what an authenticated caller may act as (ADR 0017).
+// Keycloak holds role assignments and core.user_roles mirrors them; a request
+// is authorized against the mirror, so a revocation takes effect within the
+// cache lifetime, without waiting for the token to expire. dxos-identity also
+// administers roles and runs the mirror here (Administer).
 package authz
 
 import (
@@ -101,22 +102,14 @@ type Resolver struct {
 	mu    sync.Mutex
 	cache map[string]cached
 
-	// Role administration; nil unless Administer was called.
+	// Role administration and the mirror; both nil unless Administer was
+	// called, as in the capability services, which only read grants.
 	directory      Directory
+	idp            IdentityProvider
 	bootstrapEmail string
-	// Role assignments are written to the identity provider first; nil unless
-	// MapRolesWith was called.
-	mappings RoleMappings
 
-	// People who have not signed in yet; nil unless MirrorAccounts was called.
-	accounts Accounts
-	syncMu   sync.Mutex
-	synced   time.Time
-
-	// Role assignments follow Keycloak; both nil unless MirrorAssignments was
-	// called.
-	mirrorer     RoleDirectory
-	mirrorStore  MirrorStore
+	syncMu       sync.Mutex
+	synced       time.Time
 	mirrorMu     sync.Mutex
 	mirrorReport *MirrorReport
 }
@@ -191,10 +184,8 @@ func (r *Resolver) Resolve(ctx context.Context, token string) (*Session, error) 
 			// Keycloak owns assignments (ADR 0017): without the mapping the
 			// mirror would revoke the row. If this fails, the mirror revokes it
 			// and the next sign-in bootstraps again.
-			if r.mappings != nil {
-				if err := r.mappings.MapRole(ctx, p.Subject, OperatorRole); err != nil {
-					logf("mapping role_operator for the bootstrap operator in the identity provider failed: %v", err)
-				}
+			if err := r.idp.MapRole(ctx, p.Subject, OperatorRole); err != nil {
+				logf("mapping role_operator for the bootstrap operator in the identity provider failed: %v", err)
 			}
 		}
 	}

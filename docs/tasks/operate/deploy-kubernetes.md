@@ -183,10 +183,10 @@ init container of the Keycloak Pod, at its next start.
 
 ## Accounts
 
-With `KEYCLOAK_IDENTITY_SECRET` set, platform operators create, edit, disable
-and reset accounts in the Workspace
-([Manage people](manage-people.md)). Without it, create people in Keycloak, or
-in the directory that Keycloak federates. The admin console isn't public; reach
+Platform operators create, edit, disable and reset accounts in the Workspace
+([Manage people](manage-people.md)), with the client secret
+`KEYCLOAK_IDENTITY_SECRET`. People can also be created in Keycloak, or in the
+directory that Keycloak federates. The admin console isn't public; reach
 it with `kubectl -n dxos port-forward svc/keycloak 8085:8085` and
 `http://localhost:8085/admin`. dxos-identity reads the realm every five minutes and
 when an operator lists accounts, so a new person can get roles and a department

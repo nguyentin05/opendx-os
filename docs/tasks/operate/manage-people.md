@@ -19,21 +19,20 @@ covers roles and departments.
 
 ## Before you begin
 
-- **Enable account administration.** Set `KEYCLOAK_IDENTITY_SECRET` to a random
-  value:
+- **Identity client secret.** `KEYCLOAK_IDENTITY_SECRET` holds a random value;
+  Keycloak and dxos-identity refuse to start without it:
 
     - Compose: in `.env`. `scripts/init-env.sh` writes one. It is a required
       secret: the realm import sets the client secret from it, so a fresh stack
-      refuses to start without it. Recreate `identity` with
-      `docker compose up -d identity`.
+      refuses to start without it.
     - Kubernetes: in the `dxos-secrets` Secret, which `deploy/k8s/apply.sh`
       reads from the secrets file. The realm import sets the client secret from
       it in the Keycloak Pod; apply it on a fresh install and restart Keycloak.
 
   The realm import declares the client with this secret; changing it on an
   existing Keycloak store is out of scope, because the realm file is imported
-  only into an empty store. Every `/api/identity/*` call that the client cannot
-  serve answers `503`. The screens stay visible.
+  only into an empty store. While Keycloak is unreachable, every
+  `/api/identity/*` call answers `503`. The screens stay visible.
 
 - **Platform role.** You need `role_operator`, the platform operator role that
   also opens **Người dùng & quyền** (`/people`).
@@ -109,8 +108,8 @@ change, the call also fails; for a create, the body names the account so a
 password reset can recover it.
 
 The account list does not depend on Keycloak: it reads the platform mirror, so
-it stays available. With `KEYCLOAK_IDENTITY_SECRET` set, listing also reads the
-realm; a failed read is logged and the recorded state stays as it was.
+it stays available. Listing also reads the realm; a failed read is logged and
+the recorded state stays as it was.
 
 ## Use the API instead
 

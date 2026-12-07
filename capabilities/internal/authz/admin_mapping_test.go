@@ -55,8 +55,7 @@ func mappingFixture(mappings *recordingMappings) (http.Handler, *orderedDirector
 	store := &fakeStore{status: "ACTIVE", grants: []Grant{{Role: OperatorRole}}}
 	dir := &orderedDirectory{fakeDirectory: &fakeDirectory{}, order: &mappings.order}
 	r := NewResolver(&fakeAuthn{name: "Alice"}, store, time.Minute)
-	r.Administer(dir, "")
-	r.MapRolesWith(mappings)
+	r.Administer(dir, newIDP(mappings, nil, nil), "")
 	return Handler(r), dir
 }
 

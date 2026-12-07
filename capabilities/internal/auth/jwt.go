@@ -51,7 +51,8 @@ type (
 	}
 )
 
-var uuid = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+// UUID matches a Keycloak user id, the token subject and the key of core.users.
+var UUID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 // RuntimeClient is the Keycloak client whose roles are the platform roles
 // (ADR 0017). Hasura reads the same claim.
@@ -274,7 +275,7 @@ func (c standardClaims) check(cfg VerifierConfig) error {
 	if !match {
 		return errors.New("invalid audience")
 	}
-	if !uuid.MatchString(c.Sub) {
+	if !UUID.MatchString(c.Sub) {
 		return errors.New("invalid subject")
 	}
 	return nil

@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/url"
 	"path"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,7 +27,8 @@ import (
 // is a role assignment (ADR 0017).
 const runtimeClientID = "dxos-runtime"
 
-var accountID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+// KeycloakAdmin is the identity provider of role administration and the mirror.
+var _ authz.IdentityProvider = (*KeycloakAdmin)(nil)
 
 // Account is one Keycloak account. TemporaryPassword is set only in the create
 // or reset response; it is never read back from Keycloak or stored in Postgres.
@@ -181,7 +181,7 @@ func (k *KeycloakAdmin) CreateAccount(ctx context.Context, account Account, temp
 		return Account{}, errors.New("keycloak returned an invalid account location")
 	}
 	created.ID = path.Base(location.Path)
-	if !accountID.MatchString(created.ID) {
+	if !auth.UUID.MatchString(created.ID) {
 		return Account{}, errors.New("keycloak returned no account id")
 	}
 	return created.account(), nil
@@ -193,7 +193,7 @@ func (k *KeycloakAdmin) GetAccount(ctx context.Context, id string) (Account, err
 	if _, err := k.call(ctx, http.MethodGet, k.userPath(id), nil, &representation, http.StatusOK); err != nil {
 		return Account{}, err
 	}
-	if !accountID.MatchString(representation.ID) {
+	if !auth.UUID.MatchString(representation.ID) {
 		return Account{}, errors.New("keycloak returned an invalid account")
 	}
 	return representation.account(), nil
@@ -234,7 +234,7 @@ func (k *KeycloakAdmin) UpdateAccount(ctx context.Context, id string, patch Acco
 	if err := json.Unmarshal(encoded, &updated); err != nil {
 		return Account{}, err
 	}
-	if !accountID.MatchString(updated.ID) {
+	if !auth.UUID.MatchString(updated.ID) {
 		return Account{}, errors.New("keycloak returned an invalid account")
 	}
 	return updated.account(), nil
@@ -344,6 +344,43 @@ func (k *KeycloakAdmin) UnmapRole(ctx context.Context, userID, name string) erro
 	return k.setRole(ctx, userID, name, http.MethodDelete)
 }
 
+// accountPage and accountLimit bound one read of the realm's accounts.
+const accountPage, accountLimit = 200, 20000
+
+// errTooManyAccounts keeps a realm larger than accountLimit from being read as complete.
+var errTooManyAccounts = errors.New("the realm has more accounts than one read covers")
+
+// List returns every account of the realm, one page at a time; a read it
+// cannot finish is an error, never a partial list.
+func (k *KeycloakAdmin) List(ctx context.Context) ([]authz.Person, error) {
+	var people []authz.Person
+	for first := 0; ; first += accountPage {
+		if first >= accountLimit {
+			return nil, errTooManyAccounts
+		}
+		target := "/admin/realms/" + url.PathEscape(k.realm) + "/users?briefRepresentation=true&first=" +
+			strconv.Itoa(first) + "&max=" + strconv.Itoa(accountPage)
+		var page []keycloakAccount
+		if _, err := k.call(ctx, http.MethodGet, target, nil, &page, http.StatusOK); err != nil {
+			return nil, err
+		}
+		for _, a := range page {
+			if !auth.UUID.MatchString(a.ID) {
+				continue
+			}
+			account := a.account()
+			people = append(people, authz.Person{
+				Principal: auth.Principal{Subject: account.ID, Email: account.Email, Name: account.displayName()},
+				Enabled:   account.Enabled,
+				Service:   strings.HasPrefix(account.Username, "service-account-"),
+			})
+		}
+		if len(page) < accountPage {
+			return people, nil
+		}
+	}
+}
+
 // roleMemberPage bounds one page of role members.
 const roleMemberPage = 100
 
@@ -395,7 +432,7 @@ func (k *KeycloakAdmin) RoleMembers(ctx context.Context, name string) ([]string,
 			return nil, err
 		}
 		for _, u := range page {
-			if accountID.MatchString(u.ID) {
+			if auth.UUID.MatchString(u.ID) {
 				members = append(members, strings.ToLower(u.ID))
 			}
 		}

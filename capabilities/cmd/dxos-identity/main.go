@@ -75,45 +75,31 @@ func main() {
 		log.Fatal(err)
 	}
 
+	// Keycloak holds accounts and role assignments (ADR 0017); this service
+	// administers both through the client dxos-identity-admin.
+	secret := os.Getenv("KEYCLOAK_IDENTITY_SECRET")
+	if secret == "" {
+		log.Fatal("KEYCLOAK_IDENTITY_SECRET is required (scripts/init-env.sh generates it)")
+	}
+	keycloak, err := identity.NewKeycloakAdmin(envOr("KEYCLOAK_URL", "http://keycloak:8085"), envOr("KEYCLOAK_REALM", "dxos"), secret)
+	if err != nil {
+		log.Fatalf("identity administration: %v", err)
+	}
+	every, err := time.ParseDuration(envOr("ACCOUNT_SYNC_INTERVAL", "5m"))
+	if err != nil || every < time.Minute {
+		log.Fatal("ACCOUNT_SYNC_INTERVAL must be a duration of at least 1m")
+	}
+
 	store := authz.PostgresStore{DB: db}
 	resolver := authz.NewResolver(authn, store, ttl)
-	// Operators manage role assignments here. BOOTSTRAP_OPERATOR_EMAIL names
-	// the account that becomes the first operator of a new installation.
-	resolver.Administer(store, os.Getenv("BOOTSTRAP_OPERATOR_EMAIL"))
-	var administration identity.Accounts
-	var keycloakAdmin *identity.KeycloakAdmin
-	if secret := os.Getenv("KEYCLOAK_IDENTITY_SECRET"); secret != "" {
-		keycloakAdmin, err = identity.NewKeycloakAdmin(envOr("KEYCLOAK_URL", "http://keycloak:8085"),
-			envOr("KEYCLOAK_REALM", "dxos"), secret)
-		if err != nil {
-			log.Fatalf("identity administration: %v", err)
-		}
-		administration = keycloakAdmin
-		// Keycloak owns role assignments (ADR 0017): grant and revoke write the
-		// dxos-runtime client-role mapping first, then the database mirror.
-		resolver.MapRolesWith(keycloakAdmin)
-		// The same credential reads who holds each client role, so the mirror
-		// keeps core.user_roles equal to Keycloak on every account-sync tick.
-		resolver.MirrorAssignments(keycloakAdmin, store)
-		// It also lists the realm's people (view-users), so people appear
-		// before their first sign-in, and accounts disabled or deleted there
-		// are refused here.
-		accounts, err := authz.NewKeycloakAccounts(envOr("KEYCLOAK_URL", "http://keycloak:8085"),
-			envOr("KEYCLOAK_REALM", "dxos"), secret)
-		if err != nil {
-			log.Fatalf("account directory: %v", err)
-		}
-		resolver.MirrorAccounts(accounts)
-		every, err := time.ParseDuration(envOr("ACCOUNT_SYNC_INTERVAL", "5m"))
-		if err != nil || every < time.Minute {
-			log.Fatal("ACCOUNT_SYNC_INTERVAL must be a duration of at least 1m")
-		}
-		go resolver.RunAccountSync(ctx, every)
-	} else {
-		log.Print("KEYCLOAK_IDENTITY_SECRET is unset: accounts and role assignments do not follow Keycloak")
-	}
+	// Grant and revoke write Keycloak first, then the database mirror; the
+	// periodic sync keeps core.users and core.user_roles equal to Keycloak.
+	// BOOTSTRAP_OPERATOR_EMAIL names the account that becomes the first
+	// operator of a new installation.
+	resolver.Administer(store, keycloak, os.Getenv("BOOTSTRAP_OPERATOR_EMAIL"))
+	go resolver.RunAccountSync(ctx, every)
 	mux := http.NewServeMux()
-	mux.Handle("/api/identity/", identity.Handler(resolver, identity.PostgresStore{DB: db}, administration))
+	mux.Handle("/api/identity/", identity.Handler(resolver, identity.PostgresStore{DB: db}, keycloak))
 	mux.Handle("/", authz.Handler(resolver))
 	srv := &http.Server{
 		Addr:              ":" + port,

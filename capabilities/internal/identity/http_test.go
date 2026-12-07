@@ -202,11 +202,6 @@ func TestAccountAdministrationRequiresAnOperator(t *testing.T) {
 	if provider.calls != 0 || len(store.records) != 0 {
 		t.Fatal("an unauthorized caller reached account administration")
 	}
-
-	plain := Handler(&fakeSessions{}, store, nil)
-	if response := request(t, plain, http.MethodPost, "/api/identity/users", "operator", createBody()); response.Code != http.StatusServiceUnavailable {
-		t.Fatalf("unconfigured provider: %d", response.Code)
-	}
 }
 
 func TestCreateValidationAndProviderErrors(t *testing.T) {

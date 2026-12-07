@@ -39,8 +39,8 @@ doesn't replace the [acceptance scenarios](../../reference/security/acceptance.m
 - [ ] `BOOTSTRAP_OPERATOR_EMAIL` names a real operator, and that account's
       password isn't a demo password.
 - [ ] Accounts are created through the Workspace
-      ([Manage people](manage-people.md)) or in Keycloak; without
-      `KEYCLOAK_IDENTITY_SECRET`, only in Keycloak or the federated directory.
+      ([Manage people](manage-people.md)), in Keycloak, or in the federated
+      directory.
 
 ## Secrets and configuration
 

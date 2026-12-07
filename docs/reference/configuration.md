@@ -73,7 +73,7 @@ only when the PostgreSQL volume is first initialized.
 | `PROCESS_DATABASE_PASSWORD` | Placeholder | postgres init, cap-process | Yes |
 | `AUTHZ_DATABASE_PASSWORD` | Placeholder | postgres init, identity | Yes |
 | `HR_DATABASE_PASSWORD` | Placeholder | postgres init, cap-hr | Yes |
-| `KEYCLOAK_IDENTITY_SECRET` | Required on a fresh install (`scripts/init-env.sh` generates it); empty leaves account administration unavailable | keycloak (the client secret in the realm import), identity | Yes |
+| `KEYCLOAK_IDENTITY_SECRET` | Required (`scripts/init-env.sh` generates it); Keycloak and dxos-identity refuse to start without it | keycloak (the client secret in the realm import), identity | Yes |
 | `KEYCLOAK_OPERATOR_SECRET` | Required on a fresh install (`scripts/init-env.sh` generates it); empty leaves the operator's Keycloak upkeep off | keycloak (the client secret in the realm import), operator | Yes |
 | `KEYCLOAK_DATABASE_PASSWORD` | Placeholder | Kubernetes only: Keycloak's own database login. Compose keeps Keycloak's file store and ignores it | Yes |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Placeholder | seaweedfs, cap-process | Yes |

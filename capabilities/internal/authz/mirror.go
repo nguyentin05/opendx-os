@@ -85,29 +85,13 @@ type MirrorReport struct {
 	ForeignRoles []string `json:"foreign_roles,omitempty"`
 }
 
-// MirrorAssignments turns role mirroring on.
-func (r *Resolver) MirrorAssignments(roles RoleDirectory, store MirrorStore) {
-	r.mirrorer, r.mirrorStore = roles, store
-}
-
-// roleMirror is nil unless MirrorAssignments was called.
-func (r *Resolver) roleMirror() (RoleDirectory, MirrorStore, bool) {
-	if r.mirrorer == nil || r.mirrorStore == nil {
-		return nil, nil, false
-	}
-	return r.mirrorer, r.mirrorStore, true
-}
-
-// MirrorRoleAssignments makes core.user_roles match Keycloak's role
-// assignments: it writes the difference through core.mirror_user_roles and
-// drops the changed users' cached grants. Failures are logged and the previous
-// report stays.
-func (r *Resolver) MirrorRoleAssignments(ctx context.Context) {
-	roles, store, ok := r.roleMirror()
-	if !ok {
-		return
-	}
-	report, err := r.mirrorDiff(ctx, roles, store)
+// mirrorRoleAssignments makes core.user_roles match Keycloak's role
+// assignments for the accounts in people, the identity provider's accounts:
+// it writes the difference through core.mirror_user_roles and drops the
+// changed users' cached grants. Failures are logged and the previous report
+// stays.
+func (r *Resolver) mirrorRoleAssignments(ctx context.Context, people []Person) {
+	report, err := r.mirrorDiff(ctx, people)
 	if err != nil {
 		logf("role mirror failed: %v", err)
 		return
@@ -138,7 +122,8 @@ func (r *Resolver) MirrorHealth() (MirrorReport, bool) {
 }
 
 // mirrorDiff computes the difference and applies it.
-func (r *Resolver) mirrorDiff(ctx context.Context, roles RoleDirectory, store MirrorStore) (MirrorReport, error) {
+func (r *Resolver) mirrorDiff(ctx context.Context, people []Person) (MirrorReport, error) {
+	roles, store := r.idp, r.directory
 	report := MirrorReport{}
 	names, err := store.RoleNames(ctx)
 	if err != nil {
@@ -158,12 +143,10 @@ func (r *Resolver) mirrorDiff(ctx context.Context, roles RoleDirectory, store Mi
 	}
 	// The users the identity provider knows. core.users also holds platform
 	// service principals and fixture-only accounts that never sign in; their
-	// rows stay SQL-only and are never reconciled against the provider. A user
-	// the provider lists among a client role's members is known even when the
-	// account directory is not wired.
-	known, haveAccounts, err := r.knownAccounts(ctx)
-	if err != nil {
-		return report, err
+	// rows stay SQL-only and are never reconciled against the provider.
+	known := make(map[string]bool, len(people))
+	for _, p := range people {
+		known[strings.ToLower(p.Subject)] = true
 	}
 
 	desired := make(map[string]map[string]bool)
@@ -197,15 +180,9 @@ func (r *Resolver) mirrorDiff(ctx context.Context, roles RoleDirectory, store Mi
 		}
 	}
 	// A user is reconciled only when the identity provider knows the account:
-	// the account directory lists it, or it appears in a client role's
-	// membership. Without the directory, fall back to every recorded account so
-	// behaviour is unchanged where the directory is not wired.
-	reconcilable := func(id string) bool {
-		if known[id] || inRoleList[id] {
-			return true
-		}
-		return !haveAccounts && present[id]
-	}
+	// it lists it, or it appears in a client role's membership (an account
+	// created after the list was read).
+	reconcilable := func(id string) bool { return known[id] || inRoleList[id] }
 
 	current := make(map[string]map[string]bool)
 	// Skipped rows stay as they are: a role Keycloak cannot confirm, or a user
@@ -264,26 +241,6 @@ func (r *Resolver) mirrorDiff(ctx context.Context, roles RoleDirectory, store Mi
 		r.forget(user)
 	}
 	return report, nil
-}
-
-// knownAccounts returns the accounts the identity provider knows and whether
-// that list is available. It is only available when MirrorAccounts wired the
-// account directory. A user the provider lists among a client role's members
-// counts as known even without the directory, but a real account that holds no
-// client role is only known through it.
-func (r *Resolver) knownAccounts(ctx context.Context) (map[string]bool, bool, error) {
-	if r.accounts == nil {
-		return nil, false, nil
-	}
-	people, err := r.accounts.List(ctx)
-	if err != nil {
-		return nil, false, err
-	}
-	known := make(map[string]bool, len(people))
-	for _, p := range people {
-		known[strings.ToLower(p.Subject)] = true
-	}
-	return known, true, nil
 }
 
 // compareAssignments lists the assignments to grant and to revoke, sorted by

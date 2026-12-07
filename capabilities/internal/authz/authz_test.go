@@ -172,6 +172,8 @@ func TestPrivilegedRoleNamesAreNeverGranted(t *testing.T) {
 }
 
 type fakeDirectory struct {
+	// mirror, when set, answers the role mirror's reads and records its writes.
+	mirror    *fakeMirrorStore
 	recorded  []string
 	calls     []string
 	bootstrap []string
@@ -192,8 +194,50 @@ func (d *fakeDirectory) RevokeRole(_ context.Context, actor, user, role string) 
 	d.calls = append(d.calls, "revoke:"+actor+":"+user+":"+role)
 	return d.err
 }
-func (d *fakeDirectory) UserIDs(context.Context) ([]string, error) {
+func (d *fakeDirectory) UserIDs(ctx context.Context) ([]string, error) {
+	if d.mirror != nil {
+		return d.mirror.UserIDs(ctx)
+	}
 	return d.recorded, d.err
+}
+func (d *fakeDirectory) RoleNames(ctx context.Context) ([]string, error) {
+	if d.mirror == nil {
+		return nil, d.err
+	}
+	return d.mirror.RoleNames(ctx)
+}
+func (d *fakeDirectory) RecordedAssignments(ctx context.Context) (map[string][]string, error) {
+	if d.mirror == nil {
+		return nil, d.err
+	}
+	return d.mirror.RecordedAssignments(ctx)
+}
+func (d *fakeDirectory) MirrorRoles(ctx context.Context, user string, roles []string) error {
+	if d.mirror == nil {
+		return d.err
+	}
+	return d.mirror.MirrorRoles(ctx, user, roles)
+}
+
+// fakeIDP is Keycloak in tests: role mappings, role membership and accounts.
+type fakeIDP struct {
+	*recordingMappings
+	*fakeRoleDirectory
+	*fakeAccounts
+}
+
+// newIDP fills the parts a test leaves nil with empty ones.
+func newIDP(m *recordingMappings, roles *fakeRoleDirectory, accounts *fakeAccounts) *fakeIDP {
+	if m == nil {
+		m = &recordingMappings{}
+	}
+	if roles == nil {
+		roles = &fakeRoleDirectory{}
+	}
+	if accounts == nil {
+		accounts = &fakeAccounts{}
+	}
+	return &fakeIDP{m, roles, accounts}
 }
 func (d *fakeDirectory) MirrorStatus(_ context.Context, user string, enabled bool) (bool, error) {
 	d.calls = append(d.calls, fmt.Sprintf("status:%s:%t", user, enabled))
@@ -224,7 +268,7 @@ func TestRoleAdministrationIsForOperators(t *testing.T) {
 		store := &fakeStore{status: "ACTIVE", grants: grants}
 		dir := &fakeDirectory{}
 		r := NewResolver(&fakeAuthn{name: "Alice"}, store, time.Minute)
-		r.Administer(dir, "")
+		r.Administer(dir, newIDP(nil, nil, nil), "")
 		return Handler(r), dir, store
 	}
 
@@ -298,7 +342,7 @@ func TestRoleAdministrationIsForOperators(t *testing.T) {
 func TestRoleChangeDropsTheCachedGrants(t *testing.T) {
 	store := &fakeStore{status: "ACTIVE", grants: []Grant{{Role: OperatorRole}}}
 	r := NewResolver(&fakeAuthn{name: "Alice"}, store, time.Minute)
-	r.Administer(&fakeDirectory{}, "")
+	r.Administer(&fakeDirectory{}, newIDP(nil, nil, nil), "")
 	h := Handler(r)
 	if code, _ := call(t, h, "/api/auth/me", "good", ""); code != http.StatusOK || store.reads != 1 {
 		t.Fatalf("first request: %d reads=%d", code, store.reads)
@@ -328,7 +372,6 @@ func TestOffersOnlyTheRolesOfThisToken(t *testing.T) {
 	}
 	authn := &fakeAuthn{name: "Alice", roles: []string{"role_member", "role_review"}, refreshed: []string{"role_member", "role_review", "role_review_lead"}}
 	r := NewResolver(authn, store, time.Minute)
-	r.MirrorAssignments(&fakeRoleDirectory{}, &fakeMirrorStore{})
 	h := Handler(r)
 
 	roleNames := func(body map[string]any) string {
@@ -376,7 +419,7 @@ func TestOffersOnlyTheRolesOfThisToken(t *testing.T) {
 func TestFirstOperatorIsBootstrappedByEmail(t *testing.T) {
 	dir := &fakeDirectory{}
 	r := NewResolver(&fakeAuthn{name: "Alice"}, &fakeStore{status: "ACTIVE"}, 0)
-	r.Administer(dir, "  ALICE@example.test ")
+	r.Administer(dir, newIDP(nil, nil, nil), "  ALICE@example.test ")
 	h := Handler(r)
 	if code, _ := call(t, h, "/api/auth/me", "good", ""); code != http.StatusOK || len(dir.bootstrap) != 1 || dir.bootstrap[0] != alice {
 		t.Fatalf("the configured account must be bootstrapped: %d %v", code, dir.bootstrap)
@@ -384,20 +427,19 @@ func TestFirstOperatorIsBootstrappedByEmail(t *testing.T) {
 	// The bootstrap also maps role_operator in Keycloak, or the mirror would revoke it.
 	mapped := &recordingMappings{}
 	r = NewResolver(&fakeAuthn{name: "Alice"}, &fakeStore{status: "ACTIVE"}, 0)
-	r.Administer(&fakeDirectory{}, "alice@example.test")
-	r.MapRolesWith(mapped)
+	r.Administer(&fakeDirectory{}, newIDP(mapped, nil, nil), "alice@example.test")
 	if code, _ := call(t, Handler(r), "/api/auth/me", "good", ""); code != http.StatusOK || len(mapped.order) != 1 || mapped.order[0] != "keycloak:map:"+alice+":"+OperatorRole {
 		t.Fatalf("the bootstrap operator must be mapped in Keycloak: %d %v", code, mapped.order)
 	}
 	other := &fakeDirectory{}
 	r = NewResolver(&fakeAuthn{name: "Alice"}, &fakeStore{status: "ACTIVE"}, 0)
-	r.Administer(other, "someone.else@example.org")
+	r.Administer(other, newIDP(nil, nil, nil), "someone.else@example.org")
 	if code, _ := call(t, Handler(r), "/api/auth/me", "good", ""); code != http.StatusOK || len(other.bootstrap) != 0 {
 		t.Fatalf("another account must not be bootstrapped: %d %v", code, other.bootstrap)
 	}
 	none := &fakeDirectory{}
 	r = NewResolver(&fakeAuthn{name: "Alice"}, &fakeStore{status: "ACTIVE"}, 0)
-	r.Administer(none, "")
+	r.Administer(none, newIDP(nil, nil, nil), "")
 	if _, _ = call(t, Handler(r), "/api/auth/me", "good", ""); len(none.bootstrap) != 0 {
 		t.Fatal("without BOOTSTRAP_OPERATOR_EMAIL nobody is bootstrapped")
 	}
@@ -405,7 +447,7 @@ func TestFirstOperatorIsBootstrappedByEmail(t *testing.T) {
 	// token with email_verified false.
 	unverified := &fakeDirectory{}
 	r = NewResolver(&fakeAuthn{name: "Alice", unverified: true}, &fakeStore{status: "ACTIVE"}, 0)
-	r.Administer(unverified, "alice@example.test")
+	r.Administer(unverified, newIDP(nil, nil, nil), "alice@example.test")
 	if code, _ := call(t, Handler(r), "/api/auth/me", "good", ""); code != http.StatusOK || len(unverified.bootstrap) != 0 {
 		t.Fatalf("an unverified email must not be bootstrapped: %d %v", code, unverified.bootstrap)
 	}

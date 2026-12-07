@@ -46,6 +46,10 @@ is published; see [Releasing](docs/contribute/releasing.md).
   into an empty store, so a fresh install gets them and an existing Keycloak is
   unchanged. The one-shot `keycloak-directory` service became `keycloak-master`,
   which only tunes the `master` realm.
+- `dxos-identity` requires `KEYCLOAK_IDENTITY_SECRET` and refuses to start
+  without it; the mode in which it ran without Keycloak administration is gone.
+  One Keycloak client now serves account administration, role mappings and the
+  account and role mirror, which reads the realm's accounts once per sync.
 
 ### Removed
 

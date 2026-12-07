@@ -21,6 +21,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/opendx-os/opendx-os/capabilities/internal/auth"
 	"github.com/opendx-os/opendx-os/capabilities/internal/authz"
 )
 
@@ -34,8 +35,7 @@ type Sessions interface {
 	ForgetAccount(userID string)
 }
 
-// Handler serves operator-only account administration. A nil provider leaves
-// the routes visible but unavailable when KEYCLOAK_IDENTITY_SECRET is unset.
+// Handler serves operator-only account administration through provider.
 func Handler(sessions Sessions, store AccountStore, provider Accounts) http.Handler {
 	h := handler{sessions: sessions, store: store, provider: provider}
 	mux := http.NewServeMux()
@@ -69,9 +69,6 @@ func (h handler) operator(w http.ResponseWriter, req *http.Request) (*authz.Sess
 		return nil, false
 	case !s.Holds(authz.OperatorRole):
 		fail(w, http.StatusForbidden, "role_operator is required")
-		return nil, false
-	case h.provider == nil:
-		fail(w, http.StatusServiceUnavailable, "identity administration is not configured")
 		return nil, false
 	}
 	return s, true
@@ -112,7 +109,7 @@ func (h handler) create(w http.ResponseWriter, req *http.Request) {
 		fail(w, http.StatusBadRequest, "invalid username, email, first_name or last_name")
 		return
 	}
-	if input.OrgUnitID != nil && *input.OrgUnitID != "" && !accountID.MatchString(*input.OrgUnitID) {
+	if input.OrgUnitID != nil && *input.OrgUnitID != "" && !auth.UUID.MatchString(*input.OrgUnitID) {
 		fail(w, http.StatusBadRequest, "org_unit_id must be a department id")
 		return
 	}
@@ -148,7 +145,7 @@ func (h handler) get(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	id := req.PathValue("user_id")
-	if !accountID.MatchString(id) {
+	if !auth.UUID.MatchString(id) {
 		fail(w, http.StatusNotFound, "unknown account")
 		return
 	}
@@ -165,7 +162,7 @@ func (h handler) update(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	id := req.PathValue("user_id")
-	if !accountID.MatchString(id) {
+	if !auth.UUID.MatchString(id) {
 		fail(w, http.StatusNotFound, "unknown account")
 		return
 	}
@@ -222,7 +219,7 @@ func (h handler) reset(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	id := req.PathValue("user_id")
-	if !accountID.MatchString(id) {
+	if !auth.UUID.MatchString(id) {
 		fail(w, http.StatusNotFound, "unknown account")
 		return
 	}

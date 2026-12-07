@@ -171,21 +171,18 @@ can and can't provide, see
 
     - Create accounts in the Keycloak admin console
       (`http://localhost:8085/admin`, `KEYCLOAK_ADMIN`/`KEYCLOAK_ADMIN_PASSWORD`),
-      or in the directory that Keycloak federates. With
-      `KEYCLOAK_IDENTITY_SECRET` set (`scripts/init-env.sh` sets it), a platform
-      operator creates, edits, disables and resets accounts in the Workspace
+      or in the directory that Keycloak federates. A platform operator also
+      creates, edits, disables and resets accounts in the Workspace
       ([Manage people](manage-people.md)). The realm import declares the Keycloak
       client `dxos-identity-admin` (create, edit, disable, reset; and read the
       realm's people and role assignments for the mirror) with the secret
       `KEYCLOAK_IDENTITY_SECRET`.
-    - A new console account appears in `core.users` on its first request. With
-      `KEYCLOAK_IDENTITY_SECRET` set, people appear as soon as an operator
-      lists accounts, so you can give roles and a department before their first
+    - People appear in `core.users` as soon as an operator lists accounts, or
+      at the next account sync, so you can give roles and a department before their first
       sign-in. An account disabled or deleted in Keycloak is refused within
       minutes (the dxos-identity `ACCOUNT_SYNC_INTERVAL`, default `5m`, which
-      `compose.yaml` doesn't pass). Without it, a disabled account keeps working
-      until its access token expires. The `dxos-identity-admin` client may only
-      read the users of realm `dxos`.
+      `compose.yaml` doesn't pass). The `dxos-identity-admin` client acts only
+      on realm `dxos`.
     - Set `BOOTSTRAP_OPERATOR_EMAIL` in `.env` to the email of the account that
       administers the installation, and mark that email verified in Keycloak.
       Its first sign-in makes it the platform operator (`role_operator`), once,

@@ -75,15 +75,23 @@ func (f *fakeMirrorStore) MirrorRoles(_ context.Context, user string, roles []st
 
 var mirrorNow = time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
 
-// mirrorFixture wires a resolver whose account cache holds both users, so a
-// write can be shown to drop their cached grants.
+// mirrorFixture wires a resolver whose identity provider knows every account
+// the store records, unless a test lists other accounts.
 func mirrorFixture(t *testing.T, roles *fakeRoleDirectory, store *fakeMirrorStore) (*Resolver, http.Handler) {
 	t.Helper()
+	accounts := &fakeAccounts{}
+	for _, id := range store.users {
+		accounts.people = append(accounts.people, person(id, id[:4]+"@example.org", true, false))
+	}
 	r := NewResolver(&fakeAuthn{name: "Alice"}, &fakeStore{status: "ACTIVE"}, time.Minute)
-	r.Administer(&fakeDirectory{}, "")
+	r.Administer(&fakeDirectory{mirror: store}, newIDP(nil, roles, accounts), "")
 	r.now = func() time.Time { return mirrorNow }
-	r.MirrorAssignments(roles, store)
 	return r, Handler(r)
+}
+
+// mirrorOnce runs the role mirror over the accounts the identity provider lists.
+func mirrorOnce(r *Resolver) {
+	r.mirrorRoleAssignments(context.Background(), r.idp.(*fakeIDP).people)
 }
 
 func TestRoleMirrorAppliesAndReportsOnHealth(t *testing.T) {
@@ -104,7 +112,7 @@ func TestRoleMirrorAppliesAndReportsOnHealth(t *testing.T) {
 		},
 	}
 	r, h := mirrorFixture(t, roles, store)
-	r.MirrorRoleAssignments(context.Background())
+	mirrorOnce(r)
 
 	report, ok := r.MirrorHealth()
 	if !ok {
@@ -164,7 +172,7 @@ func TestRoleMirrorAppliesAndForgetsTheCache(t *testing.T) {
 	r.cache[lan] = cached{session: Session{User: auth.Principal{Subject: lan}}, expires: mirrorNow.Add(time.Minute)}
 	r.mu.Unlock()
 
-	r.MirrorRoleAssignments(context.Background())
+	mirrorOnce(r)
 
 	report, _ := r.MirrorHealth()
 	if report.ToGrant != 2 || report.ToRevoke != 1 {
@@ -199,7 +207,7 @@ func TestRoleMirrorExclusions(t *testing.T) {
 		recorded: map[string][]string{"role_member": {hoa}, "role_workflow": {hoa}},
 	}
 	r, _ := mirrorFixture(t, roles, store)
-	r.MirrorRoleAssignments(context.Background())
+	mirrorOnce(r)
 
 	report, _ := r.MirrorHealth()
 	if report.ToGrant != 1 || report.ToRevoke != 0 {
@@ -214,9 +222,7 @@ func TestRoleMirrorExclusions(t *testing.T) {
 }
 
 // A user is reconciled only when the identity provider knows the account:
-// the account directory lists it, or it appears in a client role's
-// membership. Without the directory, fall back to every recorded account so
-// behaviour is unchanged where the directory is not wired.
+// it lists the account, or the account appears in a client role's membership.
 func TestRoleMirrorLeavesAccountsKeycloakDoesNotKnow(t *testing.T) {
 	// service is a platform service principal and fixture is a user that never
 	// signs in; neither is a real Keycloak account, so their SQL rows stay.
@@ -236,8 +242,8 @@ func TestRoleMirrorLeavesAccountsKeycloakDoesNotKnow(t *testing.T) {
 	r, _ := mirrorFixture(t, roles, store)
 	// The account directory lists only the real person; the other two are not
 	// accounts Keycloak knows.
-	r.MirrorAccounts(&fakeAccounts{people: []Person{person(hoa, "hoa@example.org", true, false)}})
-	r.MirrorRoleAssignments(context.Background())
+	r.idp.(*fakeIDP).people = []Person{person(hoa, "hoa@example.org", true, false)}
+	mirrorOnce(r)
 
 	report, _ := r.MirrorHealth()
 	if report.ToGrant != 1 || report.ToRevoke != 0 {
@@ -260,7 +266,7 @@ func TestForeignRoleHealth(t *testing.T) {
 	}
 	store := &fakeMirrorStore{names: []string{"role_review"}, users: []string{hoa}}
 	r, h := mirrorFixture(t, roles, store)
-	r.MirrorRoleAssignments(context.Background())
+	mirrorOnce(r)
 
 	code, body := call(t, h, "/healthz", "", "")
 	if code != http.StatusServiceUnavailable {
@@ -277,7 +283,7 @@ func TestForeignRoleHealth(t *testing.T) {
 	// not fail it.
 	roles.clientRoles = []string{"role_review"}
 	store.recorded = map[string][]string{"role_operator": {hoa}}
-	r.MirrorRoleAssignments(context.Background())
+	mirrorOnce(r)
 	code, body = call(t, h, "/healthz", "", "")
 	if code != http.StatusOK {
 		t.Fatalf("healthz after the foreign role is gone: %d %v", code, body)
@@ -297,11 +303,11 @@ func TestRoleMirrorFailureKeepsTheLastReport(t *testing.T) {
 	defer func() { logf = previous }()
 
 	r, _ := mirrorFixture(t, roles, store)
-	r.MirrorRoleAssignments(context.Background())
+	mirrorOnce(r)
 	before, _ := r.MirrorHealth()
 
 	store.err = errors.New("database down")
-	r.MirrorRoleAssignments(context.Background())
+	mirrorOnce(r)
 	after, _ := r.MirrorHealth()
 	if !after.CheckedAt.Equal(*before.CheckedAt) {
 		t.Fatalf("a failed run replaced the report: %+v -> %+v", before, after)
@@ -327,7 +333,7 @@ func TestUnavailableRoleIsSkipped(t *testing.T) {
 		recorded: map[string][]string{"role_pending": {hoa}},
 	}
 	r, _ := mirrorFixture(t, roles, store)
-	r.MirrorRoleAssignments(context.Background())
+	mirrorOnce(r)
 
 	report, _ := r.MirrorHealth()
 	if report.ToRevoke != 0 || report.ToGrant != 1 {
