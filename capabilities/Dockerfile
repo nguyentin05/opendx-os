@@ -22,7 +22,7 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -o /out/service ./cmd/${SERVICE}
 
-FROM alpine:3.24 AS runtime
+FROM alpine:3.25 AS runtime
 # The base image lags Alpine security fixes; images.yml fails on any left over.
 RUN apk upgrade --no-cache && adduser -D -u 10001 dxos
 USER dxos
