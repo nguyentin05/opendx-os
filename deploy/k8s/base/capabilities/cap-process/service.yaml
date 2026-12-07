@@ -3,6 +3,8 @@
 # cap-process: versioned commands and attachments, with the settings of
 # compose.yaml. Connects with its own restricted database role; tokens are
 # verified against the public issuer (dxos-public) with keys fetched in the cluster.
+# The internal File Service listener on :8181 is a separate Service
+# (service-internal.yaml), reached only from inside the cluster.
 apiVersion: v1
 kind: Service
 metadata:

@@ -10,15 +10,17 @@ RUN apk add --no-cache --virtual .build-deps \
       build-base \
     && apk upgrade --no-cache
 # pgvector 0.8.7 from its release tag. with_llvm=no skips the optional JIT
-# bitcode, so the build needs no clang or llvm.
+# bitcode, so the build needs no clang or llvm. OPTFLAGS= replaces pgvector's
+# default -march=native: the image runs on CPUs other than the build machine's,
+# and an AVX-512 build crashes PostgreSQL with SIGILL on CPUs without it.
 ADD --checksum=sha256:cac0b10c360f05b2d521200105ba3697e773d4cd3731f5a915a7e37ebe0bea85 \
     https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.7.tar.gz /tmp/pgvector.tar.gz
 ADD --checksum=sha256:ba8bd2cc4023bfab8a5f02859aaddf7670fad0d3fbb3c39dbb21f8dc275753ff \
     https://codeload.github.com/pgmq/pgmq/tar.gz/51468f6ba2afeb4a4a9a67e9a532f37b590a0929 /tmp/pgmq.tar.gz
 RUN cd /tmp \
     && tar -xzf /tmp/pgvector.tar.gz \
-    && make -C /tmp/pgvector-0.8.7 with_llvm=no \
-    && make -C /tmp/pgvector-0.8.7 install with_llvm=no \
+    && make -C /tmp/pgvector-0.8.7 with_llvm=no OPTFLAGS= \
+    && make -C /tmp/pgvector-0.8.7 install with_llvm=no OPTFLAGS= \
     && tar -xzf /tmp/pgmq.tar.gz --strip-components=2 -C /tmp \
         pgmq-51468f6ba2afeb4a4a9a67e9a532f37b590a0929/pgmq-extension/pgmq.control \
         pgmq-51468f6ba2afeb4a4a9a67e9a532f37b590a0929/pgmq-extension/sql/pgmq.sql \

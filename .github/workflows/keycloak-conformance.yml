@@ -66,6 +66,10 @@ jobs:
       # and the script asserts the same values through the Admin API.
       KEYCLOAK_IDENTITY_SECRET: conformance-identity-secret
       KEYCLOAK_OPERATOR_SECRET: conformance-operator-secret
+      # The realm resolves the knowledge service client secrets from these at
+      # import; the conformance script asserts they were resolved.
+      RAG_WORKER_CLIENT_SECRET: conformance-rag-worker-client-secret
+      RAG_FILE_CLIENT_SECRET: conformance-file-service-client-secret
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -76,6 +80,7 @@ jobs:
             --publish 127.0.0.1:18085:8085 \
             --env KC_BOOTSTRAP_ADMIN_USERNAME --env KC_BOOTSTRAP_ADMIN_PASSWORD \
             --env KEYCLOAK_IDENTITY_SECRET --env KEYCLOAK_OPERATOR_SECRET \
+            --env RAG_WORKER_CLIENT_SECRET --env RAG_FILE_CLIENT_SECRET \
             --env KC_HTTP_PORT=8085 --env KC_HEALTH_ENABLED=true \
             --volume "${PWD}/platform/keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro" \
             "${KEYCLOAK_IMAGE}" start-dev --import-realm
