@@ -39,6 +39,13 @@ is published; see [Releasing](docs/contribute/releasing.md).
 - The application registry lists only the access rules and commands of the
   roles the caller holds.
 - The application registry moved to `GET /api/registry/apps`.
+- The `dxos` realm declares its service clients and `dxos-runtime` in
+  `platform/keycloak/realm-export.json`: `dxos-identity-admin` and
+  `dxos-operator-keycloak` (with their service-account roles) and `dxos-runtime`
+  with `role_member` as the realm's default role. The realm file is imported only
+  into an empty store, so a fresh install gets them and an existing Keycloak is
+  unchanged. The one-shot `keycloak-directory` service became `keycloak-master`,
+  which only tunes the `master` realm.
 
 ### Removed
 

@@ -174,10 +174,10 @@ can and can't provide, see
       or in the directory that Keycloak federates. With
       `KEYCLOAK_IDENTITY_SECRET` set (`scripts/init-env.sh` sets it), a platform
       operator creates, edits, disables and resets accounts in the Workspace
-      ([Manage people](manage-people.md)). The one-shot service
-      `keycloak-directory` sets up the Keycloak client `dxos-identity-admin`
-      (create, edit, disable, reset; and read the realm's people and role
-      assignments for the mirror).
+      ([Manage people](manage-people.md)). The realm import declares the Keycloak
+      client `dxos-identity-admin` (create, edit, disable, reset; and read the
+      realm's people and role assignments for the mirror) with the secret
+      `KEYCLOAK_IDENTITY_SECRET`.
     - A new console account appears in `core.users` on its first request. With
       `KEYCLOAK_IDENTITY_SECRET` set, people appear as soon as an operator
       lists accounts, so you can give roles and a department before their first

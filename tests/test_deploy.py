@@ -97,7 +97,7 @@ class ApplyScript(unittest.TestCase):
             self.assertIn('@postgres.dxos.svc:5432/dxos_db', (capture / 'operator.env').read_text())
             # Without the optional KEDA password, no dxos-keda; the setup Jobs run again.
             self.assertNotIn('dxos-keda', calls)
-            self.assertIn('delete job keycloak-directory keda-setup', calls)
+            self.assertIn('delete job keycloak-master keda-setup', calls)
             self.assertLess(calls.index('delete job'), calls.index('kustomize'))
 
     def test_creates_the_keda_secret_when_given(self):

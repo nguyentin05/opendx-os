@@ -124,10 +124,10 @@ if [ -n "${value[KEDA_DATABASE_PASSWORD]:-}" ]; then
         --dry-run=client -o yaml | apply
 fi
 
-# The setup Jobs (Keycloak's read-only client, the KEDA login) run once each;
+# The setup Jobs (the master realm's lockout, the KEDA login) run once each;
 # removing finished ones runs them again with the secrets just applied. Both
 # are idempotent.
-"$KUBECTL" -n "$NS" delete job keycloak-directory keda-setup --ignore-not-found --interactive=false >/dev/null
+"$KUBECTL" -n "$NS" delete job keycloak-master keda-setup --ignore-not-found --interactive=false >/dev/null
 
 "$KUBECTL" kustomize "$overlay" | apply
 echo "[deploy] applied $overlay; watch: $KUBECTL -n $NS get pods -w"

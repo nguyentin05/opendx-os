@@ -166,7 +166,15 @@ services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.0.8@sha256:09a381c715ab0b111835b70f2905955274843a219c6f27efb348e4d9f4086858
     restart: unless-stopped
-    command: start-dev --import-realm
+    # The realm import puts these two secrets on its service clients, so an
+    # empty one must stop Keycloak here, not leave a client without a secret.
+    # The check runs at start, not at interpolation, so other services start
+    # without them.
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        [ -n "$${KEYCLOAK_IDENTITY_SECRET}" ] && [ -n "$${KEYCLOAK_OPERATOR_SECRET}" ] || { echo "keycloak: set KEYCLOAK_IDENTITY_SECRET and KEYCLOAK_OPERATOR_SECRET (scripts/init-env.sh generates them)" >&2; exit 1; }
+        exec /opt/keycloak/bin/kc.sh start-dev --import-realm
     environment:
       # Tracing is a preview feature in Keycloak 26.0; off until the operator
       # sets KC_TRACING_ENABLED and an endpoint.
@@ -183,6 +191,9 @@ services:
       KC_HOSTNAME: ${KEYCLOAK_HOSTNAME:-http://localhost:${KEYCLOAK_PORT:-8085}}
       # Address of the Workspace UI, allowed as a sign-in redirect by the realm import.
       DXOS_APP_URL: ${DXOS_APP_URL:-http://localhost:${WORKSPACE_UI_PORT:-5173}}
+      # The realm import resolves ${KEYCLOAK_*_SECRET} in the client secrets from these.
+      KEYCLOAK_IDENTITY_SECRET: ${KEYCLOAK_IDENTITY_SECRET:-}
+      KEYCLOAK_OPERATOR_SECRET: ${KEYCLOAK_OPERATOR_SECRET:-}
       KC_HTTP_PORT: 8085
       KC_HEALTH_ENABLED: "true"
     ports:
@@ -204,20 +215,19 @@ services:
       postgres:
         condition: service_healthy
 
-  # One-shot: creates or disables the Keycloak service clients dxos-identity reads
-  # and administers users with (platform/keycloak/service-clients.sh), then exits.
-  keycloak-directory:
+  # One-shot: tunes the master realm, which Keycloak creates itself and never
+  # imports (platform/keycloak/master-realm.sh), then exits. The dxos realm is
+  # declared in realm-export.json and imported only into an empty store.
+  keycloak-master:
     image: quay.io/keycloak/keycloak:26.0.8@sha256:09a381c715ab0b111835b70f2905955274843a219c6f27efb348e4d9f4086858
     restart: "no"
-    entrypoint: ["bash", "/opt/dxos/service-clients.sh"]
+    entrypoint: ["bash", "/opt/dxos/master-realm.sh"]
     environment:
       KEYCLOAK_URL: http://keycloak:8085
       KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
-      KEYCLOAK_IDENTITY_SECRET: ${KEYCLOAK_IDENTITY_SECRET:-}
-      KEYCLOAK_OPERATOR_SECRET: ${KEYCLOAK_OPERATOR_SECRET:-}
     volumes:
-      - ./platform/keycloak/service-clients.sh:/opt/dxos/service-clients.sh:ro
+      - ./platform/keycloak/master-realm.sh:/opt/dxos/master-realm.sh:ro
     depends_on:
       keycloak:
         condition: service_healthy
@@ -307,8 +317,8 @@ services:
       KESTRA_USER: ${KESTRA_USER:-admin@dxos.local}
       KESTRA_PASSWORD: ${KESTRA_PASSWORD:-change-me-local-kestra}
       # Keeps the platform's role definitions as client roles of dxos-runtime
-      # (manage-clients) through the Keycloak client set up by
-      # keycloak-directory. Empty: the operator leaves Keycloak alone.
+      # (manage-clients) through the Keycloak client dxos-operator-keycloak that
+      # the realm import declares. Empty: the operator leaves Keycloak alone.
       KEYCLOAK_URL: http://keycloak:8085
       KEYCLOAK_OPERATOR_SECRET: ${KEYCLOAK_OPERATOR_SECRET:-}
     volumes:

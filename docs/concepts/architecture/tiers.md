@@ -79,10 +79,13 @@ itself and reads the caller's roles from it, then re-checks `core.user_roles` an
 administers accounts and role mappings through the Keycloak Admin API and mirrors
 them into the platform; the platform still owns the role definitions in
 `core.roles`.
-`platform/keycloak/realm-export.json` is imported only into an empty Keycloak
-store, so nothing added to it reaches an existing installation. Anything an
-existing installation needs (clients, roles, settings) goes through the
-idempotent `platform/keycloak/service-clients.sh` instead.
+`platform/keycloak/realm-export.json` declares the whole `dxos` realm: its
+clients, the `dxos-runtime` client roles, and the realm's default roles. It is
+imported only into an empty Keycloak store. A script,
+`platform/keycloak/master-realm.sh`, only tunes the `master` realm, which
+Keycloak creates itself and never imports. Changing the `dxos` realm on an
+existing installation is out of scope: because the file is imported only into an
+empty store, an edit to it reaches a fresh install and no running one.
 Anchoring audit checkpoints outside PostgreSQL is a requirement that is not
 implemented yet ([audit](../../reference/data-contracts/writes-and-versions.md#version-command-audit-and-retry)).
 

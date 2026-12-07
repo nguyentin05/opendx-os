@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
-# Sets up the Keycloak service clients dxos-identity and the operator call with
-# (platform/keycloak/service-clients.sh), like keycloak-directory in compose.yaml.
-# A finished Job is removed after an hour, so the next apply runs it again
-# (it is idempotent) and picks up a new secret or a re-created realm.
+# Tunes the master realm, which Keycloak creates itself and never imports
+# (platform/keycloak/master-realm.sh), like keycloak-master in compose.yaml.
+# The dxos realm is declared in realm-export.json and imported only into an
+# empty store. A finished Job is removed after an hour, so the next apply runs
+# it again (it is idempotent).
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: keycloak-directory
+  name: keycloak-master
 spec:
   backoffLimit: 4
   ttlSecondsAfterFinished: 3600
@@ -21,14 +22,14 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       containers:
-      - name: keycloak-directory
+      - name: keycloak-master
         image: quay.io/keycloak/keycloak:26.0.8@sha256:09a381c715ab0b111835b70f2905955274843a219c6f27efb348e4d9f4086858
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
           capabilities:
             drop: [ALL]
-        command: ["bash", "/opt/dxos/service-clients.sh"]
+        command: ["bash", "/opt/dxos/master-realm.sh"]
         env:
         - name: KEYCLOAK_URL
           value: http://keycloak:8085
@@ -36,17 +37,13 @@ spec:
           value: admin
         - name: KEYCLOAK_ADMIN_PASSWORD
           valueFrom: {secretKeyRef: {name: dxos-secrets, key: KEYCLOAK_ADMIN_PASSWORD}}
-        - name: KEYCLOAK_IDENTITY_SECRET
-          valueFrom: {secretKeyRef: {name: dxos-secrets, key: KEYCLOAK_IDENTITY_SECRET}}
-        - name: KEYCLOAK_OPERATOR_SECRET
-          valueFrom: {secretKeyRef: {name: dxos-secrets, key: KEYCLOAK_OPERATOR_SECRET}}
         resources:
           requests: {cpu: 50m, memory: 128Mi}
           limits: {memory: 384Mi}
         volumeMounts:
         - name: script
-          mountPath: /opt/dxos/service-clients.sh
-          subPath: service-clients.sh
+          mountPath: /opt/dxos/master-realm.sh
+          subPath: master-realm.sh
           readOnly: true
         - name: tmp
           mountPath: /tmp

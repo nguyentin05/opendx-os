@@ -101,7 +101,7 @@ that appends the connecting address to `X-Forwarded-For`.
    the two files pin it differently.
 2. Run `deploy/k8s/apply.sh <overlay> ~/dxos-k8s.env`. It recreates the three
    Secrets (and `dxos-keda` when `KEDA_DATABASE_PASSWORD` is set), runs the
-   setup Jobs again (`keycloak-directory`, `keda-setup`), then applies the
+   setup Jobs again (`keycloak-master`, `keda-setup`), then applies the
    overlay server-side.
 3. If the release adds a core migration, apply it to the running database:
 
@@ -165,12 +165,14 @@ what reads it:
 kubectl -n dxos rollout restart deployment
 ```
 
-Three Keycloak-related secrets matter here. `KEYCLOAK_IDENTITY_SECRET` is set in
-Keycloak, on the client `dxos-identity-admin` (create, edit, disable and reset
-accounts, and read the realm's people and role assignments), by the Job
-`keycloak-directory` that `apply.sh` runs again;
-`KEYCLOAK_OPERATOR_SECRET` is set on the client `dxos-operator-keycloak`, which
-keeps the role definitions as client roles of `dxos-runtime`, by the same Job.
+Three Keycloak-related secrets matter here. `KEYCLOAK_IDENTITY_SECRET` is the
+secret of the client `dxos-identity-admin` (create, edit, disable and reset
+accounts, and read the realm's people and role assignments);
+`KEYCLOAK_OPERATOR_SECRET` is the secret of the client `dxos-operator-keycloak`,
+which keeps the role definitions as client roles of `dxos-runtime`. The realm
+import declares both clients and resolves their secrets from these variables in
+the Keycloak Pod's environment, on a fresh install. The Job `keycloak-master`
+only tunes the `master` realm, which is never imported.
 Hasura has no secret of its own for tokens: it verifies them with
 `HASURA_GRAPHQL_JWT_SECRET` (Keycloak's JWKS URL, issuer, audience
 `dxos-runtime`, and the `claims_map`), which its Deployment sets from

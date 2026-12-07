@@ -64,7 +64,7 @@ only when the PostgreSQL volume is first initialized.
 | --- | --- | --- | --- |
 | `POSTGRES_PASSWORD` | Placeholder | postgres, operator, ai-migrate | Yes |
 | `HASURA_ADMIN_SECRET` | Placeholder | hasura, operator | Yes |
-| `KEYCLOAK_ADMIN_PASSWORD` | Placeholder | keycloak, keycloak-directory, `seed-demo.py`, `ai-up.sh` | Yes |
+| `KEYCLOAK_ADMIN_PASSWORD` | Placeholder | keycloak, keycloak-master, `seed-demo.py`, `ai-up.sh` | Yes |
 | `KESTRA_PASSWORD` | Placeholder | kestra, operator, cap-process | Yes |
 | `KESTRA_WEBHOOK_KEY` | Placeholder | cap-process; kestra as the secret `DXOS_WEBHOOK_KEY` | Yes |
 | `WORKFLOW_SERVICE_TOKEN` | Placeholder; at least 32 characters | cap-process; kestra as the secret `DXOS_WORKFLOW_TOKEN` | Yes |
@@ -73,8 +73,8 @@ only when the PostgreSQL volume is first initialized.
 | `PROCESS_DATABASE_PASSWORD` | Placeholder | postgres init, cap-process | Yes |
 | `AUTHZ_DATABASE_PASSWORD` | Placeholder | postgres init, identity | Yes |
 | `HR_DATABASE_PASSWORD` | Placeholder | postgres init, cap-hr | Yes |
-| `KEYCLOAK_IDENTITY_SECRET` | Empty: account administration is unavailable | identity, keycloak-directory | Yes |
-| `KEYCLOAK_OPERATOR_SECRET` | Empty: the operator leaves Keycloak alone | operator, keycloak-directory | Yes |
+| `KEYCLOAK_IDENTITY_SECRET` | Required on a fresh install (`scripts/init-env.sh` generates it); empty leaves account administration unavailable | keycloak (the client secret in the realm import), identity | Yes |
+| `KEYCLOAK_OPERATOR_SECRET` | Required on a fresh install (`scripts/init-env.sh` generates it); empty leaves the operator's Keycloak upkeep off | keycloak (the client secret in the realm import), operator | Yes |
 | `KEYCLOAK_DATABASE_PASSWORD` | Placeholder | Kubernetes only: Keycloak's own database login. Compose keeps Keycloak's file store and ignores it | Yes |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Placeholder | seaweedfs, cap-process | Yes |
 | `AI_DATABASE_PASSWORD`, `AI_WORKER_DATABASE_PASSWORD`, `AI_BROKER_DATABASE_PASSWORD` | Empty; the AI overlay refuses to start without them | postgres, ai-migrate, cap-ai, cap-ai-worker | Yes |
@@ -95,7 +95,7 @@ non-secret service subjects and client IDs below) when they are empty, in
 | `OIDC_TOKEN_URL` | `http://keycloak:8085/realms/dxos/protocol/openid-connect/token` | AI overlay: cap-process, cap-ai, cap-ai-worker | No |
 | `KEYCLOAK_HOSTNAME` | `http://localhost:<KEYCLOAK_PORT>` | keycloak (`KC_HOSTNAME`): the public origin in the token issuer; must match the origin of `OIDC_ISSUER_URL` | No |
 | `DXOS_OIDC_ORIGIN` | `http://localhost:<KEYCLOAK_PORT>` | workspace-ui: Keycloak origin allowed in the Content-Security-Policy | No |
-| `KEYCLOAK_ADMIN` | `admin` | keycloak, keycloak-directory, `seed-demo.py` | No |
+| `KEYCLOAK_ADMIN` | `admin` | keycloak, keycloak-master, `seed-demo.py` | No |
 | `BOOTSTRAP_OPERATOR_EMAIL` | Empty: no bootstrap | identity: the account that becomes `role_operator` at its first sign-in while nobody holds that role | No |
 | `ROLE_CACHE_TTL` | `5s` (`0` to `1m`) | identity, cap-hr, cap-process: how long a user's role grants are reused. `compose.yaml` and `deploy/k8s` pass it to identity and cap-hr only, so cap-process keeps its built-in `5s` | No |
 | `KEYCLOAK_URL`, `KEYCLOAK_REALM` | `http://keycloak:8085` (fixed in Compose), `dxos` | identity: the Keycloak realm its account-administration client reads and writes when `KEYCLOAK_IDENTITY_SECRET` is set. Operator: the realm it maintains the platform role definitions in when `KEYCLOAK_OPERATOR_SECRET` is set | No |

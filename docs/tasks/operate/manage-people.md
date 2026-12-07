@@ -22,15 +22,18 @@ covers roles and departments.
 - **Enable account administration.** Set `KEYCLOAK_IDENTITY_SECRET` to a random
   value:
 
-    - Compose: in `.env`. `scripts/init-env.sh` writes one. Recreate the two
-      services that read it with
-      `docker compose up -d identity keycloak-directory`.
+    - Compose: in `.env`. `scripts/init-env.sh` writes one. It is a required
+      secret: the realm import sets the client secret from it, so a fresh stack
+      refuses to start without it. Recreate `identity` with
+      `docker compose up -d identity`.
     - Kubernetes: in the `dxos-secrets` Secret, which `deploy/k8s/apply.sh`
-      reads from the secrets file. The Job `keycloak-directory` creates the
-      client; run `apply.sh` again after you add the value.
+      reads from the secrets file. The realm import sets the client secret from
+      it in the Keycloak Pod; apply it on a fresh install and restart Keycloak.
 
-  With the value empty, the client is not created and every `/api/identity/*`
-  call answers `503`. The screens stay visible.
+  The realm import declares the client with this secret; changing it on an
+  existing Keycloak store is out of scope, because the realm file is imported
+  only into an empty store. Every `/api/identity/*` call that the client cannot
+  serve answers `503`. The screens stay visible.
 
 - **Platform role.** You need `role_operator`, the platform operator role that
   also opens **Người dùng & quyền** (`/people`).

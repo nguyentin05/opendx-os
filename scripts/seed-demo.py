@@ -219,7 +219,7 @@ def runtime_client(admin: str) -> str:
     for client in clients or []:
         if client.get("clientId") == "dxos-runtime":
             return client["id"]
-    sys.exit("Keycloak has no client dxos-runtime; run the stack's keycloak-directory first")
+    sys.exit("Keycloak has no client dxos-runtime; the dxos realm was not imported into an empty store")
 
 
 def wait_for_client_roles(admin: str, client_id: str, names: set[str]) -> dict[str, dict]:
