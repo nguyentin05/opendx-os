@@ -791,6 +791,7 @@ def test_wrapped_reranker_policy_denial(client, actors, admin_db, monkeypatch, a
 
     monkeypatch.setattr(gateway.httpx, "Client", OfflineClient)
     monkeypatch.setattr(gateway, "resolve_destination", lambda model: "93.184.216.34")
+    monkeypatch.setattr(gateway, "resolve_addresses", lambda model: ["93.184.216.34"])
     monkeypatch.setattr(gateway, "validate_payload", validate_payload)
     monkeypatch.setattr(gateway, "invoke", invoke)
     try:

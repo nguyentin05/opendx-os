@@ -126,6 +126,7 @@ def test_num_retries_is_zero_on_every_litellm_call(monkeypatch):
 
     monkeypatch.setattr(gateway, "litellm_sdk", lambda: FakeLitellm())
     monkeypatch.setattr(gateway, "resolve_destination", lambda binding: "192.0.2.1")
+    monkeypatch.setattr(gateway, "resolve_addresses", lambda binding: ["192.0.2.1"])
     monkeypatch.setattr(gateway, "fernet", lambda: None)
     monkeypatch.setattr(gateway, "destination_guard", lambda *args: (lambda request: None))
 

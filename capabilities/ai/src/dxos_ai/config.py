@@ -2,7 +2,7 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 
 from functools import lru_cache
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import AnyHttpUrl, Field, PostgresDsn, SecretStr, TypeAdapter, field_validator
@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     rag_worker_bearer_token: SecretStr | None = None
     ai_parser_artifacts: str = "/opt/docling-models"
     ai_model_master_key: SecretStr | None = None
+    # Layer 2 egress policy: "audit" logs a socket outside the pinned model
+    # destination, "enforce" refuses it. Start in audit only for a rollout.
+    ai_egress_guard_mode: Literal["audit", "enforce"] = "enforce"
     # Interactive calls: an Assistant turn holds its lease for 200 s across several calls.
     ai_model_timeout_seconds: Annotated[float, Field(gt=0, le=120)] = 18.0
     # Worker calls: a task stops at 240 s, after parsing, embedding, and catalog metadata.

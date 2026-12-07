@@ -28,6 +28,8 @@ from sqlalchemy.orm import Session
 
 from dxos_ai.config import settings
 from dxos_ai.database import engine
+from dxos_ai.models.egress import EgressDenied, EgressScope, suspend_egress
+from dxos_ai.models.protocols import litellm_model, protocol_spec
 from dxos_ai.models.registry import (
     AssistantConfigurationError,
     ModelBinding,
@@ -193,7 +195,7 @@ def model_timeout() -> float:
     return cfg.ai_model_timeout_seconds
 
 
-def resolve_destination(model: ModelBinding) -> str:
+def resolve_addresses(model: ModelBinding) -> list[str]:
     allowed_destination(model.execution, model.endpoint)
     url = urlsplit(model.endpoint)
     port = url.port or (443 if url.scheme == "https" else 80)
@@ -207,7 +209,16 @@ def resolve_destination(model: ModelBinding) -> str:
     for address in addresses:
         if not destination_allowed(model.execution, address):
             raise ValueError("Unsafe model destination")
-    return str(addresses[0])
+    return [str(address) for address in addresses]
+
+
+def resolve_destination(model: ModelBinding) -> str:
+    return resolve_addresses(model)[0]
+
+
+def endpoint_port(endpoint: str) -> int:
+    url = urlsplit(endpoint)
+    return url.port or (443 if url.scheme == "https" else 80)
 
 
 def destination_guard(model: ModelBinding, selected_ip: str, before_send: Callable[[], None]):
@@ -222,7 +233,10 @@ def destination_guard(model: ModelBinding, selected_ip: str, before_send: Callab
             or request.url.query or not request.url.path.startswith(cfg_url.path.rstrip("/") + "/")
         ):
             raise ModelError("MODEL_DESTINATION_DENIED")
-        before_send()
+        # The fence opens its own DB session; a pooled reconnect is not model
+        # egress and must not be refused by the socket scope.
+        with suspend_egress():
+            before_send()
         request.extensions["sni_hostname"] = cfg_url.hostname
         request.url = request.url.copy_with(host=selected_ip)
 
@@ -332,47 +346,72 @@ def invoke(
     litellm = litellm_sdk()
     from litellm.llms.custom_httpx.http_handler import HTTPHandler
 
-    selected_ip = resolve_destination(model)
+    spec = protocol_spec(model.protocol)
+    if model.purpose.value not in spec.purposes:
+        raise ModelError("MODEL_CAPABILITY_UNSUPPORTED")
+    addresses = resolve_addresses(model)
+    selected_ip = addresses[0]
     secret = (
         fernet().decrypt(model.api_key_ciphertext).decode()
         if model.api_key_ciphertext is not None else "dxos-local"
     )
-    check_request = destination_guard(model, selected_ip, before_send)
     timeout = model_timeout()
+    allowed = frozenset(
+        (address, endpoint_port(model.endpoint)) for address in addresses
+    )
 
     options = {
-        "model": f"{model.protocol}/{model.name}",
+        "model": litellm_model(spec, model.name),
         "api_base": model.endpoint,
         "api_key": secret,
         "timeout": timeout,
         "num_retries": 0,
         "fallbacks": [],
         "caching": False,
-    }
+    } | dict(model.params)
+    request_payload = {**options, **payload}
     if model.purpose == ModelPurpose.RERANKER:
-        with httpx.Client(
-            event_hooks={"request": [check_request]}, trust_env=False, follow_redirects=False,
-        ) as http:
-            response = litellm.rerank(
-                **options, **payload, client=HTTPHandler(client=http), return_documents=False,
-            )
-        return ProviderResult(validate_rerank_response(
-            response.results, count=len(payload["documents"]),
-        ))
+        request_payload["return_documents"] = False
+    elif model.purpose != ModelPurpose.EMBEDDING:
+        # The revision's output bound is authoritative over a model default.
+        request_payload["max_tokens"] = model.output_tokens
 
-    with httpx2.Client(
-        event_hooks={"request": [check_request]}, trust_env=False, follow_redirects=False,
-    ) as http:
-        client = OpenAI(
-            api_key=secret, base_url=model.endpoint, http_client=http,
-            timeout=timeout, max_retries=0,
-        )
-        if model.purpose == ModelPurpose.EMBEDDING:
-            response = litellm.embedding(**options, **payload, client=client)
-        else:
-            response = litellm.completion(
-                **options, **payload, client=client, max_tokens=model.output_tokens,
-            )
+    with EgressScope(settings().ai_egress_guard_mode, allowed):
+        try:
+            if model.purpose == ModelPurpose.RERANKER:
+                check_request = destination_guard(model, selected_ip, before_send)
+                with httpx.Client(
+                    event_hooks={"request": [check_request]}, trust_env=False,
+                    follow_redirects=False,
+                ) as http:
+                    response = litellm.rerank(
+                        **request_payload, client=HTTPHandler(client=http),
+                    )
+            elif spec.client == "openai":
+                check_request = destination_guard(model, selected_ip, before_send)
+                with httpx2.Client(
+                    event_hooks={"request": [check_request]}, trust_env=False,
+                    follow_redirects=False,
+                ) as http:
+                    client = OpenAI(
+                        api_key=secret, base_url=model.endpoint, http_client=http,
+                        timeout=timeout, max_retries=0,
+                    )
+                    if model.purpose == ModelPurpose.EMBEDDING:
+                        response = litellm.embedding(**request_payload, client=client)
+                    else:
+                        response = litellm.completion(**request_payload, client=client)
+            else:
+                # A native SDK owns its HTTP client. The scope's address list is
+                # the backstop; the fence still runs before anything is sent.
+                with suspend_egress():
+                    before_send()
+                if model.purpose == ModelPurpose.EMBEDDING:
+                    response = litellm.embedding(**request_payload)
+                else:
+                    response = litellm.completion(**request_payload)
+        except EgressDenied as error:
+            raise ModelError("MODEL_DESTINATION_DENIED") from error
 
     usage = getattr(response, "usage", None)
     input_tokens = getattr(usage, "prompt_tokens", None)
@@ -384,6 +423,10 @@ def invoke(
             response.data, count=len(payload["input"]), dimension=model.dimension,
         )
         value = EmbeddingResult(model.revision, model.dimension, vectors)
+    elif model.purpose == ModelPurpose.RERANKER:
+        return ProviderResult(validate_rerank_response(
+            response.results, count=len(payload["documents"]),
+        ))
     else:
         message = response.choices[0].message
         value = ChatResult(
