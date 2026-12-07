@@ -257,8 +257,8 @@ func TestRoleMirrorLeavesAccountsKeycloakDoesNotKnow(t *testing.T) {
 	}
 }
 
-// A foreign client role fails health until it is gone, without changing the
-// status for mere differences.
+// A foreign client role marks health degraded until it is gone, without
+// changing the status for mere differences.
 func TestForeignRoleHealth(t *testing.T) {
 	roles := &fakeRoleDirectory{
 		members:     map[string][]string{"role_review": {hoa}},
@@ -269,8 +269,9 @@ func TestForeignRoleHealth(t *testing.T) {
 	mirrorOnce(r)
 
 	code, body := call(t, h, "/healthz", "", "")
-	if code != http.StatusServiceUnavailable {
-		t.Fatalf("healthz with a foreign role: %d, want 503", code)
+	// The probes use /healthz: a foreign role is reported, not an outage.
+	if code != http.StatusOK {
+		t.Fatalf("healthz with a foreign role: %d, want 200", code)
 	}
 	if names, _ := body["foreign_roles"].([]any); len(names) != 1 || names[0] != "admin" {
 		t.Fatalf("foreign_roles = %v", body["foreign_roles"])

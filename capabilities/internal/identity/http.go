@@ -197,6 +197,9 @@ func (h handler) update(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 	}
+	if h.serviceAccount(w, req, id) {
+		return
+	}
 	account, err := h.provider.UpdateAccount(req.Context(), id, patch)
 	if writeProviderError(w, err) {
 		return
@@ -223,6 +226,9 @@ func (h handler) reset(w http.ResponseWriter, req *http.Request) {
 		fail(w, http.StatusNotFound, "unknown account")
 		return
 	}
+	if h.serviceAccount(w, req, id) {
+		return
+	}
 	password, err := temporaryPassword()
 	if err != nil {
 		logf("temporary password generation failed: %v", err)
@@ -238,6 +244,21 @@ func (h handler) reset(w http.ResponseWriter, req *http.Request) {
 	}
 	h.sessions.ForgetAccount(id)
 	respond(w, http.StatusOK, map[string]string{"temporary_password": password})
+}
+
+// serviceAccount refuses a client's service account before Keycloak is
+// changed: the platform runs on these accounts, and the database refuses the
+// change only after Keycloak would already have made it.
+func (h handler) serviceAccount(w http.ResponseWriter, req *http.Request, id string) bool {
+	account, err := h.provider.GetAccount(req.Context(), id)
+	if writeProviderError(w, err) {
+		return true
+	}
+	if strings.HasPrefix(account.Username, "service-account-") {
+		fail(w, http.StatusConflict, "platform service accounts cannot be administered here")
+		return true
+	}
+	return false
 }
 
 func temporaryPassword() (string, error) {

@@ -40,8 +40,10 @@ audit row. An operator cannot revoke their own `role_operator`, and
 ## Choosing the acting role
 
 A person may hold several roles. Each request acts as one of them, named in the
-`X-Hasura-Role` header. A caller who holds exactly one role may omit it. The platform
-refuses a role the caller does not hold, or that the token does not name; the UI's
+`X-Hasura-Role` header. GraphQL requires it: without it, Hasura acts as
+`role_member`, which reads nothing. Commands, files and AI let a caller who holds
+exactly one role omit it. The platform refuses a role the caller does not hold,
+and GraphQL also one that the token does not name; the UI's
 role switcher changes which role it sends. The audit row of a change records the
 role the caller acted as.
 

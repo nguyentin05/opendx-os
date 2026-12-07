@@ -82,6 +82,9 @@ func (f *fakeProvider) GetAccount(_ context.Context, id string) (Account, error)
 		return Account{}, f.err
 	}
 	f.got = Account{ID: id, Username: "new.person", Email: "new@example.test", FirstName: "New", LastName: "Person", Enabled: true}
+	if id == serviceAccountID {
+		f.got.Username = "service-account-dxos-identity-admin"
+	}
 	return f.got, nil
 }
 
@@ -106,6 +109,9 @@ func (f *fakeProvider) ResetPassword(_ context.Context, id, password string) err
 	f.resetID, f.resetPassword = id, password
 	return f.err
 }
+
+// serviceAccountID is the service account of dxos-identity-admin in the realm file.
+const serviceAccountID = "33333333-3333-4333-8333-000000000003"
 
 func fixture() (http.Handler, *fakeSessions, *fakeStore, *fakeProvider) {
 	sessions, store, provider := &fakeSessions{}, &fakeStore{}, &fakeProvider{}
@@ -474,5 +480,51 @@ func TestStoreFailureAfterKeycloakCreateExposesTheAccountID(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), newUserID) || strings.Contains(logs.String(), provider.createdPassword) {
 		t.Fatalf("log = %q", logs.String())
+	}
+}
+
+// A client's service account is refused before Keycloak is changed: disabling
+// it or resetting its password would cut the platform off from Keycloak.
+func TestServiceAccountsAreNotAdministered(t *testing.T) {
+	h, _, store, provider := fixture()
+	for name, call := range map[string][3]string{
+		"disable": {http.MethodPatch, "/api/identity/users/" + serviceAccountID, `{"enabled":false}`},
+		"reset":   {http.MethodPost, "/api/identity/users/" + serviceAccountID + "/password-reset", ""},
+	} {
+		if response := request(t, h, call[0], call[1], "operator", call[2]); response.Code != http.StatusConflict {
+			t.Errorf("%s: %d, want 409", name, response.Code)
+		}
+	}
+	if provider.updatedID != "" || provider.resetID != "" || len(store.records) != 0 {
+		t.Fatalf("a service account reached Keycloak: updated=%q reset=%q records=%v", provider.updatedID, provider.resetID, store.records)
+	}
+}
+
+// Only a new email address is marked unverified; an edit that resends the
+// current one, in any case, keeps the verification.
+func TestUpdateKeepsVerificationOfAnUnchangedEmail(t *testing.T) {
+	representation := map[string]any{"id": newUserID, "username": "new.person", "email": "new@example.test", "emailVerified": true}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			representation = map[string]any{}
+			_ = json.NewDecoder(r.Body).Decode(&representation)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(representation)
+	}))
+	defer server.Close()
+	admin := &KeycloakAdmin{base: server.URL, realm: "dxos", token: auth.StaticToken("service"), http: server.Client()}
+	for _, step := range []struct {
+		email    string
+		verified bool
+	}{{"New@Example.test", true}, {"other@example.test", false}} {
+		email := step.email
+		if _, err := admin.UpdateAccount(context.Background(), newUserID, AccountPatch{Email: &email}); err != nil {
+			t.Fatal(err)
+		}
+		if representation["emailVerified"] != step.verified || representation["email"] != email {
+			t.Fatalf("email %s: %v", email, representation)
+		}
 	}
 }

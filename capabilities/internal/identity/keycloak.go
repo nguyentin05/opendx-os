@@ -206,8 +206,11 @@ func (k *KeycloakAdmin) UpdateAccount(ctx context.Context, id string, patch Acco
 		return Account{}, err
 	}
 	if patch.Email != nil {
+		// Only a new address needs verifying again; an edit form resends the old one.
+		if current, _ := representation["email"].(string); !strings.EqualFold(current, *patch.Email) {
+			representation["emailVerified"] = false
+		}
 		representation["email"] = *patch.Email
-		representation["emailVerified"] = false
 	}
 	if patch.FirstName != nil {
 		representation["firstName"] = *patch.FirstName

@@ -163,6 +163,22 @@ func TestSyncRolesCreatesUpdatesAndDeletes(t *testing.T) {
 	}
 }
 
+// role_member belongs to the realm's default roles: it survives a sync whose
+// core.roles lacks it, such as one that runs before migration 0012.
+func TestSyncRolesKeepsTheRealmDefaultRole(t *testing.T) {
+	fk, srv := newFakeKeycloak(t, map[string]string{"role_member": "default", "role_stale": "gone"})
+	res, err := newTestClient(t, srv).SyncRoles(context.Background(), map[string]string{})
+	if err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if got := strings.Join(res.Deleted, ","); got != "role_stale" {
+		t.Fatalf("deleted = %q, want only role_stale", got)
+	}
+	if final := fk.snapshot(); len(final) != 1 || final["role_member"] != "default" {
+		t.Fatalf("roles = %v, role_member must stay", final)
+	}
+}
+
 func TestSyncRolesDeletesForeignRole(t *testing.T) {
 	fk, srv := newFakeKeycloak(t, map[string]string{
 		"role_member":    "keep",

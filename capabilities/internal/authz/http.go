@@ -50,12 +50,11 @@ func Handler(r *Resolver) http.Handler {
 			body["role_mirror"] = report
 			if len(report.ForeignRoles) > 0 {
 				// A client role outside the platform's naming rule would grant
-				// whatever it names (ADR 0017): report unhealthy until the
-				// operator deletes it.
+				// whatever it names (ADR 0017): report it until the operator
+				// deletes it. The status stays 200, because the probes use this
+				// path and taking this service out would not stop Hasura.
 				body["status"] = "degraded"
 				body["foreign_roles"] = report.ForeignRoles
-				writeJSON(w, http.StatusServiceUnavailable, body)
-				return
 			}
 		}
 		writeJSON(w, http.StatusOK, body)

@@ -105,11 +105,14 @@ type keycloakClient struct {
 	ClientID string `json:"clientId"`
 }
 
+// memberRole is the realm's default role (realm-export.json), never deleted here.
+const memberRole = "role_member"
+
 // SyncRoles makes the client roles of dxos-runtime equal to desired, which
 // maps a role name to its description: missing roles are created, changed
 // descriptions are updated, roles that match ^role_ and are not desired are
-// deleted, and every role that does not match ^role_ is deleted too. Nothing
-// is deleted when the roles cannot be listed.
+// deleted (except role_member), and every role that does not match ^role_ is
+// deleted too. Nothing is deleted when the roles cannot be listed.
 func (c *Client) SyncRoles(ctx context.Context, desired map[string]string) (Result, error) {
 	var res Result
 	clientID, err := c.runtimeClientUUID(ctx)
@@ -152,7 +155,9 @@ func (c *Client) SyncRoles(ctx context.Context, desired map[string]string) (Resu
 
 	var stale, foreign []string
 	for _, r := range live {
-		if _, keep := desired[r.Name]; keep {
+		// role_member is declared by the realm file as its default role;
+		// deleting it would drop it from default-roles-dxos for good.
+		if _, keep := desired[r.Name]; keep || r.Name == memberRole {
 			continue
 		}
 		if rolePattern.MatchString(r.Name) {

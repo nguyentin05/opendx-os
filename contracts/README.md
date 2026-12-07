@@ -51,9 +51,11 @@ attached to a record the role may read.
 `fixtures/identity-claims.json` shows the decoded claims of a Keycloak access
 token. It is not a signed token. Tokens carry the caller's identity (`sub`,
 email, name, audience `dxos-runtime`) and the client roles of `dxos-runtime` it
-holds. The caller names the role they act as in `X-Hasura-Role`; it is accepted
-only when the token names it and `core.user_roles` grants it now, and a caller
-holding exactly one role may omit it. Raw `X-Hasura-User-Id` headers
+holds. The caller names the role they act as in `X-Hasura-Role`. GraphQL
+accepts it only when the token names it and `core.user_roles` grants it now,
+and requires it: without the header Hasura acts as `role_member`, which reads
+nothing. Commands, files and AI accept a role that `core.user_roles` grants now,
+and a caller holding exactly one role may omit it there. Raw `X-Hasura-User-Id` headers
 never create authority. Workflow effect calls come from the workflow engine,
 which presents the workflow service credential instead of a user token and
 acts as the platform's workflow service account
