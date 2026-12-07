@@ -21,10 +21,11 @@
 # credential key. Refuses to
 # overwrite an existing file unless --force is given.
 #
-#   scripts/init-env.sh [--force] [path]      (default path: .env)
+#   scripts/init-env.sh [--force] [path]      (default path: deploy/compose/.env)
 #
 # Passwords are applied when the PostgreSQL volume is first initialised; for an
-# existing stack run `docker compose down -v` afterwards (this deletes its data).
+# existing stack run `docker compose -f deploy/compose/compose.yaml down -v`
+# afterwards (this deletes its data).
 
 set -euo pipefail
 
@@ -34,7 +35,7 @@ if [ "${1:-}" = "--force" ]; then
     force=1
     shift
 fi
-target="${1:-$ROOT/.env}"
+target="${1:-$ROOT/deploy/compose/.env}"
 
 if [ -e "$target" ] && [ "$force" -ne 1 ]; then
     echo "[init-env] $target exists; keep it, or rerun with --force to replace it" >&2
@@ -90,7 +91,7 @@ require_key() {
 
 tmp="$(mktemp "${target}.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
-cp "$ROOT/.env.example" "$tmp"
+cp "$ROOT/deploy/compose/.env.example" "$tmp"
 for key in "${SECRETS[@]}"; do
     require_key "$key"
     value="$(random_secret)"

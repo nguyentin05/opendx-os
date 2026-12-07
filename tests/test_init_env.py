@@ -47,7 +47,7 @@ def parse(path: pathlib.Path) -> dict[str, str]:
 
 class InitEnvTest(unittest.TestCase):
     def test_generates_random_secrets_and_refuses_to_overwrite(self) -> None:
-        example = parse(ROOT / ".env.example")
+        example = parse(ROOT / "deploy/compose/.env.example")
         with tempfile.TemporaryDirectory() as tmp:
             first, second = pathlib.Path(tmp) / "a.env", pathlib.Path(tmp) / "b.env"
             for target in (first, second):

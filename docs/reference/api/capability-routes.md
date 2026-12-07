@@ -22,7 +22,7 @@ routes under `/api/identity/`.
 | `cap-process` | `POST /api/cap/process/commands/{app_id}/{command}`, `POST /api/cap/process/files/upload`, `GET /api/cap/process/files/{file_id}`, `GET /api/cap/process/records/{app_id}/{table}/{entity_id}/history` (below); `POST /api/cap/process/files/private/upload` for personal library sources and `POST /api/cap/process/files/knowledge/upload` with `GET /api/cap/process/files/knowledge/{file_id}/status` for application knowledge ([knowledge contract](../rag/knowledge-contract.md)) | Implemented |
 | `cap-process` effects | `POST /api/cap/process/effects/work-item`, for the workflow service only; the gateway does not route it ([events](events.md#workflow-deployment)) | Implemented |
 | `cap-data` | `POST /api/cap/data/ot/events`, `POST /api/cap/data/lakehouse/export` | Not in service: the handlers target retired core tables, Compose does not deploy them, and the gateway does not route them; v1.1.0 (#111) |
-| `cap-ai` | [Knowledge and source APIs](../rag/api.md), [optional model answers](../rag/answers.md) and the owner conversations below, under `/api/cap/ai/` | Implemented in the `compose.rag.yaml` overlay; the legacy `/rag` and extraction routes are not available |
+| `cap-ai` | [Knowledge and source APIs](../rag/api.md), [optional model answers](../rag/answers.md) and the owner conversations below, under `/api/cap/ai/` | Implemented in the AI runtime of `deploy/compose/compose.yaml` and the Kubernetes base; the legacy `/rag` and extraction routes are not available |
 
 ## Errors and limits
 

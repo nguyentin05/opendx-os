@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
-# cap-process's internal File Service listener (compose.rag.yaml sets
+# cap-process's internal File Service listener (the Compose file sets
 # RAG_INTERNAL_LISTEN=:8181). Only the knowledge worker inside the cluster
 # reaches it, with the dxos-rag-worker service account; APISIX has no route to
 # it and it is not published. A separate Service keeps it reachable when the

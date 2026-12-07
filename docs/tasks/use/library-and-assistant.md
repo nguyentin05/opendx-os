@@ -18,12 +18,12 @@ knowledge that you may read, and answer with citations.
 
 ## Before you begin
 
-- The AI services must be running (`make ai-up`). See the
-  [AI installation](../administer/ai-models.md#compose-installation).
+- The AI services run with the stack. See the
+  [AI setup](../administer/ai-models.md#compose-installation).
 - You need the role `role_library_user` of the Personal Library application
   (`personal_library`). The demo seed grants it to the five business accounts;
   otherwise, ask a platform operator.
-- Indexing and search need an active `EMBEDDING` model. `make ai-up` binds no
+- Indexing and search need an active `EMBEDDING` model. The stack binds no
   model; a platform operator binds one in **Quản trị AI** (AI Management).
   Until one is bound,
   documents show **Đang chờ mô hình embedding** (waiting for an embedding

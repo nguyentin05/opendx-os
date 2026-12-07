@@ -91,7 +91,7 @@ The `operator` service installs exactly the packages in `OPERATOR_APPS_DIR`
 2. Follow the Operator:
 
     ```bash
-    docker compose logs -f operator
+    docker compose -f deploy/compose/compose.yaml logs -f operator
     ```
 
     Expected result within one interval: a `reconciled` line with
@@ -100,7 +100,7 @@ The `operator` service installs exactly the packages in `OPERATOR_APPS_DIR`
 3. Check the registry and the deployment history:
 
     ```bash
-    docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c \
+    docker compose -f deploy/compose/compose.yaml exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c \
       "SELECT version, status, last_error FROM core.apps WHERE app_id = '\''<app_id>'\''" -c \
       "SELECT version, status, last_error, started_at, completed_at FROM core.app_deployments WHERE app_id = '\''<app_id>'\'' ORDER BY started_at DESC LIMIT 5"'
     ```

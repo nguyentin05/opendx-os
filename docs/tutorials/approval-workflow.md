@@ -327,13 +327,13 @@ reports a refused flow in the Operator log.
 
 ## 7. Install on the Compose stack
 
-The `operator` service reads `OPERATOR_APPS_DIR` (default `./apps`). Copy the
-complete package there, with its manifest and its flow, and follow the Operator
-log:
+The `operator` service reads `OPERATOR_APPS_DIR` (default `../../apps`, the
+repository's `apps/` relative to `deploy/compose/`). Copy the complete package
+there, with its manifest and its flow, and follow the Operator log:
 
 ```bash
 cp -r ~/opendx-apps/equipment-loan apps/
-docker compose logs -f operator
+docker compose -f deploy/compose/compose.yaml logs -f operator
 ```
 
 The Operator installs the package on the next pass, at most
@@ -344,7 +344,7 @@ Expected result: a `reconciled` line with `installed=[equipment_loan]` and
 deployed flow:
 
 ```bash
-docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c \
+docker compose -f deploy/compose/compose.yaml exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c \
   "SELECT app_id, version, status, last_error FROM core.apps WHERE app_id = '\''equipment_loan'\''" -c \
   "SELECT workflow_id, namespace, revision FROM core.app_workflows WHERE app_id = '\''equipment_loan'\''"'
 ```
@@ -411,7 +411,7 @@ name.
 Read the work items and the events of the application:
 
 ```bash
-docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c \
+docker compose -f deploy/compose/compose.yaml exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c \
   "SELECT title, board_column, source_type, source_id FROM cap_work.work_items WHERE app_id = '\''equipment_loan'\''" -c \
   "SELECT entity_version, delivery_status, attempt_count, last_error FROM core.outbox_events WHERE app_id = '\''equipment_loan'\'' ORDER BY created_at"'
 ```
@@ -420,7 +420,7 @@ Expected result: one work item with `board_column` `DONE` whose `source_id` is
 the request, and one `delivered` event for each committed command (the submit
 at version `2`, the approval at version `3`) with no `last_error`. In the Kestra
 UI (<http://localhost:8082>, signed in with `KESTRA_USER` and `KESTRA_PASSWORD`
-from `.env`), namespace `dxos.apps.equipment_loan` shows one execution per
+from `deploy/compose/.env`), namespace `dxos.apps.equipment_loan` shows one execution per
 event: the submit execution ran `open_review` and the approval execution ran
 `close_review`.
 

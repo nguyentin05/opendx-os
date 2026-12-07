@@ -197,7 +197,7 @@ rate: use them as indications of scale, not as capacity figures.
 | R1 kind | 2026-11-29 | `f3d66e67e3d54098ec4a67f4570ddeaf3a472fd0` | **K**: kind v0.33.0, node image `kindest/node:v1.37.0`, on workstation W. The development cluster of `scripts/k8s/dev-cluster.sh`: PostgreSQL, Hasura, and the controller only (no Kestra, no cap-process), controller `--requeue-interval=20s` |
 | R1 EKS | 2026-11-29 | Images built from `f30523c99e944cbad30f087bd028e7277912c1bc`, deployed by digest | **E**: an Amazon EKS v1.36.5 cluster, 2 nodes, region ap-southeast-2, one ALB, the `components/keda` component. The client was in Vietnam: about 1 s of each request time is TLS round trips |
 | R2 AI | 2026-11-29 | `1f0ab4c859c577d077c47e3dc2c2307487fa530c` | Workstation W, Compose with the AI overlay, `AI_MODEL_TIMEOUT_SECONDS=60`. Hosted models on the OpenRouter free tier (LLM `nvidia/nemotron-3-ultra-550b-a55b:free`, EMBEDDING `nvidia/nemotron-3.5-embed-8b:free`, dimension 4096) |
-| R3 Compose | 2026-11-30 | `f9569260806cd10379f4136e399236c3ac58561d` | Workstation W, Compose with the AI overlay started by `make ai-up`; hosted models and timeouts as in R2 |
+| R3 Compose | 2026-11-30 | `f9569260806cd10379f4136e399236c3ac58561d` | Workstation W, Compose with the AI runtime; hosted models and timeouts as in R2 |
 | R3 kind | 2026-11-30 | `f9569260806cd10379f4136e399236c3ac58561d` | Environment K |
 
 All rounds used the shipped defaults except for shifted ports (and, in R1 and
@@ -223,8 +223,8 @@ AI timeouts named above, and a database name for one test script in R3.
 | Database grant revoked by hand, until restored | 6 s | R3 kind |
 | Permission and grant added by hand outside the plan, until removed | 11 s | R3 kind |
 | Standby controller (two replicas, `--leader-elect`) taking over after the leader pod was deleted | 15 s | R1 kind |
-| `docker compose up -d --build` of the base stack on a fresh clone | 82 s | R1 Compose |
-| `make ai-up` (base stack and AI overlay) on a fresh clone | 3 min 35 s | R3 Compose |
+| `docker compose -f deploy/compose/compose.yaml up -d --build` on a fresh clone | 82 s | R1 Compose |
+| The same, now that the AI runtime is part of the stack | 3 min 35 s | R3 Compose |
 | `scripts/k8s/dev-cluster.sh up` | 3 min 22 s (R1); 3 min 28 s (R3) | R1, R3 kind |
 
 The Compose hot-add time includes the wait for the next pass of the Operator

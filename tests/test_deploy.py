@@ -136,8 +136,8 @@ class GeneratedConfigMaps(unittest.TestCase):
         kestra = (ROOT / 'deploy/k8s/base/platform/kestra/configmap.yaml').read_text()
         self.assertIn('password: "${KESTRA_PASSWORD}"', kestra)
 
-    def test_ai_overlay_uses_file_service_without_package_dispatch(self):
-        overlay = yaml.safe_load((ROOT / 'compose.rag.yaml').read_text())
+    def test_ai_runtime_uses_file_service_without_package_dispatch(self):
+        overlay = yaml.safe_load((ROOT / 'deploy/compose/compose.yaml').read_text())
         services = overlay['services']
         self.assertNotIn('knowledge-dispatcher', services)
         self.assertNotIn('package-artifacts', overlay.get('volumes', {}))
@@ -171,7 +171,7 @@ class GeneratedConfigMaps(unittest.TestCase):
 
 
 class AiDeployment(unittest.TestCase):
-    """The Python AI runtime deploys like Compose's compose.rag.yaml: PostgreSQL with
+    """The Python AI runtime deploys like Compose's deploy/compose/compose.yaml: PostgreSQL with
     pgvector and PGMQ, an Alembic Job before the API and worker serve, the AI secrets,
     and the two knowledge clients declared enabled in the realm."""
 
@@ -265,7 +265,7 @@ def load_parity():
 
 @unittest.skipUnless(shutil.which('kubectl'), 'kubectl is not installed')
 class ComposeParity(unittest.TestCase):
-    """compose.yaml and deploy/k8s/base must not drift apart."""
+    """deploy/compose/compose.yaml and deploy/k8s/base must not drift apart."""
 
     def run_with(self, change):
         parity = load_parity()

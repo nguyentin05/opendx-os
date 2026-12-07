@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
-# cap-ai-worker: the Celery ingestion worker of compose.rag.yaml, one process as
+# cap-ai-worker: the Celery ingestion worker of the Compose stack, one process as
 # the image runs it (worker_concurrency=1). It connects as dxos_ai_worker to the
 # database and to the PGMQ broker, calls cap-process's internal listener for
 # File Service, and does no HTTP serving. Its init container holds it until the

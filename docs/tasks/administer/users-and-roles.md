@@ -26,7 +26,7 @@ roles and departments.
 
 - **Platform role.** You need `role_operator`. These pages also call its holder
   the *platform operator*. On a fresh installation, `BOOTSTRAP_OPERATOR_EMAIL`
-  in `.env` names the account that receives it on its first sign-in, only
+  in `deploy/compose/.env` names the account that receives it on its first sign-in, only
   while nobody holds the role and only if the account's email is verified
   (see *First platform operator* in [Installation](../../get-started/installation.md)).
   If you aren't that account, ask an existing platform operator to grant you

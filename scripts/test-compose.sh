@@ -20,7 +20,7 @@
 # application packages whose capabilities are enabled, and each HTTP entry point
 # answers.
 #
-#   docker compose up -d --build
+#   docker compose -f deploy/compose/compose.yaml up -d --build
 #   scripts/test-compose.sh            # waits up to WAIT_SECONDS (default 300)
 #
 # Honors COMPOSE_PROJECT_NAME and the *_PORT variables, like compose itself.
@@ -29,10 +29,10 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-if [ -f .env ]; then
+if [ -f deploy/compose/.env ]; then
     set -a
     # shellcheck disable=SC1091
-    . ./.env
+    . ./deploy/compose/.env
     set +a
 fi
 
@@ -45,7 +45,7 @@ fail() { echo "  FAIL  $*"; failures=$((failures + 1)); }
 
 service_state() {
     # "<state> <health>"; health is empty when the service has no healthcheck.
-    docker compose ps -a --format '{{.State}} {{.Health}}' "$1" 2>/dev/null | head -n1
+    docker compose -f deploy/compose/compose.yaml ps -a --format '{{.State}} {{.Health}}' "$1" 2>/dev/null | head -n1
 }
 
 echo "[test-compose] Waiting up to ${WAIT_SECONDS}s for services"
@@ -82,7 +82,7 @@ psql_as() {
     # loopback connections are trusted, which would prove nothing.)
     local role="$1" password_var="$2" db="$3" sql="$4"
     local out
-    if out="$(docker compose run --rm --no-deps -T --entrypoint sh postgres -c \
+    if out="$(docker compose -f deploy/compose/compose.yaml run --rm --no-deps -T --entrypoint sh postgres -c \
         "PGPASSWORD=\"\$$password_var\" psql -h postgres -U $role -d $db -tAc \"$sql\" 2>&1" 2>/dev/null)"; then
         echo "$out"
     else
@@ -102,17 +102,22 @@ if [[ "$out" =~ ^[0-9]+$ ]] && [ "$out" -gt 0 ]; then
 else
     fail "Kestra database has no tables: $out"
 fi
-out="$(docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA' \
+out="$(docker compose -f deploy/compose/compose.yaml exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA' \
     <<<"SELECT string_agg(cap_id, ',' ORDER BY cap_id) FROM core.capabilities WHERE enabled" 2>&1)" || true
 if [ -n "$out" ]; then pass "enabled capabilities: $out"; else fail "no capability registered"; fi
 
 echo "[test-compose] Applications"
-apps_dir="${OPERATOR_APPS_DIR:-./apps}"
+# OPERATOR_APPS_DIR is relative to the Compose project directory (deploy/compose).
+apps_dir="${OPERATOR_APPS_DIR:-../../apps}"
+case "$apps_dir" in
+    /*) ;;
+    *) apps_dir="$ROOT/deploy/compose/$apps_dir" ;;
+esac
 want="$(find "$apps_dir" -mindepth 2 -maxdepth 2 -name manifest.yaml | wc -l)"
 # The third column names the capabilities an app declares that ENABLED_CAPABILITIES
 # leaves off; the operator refuses such an app, so it is not expected Ready.
 app_status() {
-    docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA -F " "' <<<"
+    docker compose -f deploy/compose/compose.yaml exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA -F " "' <<<"
         SELECT a.app_id, a.status, coalesce((
             SELECT string_agg(cap, ',' ORDER BY cap)
               FROM jsonb_array_elements_text(a.spec->'capabilities') cap
@@ -138,7 +143,7 @@ while read -r app status missing; do
     fi
 done <<<"$rows"
 if [ "$ready" -lt $((want - disabled)) ]; then
-    fail "${ready} of $((want - disabled)) packages in ${apps_dir} installed (see: docker compose logs operator)"
+    fail "${ready} of $((want - disabled)) packages in ${apps_dir} installed (see: docker compose -f deploy/compose/compose.yaml logs operator)"
 fi
 
 echo "[test-compose] HTTP entry points"

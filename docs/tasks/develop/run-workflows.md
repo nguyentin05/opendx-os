@@ -77,8 +77,8 @@ back; see [runtime rules](../../reference/runtime-rules.md#identity-roles-and-co
 1. Follow the Operator and cap-process logs:
 
     ```bash
-    docker compose logs -f operator
-    docker compose logs -f cap-process
+    docker compose -f deploy/compose/compose.yaml logs -f operator
+    docker compose -f deploy/compose/compose.yaml logs -f cap-process
     ```
 
 2. Check that the package was accepted and that `core.app_workflows` has a row.

@@ -29,11 +29,11 @@ if [ -n "${S3_ENDPOINT:-}${CLAMAV_ADDRESS:-}${KESTRA_URL:-}" ]; then
 fi
 
 cd "$ROOT"
-if [ -z "$(docker compose ps -q seaweedfs clamav kestra 2>/dev/null)" ]; then
+if [ -z "$(docker compose -f deploy/compose/compose.yaml ps -q seaweedfs clamav kestra 2>/dev/null)" ]; then
     echo "[test-supporting-services] NOT_RUN: start the Compose stack, or set S3_ENDPOINT, CLAMAV_ADDRESS and KESTRA_URL" >&2
     exit 1
 fi
-exec docker compose run --rm --no-deps -T -u root \
+exec docker compose -f deploy/compose/compose.yaml run --rm --no-deps -T -u root \
     -v "$ROOT/scripts/supporting_services.py:/probe.py:ro" \
     -e S3_ENDPOINT=http://seaweedfs:8333 -e CLAMAV_ADDRESS=clamav:3310 \
     -e KESTRA_URL=http://kestra:8080/api/v1/configs \

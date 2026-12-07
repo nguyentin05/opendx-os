@@ -39,7 +39,7 @@ def guard(values, reset=False):
 
 def compose(*args):
     return ['docker', 'compose', '--env-file', str(ROOT / '.env.integration'), '-p', PROJECT,
-            '-f', 'compose.yaml', '-f', 'compose.integration.yaml', *args]
+            '-f', 'deploy/compose/compose.yaml', '-f', 'deploy/compose/compose.integration.yaml', *args]
 
 
 def verify_target(runner):

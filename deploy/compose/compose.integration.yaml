@@ -12,7 +12,7 @@ services:
       - integration-keycloak-data:/opt/keycloak/data
   seaweedfs:
     volumes:
-      - ./build/integration/s3.json:/opt/dxos/s3.json:ro
+      - ../../build/integration/s3.json:/opt/dxos/s3.json:ro
   hasura:
     ports: !override
       - "127.0.0.1:${HASURA_PORT:-18080}:8080"
@@ -21,14 +21,14 @@ services:
   cap-process:
     user: "${INTEGRATION_UID:-1000}:${INTEGRATION_GID:-1000}"
     volumes:
-      - ./build/integration/workflow-routes.json:/app/config/workflow-routes.json:ro
+      - ../../build/integration/workflow-routes.json:/app/config/workflow-routes.json:ro
     ports: !override
       - "127.0.0.1:${CAP_PROCESS_PORT:-18091}:8081"
     environment:
       DATABASE_URL: postgres://dxos_process:${INTEGRATION_PROCESS_PASSWORD}@postgres:5432/opendx_integration?sslmode=disable
   kestra:
     env_file:
-      - ./build/integration/kestra.env
+      - ../../build/integration/kestra.env
     ports: !override
       - "127.0.0.1:${KESTRA_PORT:-18082}:8080"
   workspace-ui:

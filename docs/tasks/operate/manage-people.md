@@ -22,7 +22,7 @@ covers roles and departments.
 - **Identity client secret.** `KEYCLOAK_IDENTITY_SECRET` holds a random value;
   Keycloak and dxos-identity refuse to start without it:
 
-    - Compose: in `.env`. `scripts/init-env.sh` writes one. It is a required
+    - Compose: in `deploy/compose/.env`. `scripts/init-env.sh` writes one. It is a required
       secret: the realm import sets the client secret from it, so a fresh stack
       refuses to start without it.
     - Kubernetes: in the `dxos-secrets` Secret, which `deploy/k8s/apply.sh`

@@ -57,12 +57,12 @@ The Python AI suite runs separately from the Go capability module.
 ## Stack test scripts
 
 These scripts check a running Compose stack (the platform stack layer of the
-release test plan). After `docker compose up -d`, run them from the directory
-where you started the stack: the checkout or the installed directory. They find the
-stack as `docker compose` does (`COMPOSE_PROJECT_NAME` and the ports in `.env`),
-and a variable exported in the shell wins over `.env`, so unset stale exports
-such as `POSTGRES_PORT` first. Each script can also check another installation
-through the variables in the last column.
+release test plan). After `docker compose -f deploy/compose/compose.yaml up -d`,
+run them from the repository root: the checkout or the installed directory. They
+find the stack as Compose does (`COMPOSE_PROJECT_NAME` and the ports in
+`deploy/compose/.env`), and a variable exported in the shell wins over that file,
+so unset stale exports such as `POSTGRES_PORT` first. Each script can also check
+another installation through the variables in the last column.
 
 `scripts/test-rag.sh source` needs a stack made for it, because it writes
 fixture rows and refuses a database whose name does not contain `test`. Start
@@ -70,10 +70,10 @@ it on a new Compose project and volumes:
 
 ```sh
 scripts/init-env.sh
-sed -i 's/^POSTGRES_DB=.*/POSTGRES_DB=dxos_test/' .env  # before the first start
-echo COMPOSE_PROJECT_NAME=dxos-rag-test >> .env
-sed -i 's/^RAG_APP_KNOWLEDGE_UPLOAD_ENABLED=.*/RAG_APP_KNOWLEDGE_UPLOAD_ENABLED=true/' .env
-make ai-up
+sed -i 's/^POSTGRES_DB=.*/POSTGRES_DB=dxos_test/' deploy/compose/.env  # before the first start
+echo COMPOSE_PROJECT_NAME=dxos-rag-test >> deploy/compose/.env
+sed -i 's/^RAG_APP_KNOWLEDGE_UPLOAD_ENABLED=.*/RAG_APP_KNOWLEDGE_UPLOAD_ENABLED=true/' deploy/compose/.env
+docker compose -f deploy/compose/compose.yaml up -d --build
 scripts/seed-demo.py seed
 # Apply the procurement policy from the application knowledge guide.
 scripts/test-rag.sh source
@@ -91,8 +91,8 @@ installs Python and `websocket-client` from the Alpine package mirror.
 
 | Script | What it checks | Inputs for the Compose stack | Inputs for another installation |
 | --- | --- | --- | --- |
-| `scripts/test-compose.sh` | Services healthy, runtime role logins, applications Ready, HTTP entry points | `.env`; `WAIT_SECONDS` (default 300) | Compose only |
-| `scripts/test-identity.sh` | OIDC discovery; the gateway refuses spoofed identity headers | `KEYCLOAK_PORT` (or `OIDC_ISSUER_URL`) and `APISIX_GATEWAY_PORT` from `.env` | `OIDC_ISSUER_URL`, `APISIX_URL` |
+| `scripts/test-compose.sh` | Services healthy, runtime role logins, applications Ready, HTTP entry points | `deploy/compose/.env`; `WAIT_SECONDS` (default 300) | Compose only |
+| `scripts/test-identity.sh` | OIDC discovery; the gateway refuses spoofed identity headers | `KEYCLOAK_PORT` (or `OIDC_ISSUER_URL`) and `APISIX_GATEWAY_PORT` from `deploy/compose/.env` | `OIDC_ISSUER_URL`, `APISIX_URL` |
 | `scripts/test-platform.sh` | Platform schema and SQL contract assertions on an empty database | None: it creates a scratch database `contract_test_<pid>` in the stack's PostgreSQL and drops it at exit | `TEST_DATABASE_URL`, an empty disposable PostgreSQL 17 database whose login may create schemas; needs `psql` |
 | `scripts/test-supporting-services.sh` | S3 answers `AccessDenied`, the Kestra API `401`, ClamAV `PONG` | None: it probes from a container on the stack network (S3 and ClamAV are not published), which installs Python from the Alpine package mirror | `S3_ENDPOINT`, `CLAMAV_ADDRESS` (`host:port`) and `KESTRA_URL` (a Kestra API URL); Python 3 |
 | `scripts/test-rag.sh source` | Personal and app originals, attachment and metadata isolation, revoked grants and subscriptions, private storage, scanner | A stack prepared above. Leave `TEST_DATABASE_URL` unset | `TEST_DATABASE_URL` (a name containing `test`) and the `RAG_TEST_*` variables in [acceptance](../reference/security/acceptance.md#native-private-source-qualification); Python 3 with `websocket-client`, `psql` 17 |

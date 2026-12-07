@@ -42,9 +42,9 @@ accounts, and prints a line such as
 followed by a table of the accounts. You can rerun the command safely.
 
 Every demo account uses the password `Demo@2026`, unless you set the
-`DEMO_PASSWORD` variable in `.env` or in your shell before you run `seed` (the
-shell wins). When `DEMO_PASSWORD` is set, the script prints the variable name
-instead of the password.
+`DEMO_PASSWORD` variable in `deploy/compose/.env` or in your shell before you
+run `seed` (the shell wins). When `DEMO_PASSWORD` is set, the script prints the
+variable name instead of the password.
 
 | Account | Department | Roles |
 | --- | --- | --- |
@@ -55,11 +55,11 @@ instead of the password.
 | `giang.vo` | Phòng Tài chính (Finance) | procurement finance, timesheet employee |
 | `quan.tri` | Phòng Tài chính | platform operator, auditor, HR administrator |
 
-`ENABLED_CAPABILITIES` in `.env` includes `cap-ai` by default, so the five
-business accounts also get the Personal Library role (`role_library_user`).
-The library and the Assistant work only after you start the knowledge services
-with `make ai-up` and bind AI models. `make ai-up` starts a new Compose project
-with an empty Keycloak, so seed again afterwards; see
+`ENABLED_CAPABILITIES` in `deploy/compose/.env` includes `cap-ai` by default, so
+the five business accounts also get the Personal Library role
+(`role_library_user`). The stack already runs the AI services (`ai-migrate`,
+`cap-ai`, `cap-ai-worker`); the library and the Assistant work once a platform
+operator binds AI models. See
 *What is running* in [Installation](installation.md).
 
 ## Run the approval flow
@@ -101,11 +101,13 @@ command.
 If something fails:
 
 - `Keycloak admin sign-in failed`: the stack isn't up, or the Keycloak admin
-  password in `.env` changed after Keycloak first started.
+  password in `deploy/compose/.env` changed after Keycloak first started.
 - `roles not registered yet`: the Operator hasn't installed the applications.
-  Wait for the next reconcile (30 seconds) or check `docker compose logs operator`.
+  Wait for the next reconcile (30 seconds) or check
+  `docker compose -f deploy/compose/compose.yaml logs operator`.
 - `the quote was not scanned in time`: ClamAV may still be loading its virus
-  database. Check `docker compose logs clamav cap-process`, then run `flow`
+  database. Check
+  `docker compose -f deploy/compose/compose.yaml logs clamav cap-process`, then run `flow`
   again.
 - A row marked `UNEXPECTED`: run `flow` again; if it repeats, see
   [Troubleshooting](../tasks/operate/troubleshooting.md).
@@ -122,7 +124,7 @@ scripts/seed-demo.py lines    # vendor list and request line items
 ## Inspect the result
 
 1. Open the Workspace UI at <http://localhost:5173> (or the
-   `WORKSPACE_UI_PORT` you set in `.env`), select **Đăng nhập**
+   `WORKSPACE_UI_PORT` you set in `deploy/compose/.env`), select **Đăng nhập**
    (Sign in), and sign in as `an.nguyen`.
 2. In the sidebar, under **Ứng dụng** (Applications), open **Mua sắm vật tư**
    (Procurement), then **Yêu cầu mua sắm** (Purchase requests). Select **Mở**
@@ -140,7 +142,7 @@ scripts/seed-demo.py lines    # vendor list and request line items
 4. Query the rows in PostgreSQL:
 
     ```bash
-    docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+    docker compose -f deploy/compose/compose.yaml exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
       -c "SELECT status, version FROM domain.procurement_requests"'
     ```
 
