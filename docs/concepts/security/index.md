@@ -9,55 +9,61 @@ last_reviewed: 2026-12-02
 # Security model
 
 OpenDX-OS separates authentication from authorization. Keycloak says who the
-caller is. The platform decides, on every request, which role the caller acts
-as and what that role may read or change. cap-process compares the version a
-command expects with the stored one. Database triggers then stamp who made the
-change, raise the version, and write the audit row in the same transaction.
+caller is and which roles they hold. The platform decides, on every request,
+which of those roles the caller acts as and what that role may read or change.
+cap-process compares the version a command expects with the stored one. Database
+triggers then stamp who made the change, raise the version, and write the audit
+row in the same transaction.
 
 ## The layers of one request
 
 ```mermaid
 flowchart LR
     C["Client<br/>(Workspace UI)"] -- "bearer token +<br/>X-Hasura-Role" --> G["APISIX gateway<br/>rate limits, strips<br/>identity headers"]
-    G --> H["Hasura<br/>row and column permissions"]
+    G --> H["Hasura<br/>verifies token,<br/>row and column permissions"]
     G --> P["cap-process, cap-hr, cap-ai<br/>verify token, resolve role,<br/>check the request"]
-    H -- "auth webhook" --> Z["dxos-authz<br/>verify token, resolve role"]
-    Z -- "core.user_roles" --> DB
-    H --> DB[("PostgreSQL<br/>triggers: owner, department,<br/>version, audit")]
+    G --> Z["dxos-identity<br/>/api/auth, /api/identity,<br/>/api/registry"]
+    Z -- "accounts, core.user_roles" --> DB
+    H -- "core.user_roles, core.users<br/>on every permission" --> DB[("PostgreSQL<br/>triggers: owner, department,<br/>version, audit")]
     P -- "core.user_roles,<br/>checked writes" --> DB
-    Z & P -- "signing keys" --> KC["Keycloak<br/>realm dxos"]
+    H & Z & P -- "signing keys" --> KC["Keycloak<br/>realm dxos"]
 ```
 
 | Layer | Decides | Page |
 | --- | --- | --- |
-| Keycloak | Who the caller is: accounts, passwords, sign-in, tokens | [Identity](identity.md) |
+| Keycloak | Who the caller is: accounts, passwords, sign-in, tokens, and the roles held as client roles of `dxos-runtime` | [Identity](identity.md) |
 | Gateway | Which routes exist, request size, rate limits per client address; removes identity headers a client must not set | [Authorization](authorization.md#the-gateway) |
-| `dxos-authz` and capability services | Whether the token is valid, and which role the caller acts as, from `core.user_roles` now | [Authorization](authorization.md) |
+| `dxos-identity` and capability services | Whether the token is valid, which role the caller acts as, and the account and role mirror | [Authorization](authorization.md) |
 | Hasura and capability services | What that role may read and change: tables, columns, rows, commands | [Authorization](authorization.md) |
 | PostgreSQL | Who created a record, its department, its version, and the audit row | [Ownership and versions](../data/ownership-and-versions.md), [Audit](audit.md) |
 
-The gateway does not validate tokens. `dxos-authz` verifies them for Hasura,
+The gateway does not validate tokens. Hasura verifies them itself for GraphQL,
 and cap-process, cap-hr, and cap-ai each verify them for their own routes.
-cap-process and cap-hr resolve the role with the same code as `dxos-authz`,
-which reuses a user's grants for up to `ROLE_CACHE_TTL` (default 5 seconds);
-cap-ai checks it in the database on each request.
+cap-process and cap-hr resolve the role with the same code as before and reuse a
+user's grants for up to `ROLE_CACHE_TTL` (default 5 seconds); cap-ai checks it in
+the database on each request. Hasura reads the roles from the token and confirms
+them against `core.user_roles` and `core.users` in every generated permission, so
+a revoke or a disabled account stops data access at once.
 
 ## Identity
 
-Keycloak is the only authenticator. Its tokens carry identity only: subject,
-email, name, and the audience `dxos-runtime`. The platform mirrors each person
-into `core.users` and refuses a `DISABLED` account. Details are in
-[Identity](identity.md).
+Keycloak is the only authenticator. Its tokens carry the caller's subject,
+email, and name; the audience `dxos-runtime`; and the client roles of
+`dxos-runtime` the caller holds. The platform mirrors each person into
+`core.users` and each assignment into `core.user_roles`, and refuses a
+`DISABLED` account. Details are in [Identity](identity.md).
 
 ## Authorization
 
-The caller names the role they act as in `X-Hasura-Role`. The role is accepted
-only when `core.user_roles` grants it, read at most `ROLE_CACHE_TTL` (default
-5 seconds) earlier. A role named in a header,
-token claim, or request body is a request, never a grant
-([ADR 0007](../../adr/0007-keycloak-authenticates-platform-authorizes.md)).
+The caller names the role they act as in `X-Hasura-Role`. The role must be one
+the token names and `core.user_roles` grants now, read at most `ROLE_CACHE_TTL`
+(default 5 seconds) earlier by cap-process and cap-hr. Hasura checks it in the
+database on every permission. A role named in a header, token claim, or request
+body is a request, never a grant
+([ADR 0017](../../adr/0017-keycloak-holds-roles.md)).
 A platform operator, a person who holds the platform role `role_operator`,
-grants and revokes roles through `dxos-authz`, and each change is audited.
+grants and revokes roles through `dxos-identity`, which writes the Keycloak
+client role and the mirror, and each change is audited.
 Hasura enforces permissions per table, operation, role, row, and column;
 cap-process repeats the checks for every command. Details are in
 [Authorization](authorization.md).
@@ -117,7 +123,7 @@ sees requests after submission and approves the budget. A fourth role,
 `role_procurement_knowledge_manager`, maintains the application's knowledge
 library and has no access to requests.
 
-When the manager opens the list, Hasura asks `dxos-authz` whether he holds
+When the manager opens the list, Hasura reads the token and checks that he holds
 `role_procurement_manager` now, then returns only non-draft requests of his
 department. A request of another department is outside his scope, so approving
 it by id answers `404`. The procurement manifest declares the command filter
@@ -160,7 +166,7 @@ approver, the role he acted as, and the command.
   acceptance scenarios
 - [Runtime rules](../../reference/runtime-rules.md)
 - [ADR 0005](../../adr/0005-department-and-application-data-model.md) and
-  [ADR 0007](../../adr/0007-keycloak-authenticates-platform-authorizes.md)
+  [ADR 0017](../../adr/0017-keycloak-holds-roles.md)
 - [Users and roles](../../tasks/administer/users-and-roles.md)
 - [Files](../building-blocks/files.md): quarantine, scanning, and who may read a
   file

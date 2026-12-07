@@ -100,7 +100,7 @@ class ApplyScript(unittest.TestCase):
             self.assertIn('@postgres.dxos.svc:5432/dxos_db', (capture / 'operator.env').read_text())
             # Without the optional KEDA password, no dxos-keda; the setup Jobs run again.
             self.assertNotIn('dxos-keda', calls)
-            self.assertIn('delete job keycloak-directory keda-setup', calls)
+            self.assertIn('delete job keycloak-master keda-setup', calls)
             self.assertLess(calls.index('delete job'), calls.index('kustomize'))
 
     def test_creates_the_keda_secret_when_given(self):
@@ -538,7 +538,7 @@ class OtelComponent(unittest.TestCase):
 
     def test_component_enables_every_signal(self):
         env = self.env_by_workload(self.otel)
-        for service in ('authz', 'cap-hr', 'cap-process'):
+        for service in ('identity', 'cap-hr', 'cap-process'):
             self.assertLessEqual({'OTEL_EXPORTER_OTLP_ENDPOINT', 'OTEL_SERVICE_NAME',
                                   'OTEL_RESOURCE_ATTRIBUTES'}, env[service], service)
         self.assertLessEqual({'KC_FEATURES', 'KC_TRACING_ENABLED', 'KC_TRACING_ENDPOINT',

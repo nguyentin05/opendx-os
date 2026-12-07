@@ -7,21 +7,13 @@ kind: ConfigMap
 metadata:
   name: keycloak-realm
 data:
-  directory-client.sh: |
+  master-realm.sh: |
     #!/bin/bash
-    # Creates or updates the Keycloak client dxos-directory, with which dxos-authz
-    # reads the realm's user list, so operators can grant roles to people who have
-    # not signed in yet. Its service account holds only view-users of the realm:
-    # it cannot change anything in Keycloak, and holds nothing in master. Without
-    # KEYCLOAK_DIRECTORY_SECRET the client is disabled (or never created), because
-    # a confidential client with an empty secret would accept an empty one.
-    # It also turns on the master realm's lockout after wrong passwords, which
-    # Keycloak creates without it, with the same settings as realm dxos.
-    # Runs in the Keycloak image, after Keycloak is up; safe to run again.
+    # Enables lockout on the master realm, which Keycloak creates itself and which
+    # is never imported. The dxos realm is declared in realm-export.json and imported
+    # only into an empty Keycloak store, so nothing here changes it. Safe to run again.
     set -euo pipefail
 
-    realm="${KEYCLOAK_REALM:-dxos}"
-    secret="${KEYCLOAK_DIRECTORY_SECRET:-}"
     kc() { /opt/keycloak/bin/kcadm.sh "$@" --config /tmp/kcadm.config; }
 
     for attempt in $(seq 60); do
@@ -29,38 +21,14 @@ data:
             --user "$KEYCLOAK_ADMIN" --password "$KEYCLOAK_ADMIN_PASSWORD" >/dev/null 2>&1; then
             break
         fi
-        [ "$attempt" -lt 60 ] || { echo "[directory] FAIL: Keycloak at $KEYCLOAK_URL is unreachable" >&2; exit 1; }
+        [ "$attempt" -lt 60 ] || { echo "[keycloak] FAIL: Keycloak at $KEYCLOAK_URL is unreachable" >&2; exit 1; }
         sleep 5
     done
 
     kc update realms/master -s bruteForceProtected=true -s permanentLockout=false -s failureFactor=5 \
         -s waitIncrementSeconds=60 -s maxFailureWaitSeconds=900 -s maxDeltaTimeSeconds=43200 \
         -s quickLoginCheckMilliSeconds=1000 -s minimumQuickLoginWaitSeconds=60
-    echo "[directory] realm master locks an account for a while after five wrong passwords"
-
-    id="$(kc get clients -r "$realm" -q clientId=dxos-directory --fields id --format csv --noquotes)"
-    if [ -z "$secret" ]; then
-        [ -z "$id" ] || kc update "clients/$id" -r "$realm" -s enabled=false
-        echo "[directory] no KEYCLOAK_DIRECTORY_SECRET: people appear in the platform at their first sign-in"
-        exit 0
-    fi
-    if ! [[ "$secret" =~ ^[A-Za-z0-9]{16,}$ ]]; then
-        echo "[directory] FAIL: KEYCLOAK_DIRECTORY_SECRET must be at least 16 letters or digits" >&2
-        exit 1
-    fi
-
-    # The secret goes through stdin, not the command line.
-    client='{"clientId":"dxos-directory","enabled":true,"publicClient":false,"serviceAccountsEnabled":true,
-    "standardFlowEnabled":false,"implicitFlowEnabled":false,"directAccessGrantsEnabled":false,
-    "clientAuthenticatorType":"client-secret","secret":"'"$secret"'"}'
-    if [ -z "$id" ]; then
-        printf '%s' "$client" | kc create clients -r "$realm" -f - >/dev/null
-    else
-        printf '%s' "$client" | kc update "clients/$id" -r "$realm" -f -
-    fi
-    kc add-roles -r "$realm" --uusername service-account-dxos-directory \
-        --cclientid realm-management --rolename view-users
-    echo "[directory] dxos-authz reads the users of realm $realm (client dxos-directory, view-users only)"
+    echo "[keycloak] realm master locks an account for a while after five wrong passwords"
   realm-export.json: |
     {
       "realm": "dxos",
@@ -148,8 +116,95 @@ data:
               }
             }
           ]
+        },
+        {
+          "clientId": "dxos-identity-admin",
+          "enabled": true,
+          "publicClient": false,
+          "clientAuthenticatorType": "client-secret",
+          "secret": "${KEYCLOAK_IDENTITY_SECRET}",
+          "serviceAccountsEnabled": true,
+          "standardFlowEnabled": false,
+          "implicitFlowEnabled": false,
+          "directAccessGrantsEnabled": false
+        },
+        {
+          "clientId": "dxos-operator-keycloak",
+          "enabled": true,
+          "publicClient": false,
+          "clientAuthenticatorType": "client-secret",
+          "secret": "${KEYCLOAK_OPERATOR_SECRET}",
+          "serviceAccountsEnabled": true,
+          "standardFlowEnabled": false,
+          "implicitFlowEnabled": false,
+          "directAccessGrantsEnabled": false
+        },
+        {
+          "clientId": "dxos-runtime",
+          "enabled": true,
+          "publicClient": false,
+          "bearerOnly": true,
+          "serviceAccountsEnabled": false,
+          "standardFlowEnabled": false,
+          "implicitFlowEnabled": false,
+          "directAccessGrantsEnabled": false
         }
       ],
+      "roles": {
+        "realm": [
+          {
+            "name": "offline_access",
+            "description": "${role_offline-access}",
+            "composite": false,
+            "clientRole": false,
+            "attributes": {}
+          },
+          {
+            "name": "uma_authorization",
+            "description": "${role_uma_authorization}",
+            "composite": false,
+            "clientRole": false,
+            "attributes": {}
+          },
+          {
+            "name": "default-roles-dxos",
+            "description": "${role_default-roles}",
+            "composite": true,
+            "composites": {
+              "realm": [
+                "offline_access",
+                "uma_authorization"
+              ],
+              "client": {
+                "account": [
+                  "manage-account",
+                  "view-profile"
+                ],
+                "dxos-runtime": [
+                  "role_member"
+                ]
+              }
+            },
+            "clientRole": false
+          }
+        ],
+        "client": {
+          "dxos-runtime": [
+            {
+              "name": "role_member",
+              "description": "Every signed-in person; grants nothing",
+              "composite": false,
+              "clientRole": true
+            }
+          ]
+        }
+      },
+      "defaultRole": {
+        "name": "default-roles-dxos",
+        "description": "${role_default-roles}",
+        "composite": true,
+        "clientRole": false
+      },
       "users": [
         {
           "id": "33333333-3333-4333-8333-000000000001",
@@ -164,6 +219,35 @@ data:
           "enabled": true,
           "emailVerified": true,
           "serviceAccountClientId": "dxos-file-service"
+        },
+        {
+          "id": "33333333-3333-4333-8333-000000000003",
+          "username": "service-account-dxos-identity-admin",
+          "enabled": true,
+          "emailVerified": true,
+          "serviceAccountClientId": "dxos-identity-admin",
+          "clientRoles": {
+            "realm-management": [
+              "view-users",
+              "manage-users",
+              "query-clients",
+              "view-clients"
+            ]
+          }
+        },
+        {
+          "id": "33333333-3333-4333-8333-000000000004",
+          "username": "service-account-dxos-operator-keycloak",
+          "enabled": true,
+          "emailVerified": true,
+          "serviceAccountClientId": "dxos-operator-keycloak",
+          "clientRoles": {
+            "realm-management": [
+              "manage-clients",
+              "query-clients",
+              "view-clients"
+            ]
+          }
         }
       ],
       "loginWithEmailAllowed": true,
@@ -193,15 +277,16 @@ data:
     }
   start.sh: |
     #!/bin/bash
-    # Refuses to start Keycloak without the knowledge service client secrets. The
-    # realm declares dxos-rag-worker and dxos-file-service enabled, resolving their
-    # secrets from ${RAG_WORKER_CLIENT_SECRET} and ${RAG_FILE_CLIENT_SECRET} at
-    # import; an empty value would import a client that accepts an empty secret.
+    # Refuses to start Keycloak without the service client secrets. The realm
+    # declares dxos-identity-admin, dxos-operator-keycloak, dxos-rag-worker and
+    # dxos-file-service with their secrets as ${...} placeholders that the import
+    # resolves from this environment; an empty value would import a client that
+    # accepts an empty secret. scripts/init-env.sh generates all four.
     # The check runs here, not as ${VAR:?} in compose.yaml, so Compose commands that
     # do not start Keycloak (config, ps, down) keep working without a .env.
     set -euo pipefail
 
-    for variable in RAG_WORKER_CLIENT_SECRET RAG_FILE_CLIENT_SECRET; do
+    for variable in KEYCLOAK_IDENTITY_SECRET KEYCLOAK_OPERATOR_SECRET RAG_WORKER_CLIENT_SECRET RAG_FILE_CLIENT_SECRET; do
         if [ -z "${!variable:-}" ]; then
             echo "[keycloak] FAIL: $variable must be set and non-empty before Keycloak starts" >&2
             exit 1

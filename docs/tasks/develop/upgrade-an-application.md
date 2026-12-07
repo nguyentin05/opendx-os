@@ -154,11 +154,15 @@ The conditions say where an upgrade stopped:
 | `SchemaInSync` | A schema change needs a data migration | `SchemaBlocked` |
 | `PermissionsInSync` | DDL or Hasura metadata couldn't be applied | `ApplyFailed` |
 | `Published` | `core.apps` wasn't updated; the message says `previous version kept` | `ApplyFailed` |
+| `RolesInSync` | The role definitions couldn't be copied to Keycloak; the installed version keeps serving | `KeycloakUnavailable` |
 | `Ready` | Any of the above, or the workflows couldn't be deployed | `NotReady`, `WorkflowsNotDeployed` |
 
 Each failure is also emitted as a Warning event (`SpecInvalid`,
-`PlanConflict`, `RegistryConflict`, `SchemaBlocked`, `ApplyFailed`, or
-`WorkflowsNotDeployed`), and `status.activeVersion` keeps the previous version.
+`PlanConflict`, `RegistryConflict`, `SchemaBlocked`, `ApplyFailed`,
+`WorkflowsNotDeployed`, or `RolesSyncFailed`), and `status.activeVersion` keeps
+the previous version. A client role of `dxos-runtime` that does not match
+`^role_` is removed and reported per role as `ForeignRoleRemoved`, because such
+a role would grant the access it names in Hasura.
 The controller retries a failed reconciliation within seconds a few times, then
 about once a minute. To retry at once after fixing the cause, set or
 change the `dxos.io/reconcileAt` annotation
@@ -175,9 +179,10 @@ change the `dxos.io/reconcileAt` annotation
   arrives during the upgrade runs under the previous definition.
 - New workflow files are deployed only once the new definition is installed.
   Until then, the previous flows keep receiving events.
-- A role change reaches authz and GraphQL on the next request, and cap-process
-  and cap-hr within `ROLE_CACHE_TTL` (default `5s`; Compose doesn't pass it to
-  cap-process, which always uses `5s`).
+- A revocation stops GraphQL data access at once; a new grant reaches GraphQL at
+  the next token refresh (at most 5 minutes, or at once with **Làm mới quyền**),
+  and cap-process and cap-hr within `ROLE_CACHE_TTL` (default `5s`; Compose
+  doesn't pass it to cap-process, which always uses `5s`).
 
 ## Roll back
 

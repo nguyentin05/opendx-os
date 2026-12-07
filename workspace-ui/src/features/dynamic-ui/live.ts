@@ -12,9 +12,10 @@ import type { RequestContext } from './graphql';
 // before.
 //
 // Hasura authorizes a WebSocket once, for the role in its connection headers,
-// and dxos-authz makes that authorization expire after a minute; the
-// connection then closes and is opened again with the current token, so a
-// revoked role stops receiving updates (ADR 0007).
+// and closes it at the access token's expiry (ADR 0017, spike S2). The view
+// then reconnects with the current token, so a revoked role stops receiving
+// updates. The token string is stable for the session; bearer() resolves the
+// access token the latest refresh stored.
 
 type Message = { type: string; id?: string; payload?: unknown };
 

@@ -6,7 +6,6 @@ package auth
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"time"
 )
@@ -35,32 +34,12 @@ func (v *jwtVerifier) VerifySubject(ctx context.Context, token string) (Subject,
 	if err != nil {
 		return Subject{}, err
 	}
-	var c struct {
-		Iss string          `json:"iss"`
-		Aud json.RawMessage `json:"aud"`
-		Sub string          `json:"sub"`
-		Exp int64           `json:"exp"`
-		Nbf int64           `json:"nbf"`
-	}
+	var c standardClaims
 	if err = json.Unmarshal(payload, &c); err != nil {
 		return Subject{}, err
 	}
-	now := time.Now().Unix()
-	if c.Iss != v.cfg.IssuerURL || c.Exp <= now || c.Nbf > now || !uuid.MatchString(c.Sub) {
-		return Subject{}, errors.New("invalid identity claims")
-	}
-	var one string
-	var many []string
-	match := false
-	if json.Unmarshal(c.Aud, &one) == nil {
-		match = one == v.cfg.Audience
-	} else if json.Unmarshal(c.Aud, &many) == nil {
-		for _, a := range many {
-			match = match || a == v.cfg.Audience
-		}
-	}
-	if !match {
-		return Subject{}, errors.New("invalid audience")
+	if err = c.check(v.cfg); err != nil {
+		return Subject{}, err
 	}
 	if err = ctx.Err(); err != nil {
 		return Subject{}, err

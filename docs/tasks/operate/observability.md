@@ -20,7 +20,7 @@ doesn't ship or run a Collector, Jaeger, Prometheus, or Grafana. With no
 
 | Component | Traces | Metrics | Logs |
 | --- | --- | --- | --- |
-| `dxos-authz`, `cap-process`, `cap-hr`, `cap-data` | OTLP/HTTP from the OpenTelemetry SDK; `otelhttp` on the server and on outgoing clients, with W3C `traceparent` propagated to Kestra and Keycloak | HTTP server metrics and Go runtime metrics over OTLP | JSON on stdout, with `trace_id` and `span_id` on request-scoped lines |
+| `dxos-identity`, `cap-process`, `cap-hr`, `cap-data` | OTLP/HTTP from the OpenTelemetry SDK; `otelhttp` on the server and on outgoing clients, with W3C `traceparent` propagated to Kestra and Keycloak | HTTP server metrics and Go runtime metrics over OTLP | JSON on stdout, with `trace_id` and `span_id` on request-scoped lines |
 | APISIX 3.10 | `opentelemetry` plugin, OTLP/HTTP; the plugin passes `traceparent` upstream. It samples nothing until a route enables it | `prometheus` plugin on `:9091` (`/apisix/prometheus/metrics`) | access log on stdout |
 | Keycloak 26.0 | preview tracing (`--features=opentelemetry`, `KC_TRACING_ENABLED`, `KC_TRACING_ENDPOINT`) | `KC_METRICS_ENABLED` on the management port `:9000/metrics` | JSON console output with `KC_LOG_CONSOLE_OUTPUT=json` |
 | Kestra 0.20 | Micronaut OTel with `kestra.traces.root` | OTLP metrics through `micronaut.metrics.export.otlp` | stdout |
@@ -42,7 +42,7 @@ service, see [configuration](../../reference/configuration.md#observability).
 | --- | --- |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | OTLP/HTTP base endpoint, for example `http://collector:4318`. `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` override it per signal |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` for the bundled exporters |
-| `OTEL_SERVICE_NAME` | Overrides the service name the binary sets (`dxos-authz`, `cap-process`, `cap-hr`, `cap-data`) |
+| `OTEL_SERVICE_NAME` | Overrides the service name the binary sets (`dxos-identity`, `cap-process`, `cap-hr`, `cap-data`) |
 | `OTEL_RESOURCE_ATTRIBUTES` | Standard comma-separated resource attributes, for example `deployment.environment=prod` |
 | `OTEL_TRACES_EXPORTER` | `otlp` (the default) or `none` |
 
@@ -135,7 +135,7 @@ this contract.
    `docker compose up -d`.
 3. Make one request.
 
-Expected result: one trace spanning APISIX → `dxos-authz` or
+Expected result: one trace spanning APISIX → `dxos-identity` or
 APISIX → `cap-process` → Kestra, metrics from the Go services, and a service log
 line carrying the request's `trace_id`. Keycloak emits its own spans when
 `KC_TRACING_ENABLED=true`.

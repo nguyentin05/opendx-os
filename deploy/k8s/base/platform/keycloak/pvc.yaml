@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
-# Keycloak as in compose.yaml: start-dev with its own file store on a volume,
-# the realm imported only into an empty store.
-# shortcut: start-dev with the file store, not `start` with a database; move to
-# production mode with PostgreSQL when the deployment outlives the demo (#170).
+# The keycloak-data volume of the Deployment: the realm import directory and
+# temporary files. Accounts, sessions and realm settings live in the PostgreSQL
+# database dxos_keycloak, not here.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

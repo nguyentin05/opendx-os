@@ -25,7 +25,7 @@ on:
     paths:
       - "platform/keycloak/**"
       - "capabilities/internal/auth/**"
-      - "capabilities/cmd/dxos-authz/**"
+      - "capabilities/cmd/dxos-identity/**"
       - "scripts/integration/keycloak_conformance.py"
       - ".github/workflows/keycloak-conformance.yml"
   push:
@@ -33,7 +33,7 @@ on:
     paths:
       - "platform/keycloak/**"
       - "capabilities/internal/auth/**"
-      - "capabilities/cmd/dxos-authz/**"
+      - "capabilities/cmd/dxos-identity/**"
       - "scripts/integration/keycloak_conformance.py"
       - ".github/workflows/keycloak-conformance.yml"
   workflow_dispatch:
@@ -55,12 +55,15 @@ jobs:
       # The same pin as compose.yaml and deploy/k8s/base.
       KEYCLOAK_IMAGE: quay.io/keycloak/keycloak:26.0.8@sha256:09a381c715ab0b111835b70f2905955274843a219c6f27efb348e4d9f4086858
       KEYCLOAK_BASE_URL: http://127.0.0.1:18085
-      # Keycloak 26 reads the bootstrap administrator from the KC_ variables.
-      KC_BOOTSTRAP_ADMIN_USERNAME: admin
-      KC_BOOTSTRAP_ADMIN_PASSWORD: conformance-admin
-      # The conformance script drives the admin API with these names.
+      # The bootstrap administrator: Keycloak gets it as KC_BOOTSTRAP_ADMIN_*
+      # when it starts, and the conformance script drives the admin API with it.
       KEYCLOAK_ADMIN: admin
       KEYCLOAK_ADMIN_PASSWORD: conformance-admin
+      # The realm file declares the Admin API clients with these secret
+      # placeholders; Keycloak resolves them from its own environment on import
+      # and the script asserts the same values through the Admin API.
+      KEYCLOAK_IDENTITY_SECRET: conformance-identity-secret
+      KEYCLOAK_OPERATOR_SECRET: conformance-operator-secret
       # The realm resolves the knowledge service client secrets from these at
       # import; the conformance script asserts they were resolved.
       RAG_WORKER_CLIENT_SECRET: conformance-rag-worker-client-secret
@@ -73,7 +76,9 @@ jobs:
           set -euo pipefail
           docker run -d --name dxos-keycloak-conformance \
             --publish 127.0.0.1:18085:8085 \
-            --env KC_BOOTSTRAP_ADMIN_USERNAME --env KC_BOOTSTRAP_ADMIN_PASSWORD \
+            --env KC_BOOTSTRAP_ADMIN_USERNAME="${KEYCLOAK_ADMIN}" \
+            --env KC_BOOTSTRAP_ADMIN_PASSWORD="${KEYCLOAK_ADMIN_PASSWORD}" \
+            --env KEYCLOAK_IDENTITY_SECRET --env KEYCLOAK_OPERATOR_SECRET \
             --env RAG_WORKER_CLIENT_SECRET --env RAG_FILE_CLIENT_SECRET \
             --env KC_HTTP_PORT=8085 --env KC_HEALTH_ENABLED=true \
             --volume "${PWD}/platform/keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro" \

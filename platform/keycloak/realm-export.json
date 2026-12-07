@@ -84,8 +84,95 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "dxos-identity-admin",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${KEYCLOAK_IDENTITY_SECRET}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false
+    },
+    {
+      "clientId": "dxos-operator-keycloak",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${KEYCLOAK_OPERATOR_SECRET}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false
+    },
+    {
+      "clientId": "dxos-runtime",
+      "enabled": true,
+      "publicClient": false,
+      "bearerOnly": true,
+      "serviceAccountsEnabled": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false
     }
   ],
+  "roles": {
+    "realm": [
+      {
+        "name": "offline_access",
+        "description": "${role_offline-access}",
+        "composite": false,
+        "clientRole": false,
+        "attributes": {}
+      },
+      {
+        "name": "uma_authorization",
+        "description": "${role_uma_authorization}",
+        "composite": false,
+        "clientRole": false,
+        "attributes": {}
+      },
+      {
+        "name": "default-roles-dxos",
+        "description": "${role_default-roles}",
+        "composite": true,
+        "composites": {
+          "realm": [
+            "offline_access",
+            "uma_authorization"
+          ],
+          "client": {
+            "account": [
+              "manage-account",
+              "view-profile"
+            ],
+            "dxos-runtime": [
+              "role_member"
+            ]
+          }
+        },
+        "clientRole": false
+      }
+    ],
+    "client": {
+      "dxos-runtime": [
+        {
+          "name": "role_member",
+          "description": "Every signed-in person; grants nothing",
+          "composite": false,
+          "clientRole": true
+        }
+      ]
+    }
+  },
+  "defaultRole": {
+    "name": "default-roles-dxos",
+    "description": "${role_default-roles}",
+    "composite": true,
+    "clientRole": false
+  },
   "users": [
     {
       "id": "33333333-3333-4333-8333-000000000001",
@@ -100,6 +187,35 @@
       "enabled": true,
       "emailVerified": true,
       "serviceAccountClientId": "dxos-file-service"
+    },
+    {
+      "id": "33333333-3333-4333-8333-000000000003",
+      "username": "service-account-dxos-identity-admin",
+      "enabled": true,
+      "emailVerified": true,
+      "serviceAccountClientId": "dxos-identity-admin",
+      "clientRoles": {
+        "realm-management": [
+          "view-users",
+          "manage-users",
+          "query-clients",
+          "view-clients"
+        ]
+      }
+    },
+    {
+      "id": "33333333-3333-4333-8333-000000000004",
+      "username": "service-account-dxos-operator-keycloak",
+      "enabled": true,
+      "emailVerified": true,
+      "serviceAccountClientId": "dxos-operator-keycloak",
+      "clientRoles": {
+        "realm-management": [
+          "manage-clients",
+          "query-clients",
+          "view-clients"
+        ]
+      }
     }
   ],
   "loginWithEmailAllowed": true,

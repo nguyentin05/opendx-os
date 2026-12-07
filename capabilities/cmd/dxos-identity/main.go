@@ -13,10 +13,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Command dxos-authz is the platform's authorization service (ADR 0007): the
-// Hasura authentication webhook and the /api/auth/me endpoint. Keycloak
-// authenticates; this service decides which roles a caller holds, from
-// core.user_roles.
+// Command dxos-identity is the platform's identity service (ADR 0017): it
+// mirrors Keycloak's accounts and role assignments into core.users and
+// core.user_roles, serves /api/auth/me and the UI registry, and administers
+// accounts and roles through the Keycloak Admin API. Hasura verifies tokens
+// itself in JWT mode.
 package main
 
 import (
@@ -33,6 +34,7 @@ import (
 	_ "github.com/lib/pq"
 	"github.com/opendx-os/opendx-os/capabilities/internal/auth"
 	"github.com/opendx-os/opendx-os/capabilities/internal/authz"
+	"github.com/opendx-os/opendx-os/capabilities/internal/identity"
 	"github.com/opendx-os/opendx-os/capabilities/internal/telemetry"
 )
 
@@ -40,7 +42,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	shutdownTelemetry, err := telemetry.Start(ctx, "dxos-authz")
+	shutdownTelemetry, err := telemetry.Start(ctx, "dxos-identity")
 	if err != nil {
 		log.Fatalf("telemetry: %v", err)
 	}
@@ -73,30 +75,35 @@ func main() {
 		log.Fatal(err)
 	}
 
+	// Keycloak holds accounts and role assignments (ADR 0017); this service
+	// administers both through the client dxos-identity-admin.
+	secret := os.Getenv("KEYCLOAK_IDENTITY_SECRET")
+	if secret == "" {
+		log.Fatal("KEYCLOAK_IDENTITY_SECRET is required (scripts/init-env.sh generates it)")
+	}
+	keycloak, err := identity.NewKeycloakAdmin(envOr("KEYCLOAK_URL", "http://keycloak:8085"), envOr("KEYCLOAK_REALM", "dxos"), secret)
+	if err != nil {
+		log.Fatalf("identity administration: %v", err)
+	}
+	every, err := time.ParseDuration(envOr("ACCOUNT_SYNC_INTERVAL", "5m"))
+	if err != nil || every < time.Minute {
+		log.Fatal("ACCOUNT_SYNC_INTERVAL must be a duration of at least 1m")
+	}
+
 	store := authz.PostgresStore{DB: db}
 	resolver := authz.NewResolver(authn, store, ttl)
-	// Operators manage role assignments here. BOOTSTRAP_OPERATOR_EMAIL names
-	// the account that becomes the first operator of a new installation.
-	resolver.Administer(store, os.Getenv("BOOTSTRAP_OPERATOR_EMAIL"))
-	// With the read-only Keycloak client dxos-directory
-	// (platform/keycloak/directory-client.sh), the platform follows Keycloak:
-	// people appear before their first sign-in, and accounts disabled or
-	// deleted there are refused here.
-	if secret := os.Getenv("KEYCLOAK_DIRECTORY_SECRET"); secret != "" {
-		accounts, err := authz.NewKeycloakAccounts(envOr("KEYCLOAK_URL", "http://keycloak:8085"), envOr("KEYCLOAK_REALM", "dxos"), secret)
-		if err != nil {
-			log.Fatalf("account directory: %v", err)
-		}
-		resolver.MirrorAccounts(accounts)
-		every, err := time.ParseDuration(envOr("ACCOUNT_SYNC_INTERVAL", "5m"))
-		if err != nil || every < time.Minute {
-			log.Fatal("ACCOUNT_SYNC_INTERVAL must be a duration of at least 1m")
-		}
-		go resolver.RunAccountSync(ctx, every)
-	}
+	// Grant and revoke write Keycloak first, then the database mirror; the
+	// periodic sync keeps core.users and core.user_roles equal to Keycloak.
+	// BOOTSTRAP_OPERATOR_EMAIL names the account that becomes the first
+	// operator of a new installation.
+	resolver.Administer(store, keycloak, os.Getenv("BOOTSTRAP_OPERATOR_EMAIL"))
+	go resolver.RunAccountSync(ctx, every)
+	mux := http.NewServeMux()
+	mux.Handle("/api/identity/", identity.Handler(resolver, identity.PostgresStore{DB: db}, keycloak))
+	mux.Handle("/", authz.Handler(resolver))
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           telemetry.Handler(authz.Handler(resolver)),
+		Handler:           telemetry.Handler(mux),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	go func() {
@@ -105,7 +112,7 @@ func main() {
 		defer cancel()
 		_ = srv.Shutdown(shutdown)
 	}()
-	log.Printf("dxos-authz listening on :%s (role cache %s)", port, ttl)
+	log.Printf("dxos-identity listening on :%s (role cache %s)", port, ttl)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}

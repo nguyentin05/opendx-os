@@ -260,6 +260,7 @@ extra:
     Observability: Quan sát
     Production checklist: Danh sách kiểm tra production
     Troubleshooting: Xử lý sự cố
+    Manage people: Quản lý người dùng
     Reference: Tham chiếu
     Runtime rules: Quy tắc runtime
     Configuration: Cấu hình
@@ -301,6 +302,7 @@ not_in_nav: |
   adr/0014-global-model-processing-policy.md
   adr/0015-runtime-application-knowledge-policy.md
   adr/0016-bounded-retry-of-rejected-model-responses.md
+  adr/0017-keycloak-holds-roles.md
 
 nav:
   - Home: index.md
@@ -373,6 +375,7 @@ nav:
           - Observability: tasks/operate/observability.md
           - Production checklist: tasks/operate/production-checklist.md
           - Troubleshooting: tasks/operate/troubleshooting.md
+          - Manage people: tasks/operate/manage-people.md
   - Reference:
       - Overview: reference/index.md
       - Runtime rules: reference/runtime-rules.md

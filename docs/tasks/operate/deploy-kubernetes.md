@@ -59,7 +59,8 @@ reference examples. To deploy, follow these steps:
 
 ## What runs
 
-Tier 1 (PostgreSQL, Keycloak, dxos-authz, Hasura, APISIX, Kestra, SeaweedFS)
+Tier 1 (PostgreSQL, Keycloak, Hasura, APISIX, Kestra, SeaweedFS) and the
+identity service
 always runs, and so does the Python AI runtime (`cap-ai`, `cap-ai-worker`, and
 the one-shot `ai-migrate` Job; [Python AI](#python-ai)). With the optional
 component `components/keda`, cap-hr, cap-process, and ClamAV run only while they
@@ -101,7 +102,7 @@ that appends the connecting address to `X-Forwarded-For`.
    the two files pin it differently.
 2. Run `deploy/k8s/apply.sh <overlay> ~/dxos-k8s.env`. It recreates the three
    Secrets (and `dxos-keda` when `KEDA_DATABASE_PASSWORD` is set), runs the
-   setup Jobs again (`keycloak-directory`, `keda-setup`, and `ai-migrate`, so a
+   setup Jobs again (`keycloak-master`, `keda-setup`, and `ai-migrate`, so a
    new AI image's Alembic revisions apply), then applies the overlay
    server-side.
 3. If the release adds a core migration, apply it to the running database:
@@ -134,7 +135,7 @@ The Job `ai-migrate` reaches it, as `dxos_admin`: it creates the AI database
 roles, the `vector` and `pgmq` extensions, the `cap-ai` capability row and the
 `dxos_ai_ingest` queue, then runs `alembic upgrade head`. `apply.sh` deletes a
 finished `ai-migrate` before the next apply, so it runs again and picks up a new
-image, exactly as it reruns `keycloak-directory` and `keda-setup`. PostgreSQL
+image, exactly as it reruns `keycloak-master` and `keda-setup`. PostgreSQL
 runs `opendx-postgres` (PostgreSQL 17 with pgvector and PGMQ), the same base
 image as before, so an existing data volume stays compatible.
 
@@ -169,8 +170,18 @@ what reads it:
 kubectl -n dxos rollout restart deployment
 ```
 
-`KEYCLOAK_DIRECTORY_SECRET` is also set in Keycloak, on the client
-`dxos-directory`, by the Job `keycloak-directory` that `apply.sh` runs again.
+Keycloak-related secrets matter here. `KEYCLOAK_IDENTITY_SECRET` is the
+secret of the client `dxos-identity-admin` (create, edit, disable and reset
+accounts, and read the realm's people and role assignments);
+`KEYCLOAK_OPERATOR_SECRET` is the secret of the client `dxos-operator-keycloak`,
+which keeps the role definitions as client roles of `dxos-runtime`. The realm
+import declares both clients and resolves their secrets from these variables in
+the Keycloak Pod's environment, on a fresh install. The Job `keycloak-master`
+only tunes the `master` realm, which is never imported.
+Hasura has no secret of its own for tokens: it verifies them with
+`HASURA_GRAPHQL_JWT_SECRET` (Keycloak's JWKS URL, issuer, audience
+`dxos-runtime`, and the `claims_map`), which its Deployment sets from
+`dxos-public` and fixed values, not from `dxos-secrets`.
 `RAG_WORKER_CLIENT_SECRET` and `RAG_FILE_CLIENT_SECRET` reach Keycloak's
 environment, where the realm resolves the two knowledge clients' secrets at
 import, and the AI API, worker and cap-process read them from `dxos-secrets`.
@@ -182,13 +193,16 @@ init container of the Keycloak Pod, at its next start.
 
 ## Accounts
 
-Create people in Keycloak, or in the directory that Keycloak federates. The
-admin console isn't public; reach it with
-`kubectl -n dxos port-forward svc/keycloak 8085:8085` and
-`http://localhost:8085/admin`. dxos-authz reads the realm every five minutes and
-when an operator lists accounts. A new person can therefore get roles and a
-department before their first sign-in. An account disabled or deleted in
-Keycloak is refused within that time. Grant roles in the Workspace UI
+Platform operators create, edit, disable and reset accounts in the Workspace
+([Manage people](manage-people.md)), with the client secret
+`KEYCLOAK_IDENTITY_SECRET`. People can also be created in Keycloak, or in the
+directory that Keycloak federates. The admin console isn't public; reach
+it with `kubectl -n dxos port-forward svc/keycloak 8085:8085` and
+`http://localhost:8085/admin`. dxos-identity reads the realm every five minutes and
+when an operator lists accounts, so a new person can get roles and a department
+before their first sign-in, and an account disabled or deleted in Keycloak is
+refused within that time (its data access stops at once, because Hasura checks
+`core.users` on every permission). Grant roles in the Workspace UI
 (**Người dùng & quyền**), and manage departments under **Tổ chức**.
 
 ## Demo data

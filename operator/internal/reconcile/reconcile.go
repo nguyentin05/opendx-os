@@ -207,6 +207,21 @@ func (r *Runner) Pass(ctx context.Context, appsDir string) (Result, error) {
 	if err != nil {
 		errs = append(errs, err)
 	}
+
+	// The role definitions are copied last, so a failure to reach Keycloak
+	// never fails the applications that are already installed. Foreign client
+	// roles would grant Hasura admin (risk R1), so removing one is an error.
+	roles, err := r.applier.SyncRoles(ctx)
+	if err != nil {
+		slog.Error("keycloak role sync failed", "error", err.Error())
+	}
+	if n := len(roles.Created) + len(roles.Updated) + len(roles.Deleted); n > 0 {
+		slog.Info("keycloak roles synced", "created", len(roles.Created),
+			"updated", len(roles.Updated), "deleted", len(roles.Deleted))
+	}
+	for _, name := range roles.Foreign {
+		slog.Error("keycloak removed a client role that does not match role_", "role", name)
+	}
 	return res, errors.Join(errs...)
 }
 

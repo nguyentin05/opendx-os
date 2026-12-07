@@ -49,11 +49,11 @@ jobs:
             context: operator
             file: operator/Dockerfile.controller
             build-args: ""
-          - image: opendx-dxos-authz
+          - image: opendx-dxos-identity
             context: capabilities
             file: capabilities/Dockerfile
             build-args: |
-              SERVICE=dxos-authz
+              SERVICE=dxos-identity
           - image: opendx-cap-process
             context: capabilities
             file: capabilities/Dockerfile

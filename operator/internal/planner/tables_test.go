@@ -105,18 +105,18 @@ func TestGenerateHasuraOperationsForSeveralTables(t *testing.T) {
 	// A plain table has no state: nothing is preset and updates are not guarded.
 	ins := perms["pg_create_insert_permission:procurement_labels:role_procurement_requester"]
 	assertJSON(t, "plain insert presets", ins["set"], `{}`)
-	assertJSON(t, "plain insert check", ins["check"], `{}`)
+	assertJSON(t, "plain insert check", ins["check"], authorityFilter("role_procurement_requester"))
 	upd := perms["pg_create_update_permission:procurement_labels:role_procurement_requester"]
-	assertJSON(t, "plain update filter", upd["filter"], `{"created_by":{"_eq":"X-Hasura-User-Id"}}`)
-	assertJSON(t, "plain update check", upd["check"], `{}`)
+	assertJSON(t, "plain update filter", upd["filter"], withAuthority("role_procurement_requester", `{"created_by":{"_eq":"X-Hasura-User-Id"}}`))
+	assertJSON(t, "plain update check", upd["check"], authorityFilter("role_procurement_requester"))
 	sel := perms["pg_create_select_permission:procurement_labels:role_procurement_manager"]
-	assertJSON(t, "plain select filter", sel["filter"], `{}`)
+	assertJSON(t, "plain select filter", sel["filter"], authorityFilter("role_procurement_manager"))
 
 	// The process table keeps its guards.
 	ins = perms["pg_create_insert_permission:procurement_requests:role_procurement_requester"]
 	assertJSON(t, "process insert presets", ins["set"], `{"status":"DRAFT"}`)
 	upd = perms["pg_create_update_permission:procurement_requests:role_procurement_requester"]
-	assertJSON(t, "process update check", upd["check"], `{"status":{"_in":["DRAFT"]}}`)
+	assertJSON(t, "process update check", upd["check"], withAuthority("role_procurement_requester", `{"status":{"_in":["DRAFT"]}}`))
 }
 
 func TestBuildPlanDropsPermissionsOfARemovedTable(t *testing.T) {
@@ -218,20 +218,21 @@ func TestChildTableDDLAndPermissions(t *testing.T) {
 	key := func(op, role string) string { return "pg_create_" + op + "_permission:procurement_items:" + role }
 
 	// Reading follows the role's select rule on the request.
-	assertJSON(t, "requester reads", perms[key("select", "role_procurement_requester")]["filter"], `{"request":`+own+`}`)
+	assertJSON(t, "requester reads", perms[key("select", "role_procurement_requester")]["filter"], withAuthority("role_procurement_requester", `{"request":`+own+`}`))
 	assertJSON(t, "manager reads", perms[key("select", "role_procurement_manager")]["filter"],
-		`{"request":{"_and":[{"org_unit":{"staff":{"user_id":{"_eq":"X-Hasura-User-Id"}}}},{"status":{"_neq":"DRAFT"}}]}}`)
-	assertJSON(t, "finance reads", perms[key("select", "role_procurement_finance")]["filter"], `{"request":{"status":{"_neq":"DRAFT"}}}`)
+		withAuthority("role_procurement_manager", `{"request":{"_and":[{"org_unit":{"staff":{"user_id":{"_eq":"X-Hasura-User-Id"}}}},{"status":{"_neq":"DRAFT"}}]}}`))
+	assertJSON(t, "finance reads", perms[key("select", "role_procurement_finance")]["filter"],
+		withAuthority("role_procurement_finance", `{"request":{"status":{"_neq":"DRAFT"}}}`))
 
 	// Writing follows the role's update rule on the request and its editable states.
 	ins := perms[key("insert", "role_procurement_requester")]
 	assertJSON(t, "insert columns", ins["columns"], `["request_id","item","quantity","unit_price"]`)
-	assertJSON(t, "insert check", ins["check"], editable)
+	assertJSON(t, "insert check", ins["check"], withAuthority("role_procurement_requester", editable))
 	upd := perms[key("update", "role_procurement_requester")]
 	assertJSON(t, "update columns", upd["columns"], `["item","quantity","unit_price"]`)
-	assertJSON(t, "update filter", upd["filter"], editable)
-	assertJSON(t, "update check", upd["check"], editable)
-	assertJSON(t, "delete filter", perms[key("delete", "role_procurement_requester")]["filter"], editable)
+	assertJSON(t, "update filter", upd["filter"], withAuthority("role_procurement_requester", editable))
+	assertJSON(t, "update check", upd["check"], withAuthority("role_procurement_requester", editable))
+	assertJSON(t, "delete filter", perms[key("delete", "role_procurement_requester")]["filter"], withAuthority("role_procurement_requester", editable))
 	if deletes != 1 {
 		t.Fatalf("delete permissions = %d, want only the requester's on the child table", deletes)
 	}

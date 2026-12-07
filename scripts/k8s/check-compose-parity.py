@@ -38,7 +38,7 @@ RENAMED = {'operator': 'dxos-operator-controller-manager'}
 ALLOWED = {
     ('postgres', 'PGDATA'): 'k8s only: a fresh volume has lost+found at its root, so the data lives in a subdirectory',
     ('hasura', 'DB_PASSWORD'): 'k8s only: the connection URL is built from the Secret with $(DB_PASSWORD)',
-    ('authz', 'DB_PASSWORD'): 'k8s only: the connection URL is built from the Secret with $(DB_PASSWORD)',
+    ('identity', 'DB_PASSWORD'): 'k8s only: the connection URL is built from the Secret with $(DB_PASSWORD)',
     ('cap-hr', 'DB_PASSWORD'): 'k8s only: the connection URL is built from the Secret with $(DB_PASSWORD)',
     ('cap-process', 'DB_PASSWORD'): 'k8s only: the connection URL is built from the Secret with $(DB_PASSWORD)',
     ('cap-ai', 'DB_PASSWORD'): 'k8s only: the connection URL is built from the Secret with $(DB_PASSWORD)',
@@ -66,9 +66,9 @@ ALLOWED = {
     # Telemetry is opt-in on Kubernetes: the components/otel overlay sets these
     # on the workloads, while Compose reads them from .env. The base stays
     # unchanged when the component is not used.
-    ('authz', 'OTEL_EXPORTER_OTLP_ENDPOINT'): 'compose only: the opt-in deploy/k8s/components/otel component sets it on Kubernetes',
-    ('authz', 'OTEL_SERVICE_NAME'): 'compose only: the opt-in deploy/k8s/components/otel component sets it on Kubernetes',
-    ('authz', 'OTEL_RESOURCE_ATTRIBUTES'): 'compose only: the opt-in deploy/k8s/components/otel component sets it on Kubernetes',
+    ('identity', 'OTEL_EXPORTER_OTLP_ENDPOINT'): 'compose only: the opt-in deploy/k8s/components/otel component sets it on Kubernetes',
+    ('identity', 'OTEL_SERVICE_NAME'): 'compose only: the opt-in deploy/k8s/components/otel component sets it on Kubernetes',
+    ('identity', 'OTEL_RESOURCE_ATTRIBUTES'): 'compose only: the opt-in deploy/k8s/components/otel component sets it on Kubernetes',
     ('cap-hr', 'OTEL_EXPORTER_OTLP_ENDPOINT'): 'compose only: the opt-in deploy/k8s/components/otel component sets it on Kubernetes',
     ('cap-hr', 'OTEL_SERVICE_NAME'): 'compose only: the opt-in deploy/k8s/components/otel component sets it on Kubernetes',
     ('cap-hr', 'OTEL_RESOURCE_ATTRIBUTES'): 'compose only: the opt-in deploy/k8s/components/otel component sets it on Kubernetes',

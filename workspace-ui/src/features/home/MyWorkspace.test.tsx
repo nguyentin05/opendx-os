@@ -103,7 +103,7 @@ it('refreshes permissions before opening work under its originating role and kee
       sequence.push('me');
       return Response.json(revoked ? { ...session.user, roles: [defaultRole] } : session.user);
     }
-    if (url === '/api/auth/apps') {
+    if (url === '/api/registry/apps') {
       sequence.push('apps');
       return revoked ? revokedApps : Response.json({ apps: session.apps });
     }
@@ -145,7 +145,7 @@ it('refuses a work target when fresh account grants revoke the originating role'
   const reads = vi.fn();
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     if (url === '/api/auth/me') return Response.json({ ...session.user, roles: [defaultRole] });
-    if (url === '/api/auth/apps') return Response.json({ apps: session.apps });
+    if (url === '/api/registry/apps') return Response.json({ apps: session.apps });
     if (String(init.body).includes('cap_work_work_items')) return workResponse('Revoked review');
     reads();
     return Response.json({ data: { domain_records_by_pk: { id: sourceID, title: 'Revoked record' } } });

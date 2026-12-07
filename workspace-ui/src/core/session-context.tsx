@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 DX-OS Open-Core Contributors
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { loadSession } from '../auth';
 import type { Session } from '../auth';
 import { allowsPersonalLibrary, hasAppKnowledge } from '../features/knowledge/routes';
@@ -107,6 +107,29 @@ export function useSessionContext(token: string | null, route: WorkspaceRoute, i
       ? startLoad(token, initialSession, { appID, requestedRole }, false)
       : current);
   }, [token, initialSession, appID, requestedRole]);
+
+  // An open tab keeps a registry loaded once per session. Re-fetch it when the
+  // window regains focus, so an upgrade shows without a manual refresh, at most
+  // once per 30 s to bound the churn of switching tabs.
+  const lastRefresh = useRef<{ token: string; at: number }>({ token: '', at: 0 });
+  useEffect(() => {
+    if (!token) return;
+    // The load this hook already started counts as the last refresh.
+    if (lastRefresh.current.token !== token) lastRefresh.current = { token, at: Date.now() };
+    const wake = () => {
+      if (document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastRefresh.current.at < 30_000) return;
+      lastRefresh.current = { token, at: now };
+      refresh();
+    };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('focus', wake);
+    return () => {
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('focus', wake);
+    };
+  }, [token, refresh]);
 
   const session = load.session;
   const context = useMemo(
