@@ -239,7 +239,7 @@ def call(harness):
     from hashlib import sha256
 
     context = harness.context()
-    key = sha256(f"LLM:{context.operation_key}".encode()).hexdigest()
+    key = sha256(f"LLM:{context.operation_key}:0".encode()).hexdigest()
     try:
         result = ModelGateway().generate(
             [{"role": "user", "content": "Reply with the single word ok."}], context,

@@ -478,6 +478,47 @@ def test_new_provider_probe_then_bind_without_restart(client, actors, monkeypatc
     assert ModelGateway().generate([], context).text == "hello"
 
 
+def test_fallbacks_are_ordered_probed_and_share_the_primary_execution(client, actors):
+    auth = client.actor_headers(actors["admin"])
+    provider, primary = register(client, auth, ModelPurpose.LLM)
+    secondary = add_model(client, auth, provider, ModelPurpose.LLM)
+    third = add_model(client, auth, provider, ModelPurpose.LLM)
+
+    # Unprobed candidates are refused.
+    assert client.put(f"{PREFIX}/fallbacks/LLM", headers=auth, json={
+        "revisions": [secondary],
+    }).status_code == 422
+
+    record_probe(ModelPurpose.LLM, secondary)
+    record_probe(ModelPurpose.LLM, third)
+    response = client.put(f"{PREFIX}/fallbacks/LLM", headers=auth, json={
+        "revisions": [third, secondary],
+    })
+    assert response.status_code == 204, response.text
+    page = client.get(f"{PREFIX}/registry", headers=auth).json()
+    assert page["fallbacks"] == [
+        {"purpose": "LLM", "position": 0, "revision": third},
+        {"purpose": "LLM", "position": 1, "revision": secondary},
+    ]
+
+    # The primary is already the first candidate, embeddings never fall back, and a
+    # fallback cannot cross the execution boundary the slot enforces.
+    assert client.put(f"{PREFIX}/fallbacks/LLM", headers=auth, json={
+        "revisions": [primary],
+    }).status_code == 422
+    assert client.put(f"{PREFIX}/fallbacks/EMBEDDING", headers=auth, json={
+        "revisions": [],
+    }).status_code == 422
+    _, local = register(
+        client, auth, ModelPurpose.LLM,
+        endpoint="http://127.0.0.1:8000/v1", execution="LOCAL",
+    )
+    record_probe(ModelPurpose.LLM, local)
+    assert client.put(f"{PREFIX}/fallbacks/LLM", headers=auth, json={
+        "revisions": [local],
+    }).status_code == 422
+
+
 def test_hosted_model_switch_serves_updated_binding(client, actors, monkeypatch):
     auth = client.actor_headers(actors["admin"])
     provider, first = register(client, auth, ModelPurpose.LLM)
@@ -651,7 +692,7 @@ def small_assistant_budget(client, actors, admin_db):
 
 
 def recorded_operation(admin_db, context):
-    key = sha256(f"LLM:{context.operation_key}".encode()).hexdigest()
+    key = sha256(f"LLM:{context.operation_key}:0".encode()).hexdigest()
     with admin_db.connect() as db:
         return db.execute(text(
             "SELECT revision,state FROM cap_ai.model_operations WHERE operation_key=:key"
@@ -938,7 +979,7 @@ def test_rerank_capacity_reports_the_bound_revision_and_limit_without_sending(
     models = ModelGateway()
     invoked = []
     monkeypatch.setattr(gateway, "invoke", lambda *args: invoked.append(True))
-    key = sha256(f"RERANKER:{ctx.operation_key}".encode()).hexdigest()
+    key = sha256(f"RERANKER:{ctx.operation_key}:0".encode()).hexdigest()
 
     assert models.rerank_capacity(ctx) is None
     bind(client, auth, ModelPurpose.RERANKER, revision)
@@ -999,7 +1040,7 @@ def test_malformed_embedding_response_stays_uncertain_without_resend(client, adm
         ctx = context(actors["user"])
         with pytest.raises(ModelError, match="MODEL_CALL_UNCERTAIN"):
             ModelGateway().embed(["query"], ctx)
-        key = sha256(f"EMBEDDING:{ctx.operation_key}".encode()).hexdigest()
+        key = sha256(f"EMBEDDING:{ctx.operation_key}:0".encode()).hexdigest()
         with admin_db.connect() as db:
             assert db.execute(text(
                 "SELECT revision,state FROM cap_ai.model_operations WHERE operation_key=:key"

@@ -5,6 +5,7 @@ import json
 import re
 from decimal import Decimal
 from enum import StrEnum
+from hashlib import sha256
 from ipaddress import ip_address, ip_network
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
@@ -134,14 +135,58 @@ def allowed_destination(execution: Execution, endpoint: str) -> None:
 def binding(
     session: Session, purpose: ModelPurpose, revision: UUID | None = None,
 ) -> ModelBinding | None:
-    selector = "s.revision = m.revision" if revision is None else "m.revision = :revision"
-    row = session.execute(text(f"""
-        SELECT m.*, p.endpoint, p.execution, p.protocol, p.api_key_ciphertext
-        FROM cap_ai.models m JOIN cap_ai.model_providers p ON p.id=m.provider_id
-        JOIN cap_ai.model_slots s ON s.purpose=m.purpose AND {selector}
-        WHERE m.purpose=:purpose AND p.enabled
-    """), {"purpose": purpose, "revision": revision}).mappings().one_or_none()
+    if revision is not None:
+        # A candidate may be probed or proposed before it is bound to the slot.
+        query = """
+            SELECT m.*, p.endpoint, p.execution, p.protocol, p.api_key_ciphertext
+            FROM cap_ai.models m JOIN cap_ai.model_providers p ON p.id=m.provider_id
+            WHERE m.revision=:revision AND m.purpose=:purpose AND p.enabled
+        """
+        args = {"purpose": purpose, "revision": revision}
+    else:
+        query = """
+            SELECT m.*, p.endpoint, p.execution, p.protocol, p.api_key_ciphertext
+            FROM cap_ai.models m JOIN cap_ai.model_providers p ON p.id=m.provider_id
+            JOIN cap_ai.model_slots s ON s.purpose=m.purpose AND s.revision = m.revision
+            WHERE m.purpose=:purpose AND p.enabled
+        """
+        args = {"purpose": purpose}
+    row = session.execute(text(query), args).mappings().one_or_none()
     return ModelBinding.model_validate(row) if row else None
+
+
+def fallback_bindings(session: Session, purpose: ModelPurpose) -> list[ModelBinding]:
+    """Ordered enabled fallbacks for a purpose, independent of the slot's choice."""
+    rows = session.execute(text("""
+        SELECT m.*, p.endpoint, p.execution, p.protocol, p.api_key_ciphertext
+        FROM cap_ai.model_fallbacks f
+        JOIN cap_ai.models m ON m.revision=f.revision AND m.purpose=f.purpose
+        JOIN cap_ai.model_providers p ON p.id=m.provider_id
+        WHERE f.purpose=:purpose AND p.enabled
+        ORDER BY f.position
+    """), {"purpose": purpose}).mappings().all()
+    return [ModelBinding.model_validate(row) for row in rows]
+
+
+def ledger_key(purpose: ModelPurpose, operation_key: str, position: int = 0) -> str:
+    """The ledger identity of one candidate attempt: the slot is position 0."""
+    return sha256(f"{purpose}:{operation_key}:{position}".encode()).hexdigest()
+
+
+def fresh_probe(
+    session: Session, purpose: ModelPurpose, revision: UUID,
+) -> bool:
+    return bool(session.scalar(text("""
+        SELECT EXISTS (
+            SELECT 1 FROM cap_ai.model_probes
+            WHERE revision=:revision AND purpose=:purpose
+              AND state='SUCCEEDED'
+              AND created_at >= now() - make_interval(secs => :age)
+        )
+    """), {
+        "revision": revision, "purpose": purpose,
+        "age": settings().ai_model_probe_max_age_seconds,
+    }))
 
 
 def model_lock(session: Session, *, shared: bool = False) -> None:
@@ -241,6 +286,10 @@ class ModelInput(Input):
 
 class SlotInput(Input):
     revision: UUID | None
+
+
+class FallbackInput(Input):
+    revisions: Annotated[list[UUID], Field(max_length=16)] = Field(default_factory=list)
 
 
 class ProcessingSettings(BaseModel):
@@ -533,23 +582,52 @@ def select_model(
     if body.revision:
         if not binding(session, purpose, body.revision):
             raise HTTPException(422, "Enabled model with this purpose required")
-        fresh = session.scalar(text("""
-            SELECT EXISTS (
-                SELECT 1 FROM cap_ai.model_probes
-                WHERE revision=:revision AND purpose=:purpose
-                  AND state='SUCCEEDED'
-                  AND created_at >= now() - make_interval(secs => :age)
-            )
-        """), {
-            "revision": body.revision, "purpose": purpose,
-            "age": settings().ai_model_probe_max_age_seconds,
-        })
-        if not fresh:
+        if not fresh_probe(session, purpose, body.revision):
             raise HTTPException(422, "A recent successful probe is required")
     session.execute(text("UPDATE cap_ai.model_slots SET revision=:rev WHERE purpose=:purpose"), {
         "rev": body.revision, "purpose": purpose,
     })
     audit(session, actor, "BIND_SLOT", purpose, revision=str(body.revision or ""))
+    session.commit()
+    return Response(status_code=204)
+
+
+@router.put("/fallbacks/{purpose}", status_code=204)
+def set_fallbacks(
+    purpose: ModelPurpose, body: FallbackInput, actor: ActorDep, session: SessionDep,
+) -> Response:
+    write_access(actor, session)
+    if purpose == ModelPurpose.EMBEDDING:
+        raise HTTPException(422, "Embedding calls cannot fall back")
+    primary = binding(session, purpose)
+    if primary is None:
+        raise HTTPException(422, "Bind a primary model before adding fallbacks")
+    if len(set(body.revisions)) != len(body.revisions):
+        raise HTTPException(422, "Fallback revisions must be unique")
+    if primary.revision in body.revisions:
+        raise HTTPException(422, "The primary model is already the first candidate")
+    candidates = []
+    for revision in body.revisions:
+        candidate = binding(session, purpose, revision)
+        if candidate is None:
+            raise HTTPException(422, "Enabled model with this purpose required")
+        if candidate.execution != primary.execution:
+            raise HTTPException(422, "Fallbacks must share the primary execution")
+        if not fresh_probe(session, purpose, revision):
+            raise HTTPException(422, "A recent successful probe is required")
+        candidates.append(revision)
+    session.execute(text(
+        "DELETE FROM cap_ai.model_fallbacks WHERE purpose=:purpose"
+    ), {"purpose": purpose})
+    for position, revision in enumerate(candidates):
+        session.execute(text("""
+            INSERT INTO cap_ai.model_fallbacks (purpose, position, revision)
+            VALUES (:purpose, :position, :revision)
+        """), {"purpose": purpose, "position": position, "revision": revision})
+    audit(
+        session, actor, "SET_FALLBACKS", purpose,
+        revisions=[str(revision) for revision in candidates],
+    )
     session.commit()
     return Response(status_code=204)
 

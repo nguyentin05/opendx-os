@@ -1,13 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
 
-from hashlib import sha256
 from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from dxos_ai.models.registry import ModelPurpose
+from dxos_ai.models.registry import ModelPurpose, ledger_key
 
 
 def embedding_ready(session: Session, version_id: UUID) -> bool:
@@ -19,7 +18,7 @@ def embedding_ready(session: Session, version_id: UUID) -> bool:
 def operation_state(
     session: Session, operation_key: str, purpose: ModelPurpose = ModelPurpose.EMBEDDING,
 ) -> str | None:
-    key = sha256(f"{purpose}:{operation_key}".encode()).hexdigest()
+    key = ledger_key(purpose, operation_key)
     return session.scalar(text("SELECT cap_ai.model_operation_state(:key)"), {"key": key})
 
 

@@ -797,7 +797,7 @@ def test_rolling_summary_reloads_source_union_without_editing_transcript(
             assert db.scalar(text("""
                 SELECT state FROM cap_ai.model_operations WHERE operation_key=:k
             """), {
-                "k": sha256(f"LLM:{key}:compact".encode()).hexdigest(),
+                "k": sha256(f"LLM:{key}:compact:0".encode()).hexdigest(),
             }) == "SUCCEEDED"
 
 

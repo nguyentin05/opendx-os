@@ -61,6 +61,7 @@ def offline(monkeypatch):
     monkeypatch.setattr(gateway, "Session", lambda *args, **kwargs: FakeSession())
     monkeypatch.setattr(gateway, "engine", lambda: None)
     monkeypatch.setattr(gateway, "binding", lambda *args, **kwargs: events["model"])
+    monkeypatch.setattr(gateway, "fallback_bindings", lambda *args, **kwargs: [])
     monkeypatch.setattr(gateway, "model_lock", lambda *args, **kwargs: None)
     monkeypatch.setattr(gateway, "may_process", lambda *args, **kwargs: True)
     monkeypatch.setattr(gateway, "finish", finish)

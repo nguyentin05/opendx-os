@@ -13,7 +13,6 @@ from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from functools import cache
-from hashlib import sha256
 from ipaddress import ip_address
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
@@ -39,7 +38,9 @@ from dxos_ai.models.registry import (
     audit,
     binding,
     destination_allowed,
+    fallback_bindings,
     fernet,
+    ledger_key,
     model_lock,
     normalized_address,
     read_assistant_settings,
@@ -514,146 +515,167 @@ class ModelGateway:
     ) -> ChatResult | EmbeddingResult | list[RankedCandidate]:
         assistant_budget = purpose == ModelPurpose.LLM and context.assistant
         guard = before_attempt if before_attempt is not None else attempt_guard.get()
-        key = sha256(f"{purpose}:{context.operation_key}".encode()).hexdigest()
+        # Retries and candidates share one wall-clock budget, so a rejected call
+        # cannot spend one limit per candidate or outlive the caller's lease.
+        deadline = time.monotonic() + model_timeout()
         with Session(engine()) as session, session.begin():
             model_lock(session, shared=True)
-            model = binding(session, purpose)
-            if model is None or (
-                context.expected_model_revision is not None
-                and model.revision != context.expected_model_revision
-            ):
+            models = candidate_models(
+                session, purpose, pinned=context.expected_model_revision,
+            )
+            if not models:
                 raise ModelError("MODEL_UNAVAILABLE")
-            if (
-                purpose == ModelPurpose.LLM and payload.get("tools")
-                and model.capabilities.get("tools") is False
-            ) or (
-                purpose == ModelPurpose.VLM
-                and model.capabilities.get("vision") is False
-            ):
-                raise ModelError("MODEL_CAPABILITY_UNSUPPORTED")
-            if not may_process(session, model, context):
+            if not may_process(session, models[0], context):
                 raise ModelError("MODEL_PROCESSING_DENIED")
-            if not session.scalar(text("SELECT cap_ai.begin_model_operation(:key, :rev, :p)"), {
-                "key": key, "rev": model.revision, "p": purpose,
-            }):
-                raise ModelError("MODEL_CALL_UNCERTAIN")
 
-        try:
-            validate_payload(model, payload)
-            if assistant_budget:
-                with Session(engine()) as session:
-                    validate_assistant_payload(session, model, payload)
-        except Exception:
-            finish(key, "FAILED_UNSENT")
-            raise
+        last_error: ModelError | None = None
+        for position, model in enumerate(models):
+            if capability_unsupported(model, purpose, payload):
+                # Local proof that this revision cannot serve the request. No
+                # provider call and no ledger entry: the next candidate may.
+                last_error = ModelError("MODEL_CAPABILITY_UNSUPPORTED")
+                continue
+            if deadline - time.monotonic() <= 0:
+                raise last_error or ModelError("MODEL_UNAVAILABLE") from None
+            key = ledger_key(purpose, context.operation_key, position)
+            with Session(engine()) as session, session.begin():
+                if not assistant_budget:
+                    model_lock(session, shared=True)
+                if not session.scalar(text(
+                    "SELECT cap_ai.begin_model_operation(:key, :rev, :p)"
+                ), {"key": key, "rev": model.revision, "p": purpose}):
+                    raise ModelError("MODEL_CALL_UNCERTAIN")
 
-        attempt = 0
-        # Retries share one wall-clock budget, so a rejected call cannot spend
-        # three times the configured limit or outlive the caller's lease.
-        deadline = time.monotonic() + model_timeout()
-        pending_delay = 0.0
-        while True:
-            if guard is not None:
-                # The lease is checked before the backoff, not just before the send,
-                # so a retry never sleeps or sends past the turn's deadline.
-                try:
-                    guard()
-                except Exception:
-                    finish(key, "FAILED_UNSENT")
-                    raise
-            if pending_delay:
-                if time.monotonic() + pending_delay >= deadline:
-                    finish(key, "FAILED_UNSENT")
-                    raise ModelError("MODEL_UNAVAILABLE") from None
-                time.sleep(pending_delay)
-                pending_delay = 0.0
-                # Re-check after sleeping: the deadline may have passed meanwhile.
+            try:
+                validate_payload(model, payload)
+                if assistant_budget:
+                    with Session(engine()) as session:
+                        validate_assistant_payload(session, model, payload)
+            except Exception:
+                finish(key, "FAILED_UNSENT")
+                raise
+
+            attempt = 0
+            pending_delay = 0.0
+            while True:
                 if guard is not None:
+                    # The lease is checked before the backoff, not just before the
+                    # send, so a retry never sleeps or sends past its deadline.
                     try:
                         guard()
                     except Exception:
                         finish(key, "FAILED_UNSENT")
                         raise
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                finish(key, "FAILED_UNSENT")
-                raise ModelError("MODEL_UNAVAILABLE") from None
-            sent = False
-            fence_error = None
-            try:
-                with Session(engine()) as session, session.begin():
-                    if not assistant_budget:
-                        model_lock(session, shared=True)
-
-                    def before_send() -> None:
-                        nonlocal sent, fence_error
-                        if sent:
-                            raise ModelError("MODEL_CALL_UNCERTAIN")
-                        if assistant_budget:
-                            model_lock(session, shared=True)
+                if pending_delay:
+                    if time.monotonic() + pending_delay >= deadline:
+                        finish(key, "FAILED_UNSENT")
+                        raise ModelError("MODEL_UNAVAILABLE") from None
+                    time.sleep(pending_delay)
+                    pending_delay = 0.0
+                    # Re-check after sleeping: the deadline may have passed meanwhile.
+                    if guard is not None:
                         try:
-                            if (binding(session, purpose) != model
-                                    or not may_process(session, model, context)):
-                                raise ModelError("MODEL_PROCESSING_DENIED")
-                            if assistant_budget:
-                                validate_assistant_payload(session, model, payload)
-                        except ModelError as exc:
-                            fence_error = exc
+                            guard()
+                        except Exception:
+                            finish(key, "FAILED_UNSENT")
                             raise
-                        sent = True
-
-                    limit = background_call.set(
-                        context.ingestion_job_id is not None or context.background
-                    )
-                    # The first attempt uses the configured limit untouched; only a
-                    # retry needs the shrinking remainder, so the heading call keeps
-                    # reporting the limit its purpose actually has.
-                    timeout_token = call_timeout.set(remaining) if attempt else None
-                    try:
-                        result = invoke(model, payload, before_send)
-                    finally:
-                        if timeout_token is not None:
-                            call_timeout.reset(timeout_token)
-                        background_call.reset(limit)
-                    if not sent:
-                        raise ModelError("MODEL_UNAVAILABLE")
-            except Exception as exc:
-                if not sent:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
                     finish(key, "FAILED_UNSENT")
-                    # The SDK can wrap a request hook rejection as a connection error.
-                    if context.assistant and fence_error is not None:
-                        raise fence_error from None
-                    if isinstance(exc, ModelError):
-                        raise exc from None
                     raise ModelError("MODEL_UNAVAILABLE") from None
-                kind = rejection_kind(exc)
-                if kind == "retry" and attempt < MAX_RETRIES:
-                    pending_delay = retry_delay(attempt)
-                    # No prompt text, snippets, or credentials: purpose, attempt, error
-                    # class, and the backoff are enough to explain the retry.
-                    logging.getLogger(__name__).warning(
-                        "model_call_retry purpose=%s revision=%s retry=%s error=%s delay=%.3f",
-                        purpose, model.revision, attempt + 1, type(exc).__name__,
-                        pending_delay,
-                    )
-                    attempt += 1
-                    continue
-                # A definitive rejection proves the provider did not process the
-                # call, so it is recorded unsent and may be tried again later under
-                # a new key. Only a timeout or connection failure (kind is None)
-                # leaves the outcome uncertain and blocks a replay.
-                finish(key, "FAILED_UNSENT" if kind is not None else "UNCERTAIN")
-                if kind == "retry":
-                    raise ModelError("MODEL_UNAVAILABLE") from None
-                if kind == "fail":
-                    raise rejection_error(exc) from None
-                raise ModelError("MODEL_CALL_UNCERTAIN") from None
+                sent = False
+                fence_error = None
+                try:
+                    with Session(engine()) as session, session.begin():
+                        if not assistant_budget:
+                            model_lock(session, shared=True)
 
-            finish(key, "SUCCEEDED", result.input_tokens, result.output_tokens)
-            value = result.value
-            if isinstance(value, ChatResult):
-                value = replace(value, revision=model.revision)
-            return value
+                        def before_send() -> None:
+                            nonlocal sent, fence_error
+                            if sent:
+                                raise ModelError("MODEL_CALL_UNCERTAIN")
+                            if assistant_budget:
+                                model_lock(session, shared=True)
+                            try:
+                                if (
+                                    model not in candidate_models(
+                                        session, purpose,
+                                        pinned=context.expected_model_revision,
+                                    )
+                                    or not may_process(session, model, context)
+                                ):
+                                    raise ModelError("MODEL_PROCESSING_DENIED")
+                                if assistant_budget:
+                                    validate_assistant_payload(session, model, payload)
+                            except ModelError as exc:
+                                fence_error = exc
+                                raise
+                            sent = True
+
+                        limit = background_call.set(
+                            context.ingestion_job_id is not None or context.background
+                        )
+                        # The primary's first attempt keeps the configured limit
+                        # untouched; a fallback or a retry is capped by the shared
+                        # deadline remainder so no candidate can outlive the call.
+                        timeout_token = (
+                            call_timeout.set(remaining) if (attempt or position) else None
+                        )
+                        try:
+                            result = invoke(model, payload, before_send)
+                        finally:
+                            if timeout_token is not None:
+                                call_timeout.reset(timeout_token)
+                            background_call.reset(limit)
+                        if not sent:
+                            raise ModelError("MODEL_UNAVAILABLE")
+                except Exception as exc:
+                    if not sent:
+                        finish(key, "FAILED_UNSENT")
+                        # The SDK can wrap a request hook rejection as a connection error.
+                        if context.assistant and fence_error is not None:
+                            raise fence_error from None
+                        if isinstance(exc, ModelError):
+                            # A protocol/capability mismatch is proven local, so the
+                            # next candidate may serve the request. Policy, budget, and
+                            # authority refusals stop the call instead.
+                            if str(exc) == "MODEL_CAPABILITY_UNSUPPORTED":
+                                last_error = exc
+                                break
+                            raise exc from None
+                        raise ModelError("MODEL_UNAVAILABLE") from None
+                    kind = rejection_kind(exc)
+                    if kind == "retry" and attempt < MAX_RETRIES:
+                        pending_delay = retry_delay(attempt)
+                        # No prompt text, snippets, or credentials: purpose, attempt,
+                        # error class, and the backoff are enough to explain the retry.
+                        logging.getLogger(__name__).warning(
+                            "model_call_retry purpose=%s revision=%s retry=%s error=%s delay=%.3f",
+                            purpose, model.revision, attempt + 1, type(exc).__name__,
+                            pending_delay,
+                        )
+                        attempt += 1
+                        continue
+                    # A definitive rejection proves the provider did not process the
+                    # call, so it is recorded unsent and the next candidate may run.
+                    # Only a timeout or connection failure (kind is None) leaves the
+                    # outcome uncertain and blocks every replay.
+                    if kind is None:
+                        finish(key, "UNCERTAIN")
+                        raise ModelError("MODEL_CALL_UNCERTAIN") from None
+                    finish(key, "FAILED_UNSENT")
+                    last_error = (
+                        ModelError("MODEL_UNAVAILABLE") if kind == "retry"
+                        else rejection_error(exc)
+                    )
+                    break
+
+                finish(key, "SUCCEEDED", result.input_tokens, result.output_tokens)
+                value = result.value
+                if isinstance(value, ChatResult):
+                    value = replace(value, revision=model.revision)
+                return value
+        raise last_error or ModelError("MODEL_UNAVAILABLE")
 
 
 def finish(key: str, state: str, input_tokens: int | None = None, output_tokens: int | None = None):
@@ -675,6 +697,44 @@ def record_probe(revision: UUID, purpose: ModelPurpose, state: str) -> None:
 def payload_size(payload: dict) -> int:
     """Measure a payload exactly as it is serialized for the provider."""
     return len(json.dumps(payload, ensure_ascii=False))
+
+
+def candidate_models(
+    session: Session, purpose: ModelPurpose, *, pinned: UUID | None = None,
+) -> list[ModelBinding]:
+    """The slot's model followed by its ordered, same-tier fallbacks.
+
+    A pinned revision disables fallback entirely: the caller measured the budget
+    of that revision and a different model would invalidate the measurement.
+    """
+    primary = binding(session, purpose)
+    if primary is None:
+        return []
+    if pinned is not None:
+        return [primary] if primary.revision == pinned else []
+    candidates = [primary]
+    seen = {primary.revision}
+    for fallback in fallback_bindings(session, purpose):
+        if fallback.purpose != purpose or fallback.execution != primary.execution:
+            continue
+        if fallback.revision in seen:
+            continue
+        seen.add(fallback.revision)
+        candidates.append(fallback)
+    return candidates
+
+
+def capability_unsupported(
+    model: ModelBinding, purpose: ModelPurpose, payload: dict,
+) -> bool:
+    """True only when the revision explicitly declares the capability absent."""
+    return (
+        purpose == ModelPurpose.LLM and bool(payload.get("tools"))
+        and model.capabilities.get("tools") is False
+    ) or (
+        purpose == ModelPurpose.VLM
+        and model.capabilities.get("vision") is False
+    )
 
 
 def validate_payload(model: ModelBinding, payload: dict) -> None:
