@@ -26,7 +26,7 @@ licenses. For the design, read
   sidebar ([Users and roles](users-and-roles.md)). **Quản trị AI** is the one
   screen for everything on this page.
 - The AI services (`cap-ai` and `cap-ai-worker`) must be running before any
-  step on this page. To start them with `make ai-up`, see
+  step on this page. They run with the stack; see
   [Compose installation](#compose-installation) at the end of this page.
 - You need the provider's base URL and, for a hosted provider, an API key. To run
   models on your own host, see
@@ -232,7 +232,7 @@ use the UI: the script signs in through a demo mechanism.
 **How it signs in.** The script signs in as `AI_SEED_ADMIN` (default
 `quan.tri`), which must hold `role_operator`. It uses the password in
 `DEMO_PASSWORD` and the Keycloak administrator login (`KEYCLOAK_ADMIN`,
-`KEYCLOAK_ADMIN_PASSWORD`), all read from `.env` or the shell. With the
+`KEYCLOAK_ADMIN_PASSWORD`), all read from `deploy/compose/.env` or the shell. With the
 administrator login, it adds a temporary Keycloak client that allows scripted
 sign-in, and removes it afterwards. The account's Keycloak password must
 therefore equal `DEMO_PASSWORD`.
@@ -256,7 +256,8 @@ real data.
 | `AI_<SLOT>_INPUT_CHARS`, `AI_<SLOT>_OUTPUT_TOKENS` | Optional (API defaults 24,000 and 1,024) |
 | `AI_ALLOW_HOSTED_PERSONAL`, `AI_ALLOW_HOSTED_APPLICATION` | Optional, `true` or `false`; set the two switches |
 
-The variables live in their own file, `.env.models`, not in `.env`: copy
+The variables live in their own file, `.env.models`, not in
+`deploy/compose/.env`: copy
 `.env.models.example` and fill it in. Git ignores `.env.models` because it
 holds API keys, and the services never read it. A variable exported in the
 shell overrides the file, and `--env-file` selects another file.
@@ -360,18 +361,14 @@ window rejection fails at once as `MODEL_INPUT_TOO_LARGE`.
 To change the limits:
 
 1. In the repository root, edit `AI_MODEL_TIMEOUT_SECONDS` and
-   `AI_MODEL_BACKGROUND_TIMEOUT_SECONDS` in `.env`, or in the file that
-   `AI_ENV_FILE` names if you keep the AI settings separate.
-2. Run `make ai-up`. It runs `docker compose up -d`, which recreates `cap-ai`
-   and `cap-ai-worker` with the new values. To recreate only those two
+   `AI_MODEL_BACKGROUND_TIMEOUT_SECONDS` in `deploy/compose/.env`.
+2. Run `docker compose -f deploy/compose/compose.yaml up -d`, which recreates
+   `cap-ai` and `cap-ai-worker` with the new values. To recreate only those two
    services, run:
 
     ```bash
-    docker compose -p "${COMPOSE_PROJECT_NAME:-opendx-os-ai}" -f compose.yaml -f compose.rag.yaml \
-      up -d cap-ai cap-ai-worker
+    docker compose -f deploy/compose/compose.yaml up -d cap-ai cap-ai-worker
     ```
-
-    If the AI settings live in another file, add `--env-file .env --env-file <file>`.
 
 Expected result: both services start. They read both settings at start-up and
 refuse to start with a value outside the range. The upper bounds follow the
@@ -403,7 +400,7 @@ ineligible for replay. See [Model Gateway](../../reference/rag/api.md#model-gate
 
 `deploy/examples/model-serving/` is a reference example for trying the AI
 features on one host, not a component of OpenDX-OS. It holds two standalone
-Compose projects that aren't services in `compose.yaml` or `compose.rag.yaml`.
+Compose projects that aren't services in `deploy/compose/compose.yaml`.
 The platform and the AI services start without them. Each project runs one
 unmodified upstream runtime:
 
@@ -510,10 +507,10 @@ Run bounded diagnostics from both AI services, replacing the address. They
 prove connectivity; they aren't dispatch paths.
 
 ```bash
-# From the repository root. If the AI stack uses custom env files, pass the same --env-file options.
-docker compose -p "${COMPOSE_PROJECT_NAME:-opendx-os-ai}" -f compose.yaml -f compose.rag.yaml exec cap-ai \
+# From the repository root.
+docker compose -f deploy/compose/compose.yaml exec cap-ai \
   python -c "from urllib.request import urlopen; print(urlopen('http://<private-host>:11434/api/version', timeout=5).read().decode())"
-docker compose -p "${COMPOSE_PROJECT_NAME:-opendx-os-ai}" -f compose.yaml -f compose.rag.yaml exec cap-ai-worker \
+docker compose -f deploy/compose/compose.yaml exec cap-ai-worker \
   python -c "from urllib.request import urlopen; print(urlopen('http://<private-host>:11434/api/version', timeout=5).read().decode())"
 ```
 
@@ -568,9 +565,9 @@ Prerequisites:
 
 ```bash
 # From the repository root, with the writers stopped.
-docker compose -p "${COMPOSE_PROJECT_NAME:-opendx-os-ai}" -f compose.yaml -f compose.rag.yaml \
+docker compose -f deploy/compose/compose.yaml \
   stop cap-ai cap-ai-worker
-docker compose -p "${COMPOSE_PROJECT_NAME:-opendx-os-ai}" -f compose.yaml -f compose.rag.yaml \
+docker compose -f deploy/compose/compose.yaml \
   run --rm --no-deps ai-migrate \
   python -m dxos_ai.knowledge.rebuild --confirm "${POSTGRES_DB:-dxos_db}" --dry-run
 ```
@@ -613,45 +610,29 @@ it is `READY`.
 
 ### Compose installation
 
-From the repository root, run `scripts/init-env.sh`, then `make ai-up`.
-`make ai-up` starts a separate Compose project, `opendx-os-ai` by default, with
-`compose.yaml` and `compose.rag.yaml`. It doesn't add the AI services to a
-running base stack: the new project has its own empty volumes and publishes
-the same host ports. It also creates restricted database, broker, and
-service-identity credentials in `.env`.
+From the repository root, run `scripts/init-env.sh`, then
+`docker compose -f deploy/compose/compose.yaml up -d`. The AI runtime is part of
+the same stack: `ai-migrate` runs first, then `cap-ai` and `cap-ai-worker`
+start. `scripts/init-env.sh` creates the restricted database, broker, and
+service-identity credentials in `deploy/compose/.env`.
 
-1. If the base stack runs, stop it with `docker compose down`.
-2. Set `COMPOSE_PROJECT_NAME=opendx-os-ai` and
-   `COMPOSE_FILE=compose.yaml:compose.rag.yaml` in `.env`, so that later
-   `docker compose` commands reach the new project. Otherwise, pass
-   `-p opendx-os-ai -f compose.yaml -f compose.rag.yaml` to each command.
-3. Run `make ai-up`. Expected result: it ends with
-   `[ai-up] Personal Library is available.`
-4. The new Keycloak is empty, so seed the demo organization again with
-   `scripts/seed-demo.py seed`, or create the
+1. Verify the stack starts: `docker compose -f deploy/compose/compose.yaml ps`
+   shows `cap-ai` healthy and `ai-migrate` exited with code 0.
+2. Seed the demo organization with `scripts/seed-demo.py seed`, or create the
    first platform operator, as described in [Installation](../../get-started/installation.md).
+3. Bind a model as described above. Expected result: the EMBEDDING probe
+   passes and the Personal Library indexes documents.
 
-`make ai-up` refuses a database that was created without the `cap_ai` schema.
-Other options:
+The stack builds PostgreSQL 17 with pgvector 0.8.7 and PGMQ 1.13.2 and shares
+one AI image across the API, the Celery worker, and the one-shot Alembic
+service. To use another isolated set of volumes, set `COMPOSE_PROJECT_NAME` to
+a name that has none yet, in `deploy/compose/.env` or the shell.
 
-- To use another isolated project, set `COMPOSE_PROJECT_NAME` to a name that
-  has no volumes yet, in `.env` or the shell.
-- To keep those credentials in a separate file, set `AI_ENV_FILE` to another
-  path. The helper fills its empty placeholders. Switching files after the
-  database volume exists needs the same credential values or a fresh volume,
-  because PostgreSQL applies role passwords only on first initialization.
-
-The overlay builds PostgreSQL
-17 with pgvector 0.8.7 and PGMQ 1.13.2 and shares one AI image across the API,
-the Celery worker, and the one-shot Alembic service.
-
-For a deployment with your own identities, set the credentials in a
-private environment file and combine `compose.yaml` and `compose.rag.yaml`.
 The API and worker use separate application database logins, and the broker
 has its own restricted login. Only `ai-migrate` receives the deployment
-database identity. Configure distinct, verified Keycloak subjects for the
-worker and the File Service. To use renewing client credentials, leave
-static bearer tokens empty.
+database identity. The Keycloak subjects for the worker and the File Service are
+fixed in the realm; to use renewing client credentials, leave the static bearer
+tokens empty.
 
 Existing Go AI installations require a deliberate cutover. See [Installation and
 rebuild](../operate/install-compose.md#rebuilding-an-existing-model-installation).

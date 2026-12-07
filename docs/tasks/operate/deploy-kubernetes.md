@@ -96,7 +96,8 @@ that appends the connecting address to `X-Forwarded-For`.
    base uses the `:main` tags, which move, and a node keeps a cached `:main`
    image across pod restarts. The third-party images (PostgreSQL, Hasura,
    Keycloak, APISIX, Kestra, SeaweedFS, ClamAV) are already pinned in the
-   base as `name:tag@sha256:<digest>`, with the same pins as `compose.yaml`.
+   base as `name:tag@sha256:<digest>`, with the same pins as
+   `deploy/compose/compose.yaml`.
    To move one, change both files together.
    `scripts/k8s/check-compose-parity.py` fails when an image has no digest or
    the two files pin it differently.

@@ -47,7 +47,7 @@ PASSWORD = "conformance-password"
 WORKSPACE_ID = "11111111-1111-4111-8111-111111111111"
 # Each knowledge service client is declared enabled with its secret resolved from
 # this environment variable at import (Keycloak resolves ${...} from its own
-# environment). The workflow and compose.yaml pass the same variables.
+# environment). The workflow and deploy/compose/compose.yaml pass the same variables.
 SERVICE_CLIENTS = [
     ("dxos-rag-worker", "33333333-3333-4333-8333-000000000001", "RAG_WORKER_CLIENT_SECRET"),
     ("dxos-file-service", "33333333-3333-4333-8333-000000000002", "RAG_FILE_CLIENT_SECRET"),

@@ -45,7 +45,7 @@ uploaded to cap-process and scanned by ClamAV, requests are filed through
 GraphQL, and state changes are cap-process commands.
 
 Environment: DXOS_PSQL is the command that runs psql in the PostgreSQL container
-(default: docker compose exec -T postgres); DXOS_APP_URL is the Workspace UI
+(default: docker compose -f deploy/compose/compose.yaml exec -T postgres); DXOS_APP_URL is the Workspace UI
 address it prints; SCAN_WAIT_SECONDS bounds the wait for a quote's virus scan
 (default 180: with services started on demand the first scan takes a minute or two).
 
@@ -106,7 +106,7 @@ TEMP_CLIENT = "dxos-demo-cli"
 
 def load_env() -> dict[str, str]:
     env: dict[str, str] = {}
-    path = ROOT / ".env"
+    path = ROOT / "deploy/compose/.env"
     if path.exists():
         for line in path.read_text(encoding="utf-8").splitlines():
             line = line.strip()
@@ -155,7 +155,7 @@ def http(url, data=None, token=None, form=False, method=None, headers=None):
 
 def psql(sql: str) -> str:
     """Runs SQL in the platform database as the bootstrap administrator."""
-    cmd = shlex.split(ENV.get("DXOS_PSQL", "docker compose exec -T postgres")) + [
+    cmd = shlex.split(ENV.get("DXOS_PSQL", "docker compose -f deploy/compose/compose.yaml exec -T postgres")) + [
         "sh", "-c", 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -qtA']
     res = subprocess.run(cmd, input=sql, text=True, capture_output=True, cwd=ROOT)
     if res.returncode != 0:

@@ -17,7 +17,7 @@
 
 Drift guards run in `make test`, so these usually fail loudly rather than silently. Confirm anyway:
 
-- [ ] New or changed environment variables are in `.env.example`
+- [ ] New or changed environment variables are in `deploy/compose/.env.example`
 - [ ] New or changed CLI commands or flags are in `docs/concepts/`
 - [ ] New HTTP routes/capabilities match H-P-D-I contract specifications
 - [ ] Claims match shipped behavior: no unbuilt artifact or unimplemented setting described as verified

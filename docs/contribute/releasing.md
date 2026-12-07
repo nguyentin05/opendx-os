@@ -21,7 +21,7 @@ a competition score.
    revision whose evidence is already recorded.
 2. Complete `LICENSE`, `NOTICE`, `COPYRIGHT.txt`, `README.md`, `CHANGELOG.md`,
    `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `Makefile`,
-   `.env.example`, and the installation instructions.
+   `deploy/compose/.env.example`, and the installation instructions.
 3. Check the third-party inventory. Run
    `python3 scripts/third_party_notices.py --check`
    with the Go module cache, `workspace-ui/node_modules`, and the Linux x86-64

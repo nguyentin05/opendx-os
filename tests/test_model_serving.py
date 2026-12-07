@@ -196,23 +196,19 @@ class IndependentProjects(unittest.TestCase):
 
 class CoreBoundary(unittest.TestCase):
     def test_core_does_not_depend_on_serving(self):
-        for filename in ("compose.yaml", "compose.rag.yaml"):
-            with self.subTest(filename=filename):
-                text = read(ROOT / filename)
-                document = yaml.safe_load(text)
-                services = document.get("services") or {}
-                for name in ("ollama", "infinity"):
-                    self.assertNotIn(name, services)
-                for marker in (
-                    "model-serving",
-                    "opendx-model-ollama",
-                    "opendx-model-infinity",
-                ):
-                    self.assertNotIn(marker, text)
-        self.assertIn("postgres", yaml.safe_load(read(ROOT / "compose.yaml"))["services"])
-        self.assertIn(
-            "cap-ai", yaml.safe_load(read(ROOT / "compose.rag.yaml"))["services"]
-        )
+        text = read(ROOT / "deploy" / "compose" / "compose.yaml")
+        document = yaml.safe_load(text)
+        services = document.get("services") or {}
+        for name in ("ollama", "infinity"):
+            self.assertNotIn(name, services)
+        for marker in (
+            "model-serving",
+            "opendx-model-ollama",
+            "opendx-model-infinity",
+        ):
+            self.assertNotIn(marker, text)
+        self.assertIn("postgres", services)
+        self.assertIn("cap-ai", services)
 
 
 if __name__ == "__main__":

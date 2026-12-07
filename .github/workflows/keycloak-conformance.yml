@@ -52,7 +52,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      # The same pin as compose.yaml and deploy/k8s/base.
+      # The same pin as deploy/compose/compose.yaml and deploy/k8s/base.
       KEYCLOAK_IMAGE: quay.io/keycloak/keycloak:26.0.8@sha256:09a381c715ab0b111835b70f2905955274843a219c6f27efb348e4d9f4086858
       KEYCLOAK_BASE_URL: http://127.0.0.1:18085
       # Keycloak 26 reads the bootstrap administrator from the KC_ variables.

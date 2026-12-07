@@ -2,7 +2,7 @@
 
 | Target | Files | Status |
 | --- | --- | --- |
-| Docker Compose, one host | `compose.yaml` (+ `compose.rag.yaml`) at the repository root | Supported; see `docs/tasks/operate/install-compose.md` |
+| Docker Compose, one host | `deploy/compose/compose.yaml`, with `.env` beside it | Supported; see `docs/tasks/operate/install-compose.md` |
 | Local Kubernetes for controller development (kind) | `platform/k8s/dev`, `scripts/k8s/dev-cluster.sh` | PostgreSQL, Hasura and the controller only |
 | Kubernetes, whole platform, any cluster | `deploy/k8s/base` plus an overlay for your cluster | Being tested (#166) |
 | Example overlay: Amazon EKS | `deploy/k8s/overlays/eks` | Reference; the cluster used to test the Kubernetes deployment (#166, #169) |
@@ -72,7 +72,7 @@ data, and `configmap.yaml` when it reads configuration files.
 | 2, capabilities | cap-process, cap-hr, cap-ai and cap-ai-worker (Python AI, with the one-shot `ai-migrate` Job), Workspace UI | `base/capabilities/` |
 | 3, applications | One `DXApplication` per package in `apps/` | Not a file here: exported from the package and applied when needed ([Install an application](#deploy)); dxos-controller installs it |
 
-The base runs the same images and configuration as `compose.yaml`. Service names
+The base runs the same images and configuration as `deploy/compose/compose.yaml`. Service names
 match the Compose service names, so `platform/apisix/apisix.yaml`,
 `platform/kestra/config.yaml`, the Keycloak realm and the PostgreSQL init scripts
 are used unchanged. Each `configmap.yaml` is a committed manifest generated from
@@ -112,14 +112,14 @@ keeps only CHOWN, DAC_OVERRIDE, FOWNER, SETGID and SETUID.
 
 The platform is deployed two ways, so the workflow `Deploy drift`
 (`.github/workflows/deploy-drift.yml`) fails a change that updates one side only.
-It runs on changes to `compose.yaml`, `platform/`, `deploy/` and the controller
+It runs on changes to `deploy/compose/`, `platform/`, `deploy/` and the controller
 configuration, and checks that:
 
 - every generated `configmap.yaml` matches the files under `platform/`
   (`scripts/k8s/render-configmaps.py --check`);
-- every service of `compose.yaml` and its AI overlay `compose.rag.yaml` exists
-  in `base/`, with the same image (or the image built from the same source), the
-  same container port and the same environment variable names
+- every service of `deploy/compose/compose.yaml`, the AI runtime included,
+  exists in `base/`, with the same image (or the image built from the same
+  source), the same container port and the same environment variable names
   (`scripts/k8s/check-compose-parity.py`). Values are not compared. An intended
   difference goes in `ALLOWED` in that script, with its reason; an entry that is
   no longer needed fails too;

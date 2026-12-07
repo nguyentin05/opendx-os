@@ -24,7 +24,7 @@ is published; see [Releasing](docs/contribute/releasing.md).
   first, and `core.user_roles` is their mirror.
 
 - Kubernetes: the base deploys the Python AI runtime, the same way Compose runs
-  `compose.rag.yaml`. PostgreSQL runs `opendx-postgres` (PostgreSQL 17 with
+  its AI runtime. PostgreSQL runs `opendx-postgres` (PostgreSQL 17 with
   pgvector and PGMQ, the base Compose builds), and the one-shot `ai-migrate` Job
   brings `cap_ai` to the image's Alembic head; the `cap-ai` API and
   `cap-ai-worker` hold their Pods on an init container until it does. cap-process
@@ -34,6 +34,11 @@ is published; see [Releasing](docs/contribute/releasing.md).
 
 ### Changed
 
+- Compose: the platform and the Python AI runtime now live in one file,
+  `deploy/compose/compose.yaml`, with `deploy/compose/.env` beside it. The AI
+  services are always on, so `compose.rag.yaml` and `scripts/ai-up.sh` are gone;
+  their secrets come from `.env` like the others. `compose.integration.yaml`,
+  `.env.example` and the scripts, tests, workflows and docs follow the new paths.
 - Identity: the service and binary `dxos-authz` are renamed `dxos-identity`
   (image `opendx-dxos-identity`). The Compose service, the Kubernetes workload,
   the APISIX route and upstream, the image names, and the scripts follow. The
@@ -64,9 +69,9 @@ is published; see [Releasing](docs/contribute/releasing.md).
   `dxos-file-service` are declared enabled in `realm-export.json`, with their
   secrets resolved from `RAG_WORKER_CLIENT_SECRET` and `RAG_FILE_CLIENT_SECRET`
   in Keycloak's environment at import. Keycloak refuses to start when either is
-  empty, and `scripts/ai-up.sh` no longer enables the clients through the Admin
-  API. The Keycloak conformance check asserts both clients, their environment
-  secrets and a client-credentials token.
+  empty, and Compose no longer needs an Admin API step to enable the clients.
+  The Keycloak conformance check asserts both clients, their environment secrets
+  and a client-credentials token.
 
 ### Removed
 

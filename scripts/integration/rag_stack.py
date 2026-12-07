@@ -3,8 +3,8 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 """Runs rag_sources.py against the running Compose stack of this directory.
 
-The stack runs the knowledge overlay (make ai-up) on a database whose name
-contains "test", and has the demo accounts of `scripts/seed-demo.py seed`.
+The stack runs the AI runtime on a database whose name contains "test", and
+has the demo accounts of `scripts/seed-demo.py seed`.
 Three of them sign in through seed-demo's temporary client. The probe runs in a
 container on the stack network, because S3 is not published; that container
 adds Python and websocket-client with apk.
@@ -42,7 +42,7 @@ def main():
                 'RAG_TEST_AI_API_URL': 'http://cap-ai:8084',
                 'RAG_TEST_S3_ENDPOINT': 'http://seaweedfs:8333',
                 'RAG_TEST_S3_BUCKET': demo.ENV.get('S3_BUCKET', 'dxos-attachments')}
-    command = ['docker', 'compose', 'run', '--rm', '--no-deps', '-T', '-u', 'root',
+    command = ['docker', 'compose', '-f', 'deploy/compose/compose.yaml', 'run', '--rm', '--no-deps', '-T', '-u', 'root',
                '-v', f'{ROOT / "scripts" / "integration"}:/probe:ro']
     for key, value in settings.items():
         command += ['-e', f'{key}={value}']

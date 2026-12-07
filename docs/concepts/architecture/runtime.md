@@ -26,7 +26,7 @@ their state in PostgreSQL.
 | `dxos-controller` | The same lifecycle for `DXApplication` resources on Kubernetes | Implemented |
 | `cap-hr` | Departments and staff for the `department` scope | Implemented |
 | `cap-process` | Commands, validation, files, record history, and event delivery | Implemented |
-| `cap-ai`, `cap-ai-worker` | Knowledge ingestion through Docling with English and Vietnamese OCR, role-scoped search with citations, personal library, and Assistant | Implemented in the `compose.rag.yaml` overlay |
+| `cap-ai`, `cap-ai-worker` | Knowledge ingestion through Docling with English and Vietnamese OCR, role-scoped search with citations, personal library, and Assistant | Implemented in the AI runtime of `deploy/compose/compose.yaml` and the Kubernetes base |
 | `cap-data` | OT validation and deduplication, reconciled export, BI, and lineage | Planned for v1.1.0, the release after v1.0.0 (#111) |
 | `workspace-ui` | Registry-driven navigation, lists, forms, record detail, inbox, My Work, knowledge pages, and Assistant | Implemented; no Kanban, Calendar, or OT/BI views |
 | Audit checkpoint store | Signed audit checkpoints outside PostgreSQL | Not implemented |

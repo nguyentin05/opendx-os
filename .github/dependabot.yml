@@ -15,7 +15,7 @@
 
 version: 2
 
-# compose.yaml and deploy/k8s pin the same third-party images by digest, and
+# deploy/compose/compose.yaml and deploy/k8s pin the same third-party images by digest, and
 # scripts/k8s/check-compose-parity.py fails when the two differ, so both are
 # updated in one pull request.
 multi-ecosystem-groups:
@@ -166,7 +166,7 @@ updates:
           - "patch"
 
   - package-ecosystem: "docker-compose"
-    directory: "/"
+    directory: "/deploy/compose"
     patterns: ["*"]
     multi-ecosystem-group: "third-party-images"
     # Upgrades past a patch release change behaviour; they are reviewed by hand.

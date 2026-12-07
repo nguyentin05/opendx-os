@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
-# cap-ai: the Python Assistant and knowledge API, with the settings of
-# compose.rag.yaml. It connects as dxos_ai_api and splits its work through the
+# cap-ai: the Python Assistant and knowledge API, with the settings of the
+# Compose AI runtime. It connects as dxos_ai_api and splits its work through the
 # PGMQ broker. The init container holds the API back until the ai-migrate Job has
 # brought cap_ai to the image's migration head, so the API never serves against
 # an unmigrated schema. It reads the head from the image itself and waits with

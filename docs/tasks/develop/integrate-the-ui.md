@@ -317,7 +317,7 @@ access at once, on the next request. Every change is
 recorded with the operator who made it. An account is listed once it has signed
 in, or as soon as it exists in Keycloak: listing reads the identity provider (at most every 10 s, and
 dxos-identity also reads it every 5 minutes, its `ACCOUNT_SYNC_INTERVAL`, which
-`compose.yaml` doesn't pass), so an operator can grant roles before the
+`deploy/compose/compose.yaml` doesn't pass), so an operator can grant roles before the
 person's first sign-in. An account disabled or deleted in Keycloak shows
 `status: DISABLED` and is refused.
 Accounts themselves are created and maintained through `/api/identity/*`

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
 # ai-migrate: the one-shot Alembic migration of cap_ai, as `ai-migrate` in
-# compose.rag.yaml. It runs as the database administrator so it can create the
+# the Compose stack. It runs as the database administrator so it can create the
 # AI roles, extensions, capability row and broker queue, then bring cap_ai to the
 # image's head. Its bootstrap is idempotent, so an apply that reruns it changes
 # nothing. The API and worker hold their Pods on an init container until the head

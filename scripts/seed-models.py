@@ -22,9 +22,9 @@ environment variables, through the same AI Management API the UI calls.
     scripts/seed-models.py --dry-run           print what would change
 
 The model variables live in their own file, `.env.models` (copy
-`.env.models.example`; Git ignores it), not in `.env`; a variable exported in
+`.env.models.example`; Git ignores it), not in `deploy/compose/.env`; a variable exported in
 the shell overrides the file. The stack's ports and the Keycloak admin
-password still come from `.env`, as for seed-demo.py. For each slot LLM,
+password still come from `deploy/compose/.env`, as for seed-demo.py. For each slot LLM,
 EMBEDDING, VLM and RERANKER (a slot without AI_<SLOT>_MODEL is skipped):
 
     AI_<SLOT>_MODEL          model name served by the provider

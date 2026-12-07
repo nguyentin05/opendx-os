@@ -61,7 +61,7 @@ Kestra and Keycloak have their own switches:
 | `OTEL_APISIX_SAMPLER` | `always_on` to send gateway spans; default `always_off` |
 | `OTEL_COLLECTOR_ADDRESS` | Collector `host:port` for APISIX (OTLP/HTTP) |
 
-On Compose, `compose.yaml` passes only some of these from `.env` to the
+On Compose, `deploy/compose/compose.yaml` passes only some of these from `deploy/compose/.env` to the
 containers:
 
 - the Go services: `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, and
@@ -71,9 +71,9 @@ containers:
 - Keycloak: the `KC_*` variables in the table;
 - APISIX: `OTEL_APISIX_SAMPLER` and `OTEL_COLLECTOR_ADDRESS`.
 
-`OTEL_EXPORTER_OTLP_PROTOCOL` (listed in `.env.example`), the per-signal
-endpoints, and `OTEL_TRACES_EXPORTER` for the Go services aren't passed, so
-setting them in `.env` has no effect. To use one, add it to the service's
+`OTEL_EXPORTER_OTLP_PROTOCOL` (listed in `deploy/compose/.env.example`), the
+per-signal endpoints, and `OTEL_TRACES_EXPORTER` for the Go services aren't
+passed, so setting them in `deploy/compose/.env` has no effect. To use one, add it to the service's
 `environment`. On Kubernetes, the opt-in component described below sets the
 variables.
 
@@ -127,12 +127,13 @@ this contract.
 1. Start a Collector with an OTLP/HTTP receiver on port `4318` and the
    `debug` exporter (or Jaeger), where the services can reach it. On Compose,
    `127.0.0.1` inside a container is the container itself: attach the
-   Collector to the project's network (`opendx-os_default`, or
-   `opendx-os-ai_default` with AI) and address it by its container name.
-2. Set `OTEL_EXPORTER_OTLP_ENDPOINT=http://<collector>:4318` in `.env`. For
-   gateway spans, also set `OTEL_APISIX_SAMPLER=always_on` and
-   `OTEL_COLLECTOR_ADDRESS=<collector>:4318`. Recreate the services with
-   `docker compose up -d`.
+   Collector to the project's network (`opendx-os_default`) and address it by
+   its container name.
+2. Set `OTEL_EXPORTER_OTLP_ENDPOINT=http://<collector>:4318` in
+   `deploy/compose/.env`. For gateway spans, also set
+   `OTEL_APISIX_SAMPLER=always_on` and `OTEL_COLLECTOR_ADDRESS=<collector>:4318`.
+   Recreate the services with
+   `docker compose -f deploy/compose/compose.yaml up -d`.
 3. Make one request.
 
 Expected result: one trace spanning APISIX → `dxos-identity` or

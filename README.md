@@ -92,8 +92,8 @@ Với Docker Compose, cùng cơ chế đối soát chạy định kỳ trên th�
 ```bash
 git clone https://github.com/nguyentin05/opendx-os.git
 cd opendx-os
-scripts/init-env.sh          # sinh .env với mật khẩu ngẫu nhiên
-docker compose up -d --build
+scripts/init-env.sh          # sinh deploy/compose/.env với mật khẩu ngẫu nhiên
+docker compose -f deploy/compose/compose.yaml up -d --build
 scripts/test-compose.sh      # chờ các dịch vụ sẵn sàng
 scripts/seed-demo.py seed    # tài khoản và phòng ban mẫu
 scripts/seed-demo.py flow    # chạy thử một đề nghị mua sắm
