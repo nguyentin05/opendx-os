@@ -18,7 +18,7 @@ import pytest
 
 from dxos_ai.models import gateway
 from dxos_ai.models.gateway import ModelError, ModelGateway
-from dxos_ai.models.registry import ModelBinding, ModelPurpose
+from dxos_ai.models.registry import DeploymentBinding, ModelBinding, ModelPurpose, ModelRevision
 from dxos_ai.security.processing import ProcessingContext
 
 
@@ -60,6 +60,16 @@ def offline(monkeypatch):
     """Drive ModelGateway.call without a database or network."""
     events = {"finish": [], "sleep": [], "invoke": 0, "replies": []}
     bound = model()
+    revision = ModelRevision(
+        revision=bound.revision, purpose=bound.purpose, dimension=bound.dimension,
+        name=bound.name, input_chars=bound.input_chars, output_tokens=bound.output_tokens,
+    )
+    deployment = DeploymentBinding(
+        deployment_id=uuid4(), provider_id=uuid4(), endpoint=bound.endpoint,
+        execution=bound.execution, protocol=bound.protocol,
+        api_key_ciphertext=bound.api_key_ciphertext,
+        weight=1, priority=0, rpm=None, tpm=None,
+    )
 
     class FakeSession:
         def __enter__(self):
@@ -77,6 +87,16 @@ def offline(monkeypatch):
         def execute(self, *args, **kwargs):
             return None
 
+    class FakeRouter:
+        def get_available_deployment(self, model=None, request_kwargs=None):
+            return {
+                "model_info": {"id": str(deployment.deployment_id)},
+                "litellm_params": {"api_base": deployment.endpoint},
+            }
+
+        def deployment_callback_on_failure(self, *args, **kwargs):
+            return False
+
     def finish(key, state, input_tokens=None, output_tokens=None):
         events["finish"].append(state)
 
@@ -90,9 +110,13 @@ def offline(monkeypatch):
 
     monkeypatch.setattr(gateway, "Session", lambda *args, **kwargs: FakeSession())
     monkeypatch.setattr(gateway, "engine", lambda: None)
-    monkeypatch.setattr(gateway, "binding", lambda *args, **kwargs: bound)
+    monkeypatch.setattr(gateway, "bindings", lambda *args, **kwargs: (revision, [deployment]))
+    monkeypatch.setattr(
+        gateway, "eligible_deployments", lambda *args, **kwargs: [deployment],
+    )
     monkeypatch.setattr(gateway, "model_lock", lambda *args, **kwargs: None)
     monkeypatch.setattr(gateway, "may_process", lambda *args, **kwargs: True)
+    monkeypatch.setattr(gateway, "_router_for", lambda *args, **kwargs: FakeRouter())
     monkeypatch.setattr(gateway, "finish", finish)
     monkeypatch.setattr(gateway.time, "sleep", events["sleep"].append)
     monkeypatch.setattr(gateway, "invoke", invoke)

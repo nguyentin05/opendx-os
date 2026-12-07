@@ -184,6 +184,11 @@ def test_worker_calls_use_the_background_limit(client, actors, monkeypatch, limi
     seen = []
     monkeypatch.setattr(gateway, "invoke", recording_invoke(seen))
     monkeypatch.setattr(gateway, "may_process", lambda *args: True)
+    monkeypatch.setattr(
+        gateway, "eligible_deployments", lambda session, deployments, context, purpose: (
+            list(deployments)
+        ),
+    )
 
     ModelGateway().generate([], ProcessingContext(actors["user"], str(uuid4())))
     ModelGateway().generate([], ProcessingContext(

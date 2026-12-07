@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
 
+from __future__ import annotations
+
+import asyncio
 import base64
 import json
 import logging
@@ -8,15 +11,21 @@ import math
 import os
 import random
 import socket
+import threading
 import time
-from collections.abc import Callable
+import warnings
+from collections.abc import Callable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import cache
 from hashlib import sha256
 from ipaddress import ip_address
+from typing import TYPE_CHECKING, Literal
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
+
+if TYPE_CHECKING:
+    from litellm import Router
 
 import httpx
 import httpx2
@@ -30,12 +39,15 @@ from dxos_ai.config import settings
 from dxos_ai.database import engine
 from dxos_ai.models.registry import (
     AssistantConfigurationError,
+    DeploymentBinding,
     ModelBinding,
     ModelPurpose,
+    ModelRevision,
     SessionDep,
     allowed_destination,
     audit,
     binding,
+    bindings,
     destination_allowed,
     fernet,
     model_lock,
@@ -45,7 +57,11 @@ from dxos_ai.models.registry import (
     write_access,
 )
 from dxos_ai.security.identity import ActorDep
-from dxos_ai.security.processing import ProcessingContext, may_process
+from dxos_ai.security.processing import (
+    ProcessingContext,
+    eligible_deployments,
+    may_process,
+)
 
 
 class ModelError(Exception):
@@ -393,6 +409,145 @@ def invoke(
     return ProviderResult(value, input_tokens, output_tokens)
 
 
+def _binding_for(revision: ModelRevision, deployment: DeploymentBinding) -> ModelBinding:
+    return ModelBinding(
+        revision=revision.revision,
+        purpose=revision.purpose,
+        dimension=revision.dimension,
+        name=revision.name,
+        input_chars=revision.input_chars,
+        output_tokens=revision.output_tokens,
+        endpoint=deployment.endpoint,
+        execution=deployment.execution,
+        protocol=deployment.protocol,
+        api_key_ciphertext=deployment.api_key_ciphertext,
+    )
+
+
+def invoke_deployment(
+    revision: ModelRevision,
+    deployment: DeploymentBinding,
+    payload: dict,
+    before_send: Callable[[], None],
+    router: "Router | None" = None,
+) -> ProviderResult:
+    """Send one attempt through the single transport seam (destination guard + fence)."""
+    return invoke(_binding_for(revision, deployment), payload, before_send)
+
+
+def _decrypt_api_key(ciphertext: bytes | None) -> str:
+    if ciphertext is None:
+        return "dxos-local"
+    return fernet().decrypt(ciphertext).decode()
+
+
+def _deployment_fingerprint(deployments: Sequence[DeploymentBinding]) -> str:
+    parts = []
+    for deployment in sorted(deployments, key=lambda item: str(item.deployment_id)):
+        parts.append("|".join((
+            str(deployment.deployment_id),
+            deployment.endpoint,
+            deployment.execution,
+            deployment.protocol,
+            str(deployment.weight),
+            str(deployment.priority),
+            str(deployment.rpm),
+            str(deployment.tpm),
+            deployment.api_key_ciphertext.hex()
+            if deployment.api_key_ciphertext is not None else "",
+        )))
+    return sha256("\n".join(parts).encode()).hexdigest()
+
+
+_router_cache: dict[tuple, "Router"] = {}
+
+
+def _router_for(
+    purpose: ModelPurpose,
+    revision: ModelRevision,
+    deployments: Sequence[DeploymentBinding],
+    execution_scope: Literal["LOCAL_ONLY", "ALL"],
+) -> "Router":
+    fingerprint = _deployment_fingerprint(deployments)
+    key = (purpose, revision.revision, execution_scope, fingerprint)
+    cached = _router_cache.get(key)
+    if cached is not None:
+        return cached
+    model_list = []
+    for deployment in deployments:
+        params = {
+            "model": f"{deployment.protocol}/{revision.name}",
+            "api_base": deployment.endpoint,
+            "api_key": _decrypt_api_key(deployment.api_key_ciphertext),
+            "timeout": model_timeout(),
+            "max_tokens": revision.output_tokens,
+        }
+        if deployment.rpm is not None:
+            params["rpm"] = deployment.rpm
+        if deployment.tpm is not None:
+            params["tpm"] = deployment.tpm
+        model_list.append({
+            "model_name": purpose.value,
+            "litellm_params": params,
+            "model_info": {
+                "id": str(deployment.deployment_id),
+                "weight": deployment.weight,
+                "priority": deployment.priority,
+            },
+        })
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        router = litellm_sdk().Router(
+            model_list=model_list,
+            routing_strategy="simple-shuffle",
+            num_retries=0,
+            allowed_fails=2,
+            cooldown_time=60,
+        )
+    _router_cache[key] = router
+    return router
+
+
+def _record_deployment_failure(
+    router: "Router", purpose: ModelPurpose, deployment_id: UUID, exc: Exception,
+) -> None:
+    """Record a post-send failure for cooldown tracking; never raises into the call."""
+    kwargs = {
+        "litellm_params": {"model_info": {"id": str(deployment_id)}},
+        "exception": exc,
+        "model": purpose.value,
+    }
+
+    async def fire() -> None:
+        router.deployment_callback_on_failure(kwargs, None, time.time(), time.time())
+
+    def run() -> None:
+        # The cooldown event callback imports lazy LiteLLM modules and touches
+        # deprecated loop APIs; keep that bookkeeping noise out of caller output.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            asyncio.run(fire())
+
+    try:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            run()
+        else:
+            thread = threading.Thread(target=run, daemon=True)
+            thread.start()
+            thread.join(timeout=1.0)
+    except Exception:
+        pass
+
+
+def _deployment_for_id(
+    deployments: Sequence[DeploymentBinding], deployment_id: object,
+) -> DeploymentBinding | None:
+    target = str(deployment_id)
+    return next((item for item in deployments if str(item.deployment_id) == target), None)
+
+
 class ModelGateway:
     @traceable(
         name="ModelGateway.generate", run_type="llm",
@@ -473,29 +628,46 @@ class ModelGateway:
         key = sha256(f"{purpose}:{context.operation_key}".encode()).hexdigest()
         with Session(engine()) as session, session.begin():
             model_lock(session, shared=True)
-            model = binding(session, purpose)
-            if model is None or (
+            bound = bindings(session, purpose)
+            if bound is None:
+                raise ModelError("MODEL_UNAVAILABLE")
+            revision_obj, deployments = bound
+            if (
                 context.expected_model_revision is not None
-                and model.revision != context.expected_model_revision
+                and revision_obj.revision != context.expected_model_revision
             ):
                 raise ModelError("MODEL_UNAVAILABLE")
-            if not may_process(session, model, context):
+            eligible = eligible_deployments(session, deployments, context, purpose)
+            if eligible is None or not eligible:
                 raise ModelError("MODEL_PROCESSING_DENIED")
+            execution_scope = (
+                "ALL" if any(d.execution == "HOSTED" for d in eligible) else "LOCAL_ONLY"
+            )
+            router = _router_for(purpose, revision_obj, eligible, execution_scope)
+            try:
+                picked = router.get_available_deployment(model=purpose.value)
+            except litellm_sdk().RouterRateLimitError:
+                raise ModelError("MODEL_UNAVAILABLE") from None
+            current = _deployment_for_id(eligible, picked["model_info"]["id"])
+            if current is None:
+                raise ModelError("MODEL_UNAVAILABLE")
+            validation_model = _binding_for(revision_obj, eligible[0])
             if not session.scalar(text("SELECT cap_ai.begin_model_operation(:key, :rev, :p)"), {
-                "key": key, "rev": model.revision, "p": purpose,
+                "key": key, "rev": revision_obj.revision, "p": purpose,
             }):
                 raise ModelError("MODEL_CALL_UNCERTAIN")
 
         try:
-            validate_payload(model, payload)
+            validate_payload(validation_model, payload)
             if assistant_budget:
                 with Session(engine()) as session:
-                    validate_assistant_payload(session, model, payload)
+                    validate_assistant_payload(session, validation_model, payload)
         except Exception:
             finish(key, "FAILED_UNSENT")
             raise
 
         attempt = 0
+        tried: list[str] = []
         # Retries share one wall-clock budget, so a rejected call cannot spend
         # three times the configured limit or outlive the caller's lease.
         deadline = time.monotonic() + model_timeout()
@@ -540,11 +712,22 @@ class ModelGateway:
                         if assistant_budget:
                             model_lock(session, shared=True)
                         try:
-                            if (binding(session, purpose) != model
-                                    or not may_process(session, model, context)):
+                            bound_now = bindings(session, purpose)
+                            if (
+                                bound_now is None
+                                or bound_now[0].revision != revision_obj.revision
+                            ):
+                                raise ModelError("MODEL_PROCESSING_DENIED")
+                            if not any(
+                                str(item.deployment_id) == str(current.deployment_id)
+                                for item in bound_now[1]
+                            ):
+                                raise ModelError("MODEL_UNAVAILABLE")
+                            current_binding = _binding_for(revision_obj, current)
+                            if not may_process(session, current_binding, context):
                                 raise ModelError("MODEL_PROCESSING_DENIED")
                             if assistant_budget:
-                                validate_assistant_payload(session, model, payload)
+                                validate_assistant_payload(session, current_binding, payload)
                         except ModelError as exc:
                             fence_error = exc
                             raise
@@ -558,7 +741,7 @@ class ModelGateway:
                     # reporting the limit its purpose actually has.
                     timeout_token = call_timeout.set(remaining) if attempt else None
                     try:
-                        result = invoke(model, payload, before_send)
+                        result = invoke_deployment(revision_obj, current, payload, before_send)
                     finally:
                         if timeout_token is not None:
                             call_timeout.reset(timeout_token)
@@ -574,28 +757,56 @@ class ModelGateway:
                     if isinstance(exc, ModelError):
                         raise exc from None
                     raise ModelError("MODEL_UNAVAILABLE") from None
+
+                _record_deployment_failure(router, purpose, current.deployment_id, exc)
                 kind = rejection_kind(exc)
+                if _transport_failure(exc) or kind is None:
+                    # A timeout or connection failure is ambiguous: the provider may
+                    # already have processed the call, so it is never resent.
+                    finish(key, "UNCERTAIN")
+                    raise ModelError("MODEL_CALL_UNCERTAIN") from None
+
                 if kind == "retry" and attempt < MAX_RETRIES:
-                    pending_delay = retry_delay(attempt)
+                    tried.append(str(current.deployment_id))
+                    picked = None
+                    try:
+                        picked = router.get_available_deployment(
+                            model=purpose.value,
+                            request_kwargs={"_excluded_deployment_ids": tried},
+                        )
+                    except litellm_sdk().RouterRateLimitError:
+                        picked = None
+                    next_deployment = (
+                        _deployment_for_id(eligible, picked["model_info"]["id"])
+                        if picked is not None else None
+                    )
+                    if (
+                        next_deployment is not None
+                        and str(next_deployment.deployment_id) not in tried
+                    ):
+                        # Immediate failover: a different healthy deployment was picked,
+                        # so no backoff sleep is spent before the next attempt.
+                        current = next_deployment
+                        pending_delay = 0.0
+                    else:
+                        pending_delay = retry_delay(attempt)
                     # No prompt text, snippets, or credentials: purpose, attempt, error
                     # class, and the backoff are enough to explain the retry.
                     logging.getLogger(__name__).warning(
                         "model_call_retry purpose=%s revision=%s retry=%s error=%s delay=%.3f",
-                        purpose, model.revision, attempt + 1, type(exc).__name__,
+                        purpose, revision_obj.revision, attempt + 1, type(exc).__name__,
                         pending_delay,
                     )
                     attempt += 1
                     continue
+
                 # A definitive rejection proves the provider did not process the
                 # call, so it is recorded unsent and may be tried again later under
-                # a new key. Only a timeout or connection failure (kind is None)
-                # leaves the outcome uncertain and blocks a replay.
-                finish(key, "FAILED_UNSENT" if kind is not None else "UNCERTAIN")
-                if kind == "retry":
-                    raise ModelError("MODEL_UNAVAILABLE") from None
+                # a new key.
+                finish(key, "FAILED_UNSENT")
                 if kind == "fail":
                     raise rejection_error(exc) from None
-                raise ModelError("MODEL_CALL_UNCERTAIN") from None
+                raise ModelError("MODEL_UNAVAILABLE") from None
 
             finish(key, "SUCCEEDED", result.input_tokens, result.output_tokens)
             return result.value
@@ -647,14 +858,22 @@ def vision_payload(image: bytes, prompt: str) -> dict:
 @router.post("/models/{purpose}/{revision}/probe")
 def probe_model(
     purpose: ModelPurpose, revision: UUID, actor: ActorDep, session: SessionDep,
+    deployment_id: UUID | None = None,
 ) -> dict[str, str]:
     write_access(actor, session)
-    model = binding(session, purpose, revision)
-    if model is None:
+    bound = bindings(session, purpose, revision)
+    if bound is None:
         raise HTTPException(404, "Model not found")
+    revision_obj, deployments = bound
+    if deployment_id is not None:
+        chosen = next((d for d in deployments if d.deployment_id == deployment_id), None)
+        if chosen is None:
+            raise HTTPException(404, "Deployment not found")
+    else:
+        chosen = deployments[0]
     request_id = str(uuid4())
     if not session.scalar(text("SELECT cap_ai.begin_model_operation(:key, :rev, :p)"), {
-        "key": request_id, "rev": model.revision, "p": purpose,
+        "key": request_id, "rev": revision_obj.revision, "p": purpose,
     }):
         raise HTTPException(503, "Synthetic probe unavailable")
     audit(session, actor, "PROBE_MODEL", str(revision))
@@ -673,7 +892,12 @@ def probe_model(
 
     def before_send() -> None:
         nonlocal sent
-        if sent or binding(session, purpose, revision) != model:
+        if sent:
+            raise ModelError("MODEL_UNAVAILABLE")
+        bound_now = bindings(session, purpose, revision)
+        if bound_now is None or not any(
+            d.deployment_id == chosen.deployment_id for d in bound_now[1]
+        ):
             raise ModelError("MODEL_UNAVAILABLE")
         write_access(actor, session)
         sent = True
@@ -683,7 +907,7 @@ def probe_model(
         # Probe with the limit of the work the slot does: EMBEDDING and VLM index in the worker.
         limit = background_call.set(purpose in (ModelPurpose.EMBEDDING, ModelPurpose.VLM))
         try:
-            result = invoke(model, payload, before_send)
+            result = invoke_deployment(revision_obj, chosen, payload, before_send)
         finally:
             background_call.reset(limit)
         if not sent:

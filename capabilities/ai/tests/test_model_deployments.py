@@ -1,8 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
 
+import json
+from hashlib import sha256
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 from uuid import UUID, uuid4
 
+import litellm
 import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -12,6 +17,8 @@ from test_retrieval import active_chunk
 
 from dxos_ai.database import engine
 from dxos_ai.knowledge.access import ingestion_eligibility
+from dxos_ai.models import gateway
+from dxos_ai.models.gateway import ChatResult, ModelError, ModelGateway, ProviderResult
 from dxos_ai.models.registry import ModelPurpose, bindings
 from dxos_ai.security.processing import (
     ProcessingContext,
@@ -253,3 +260,219 @@ def test_mixed_deployments_knowledge_available_and_ingestion_eligible(
         assert ingestion_eligibility(session, UUID(doc["version_id"])) == (
             bound.revision, None,
         )
+
+
+def attach_local_deployment(client, auth, revision, endpoint, *, weight=1, priority=1):
+    provider = client.post(f"{PREFIX}/providers", headers=auth, json={
+        "name": str(uuid4()), "endpoint": endpoint, "execution": "LOCAL", "protocol": "openai",
+    })
+    assert provider.status_code == 201, provider.text
+    attached = client.post(f"{PREFIX}/deployments", headers=auth, json={
+        "revision": revision, "provider_id": provider.json()["id"],
+        "weight": weight, "priority": priority,
+    })
+    assert attached.status_code == 201, attached.text
+
+
+def operation_state(admin_db, context):
+    key = sha256(f"LLM:{context.operation_key}".encode()).hexdigest()
+    with admin_db.connect() as db:
+        return db.scalar(text(
+            "SELECT state FROM cap_ai.model_operations WHERE operation_key=:key"
+        ), {"key": key})
+
+
+def test_gateway_router_failover_on_503_and_cooldown(client, admin_db, actors):
+    hits = {"a": 0, "b": 0}
+
+    class ModelServer(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            if self.path.startswith("/a/"):
+                hits["a"] += 1
+                status = 503
+                response = {"error": {"message": "unavailable"}}
+            else:
+                hits["b"] += 1
+                status = 200
+                response = {
+                    "id": "test", "model": "fake",
+                    "choices": [{
+                        "index": 0, "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": "hello"},
+                    }],
+                    "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+                }
+            payload = json.dumps(response).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), ModelServer) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        auth = client.actor_headers(actors["admin"])
+        try:
+            _, revision = register(
+                client, auth, ModelPurpose.LLM,
+                endpoint=f"http://127.0.0.1:{server.server_port}/a/v1", execution="LOCAL",
+            )
+            attach_local_deployment(
+                client, auth, revision, f"http://127.0.0.1:{server.server_port}/b/v1",
+            )
+
+            with Session(engine()) as session:
+                revision_obj, deployments = bindings(
+                    session, ModelPurpose.LLM, UUID(revision),
+                )
+            assert len(deployments) == 2
+            a_deployment = deployments[0]
+
+            before_a = hits["a"]
+            ctx = ProcessingContext(actors["user"], str(uuid4()))
+            assert ModelGateway().generate(
+                [{"role": "user", "content": "hi"}], ctx,
+            ).text == "hello"
+            assert hits["a"] - before_a <= 1
+            assert operation_state(admin_db, ctx) == "SUCCEEDED"
+
+            router = gateway._router_for(
+                ModelPurpose.LLM, revision_obj, deployments, "LOCAL_ONLY",
+            )
+            for _ in range(3):
+                gateway._record_deployment_failure(
+                    router, ModelPurpose.LLM, a_deployment.deployment_id,
+                    litellm.ServiceUnavailableError(
+                        "503", llm_provider="openai", model="fake",
+                    ),
+                )
+
+            before_a = hits["a"]
+            before_b = hits["b"]
+            for _ in range(3):
+                ctx = ProcessingContext(actors["user"], str(uuid4()))
+                assert ModelGateway().generate(
+                    [{"role": "user", "content": "hi"}], ctx,
+                ).text == "hello"
+            assert hits["a"] == before_a
+            assert hits["b"] > before_b
+        finally:
+            server.shutdown()
+            thread.join(timeout=3)
+
+
+def test_gateway_router_all_deployments_in_cooldown_fails_before_ledger_claim(
+    client, admin_db, actors,
+):
+    auth = client.actor_headers(actors["admin"])
+    _, revision = register(
+        client, auth, ModelPurpose.LLM,
+        endpoint="http://127.0.0.1:8001/v1", execution="LOCAL",
+    )
+    attach_local_deployment(client, auth, revision, "http://127.0.0.1:8002/v1")
+
+    with Session(engine()) as session:
+        revision_obj, deployments = bindings(session, ModelPurpose.LLM, UUID(revision))
+    router = gateway._router_for(ModelPurpose.LLM, revision_obj, deployments, "LOCAL_ONLY")
+    for deployment in deployments:
+        for _ in range(3):
+            gateway._record_deployment_failure(
+                router, ModelPurpose.LLM, deployment.deployment_id,
+                litellm.ServiceUnavailableError("503", llm_provider="openai", model="fake"),
+            )
+
+    ctx = ProcessingContext(actors["user"], str(uuid4()))
+    with pytest.raises(ModelError, match="^MODEL_UNAVAILABLE$"):
+        ModelGateway().generate([{"role": "user", "content": "hi"}], ctx)
+    assert operation_state(admin_db, ctx) is None
+
+
+def test_gateway_router_never_retries_uncertain_transport_failure(
+    client, admin_db, actors, monkeypatch,
+):
+    auth = client.actor_headers(actors["admin"])
+    _, revision = register(
+        client, auth, ModelPurpose.LLM,
+        endpoint="http://127.0.0.1:8001/v1", execution="LOCAL",
+    )
+    attach_local_deployment(client, auth, revision, "http://127.0.0.1:8002/v1")
+
+    calls = []
+
+    def invoke(model, payload, before_send):
+        before_send()
+        calls.append(model.endpoint)
+        raise ConnectionResetError("reset")
+
+    monkeypatch.setattr(gateway, "invoke", invoke)
+    ctx = ProcessingContext(actors["user"], str(uuid4()))
+    with pytest.raises(ModelError, match="^MODEL_CALL_UNCERTAIN$"):
+        ModelGateway().generate([{"role": "user", "content": "hi"}], ctx)
+    assert len(calls) == 1
+    assert operation_state(admin_db, ctx) == "UNCERTAIN"
+
+
+def test_gateway_router_mixed_local_hosted_isolates_personal_to_local(
+    client, admin_db, actors, monkeypatch,
+):
+    auth = client.actor_headers(actors["admin"])
+    _, revision = register(
+        client, auth, ModelPurpose.LLM,
+        endpoint="http://127.0.0.1:8000/v1", execution="LOCAL",
+    )
+    hosted = add_provider(client, auth)
+    attached = client.post(f"{PREFIX}/deployments", headers=auth, json={
+        "revision": revision, "provider_id": hosted, "weight": 100, "priority": 1,
+    })
+    assert attached.status_code == 201, attached.text
+
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
+    doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance")
+
+    chosen = []
+
+    def invoke(model, payload, before_send):
+        before_send()
+        chosen.append(model.execution)
+        return ProviderResult(ChatResult("hello", [], 1, 1), 1, 1)
+
+    monkeypatch.setattr(gateway, "invoke", invoke)
+    source = SourceRef(UUID(doc["document_id"]), UUID(doc["version_id"]))
+    ctx = ProcessingContext(library.owner, str(uuid4()), sources=(source,))
+    assert ModelGateway().generate([{"role": "user", "content": "hi"}], ctx).text == "hello"
+    assert chosen == ["LOCAL"]
+
+
+def test_probe_model_with_optional_deployment_id(client, admin_db, actors, monkeypatch):
+    auth = client.actor_headers(actors["admin"])
+    _, revision = register(
+        client, auth, ModelPurpose.LLM,
+        endpoint="http://127.0.0.1:8001/v1", execution="LOCAL",
+    )
+    attach_local_deployment(client, auth, revision, "http://127.0.0.1:8002/v1")
+    with admin_db.connect() as db:
+        deployment_b = db.execute(text(
+            "SELECT id FROM cap_ai.model_deployments WHERE revision=:rev "
+            "ORDER BY priority ASC, id ASC"
+        ), {"rev": revision}).mappings().all()[1]["id"]
+
+    used = []
+
+    def invoke(model, payload, before_send):
+        before_send()
+        used.append(model.endpoint)
+        return ProviderResult(ChatResult("hello", [], 1, 1), 1, 1)
+
+    monkeypatch.setattr(gateway, "invoke", invoke)
+    response = client.post(
+        f"{PREFIX}/models/LLM/{revision}/probe?deployment_id={deployment_b}",
+        headers=auth,
+    )
+    assert response.status_code == 200, response.text
+    assert response.json() == {"state": "SUCCEEDED"}
+    assert used == ["http://127.0.0.1:8002/v1"]
