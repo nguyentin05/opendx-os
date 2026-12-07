@@ -3,7 +3,7 @@
 | Target | Files | Status |
 | --- | --- | --- |
 | Docker Compose, one host (development) | `deploy/compose/compose.yaml`, with `.env` beside it | Supported; see `docs/tasks/operate/install-compose.md` |
-| Docker Compose, one host (production) | `deploy/compose/compose.yaml` plus the overlay `deploy/compose/compose.prod.yaml`: released images from GHCR, Keycloak in production mode on PostgreSQL | Supported; see [Production install](../docs/tasks/operate/install-compose.md#production-install) |
+| Docker Compose, one host (production) | `deploy/compose/compose.prod.yaml`: the same stack from released images on GHCR, Keycloak in production mode on PostgreSQL | Supported; see [Production install](../docs/tasks/operate/install-compose.md#production-install) |
 | Local Kubernetes for controller development (kind) | `platform/k8s/dev`, `scripts/k8s/dev-cluster.sh` | PostgreSQL, Hasura and the controller only |
 | Kubernetes, whole platform, any cluster | `deploy/k8s/base` plus an overlay for your cluster | Being tested (#166) |
 | Example overlay: Amazon EKS | `deploy/k8s/overlays/eks` | Reference; the cluster used to test the Kubernetes deployment (#166, #169) |
@@ -498,7 +498,7 @@ database `dxos_keycloak`, owned by the login `dxos_keycloak` whose password is
 `KEYCLOAK_DATABASE_PASSWORD`. The init container `database` of the Keycloak Pod
 creates the login and the database when missing and sets the password at every
 start, on a new or a running installation. Compose keeps `start-dev` with a file
-store for development; the production overlay
+store for development; the production file
 (`deploy/compose/compose.prod.yaml`) runs `start` the same way as Kubernetes,
 with a one-shot `keycloak-db` service in place of the init container
 ([Production install](../docs/tasks/operate/install-compose.md#production-install)).
@@ -532,7 +532,7 @@ rollback of the Deployment. Back up `dxos_keycloak` with the other databases.
 - `scripts/seed-demo.py` and the `scripts/test-*.sh` probes target the Compose
   ports and have not been adapted.
 - The development Compose stack runs Keycloak `start-dev` with its file store;
-  only the Kubernetes deployment and the production Compose overlay run it on
+  only the Kubernetes deployment and the production Compose file run it on
   PostgreSQL (#170).
 - Demo data comes from `scripts/k8s/seed-demo.sh`, and `scripts/test-identity.sh`
   runs against the public hosts. The other `scripts/test-*.sh` probes still

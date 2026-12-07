@@ -13,7 +13,7 @@ is published; see [Releasing](docs/contribute/releasing.md).
 
 ### Added
 
-- Compose: a production overlay `deploy/compose/compose.prod.yaml` runs the
+- Compose: a production file `deploy/compose/compose.prod.yaml` runs the
   released, versioned images from GHCR
   (`<DXOS_REGISTRY>/opendx-<name>:<DXOS_VERSION>`) instead of building on the
   host, and runs Keycloak in production mode (`start`, `--import-realm`) on its

@@ -38,8 +38,8 @@ the change made by hand in PostgreSQL.
 | --- | --- | --- | --- |
 | `BIND_ADDRESS` | `127.0.0.1` | Compose: the address every published port listens on. Keep the default until every secret is replaced | No |
 | `COMPOSE_PROJECT_NAME` | `opendx-os` | Compose project name; also tags the locally built `postgres` and AI images | No |
-| `DXOS_REGISTRY` | `ghcr.io/nguyentin05` | Production overlay (`compose.prod.yaml`): the registry namespace of the released OpenDX images. Set it only if you republish them | No |
-| `DXOS_VERSION` | None; required by the production overlay | Production overlay: the release tag of every pulled OpenDX image, for example `1.1.0`. `main` follows the moving main build, which is not a production install | No |
+| `DXOS_REGISTRY` | `ghcr.io/nguyentin05` | Production Compose (`compose.prod.yaml`): the registry namespace of the released OpenDX images. Set it only if you republish them | No |
+| `DXOS_VERSION` | None; required by `compose.prod.yaml` | Production Compose: the release tag of every pulled OpenDX image, for example `1.1.0`. `main` follows the moving main build, which is not a production install | No |
 | `POSTGRES_IMAGE` | `<project>-postgres:dev`, built from `platform/postgres/image` | Compose `postgres` | No |
 | `POSTGRES_DB` | `dxos_db` | postgres, every database URL, init | No |
 | `POSTGRES_USER` | `dxos_admin` | postgres, operator (`DATABASE_URL`), ai-migrate. Schema and Operator administration only | No |
@@ -78,7 +78,7 @@ only when the PostgreSQL volume is first initialized.
 | `HR_DATABASE_PASSWORD` | Placeholder | postgres init, cap-hr | Yes |
 | `KEYCLOAK_IDENTITY_SECRET` | Required (`scripts/init-env.sh` generates it); Keycloak and dxos-identity refuse to start without it | keycloak (the client secret in the realm import), identity | Yes |
 | `KEYCLOAK_OPERATOR_SECRET` | Required on a fresh install (`scripts/init-env.sh` generates it); empty leaves the operator's Keycloak upkeep off | keycloak (the client secret in the realm import), operator | Yes |
-| `KEYCLOAK_DATABASE_PASSWORD` | Placeholder | Keycloak's login to its own PostgreSQL database `dxos_keycloak`, in production mode: `deploy/k8s` and the production Compose overlay (`compose.prod.yaml`). The development Compose stack keeps Keycloak's file store and ignores it | Yes |
+| `KEYCLOAK_DATABASE_PASSWORD` | Placeholder | Keycloak's login to its own PostgreSQL database `dxos_keycloak`, in production mode: `deploy/k8s` and the production Compose file (`compose.prod.yaml`). The development Compose stack keeps Keycloak's file store and ignores it | Yes |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Placeholder | seaweedfs, cap-process | Yes |
 | `AI_DATABASE_PASSWORD`, `AI_WORKER_DATABASE_PASSWORD`, `AI_BROKER_DATABASE_PASSWORD` | Empty; the AI runtime refuses to start without them | postgres init, ai-migrate, cap-ai, cap-ai-worker | Yes |
 | `RAG_WORKER_CLIENT_SECRET`, `RAG_FILE_CLIENT_SECRET` | Empty; Keycloak refuses to start without them | keycloak (resolves the two service clients' secrets at import), cap-ai-worker, cap-process | Yes |
@@ -96,7 +96,7 @@ the realm, so Keycloak needs no Admin API step to enable them.
 | `OIDC_JWKS_URL` | `http://keycloak:8085/realms/dxos/protocol/openid-connect/certs` | identity, cap-hr, cap-process, cap-ai | No |
 | `OIDC_AUDIENCE` | `dxos-runtime` | identity, cap-hr, cap-process, cap-ai | No |
 | `OIDC_TOKEN_URL` | `http://keycloak:8085/realms/dxos/protocol/openid-connect/token` | AI runtime: cap-process, cap-ai, cap-ai-worker | No |
-| `KEYCLOAK_HOSTNAME` | `http://localhost:<KEYCLOAK_PORT>`; the production overlay has no default and fails without it | keycloak (`KC_HOSTNAME`): the public origin in the token issuer; must match the origin of `OIDC_ISSUER_URL` | No |
+| `KEYCLOAK_HOSTNAME` | `http://localhost:<KEYCLOAK_PORT>`; `compose.prod.yaml` has no default and fails without it | keycloak (`KC_HOSTNAME`): the public origin in the token issuer; must match the origin of `OIDC_ISSUER_URL` | No |
 | `DXOS_OIDC_ORIGIN` | `http://localhost:<KEYCLOAK_PORT>` | workspace-ui: Keycloak origin allowed in the Content-Security-Policy | No |
 | `KEYCLOAK_ADMIN` | `admin` | keycloak, keycloak-master, `seed-demo.py` | No |
 | `BOOTSTRAP_OPERATOR_EMAIL` | Empty: no bootstrap | identity: the account that becomes `role_operator` at its first sign-in while nobody holds that role | No |

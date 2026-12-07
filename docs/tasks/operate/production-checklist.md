@@ -25,7 +25,7 @@ doesn't replace the [acceptance scenarios](../../reference/security/acceptance.m
       (`KEYCLOAK_PORT`). PostgreSQL (`5432`), Hasura (`8080`), Kestra
       (`8082`), cap-process (`8091`), and the gateway (`9080`) are never
       reachable from the network.
-- [ ] On Compose, the production install runs the overlay
+- [ ] On Compose, the production install runs
       `deploy/compose/compose.prod.yaml`, so Keycloak runs `start` on its own
       PostgreSQL database instead of `start-dev` on the embedded H2 file store
       ([Production install](install-compose.md#production-install)). A

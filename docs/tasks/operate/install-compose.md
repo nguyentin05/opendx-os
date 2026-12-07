@@ -26,7 +26,7 @@ The stack uses this Compose file, with `deploy/compose/.env` beside it:
 | File | Runs |
 | --- | --- |
 | `deploy/compose/compose.yaml` | PostgreSQL (with pgvector and PGMQ), Hasura, `dxos-identity`, Keycloak, SeaweedFS, ClamAV, Kestra, the Operator, cap-process, cap-hr, APISIX, the Workspace UI, and the Python AI runtime (`ai-migrate`, `cap-ai`, `cap-ai-worker`). Start with [the AI setup](../administer/ai-models.md#compose-installation) to bind a model. |
-| `deploy/compose/compose.prod.yaml` | Overlay for a production install: the same stack from released registry images, with Keycloak in production mode on PostgreSQL ([Production install](#production-install)) |
+| `deploy/compose/compose.prod.yaml` | A production install: the same stack from released registry images, with Keycloak in production mode on PostgreSQL ([Production install](#production-install)) |
 | `deploy/compose/compose.integration.yaml` | Fixtures for the integration test suite only |
 
 ## Before you begin
@@ -315,10 +315,10 @@ can and can't provide, see
 
 A production install runs released, versioned images pulled from the registry,
 not images built on the host, and runs Keycloak in production mode on
-PostgreSQL. It is the same stack as above, with the overlay
-`deploy/compose/compose.prod.yaml` on top of `deploy/compose/compose.yaml`. The
-development steps on this page do not use the overlay and keep building from
-source.
+PostgreSQL. It is the same stack as above, in its own file
+`deploy/compose/compose.prod.yaml`, which you use instead of
+`deploy/compose/compose.yaml`. The development steps on this page keep building
+from source.
 
 The stack still bind-mounts files from `platform/` (`platform/keycloak`,
 `platform/postgres/init`, `platform/apisix`, and others), so an installation
@@ -355,7 +355,7 @@ or extract the release archive (see
     origins described in
     [out-of-tree archive installation](#out-of-tree-archive-installation); they
     are shared by Keycloak, the services and the UI. `DXOS_VERSION` selects the
-    release and is required: the overlay refuses to render without it.
+    release and is required: `compose.prod.yaml` refuses to render without it.
     `DXOS_REGISTRY` (default `ghcr.io/nguyentin05`) names the registry namespace
     for forks that republish the images. Keep `BIND_ADDRESS=127.0.0.1`: your TLS
     reverse proxy reaches the published ports on the host, and the network does
@@ -364,18 +364,19 @@ or extract the release archive (see
 2. Pull the release images and start the stack:
 
     ```bash
-    docker compose -f deploy/compose/compose.yaml -f deploy/compose/compose.prod.yaml pull
-    docker compose -f deploy/compose/compose.yaml -f deploy/compose/compose.prod.yaml up -d
+    docker compose -f deploy/compose/compose.prod.yaml pull
+    docker compose -f deploy/compose/compose.prod.yaml up -d
     scripts/test-compose.sh
     ```
 
-    The overlay runs every service that `compose.yaml` builds (PostgreSQL,
+    The production file runs every service that `compose.yaml` builds (PostgreSQL,
     `dxos-identity`, `cap-hr`, the Operator, `cap-process`, the Workspace UI and
     the AI runtime's `opendx-cap-ai` image) from
     `<DXOS_REGISTRY>/opendx-<name>:<DXOS_VERSION>`, and never builds on the
-    host. Compose v2.24 or later is required for the `!reset` and `!override`
-    tags the overlay uses. The rest of the stack (Hasura, Keycloak's image,
-    SeaweedFS, ClamAV, Kestra, APISIX) is pinned in `compose.yaml` already.
+    host. The rest of the stack (Hasura, Keycloak's image, SeaweedFS, ClamAV,
+    Kestra, APISIX) is pinned to the same digests as in `compose.yaml`; apart
+    from the images and Keycloak, the two files are the same, and a test fails
+    when they drift.
 
     Keycloak runs `start` (not `start-dev`) with `--import-realm`, keeping its
     accounts, sessions and realm in its own PostgreSQL database `dxos_keycloak`,
@@ -383,7 +384,7 @@ or extract the release archive (see
     login and database idempotently before Keycloak starts. The `keycloak-data`
     volume is not used; only the realm file and `start.sh` are mounted. TLS ends
     at your reverse proxy, which sets `X-Forwarded-*`
-    (`KC_PROXY_HEADERS=xforwarded`); the overlay bundles no proxy.
+    (`KC_PROXY_HEADERS=xforwarded`); the file bundles no proxy.
 
     An installation made before this change kept its accounts in the file store
     on the `keycloak-data` volume. Move them as described under "Keycloak in
@@ -399,8 +400,8 @@ or extract the release archive (see
 The images switch by changing `DXOS_VERSION` and pulling again:
 
 ```bash
-docker compose -f deploy/compose/compose.yaml -f deploy/compose/compose.prod.yaml pull
-docker compose -f deploy/compose/compose.yaml -f deploy/compose/compose.prod.yaml up -d
+docker compose -f deploy/compose/compose.prod.yaml pull
+docker compose -f deploy/compose/compose.prod.yaml up -d
 ```
 
 Compose recreates only the services whose image changed, and the data volumes

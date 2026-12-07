@@ -13,56 +13,219 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Production overlay: released, versioned images from the registry instead of
-# images built on the host, and Keycloak in production mode on PostgreSQL.
+# Production stack: the whole platform from released, versioned images, never
+# built on the host, with Keycloak in production mode on PostgreSQL.
 #
-#   docker compose -f deploy/compose/compose.yaml \
-#                  -f deploy/compose/compose.prod.yaml up -d
+#   docker compose -f deploy/compose/compose.prod.yaml up -d
 #
-# DXOS_VERSION selects the release and is required; BIND_ADDRESS,
-# KEYCLOAK_HOSTNAME, OIDC_ISSUER_URL and DXOS_APP_URL come from
-# deploy/compose/.env (see its production section). Composition with
-# compose.yaml needs Docker Compose v2.24 or later for `!reset` and `!override`.
+# This file is compose.yaml with those differences only, and
+# tests/test_deploy.py fails when the two drift: change both together.
+# DXOS_VERSION selects the release and is required; KEYCLOAK_HOSTNAME,
+# KEYCLOAK_DATABASE_PASSWORD and the other production settings come from
+# deploy/compose/.env (see its production section).
+name: opendx-os
+
+# The whole platform, the Python AI runtime included: ai-migrate, cap-ai and
+# cap-ai-worker always run with this stack. Compose reads .env from this
+# directory, the project directory and the directory of this file.
+x-ai-image: &ai-image
+  image: ${DXOS_REGISTRY:-ghcr.io/nguyentin05}/opendx-cap-ai:${DXOS_VERSION:?set DXOS_VERSION to a release, such as 1.1.0}
+
+# Published ports listen on BIND_ADDRESS, 127.0.0.1 by default: the defaults
+# below are local development secrets and must not be reachable from the
+# network. Run scripts/init-env.sh to generate .env here with random secrets
+# before setting BIND_ADDRESS to anything else.
 
 services:
   postgres:
+    # PostgreSQL 17 Alpine with pgvector and PGMQ (platform/postgres/image).
     image: ${DXOS_REGISTRY:-ghcr.io/nguyentin05}/opendx-postgres:${DXOS_VERSION:?set DXOS_VERSION to a release, such as 1.1.0}
-    build: !reset null
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-dxos_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dxos_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-dxos_db}
+      ENABLED_CAPABILITIES: ${ENABLED_CAPABILITIES:-cap-process,cap-hr,cap-work,cap-data,cap-ai}
+      # Login passwords for the runtime roles, applied by 08_runtime_passwords.sh.
+      HASURA_DATABASE_PASSWORD: ${HASURA_DATABASE_PASSWORD:-change-me-local-hasura-db}
+      PROCESS_DATABASE_PASSWORD: ${PROCESS_DATABASE_PASSWORD:-change-me-local-process-db}
+      AI_DATABASE_PASSWORD: ${AI_DATABASE_PASSWORD:-}
+      AI_WORKER_DATABASE_PASSWORD: ${AI_WORKER_DATABASE_PASSWORD:-}
+      AI_BROKER_DATABASE_PASSWORD: ${AI_BROKER_DATABASE_PASSWORD:-}
+      AUTHZ_DATABASE_PASSWORD: ${AUTHZ_DATABASE_PASSWORD:-change-me-local-authz-db}
+      HR_DATABASE_PASSWORD: ${HR_DATABASE_PASSWORD:-change-me-local-hr-db}
+      KESTRA_DATABASE_PASSWORD: ${KESTRA_DATABASE_PASSWORD:-change-me-local-kestra-database}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ../../platform/postgres/init/01_core_schema.sql:/docker-entrypoint-initdb.d/01_core_schema.sql:ro
+      - ../../platform/postgres/init/02_capability_registry.sql:/docker-entrypoint-initdb.d/02_capability_registry.sql:ro
+      - ../../platform/postgres/init/03_app_registry.sql:/docker-entrypoint-initdb.d/03_app_registry.sql:ro
+      - ../../platform/postgres/init/04_capabilities.sh:/docker-entrypoint-initdb.d/04_capabilities.sh:ro
+      - ../../platform/postgres/init/05_operator_deployments.sql:/docker-entrypoint-initdb.d/05_operator_deployments.sql:ro
+      - ../../platform/postgres/init/06_runtime_roles.sql:/docker-entrypoint-initdb.d/06_runtime_roles.sql:ro
+      - ../../platform/postgres/init/07_app_definitions.sql:/docker-entrypoint-initdb.d/07_app_definitions.sql:ro
+      - ../../platform/postgres/init/08_runtime_passwords.sh:/docker-entrypoint-initdb.d/08_runtime_passwords.sh:ro
+      - ../../platform/postgres/capabilities:/docker-entrypoint-initdb.d/capabilities:ro
+      - ../../platform/postgres/migrations:/docker-entrypoint-initdb.d/migrations:ro
+      - ../../platform/postgres/init/09_core_migrations.sh:/docker-entrypoint-initdb.d/09_core_migrations.sh:ro
+    healthcheck:
+      # TCP, not the socket: the init-time server listens on the socket only, so
+      # this passes once init scripts have finished and the real server is up.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-dxos_admin} -d ${POSTGRES_DB:-dxos_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  hasura:
+    image: hasura/graphql-engine:v2.45.12-ce@sha256:a5d72d1c754d29330d01c1b8b7ff96262fdae76f71b8a63a677d1387cc0045cb
+    restart: unless-stopped
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${HASURA_PORT:-8080}:8080"
+    environment:
+      HASURA_GRAPHQL_DATABASE_URL: postgres://dxos_hasura:${HASURA_DATABASE_PASSWORD:-change-me-local-hasura-db}@postgres:5432/${POSTGRES_DB:-dxos_db}
+      HASURA_GRAPHQL_ADMIN_SECRET: ${HASURA_ADMIN_SECRET:-dxos_admin_secret}
+      HASURA_GRAPHQL_ENABLE_CONSOLE: "false"
+      HASURA_GRAPHQL_DEV_MODE: "false"
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-http://localhost:${KEYCLOAK_PORT:-8085}/realms/dxos}
+      # Hasura verifies Keycloak tokens locally (ADR 0017) and reads x-hasura-*
+      # from the token itself: the caller's id, its dxos-runtime client roles,
+      # and role_member when no default is set.
+      HASURA_GRAPHQL_JWT_SECRET: >-
+        {"jwk_url":"http://keycloak:8085/realms/dxos/protocol/openid-connect/certs","issuer":"${OIDC_ISSUER_URL:-http://localhost:${KEYCLOAK_PORT:-8085}/realms/dxos}","audience":"dxos-runtime","claims_map":{"x-hasura-user-id":{"path":"$$.sub"},"x-hasura-allowed-roles":{"path":"$$.resource_access['dxos-runtime'].roles"},"x-hasura-default-role":{"path":"$$.dxos_default_role","default":"role_member"}}}
+      # The gateway answers CORS for the Workspace UI origin; Hasura sends none.
+      HASURA_GRAPHQL_DISABLE_CORS: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
 
   identity:
     image: ${DXOS_REGISTRY:-ghcr.io/nguyentin05}/opendx-dxos-identity:${DXOS_VERSION:?set DXOS_VERSION to a release, such as 1.1.0}
-    build: !reset null
+    restart: unless-stopped
+    environment:
+      PORT: "8090"
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-dxos-identity}
+      OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-}
+      DATABASE_URL: postgres://dxos_authz:${AUTHZ_DATABASE_PASSWORD:-change-me-local-authz-db}@postgres:5432/${POSTGRES_DB:-dxos_db}?sslmode=disable
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-http://localhost:${KEYCLOAK_PORT:-8085}/realms/dxos}
+      OIDC_JWKS_URL: ${OIDC_JWKS_URL:-http://keycloak:8085/realms/dxos/protocol/openid-connect/certs}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-dxos-runtime}
+      ROLE_CACHE_TTL: ${ROLE_CACHE_TTL:-5s}
+      # The account that becomes the first platform operator when it signs in
+      # and nobody holds role_operator yet. Empty: no bootstrap.
+      BOOTSTRAP_OPERATOR_EMAIL: ${BOOTSTRAP_OPERATOR_EMAIL:-}
+      # Creates, edits, disables and resets accounts (manage-users) through the
+      # /api/identity/* API, and reads the realm's people and role assignments
+      # to keep core.users and core.user_roles equal to Keycloak. Empty: the API
+      # refuses every call and the mirror does not follow Keycloak.
+      KEYCLOAK_URL: http://keycloak:8085
+      KEYCLOAK_IDENTITY_SECRET: ${KEYCLOAK_IDENTITY_SECRET:-}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
 
+  # Departments and staff (cap-hr): everyone reads their own place in the
+  # organization, role_hr_admin maintains it.
   cap-hr:
     image: ${DXOS_REGISTRY:-ghcr.io/nguyentin05}/opendx-cap-hr:${DXOS_VERSION:?set DXOS_VERSION to a release, such as 1.1.0}
-    build: !reset null
+    restart: unless-stopped
+    environment:
+      PORT: "8083"
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-cap-hr}
+      OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-}
+      DATABASE_URL: postgres://dxos_hr:${HR_DATABASE_PASSWORD:-change-me-local-hr-db}@postgres:5432/${POSTGRES_DB:-dxos_db}?sslmode=disable
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-http://localhost:${KEYCLOAK_PORT:-8085}/realms/dxos}
+      OIDC_JWKS_URL: ${OIDC_JWKS_URL:-http://keycloak:8085/realms/dxos/protocol/openid-connect/certs}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-dxos-runtime}
+      ROLE_CACHE_TTL: ${ROLE_CACHE_TTL:-5s}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8083/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
 
-  operator:
-    image: ${DXOS_REGISTRY:-ghcr.io/nguyentin05}/opendx-operator:${DXOS_VERSION:?set DXOS_VERSION to a release, such as 1.1.0}
-    build: !reset null
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0.8@sha256:09a381c715ab0b111835b70f2905955274843a219c6f27efb348e4d9f4086858
+    restart: unless-stopped
+    # start.sh refuses to start without the service client secrets the realm
+    # import resolves, then runs kc.sh. The check runs at start, not at
+    # interpolation, so other services start without them.
+    entrypoint: ["/bin/bash", "/opt/dxos/start.sh"]
+    # start (not start-dev) on PostgreSQL, as deploy/k8s/base runs it. TLS ends
+    # at the operator's own reverse proxy, which sets X-Forwarded-*; this file
+    # bundles no proxy.
+    command: start --import-realm
+    environment:
+      RAG_WORKER_CLIENT_SECRET: ${RAG_WORKER_CLIENT_SECRET:-}
+      RAG_FILE_CLIENT_SECRET: ${RAG_FILE_CLIENT_SECRET:-}
+      # Tracing is a preview feature in Keycloak 26.0; off until the operator
+      # sets KC_TRACING_ENABLED and an endpoint.
+      KC_FEATURES: ${KC_FEATURES:-opentelemetry}
+      KC_TRACING_ENABLED: ${KC_TRACING_ENABLED:-false}
+      KC_TRACING_ENDPOINT: ${KC_TRACING_ENDPOINT:-}
+      KC_TRACING_PROTOCOL: ${KC_TRACING_PROTOCOL:-http/protobuf}
+      KC_METRICS_ENABLED: ${KC_METRICS_ENABLED:-false}
+      KC_LOG_CONSOLE_OUTPUT: ${KC_LOG_CONSOLE_OUTPUT:-default}
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      # Tokens must carry the same issuer the services verify, even when they
+      # are requested from another container over the internal hostname.
+      KC_HOSTNAME: ${KEYCLOAK_HOSTNAME:?set KEYCLOAK_HOSTNAME to the public https URL of Keycloak}
+      # Address of the Workspace UI, allowed as a sign-in redirect by the realm import.
+      DXOS_APP_URL: ${DXOS_APP_URL:-http://localhost:${WORKSPACE_UI_PORT:-5173}}
+      # The realm import resolves ${KEYCLOAK_*_SECRET} in the client secrets from these.
+      KEYCLOAK_IDENTITY_SECRET: ${KEYCLOAK_IDENTITY_SECRET:-}
+      KEYCLOAK_OPERATOR_SECRET: ${KEYCLOAK_OPERATOR_SECRET:-}
+      KC_HTTP_PORT: 8085
+      KC_HEALTH_ENABLED: "true"
+      # Users and sessions live in Keycloak's own database, which keycloak-db
+      # creates; the realm file is imported only into an empty one.
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/dxos_keycloak
+      KC_DB_USERNAME: dxos_keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DATABASE_PASSWORD:?set KEYCLOAK_DATABASE_PASSWORD to Keycloak's database password}
+      KC_PROXY_HEADERS: xforwarded
+      KC_HTTP_ENABLED: "true"
+      # One replica: no cluster cache, no multicast.
+      KC_CACHE: local
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${KEYCLOAK_PORT:-8085}:8085"
+    volumes:
+      - ../../platform/keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+      - ../../platform/keycloak/start.sh:/opt/dxos/start.sh:ro
+    # Hasura and cap-process fetch the realm's signing keys at startup, so they
+    # wait for this. The image has no curl; bash talks to the management port.
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 5s
+      timeout: 5s
+      start_period: 60s
+      retries: 24
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak-db:
+        condition: service_completed_successfully
 
-  cap-process:
-    image: ${DXOS_REGISTRY:-ghcr.io/nguyentin05}/opendx-cap-process:${DXOS_VERSION:?set DXOS_VERSION to a release, such as 1.1.0}
-    build: !reset null
-
-  workspace-ui:
-    image: ${DXOS_REGISTRY:-ghcr.io/nguyentin05}/opendx-workspace-ui:${DXOS_VERSION:?set DXOS_VERSION to a release, such as 1.1.0}
-    build: !reset null
-
-  # One image serves the one-shot migration, the API and the worker.
-  ai-migrate:
-    image: ${DXOS_REGISTRY:-ghcr.io/nguyentin05}/opendx-cap-ai:${DXOS_VERSION:?set DXOS_VERSION to a release, such as 1.1.0}
-
-  cap-ai:
-    image: ${DXOS_REGISTRY:-ghcr.io/nguyentin05}/opendx-cap-ai:${DXOS_VERSION:?set DXOS_VERSION to a release, such as 1.1.0}
-    build: !reset null
-
-  cap-ai-worker:
-    image: ${DXOS_REGISTRY:-ghcr.io/nguyentin05}/opendx-cap-ai:${DXOS_VERSION:?set DXOS_VERSION to a release, such as 1.1.0}
-
-  # Creates Keycloak's own PostgreSQL login and database, idempotently, before
-  # Keycloak starts. Production Keycloak never uses keycloak-data: accounts and
-  # sessions live in this database.
+  # One-shot: creates Keycloak's own PostgreSQL login and database,
+  # idempotently, before Keycloak starts.
   keycloak-db:
     image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
     restart: "no"
@@ -90,26 +253,279 @@ services:
       postgres:
         condition: service_healthy
 
-  keycloak:
-    # start (not start-dev) on PostgreSQL, as deploy/k8s/base runs it. TLS ends
-    # at the operator's own reverse proxy, which sets X-Forwarded-*; this file
-    # bundles no proxy.
-    command: start --import-realm
+  # One-shot: tunes the master realm, which Keycloak creates itself and never
+  # imports (platform/keycloak/master-realm.sh), then exits. The dxos realm is
+  # declared in realm-export.json and imported only into an empty store.
+  keycloak-master:
+    image: quay.io/keycloak/keycloak:26.0.8@sha256:09a381c715ab0b111835b70f2905955274843a219c6f27efb348e4d9f4086858
+    restart: "no"
+    entrypoint: ["bash", "/opt/dxos/master-realm.sh"]
     environment:
-      KC_DB: postgres
-      KC_DB_URL: jdbc:postgresql://postgres:5432/dxos_keycloak
-      KC_DB_USERNAME: dxos_keycloak
-      KC_DB_PASSWORD: ${KEYCLOAK_DATABASE_PASSWORD:?set KEYCLOAK_DATABASE_PASSWORD to Keycloak's database password}
-      KC_HOSTNAME: ${KEYCLOAK_HOSTNAME:?set KEYCLOAK_HOSTNAME to the public https URL of Keycloak}
-      KC_PROXY_HEADERS: xforwarded
-      KC_HTTP_ENABLED: "true"
-      # One replica: no cluster cache, no multicast.
-      KC_CACHE: local
-    volumes: !override
-      - ../../platform/keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
-      - ../../platform/keycloak/start.sh:/opt/dxos/start.sh:ro
+      KEYCLOAK_URL: http://keycloak:8085
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+    volumes:
+      - ../../platform/keycloak/master-realm.sh:/opt/dxos/master-realm.sh:ro
+    depends_on:
+      keycloak:
+        condition: service_healthy
+
+  # start.sh writes the S3 identity from the key pair below, then starts the
+  # server. The S3 port stays inside the Compose network.
+  seaweedfs:
+    image: chrislusf/seaweedfs:3.80@sha256:1055999e08eed1789b0ae45d235126e4495e23d3fb9d6396293fd42539b1ae6a
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/opt/dxos/start.sh"]
+    command: server -s3 -s3.port=8333 -s3.config=/tmp/s3.json -dir=/data
+    environment:
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-change-me-local-s3-access-key}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-change-me-local-s3-secret-key}
+    volumes:
+      - seaweedfs-data:/data
+      - ../../platform/seaweedfs/s3.json:/opt/dxos/s3.json:ro
+      - ../../platform/seaweedfs/start.sh:/opt/dxos/start.sh:ro
+
+  clamav:
+    image: clamav/clamav:1.4.7@sha256:ac15046e610610347c459afabea6683a52cd041c7a10adf5f050ebb05525d62d
+    restart: unless-stopped
+    environment:
+      CLAMD_CONF_StreamMaxLength: 25M
+      CLAMD_CONF_MaxFileSize: 25M
+      CLAMD_CONF_MaxScanSize: 50M
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/clamdcheck.sh"]
+      interval: 5s
+      timeout: 5s
+      start_period: 120s
+      retries: 12
+    volumes:
+      - clamav-data:/var/lib/clamav
+
+  kestra:
+    image: kestra/kestra:v0.20.7@sha256:bde1dba3e9258f488228a00320fc6cd7276be2075ad2fd6bc7849f7e514690ee
+    restart: unless-stopped
+    # start.sh hands the platform's secrets to Kestra, then starts the server.
+    entrypoint: ["/bin/bash", "/app/config/start.sh"]
+    environment:
+      KESTRA_DATABASE_PASSWORD: ${KESTRA_DATABASE_PASSWORD:-change-me-local-kestra-database}
+      KESTRA_USER: ${KESTRA_USER:-admin@dxos.local}
+      KESTRA_PASSWORD: ${KESTRA_PASSWORD:-change-me-local-kestra}
+      DXOS_WEBHOOK_KEY: ${KESTRA_WEBHOOK_KEY:-change-me-local-webhook-key}
+      DXOS_PROCESS_URL: http://cap-process:8081
+      DXOS_WORKFLOW_TOKEN: ${WORKFLOW_SERVICE_TOKEN:-change-me-local-workflow-service-token}
+      KESTRA_OTEL_ENABLED: ${KESTRA_OTEL_ENABLED:-false}
+      KESTRA_TRACES_ROOT: ${KESTRA_TRACES_ROOT:-DISABLED}
+      KESTRA_OTLP_METRICS_ENABLED: ${KESTRA_OTLP_METRICS_ENABLED:-false}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      KESTRA_OTEL_ENDPOINT: ${KESTRA_OTEL_ENDPOINT:-}
+      OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-otlp}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${KESTRA_PORT:-8082}:8080"
+    volumes:
+      - kestra-data:/app/storage
+      - ../../platform/kestra/config.yaml:/app/config/config.yaml:ro
+      - ../../platform/kestra/start.sh:/app/config/start.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null -u \"$$KESTRA_USER:$$KESTRA_PASSWORD\" http://127.0.0.1:8080/api/v1/configs"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 18
     depends_on:
       postgres:
         condition: service_healthy
-      keycloak-db:
+
+  # Installs exactly the application packages in ./apps and keeps them
+  # installed: copy a package directory in to install it, remove it to
+  # uninstall (its data is kept). No container needs recreating.
+  operator:
+    image: ${DXOS_REGISTRY:-ghcr.io/nguyentin05}/opendx-operator:${DXOS_VERSION:?set DXOS_VERSION to a release, such as 1.1.0}
+    restart: unless-stopped
+    command: ["reconcile", "--dir", "/apps", "--interval", "${OPERATOR_RECONCILE_INTERVAL:-30s}"]
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-dxos_admin}:${POSTGRES_PASSWORD:-dxos_secret}@postgres:5432/${POSTGRES_DB:-dxos_db}?sslmode=disable
+      HASURA_URL: http://hasura:8080
+      HASURA_ADMIN_SECRET: ${HASURA_ADMIN_SECRET:-dxos_admin_secret}
+      # Application workflows are deployed to Kestra and kept there.
+      KESTRA_URL: http://kestra:8080
+      KESTRA_USER: ${KESTRA_USER:-admin@dxos.local}
+      KESTRA_PASSWORD: ${KESTRA_PASSWORD:-change-me-local-kestra}
+      # Keeps the platform's role definitions as client roles of dxos-runtime
+      # (manage-clients) through the Keycloak client dxos-operator-keycloak that
+      # the realm import declares. Empty: the operator leaves Keycloak alone.
+      KEYCLOAK_URL: http://keycloak:8085
+      KEYCLOAK_OPERATOR_SECRET: ${KEYCLOAK_OPERATOR_SECRET:-}
+    volumes:
+      - ${OPERATOR_APPS_DIR:-../../apps}:/apps:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      hasura:
+        condition: service_healthy
+      kestra:
+        condition: service_healthy
+
+  cap-process:
+    image: ${DXOS_REGISTRY:-ghcr.io/nguyentin05}/opendx-cap-process:${DXOS_VERSION:?set DXOS_VERSION to a release, such as 1.1.0}
+    restart: unless-stopped
+    environment:
+      PORT: "8081"
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-cap-process}
+      OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-}
+      DATABASE_URL: postgres://dxos_process:${PROCESS_DATABASE_PASSWORD:-change-me-local-process-db}@postgres:5432/${POSTGRES_DB:-dxos_db}?sslmode=disable
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-http://localhost:${KEYCLOAK_PORT:-8085}/realms/dxos}
+      OIDC_JWKS_URL: ${OIDC_JWKS_URL:-http://keycloak:8085/realms/dxos/protocol/openid-connect/certs}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-dxos-runtime}
+      WORKFLOW_SERVICE_USER_ID: ${WORKFLOW_SERVICE_USER_ID:-22222222-2222-4222-8222-000000000005}
+      WORKFLOW_SERVICE_ROLE: ${WORKFLOW_SERVICE_ROLE:-role_workflow}
+      # Events go to the flow the operator deployed for their application;
+      # flows call back with the workflow service credential.
+      WORKFLOW_SERVICE_TOKEN: ${WORKFLOW_SERVICE_TOKEN:-change-me-local-workflow-service-token}
+      KESTRA_URL: http://kestra:8080
+      KESTRA_USER: ${KESTRA_USER:-admin@dxos.local}
+      KESTRA_PASSWORD: ${KESTRA_PASSWORD:-change-me-local-kestra}
+      KESTRA_WEBHOOK_KEY: ${KESTRA_WEBHOOK_KEY:-change-me-local-webhook-key}
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://seaweedfs:8333}
+      S3_BUCKET: ${S3_BUCKET:-dxos-attachments}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-change-me-local-s3-access-key}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-change-me-local-s3-secret-key}
+      CLAMAV_ADDRESS: ${CLAMAV_ADDRESS:-clamav:3310}
+      # Knowledge services: personal-library uploads and the internal listener
+      # on :8181 that cap-ai-worker reaches. The service-account subjects and
+      # client ids are fixed in the realm (platform/keycloak/realm-export.json).
+      RAG_PRIVATE_UPLOAD_ENABLED: ${RAG_PRIVATE_UPLOAD_ENABLED:-true}
+      RAG_APP_KNOWLEDGE_UPLOAD_ENABLED: ${RAG_APP_KNOWLEDGE_UPLOAD_ENABLED:-false}
+      RAG_INTERNAL_LISTEN: ":8181"
+      RAG_INTERNAL_AI_URL: http://cap-ai:8084
+      RAG_INTERNAL_BEARER_TOKEN: ${RAG_INTERNAL_BEARER_TOKEN:-${RAG_FILE_BEARER_TOKEN:-}}
+      OIDC_TOKEN_URL: ${OIDC_TOKEN_URL:-http://keycloak:8085/realms/dxos/protocol/openid-connect/token}
+      RAG_FILE_CLIENT_ID: dxos-file-service
+      RAG_FILE_CLIENT_SECRET: ${RAG_FILE_CLIENT_SECRET:-}
+      RAG_WORKER_SERVICE_SUBJECT: 33333333-3333-4333-8333-000000000001
+      RAG_FILE_SERVICE_SUBJECT: 33333333-3333-4333-8333-000000000002
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${CAP_PROCESS_PORT:-8091}:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_started
+      clamav:
+        condition: service_healthy
+      kestra:
+        condition: service_started
+
+  apisix:
+    image: apache/apisix:3.10.0-debian@sha256:9cdae894b9e1cefe7ef838142c11ed2b07daff57d0d48d1fe6b735006c2d4468
+    restart: unless-stopped
+    environment:
+      # Gateway spans are off until a Collector is set: with nothing listening,
+      # every export attempt would log an error.
+      OTEL_APISIX_SAMPLER: ${OTEL_APISIX_SAMPLER:-always_off}
+      OTEL_COLLECTOR_ADDRESS: ${OTEL_COLLECTOR_ADDRESS:-127.0.0.1:4318}
+      # The one browser origin the gateway allows (CORS): the Workspace UI.
+      DXOS_APP_URL: ${DXOS_APP_URL:-http://localhost:${WORKSPACE_UI_PORT:-5173}}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${APISIX_GATEWAY_PORT:-9080}:9080"
+    volumes:
+      - ../../platform/apisix/config.yaml:/usr/local/apisix/conf/config.yaml:ro
+      - ../../platform/apisix/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
+    depends_on:
+      - hasura
+      - identity
+      - cap-process
+      - cap-hr
+      - keycloak
+
+  workspace-ui:
+    image: ${DXOS_REGISTRY:-ghcr.io/nguyentin05}/opendx-workspace-ui:${DXOS_VERSION:?set DXOS_VERSION to a release, such as 1.1.0}
+    restart: unless-stopped
+    environment:
+      # Realm the UI signs in with, and its origin the browser may call
+      # (Content-Security-Policy connect-src).
+      DXOS_OIDC_ISSUER: ${OIDC_ISSUER_URL:-http://localhost:${KEYCLOAK_PORT:-8085}/realms/dxos}
+      DXOS_OIDC_ORIGIN: ${DXOS_OIDC_ORIGIN:-http://localhost:${KEYCLOAK_PORT:-8085}}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${WORKSPACE_UI_PORT:-5173}:8080"
+    depends_on:
+      - apisix
+
+  # The Python AI runtime. One image for the one-shot migration, the API and the
+  # worker, tagged per Compose project. The API and worker start only after
+  # ai-migrate has brought cap_ai to the image's migration head.
+  ai-migrate:
+    <<: *ai-image
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      AI_MIGRATION_DATABASE_URL: postgres://${POSTGRES_USER:-dxos_admin}:${POSTGRES_PASSWORD:-dxos_secret}@postgres:5432/${POSTGRES_DB:-dxos_db}?sslmode=disable
+      # Creates the AI roles, extensions, capability row and broker queue on
+      # every run, so the data volume needs no fresh start for AI. It refuses an
+      # empty broker password, so cap-ai and its worker never start without one.
+      AI_BROKER_DATABASE_PASSWORD: ${AI_BROKER_DATABASE_PASSWORD:-}
+      AI_DATABASE_PASSWORD: ${AI_DATABASE_PASSWORD:-}
+      AI_WORKER_DATABASE_PASSWORD: ${AI_WORKER_DATABASE_PASSWORD:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  cap-ai:
+    <<: *ai-image
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://dxos_ai_api:${AI_DATABASE_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-dxos_db}?sslmode=disable
+      AI_MODEL_MASTER_KEY: ${AI_MODEL_MASTER_KEY:-}
+      AI_MODEL_TIMEOUT_SECONDS: ${AI_MODEL_TIMEOUT_SECONDS:-18}
+      AI_MODEL_BACKGROUND_TIMEOUT_SECONDS: ${AI_MODEL_BACKGROUND_TIMEOUT_SECONDS:-120}
+      AI_BROKER_URL: pgmq://dxos_ai_broker:${AI_BROKER_DATABASE_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-dxos_db}
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-http://localhost:${KEYCLOAK_PORT:-8085}/realms/dxos}
+      OIDC_JWKS_URL: ${OIDC_JWKS_URL:-http://keycloak:8085/realms/dxos/protocol/openid-connect/certs}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-dxos-runtime}
+      RAG_APP_KNOWLEDGE_UPLOAD_ENABLED: ${RAG_APP_KNOWLEDGE_UPLOAD_ENABLED:-false}
+      # The fixed service-account subjects in the realm.
+      RAG_WORKER_SERVICE_SUBJECT: 33333333-3333-4333-8333-000000000001
+      RAG_FILE_SERVICE_SUBJECT: 33333333-3333-4333-8333-000000000002
+      LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
+      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+      # The SDK requires one destination: a project or an agent environment.
+      LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-}
+      LANGSMITH_ENDPOINT: ${LANGSMITH_ENDPOINT:-https://api.smith.langchain.com}
+      LANGSMITH_WORKSPACE_ID: ${LANGSMITH_WORKSPACE_ID:-}
+      LANGSMITH_AGENT_ID: ${LANGSMITH_AGENT_ID:-}
+      LANGSMITH_AGENT_ENVIRONMENT: ${LANGSMITH_AGENT_ENVIRONMENT:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://localhost:8084/readyz', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+    depends_on:
+      ai-migrate:
         condition: service_completed_successfully
+
+  cap-ai-worker:
+    <<: *ai-image
+    command: ["celery", "-A", "dxos_ai.worker", "worker", "--loglevel=INFO", "--without-gossip", "--without-mingle", "--without-heartbeat"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://dxos_ai_worker:${AI_WORKER_DATABASE_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-dxos_db}?sslmode=disable
+      AI_BROKER_URL: pgmq://dxos_ai_broker:${AI_BROKER_DATABASE_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-dxos_db}
+      AI_MODEL_MASTER_KEY: ${AI_MODEL_MASTER_KEY:-}
+      AI_MODEL_TIMEOUT_SECONDS: ${AI_MODEL_TIMEOUT_SECONDS:-18}
+      AI_MODEL_BACKGROUND_TIMEOUT_SECONDS: ${AI_MODEL_BACKGROUND_TIMEOUT_SECONDS:-120}
+      OIDC_TOKEN_URL: ${OIDC_TOKEN_URL:-http://keycloak:8085/realms/dxos/protocol/openid-connect/token}
+      RAG_WORKER_CLIENT_ID: dxos-rag-worker
+      RAG_WORKER_CLIENT_SECRET: ${RAG_WORKER_CLIENT_SECRET:-}
+      RAG_WORKER_BEARER_TOKEN: ${RAG_WORKER_BEARER_TOKEN:-}
+      RAG_INTERNAL_FILE_URL: http://cap-process:8181
+    depends_on:
+      ai-migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pg-data:
+  seaweedfs-data:
+  clamav-data:
+  kestra-data:
