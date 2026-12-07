@@ -57,17 +57,17 @@ def test_purpose_matrix(protocol, purpose, expected):
     assert supports_purpose(protocol, purpose) is expected
 
 
-def test_litellm_model_keeps_a_single_provider_prefix():
+def test_litellm_model_keeps_the_provider_namespace():
     spec = protocol_spec("openai")
     assert litellm_model(spec, "gpt-4o") == "openai/gpt-4o"
-    assert litellm_model(spec, "openai/gpt-4o") == "openai/gpt-4o"
     assert litellm_model(protocol_spec("vllm"), "meta-llama/Llama-3-8B") == (
         "hosted_vllm/meta-llama/Llama-3-8B"
     )
-    # A different provider prefix is part of the model name, not a duplicate.
+    # A slash in the model id is part of the provider's model name.
     assert litellm_model(protocol_spec("groq"), "openai/gpt-oss-120b") == (
         "groq/openai/gpt-oss-120b"
     )
+    assert litellm_model(spec, "openai/gpt-4o") == "openai/openai/gpt-4o"
 
 
 def test_protocol_list_exposes_the_admin_shape():

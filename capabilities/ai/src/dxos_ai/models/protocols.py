@@ -121,8 +121,15 @@ def supports_purpose(protocol: str, purpose: object) -> bool:
 
 
 def litellm_model(spec: ProtocolSpec, name: str) -> str:
-    prefix = spec.prefix + "/"
-    return name if name.startswith(prefix) else prefix + name
+    """Namespace a model id with its LiteLLM provider prefix.
+
+    The prefix is LiteLLM's provider tag; everything after the first segment is
+    the provider's own model id, which may itself contain slashes (for example
+    ``meta-llama/Llama-3-8B``). Never deduplicate: a name such as
+    ``openai/gpt-oss-120b`` is a distinct model id on a gateway that namespaces
+    its models.
+    """
+    return f"{spec.prefix}/{name}"
 
 
 def protocol_list() -> list[dict]:
