@@ -25,6 +25,16 @@ export interface Model {
   output_tokens: number;
 }
 
+export interface Protocol {
+  name: string;
+  prefix: string;
+  client: 'openai' | 'http_handler';
+  purposes: Purpose[];
+  default_base: string | null;
+  allowed_params: string[];
+  required_params: string[];
+}
+
 export interface Operation {
   revision: string;
   purpose: Purpose;
@@ -48,6 +58,7 @@ export interface Registry {
   providers: Provider[];
   models: Model[];
   slots: Array<{ purpose: Purpose; revision: string | null }>;
+  protocols: Protocol[];
   processing_settings: ProcessingSettings;
   assistant_settings: AssistantSettings;
   operations: Operation[];

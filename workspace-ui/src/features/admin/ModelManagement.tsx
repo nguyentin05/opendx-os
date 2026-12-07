@@ -16,7 +16,7 @@ import {
   purposes, purposeLabel, snapshotFrom,
 } from './ai-center-types';
 import type {
-  AssistantSettings, Model, MonitoringSnapshot, ProcessingSettings, Provider, Purpose, Registry,
+  AssistantSettings, Model, MonitoringSnapshot, ProcessingSettings, Protocol, Provider, Purpose, Registry,
 } from './ai-center-types';
 
 const assistantSettingsPath = '/assistant-settings';
@@ -48,8 +48,9 @@ function fields(event: FormEvent<HTMLFormElement>) {
   return values;
 }
 
-function ProviderDialog({ provider, busy, error, onClose, onSubmit }: {
+function ProviderDialog({ provider, protocols, busy, error, onClose, onSubmit }: {
   provider?: Provider;
+  protocols: Protocol[];
   busy: boolean;
   error: string;
   onClose: () => void;
@@ -92,9 +93,9 @@ function ProviderDialog({ provider, busy, error, onClose, onSubmit }: {
         </label>
         <label className="ai-form-field">Giao thức
           <select name="protocol" defaultValue="openai">
-            <option value="openai">openai</option>
-            <option value="cohere">cohere</option>
-            <option value="infinity">infinity</option>
+            {protocols.map(protocol => (
+              <option key={protocol.name} value={protocol.name}>{protocol.name}</option>
+            ))}
           </select>
         </label>
       </>}
@@ -112,15 +113,20 @@ function ProviderDialog({ provider, busy, error, onClose, onSubmit }: {
   </Modal>;
 }
 
-function ModelDialog({ model, providers, busy, error, onClose, onSubmit }: {
+function ModelDialog({ model, providers, protocols, busy, error, onClose, onSubmit }: {
   model?: Model;
   providers: Provider[];
+  protocols: Protocol[];
   busy: boolean;
   error: string;
   onClose: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
+  const [providerID, setProviderID] = useState(model?.provider_id ?? providers[0]?.id ?? '');
   const [purpose, setPurpose] = useState<Purpose>(model?.purpose ?? 'LLM');
+  const protocolName = providers.find(provider => provider.id === providerID)?.protocol;
+  const protocol = protocols.find(item => item.name === protocolName);
+  const purposeServed = !protocol || protocol.purposes.includes(purpose);
   return <Modal
     open
     title={model ? 'Tạo revision mới' : 'Đăng ký model'}
@@ -137,7 +143,8 @@ function ModelDialog({ model, providers, busy, error, onClose, onSubmit }: {
   >
     {error && <p className="ai-inline-message error" role="alert">{error}</p>}
     <label className="ai-form-field">Provider
-      <select name="provider_id" defaultValue={model?.provider_id ?? providers[0]?.id} required>
+      <select name="provider_id" value={providerID} required
+        onChange={event => setProviderID(event.target.value)}>
         {providers.map(provider => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
       </select>
     </label>
@@ -150,6 +157,9 @@ function ModelDialog({ model, providers, busy, error, onClose, onSubmit }: {
         {purposes.map(value => <option key={value} value={value}>{purposeLabel(value)}</option>)}
       </select>
     </label>
+    {!purposeServed && <p className="ai-hint" role="status">
+      Giao thức {protocol!.name} không phục vụ mục đích {purposeLabel(purpose)}. Chọn provider hoặc mục đích khác.
+    </p>}
     <label className="ai-form-field">Input characters
       <input type="number" name="input_chars" min={1} max={maxInputChars} step={1}
         defaultValue={model?.input_chars ?? 24000} required />
@@ -550,6 +560,7 @@ export function ModelManagement({ token }: { token: string }) {
 
     {(dialog?.kind === 'provider-add' || (dialog?.kind === 'provider-edit' && dialogProvider)) && <ProviderDialog
       provider={dialog?.kind === 'provider-edit' ? dialogProvider : undefined}
+      protocols={registry?.protocols ?? []}
       busy={busy}
       error={error}
       onClose={() => setDialog(null)}
@@ -558,6 +569,7 @@ export function ModelManagement({ token }: { token: string }) {
     {(dialog?.kind === 'model-add' || (dialog?.kind === 'model-revision' && dialogModel)) && <ModelDialog
       model={dialog?.kind === 'model-revision' ? dialogModel : undefined}
       providers={registry?.providers ?? []}
+      protocols={registry?.protocols ?? []}
       busy={busy}
       error={error}
       onClose={() => setDialog(null)}

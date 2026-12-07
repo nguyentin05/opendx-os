@@ -51,6 +51,10 @@ def run(api, slots, switches, registry):
 
 EMPTY = {'providers': [], 'models': [], 'slots': [], 'processing_settings': {
     'allow_hosted_personal': False, 'allow_hosted_application': False}}
+PROTOCOLS = [
+    {'name': 'openai', 'purposes': ['LLM', 'EMBEDDING', 'VLM']},
+    {'name': 'cohere', 'purposes': ['EMBEDDING', 'RERANKER']},
+]
 
 
 class ReadSlots(unittest.TestCase):
@@ -152,6 +156,35 @@ class Apply(unittest.TestCase):
         self.assertTrue(ok)
         self.assertIn('add provider models.example.org', out)
         self.assertIn('allow_hosted_application=true', out)
+
+    def test_published_protocols_are_accepted(self):
+        api = FakeApi()
+        ok, _ = run(api, seed.read_slots(HOSTED), {}, EMPTY | {'protocols': PROTOCOLS})
+        self.assertTrue(ok)
+        self.assertIn(('POST', '/providers'), [(m, p) for m, p, _ in api.calls])
+
+    def test_unknown_protocol_is_reported_before_writing(self):
+        slots = seed.read_slots(HOSTED | {'AI_LLM_PROTOCOL': 'grpc'})
+        api = FakeApi()
+        ok, out = run(api, slots, {}, EMPTY | {'protocols': PROTOCOLS})
+        self.assertFalse(ok)
+        self.assertIn("protocol 'grpc' is not served by this gateway", out)
+        self.assertEqual(api.calls, [])
+
+    def test_protocol_without_the_purpose_is_reported(self):
+        slots = seed.read_slots(HOSTED | {'AI_LLM_PROTOCOL': 'cohere'})
+        api = FakeApi()
+        ok, out = run(api, slots, {}, EMPTY | {'protocols': PROTOCOLS})
+        self.assertFalse(ok)
+        self.assertIn("protocol 'cohere' serves EMBEDDING, RERANKER, not LLM", out)
+        self.assertEqual(api.calls, [])
+
+    def test_dry_run_reports_an_unusable_protocol(self):
+        slots = seed.read_slots(HOSTED | {'AI_LLM_PROTOCOL': 'grpc'})
+        ok, out = run(None, slots, {}, EMPTY | {'protocols': PROTOCOLS})
+        self.assertFalse(ok)
+        self.assertIn("protocol 'grpc' is not served by this gateway", out)
+        self.assertNotIn('add provider', out)
 
 
 if __name__ == '__main__':

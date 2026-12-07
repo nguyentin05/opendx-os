@@ -28,6 +28,18 @@ const local = {
   id: 'p-local', name: 'Nội bộ', endpoint: 'http://model.local:8000/v1',
   protocol: 'openai', enabled: true, has_api_key: false, execution: 'LOCAL',
 };
+const cohere = {
+  id: 'p-cohere', name: 'Cohere', endpoint: 'https://api.cohere.com',
+  protocol: 'cohere', enabled: true, has_api_key: true, execution: 'HOSTED',
+};
+const protocols = [
+  { name: 'openai', prefix: 'openai', client: 'openai', purposes: ['LLM', 'EMBEDDING', 'VLM'],
+    default_base: 'https://api.openai.com/v1', allowed_params: [], required_params: [] },
+  { name: 'cohere', prefix: 'cohere', client: 'http_handler', purposes: ['EMBEDDING', 'RERANKER'],
+    default_base: 'https://api.cohere.com', allowed_params: [], required_params: [] },
+  { name: 'groq', prefix: 'groq', client: 'openai', purposes: ['LLM', 'VLM'],
+    default_base: 'https://api.groq.com/openai/v1', allowed_params: [], required_params: [] },
+];
 const hostedLLM = { revision: 'rev-llm-hosted', name: 'gpt-4o', provider_id: 'p-openai', purpose: 'LLM' };
 const hostedEmbedding = { revision: 'rev-emb-hosted', name: 'text-embedding-3', provider_id: 'p-openai', purpose: 'EMBEDDING' };
 const localEmbedding = { revision: 'rev-emb-local', name: 'bge-m3', provider_id: 'p-local', purpose: 'EMBEDDING' };
@@ -44,6 +56,7 @@ function settings(personal = false, application = false) {
 function registry(overrides: object = {}) {
   return {
     providers: [hosted], models: [hostedLLM], slots: slots({ LLM: 'rev-llm-hosted' }),
+    protocols,
     operations: [], assistant_settings: { working_context_limit: 16384 }, ...settings(), ...overrides,
   };
 }
@@ -395,4 +408,24 @@ it('allows large-window model and assistant limits', async () => {
   const outputTokens = screen.getByRole('spinbutton', { name: 'Output tokens' }) as HTMLInputElement;
   expect(inputChars.max).toBe('4000000');
   expect(outputTokens.max).toBe('65536');
+});
+
+it('offers the protocols published by the registry', async () => {
+  await renderSettings();
+  fireEvent.click(screen.getByRole('tab', { name: 'Models & Providers' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm provider' }));
+  const select = screen.getByRole('combobox', { name: 'Giao thức' }) as HTMLSelectElement;
+  expect(Array.from(select.options, option => option.value)).toEqual(['openai', 'cohere', 'groq']);
+  expect(select.value).toBe('openai');
+});
+
+it('warns when the selected provider protocol cannot serve the model purpose', async () => {
+  await renderSettings({ providers: [cohere], models: [], slots: slots() });
+  fireEvent.click(screen.getByRole('tab', { name: 'Models & Providers' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Đăng ký model' }));
+  expect(screen.getByText(/Giao thức cohere không phục vụ mục đích LLM/)).toBeTruthy();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Mục đích' }), {
+    target: { value: 'EMBEDDING' },
+  });
+  expect(screen.queryByText(/không phục vụ mục đích/)).toBeNull();
 });

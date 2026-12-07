@@ -30,7 +30,9 @@ EMBEDDING, VLM and RERANKER (a slot without AI_<SLOT>_MODEL is skipped):
     AI_<SLOT>_MODEL          model name served by the provider
     AI_<SLOT>_ENDPOINT       provider base URL (HOSTED needs https)
     AI_<SLOT>_EXECUTION      HOSTED or LOCAL
-    AI_<SLOT>_PROTOCOL       openai, cohere or infinity
+    AI_<SLOT>_PROTOCOL       a gateway protocol: openai, groq, deepseek,
+                             ollama, vllm, huggingface, nvidia_nim, anthropic,
+                             gemini, cohere, jina_ai or infinity
     AI_<SLOT>_API_KEY        optional; never printed
     AI_<SLOT>_DIMENSION      vector length, required for EMBEDDING
     AI_<SLOT>_INPUT_CHARS    optional (API default 24000)
@@ -180,6 +182,34 @@ def bound_revision(purpose: str, slots: list[dict]) -> str | None:
     return None
 
 
+def protocol_errors(slots: list[Slot], registry: dict) -> list[str]:
+    """Configuration the gateway would reject, found before any write.
+
+    The registry publishes the same protocol list as ``GET /admin/protocols``.
+    An older gateway that does not publish one is left to validate the slot
+    itself, so this check never invents a protocol restriction.
+    """
+    served = {
+        entry["name"]: set(entry.get("purposes", []))
+        for entry in registry.get("protocols", [])
+    }
+    if not served:
+        return []
+    problems = []
+    for slot in slots:
+        purposes = served.get(slot.protocol)
+        if purposes is None:
+            problems.append(
+                f"{slot.purpose}: protocol {slot.protocol!r} is not served by this gateway"
+            )
+        elif slot.purpose not in purposes:
+            offered = ", ".join(sorted(purposes)) or "no purpose"
+            problems.append(
+                f"{slot.purpose}: protocol {slot.protocol!r} serves {offered}, not {slot.purpose}"
+            )
+    return problems
+
+
 # --- talking to the running stack -------------------------------------------
 
 def _load_seed_demo():
@@ -220,6 +250,13 @@ class Api:
 
 def apply(api: Api | None, slots: list[Slot], switches: dict[str, bool], registry: dict) -> bool:
     """Brings the registry in line with the slots. With api=None, only prints. True when every probe passed."""
+    problems = protocol_errors(slots, registry)
+    if problems:
+        # Fail before the first write: a partially seeded stack is harder to
+        # understand than one that reported every invalid slot up front.
+        for problem in problems:
+            print(problem)
+        return False
     providers, models = list(registry["providers"]), list(registry["models"])
     ok = True
     for slot in slots:
