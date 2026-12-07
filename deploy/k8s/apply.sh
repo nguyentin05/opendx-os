@@ -43,7 +43,16 @@ SECRETS=(
     KEYCLOAK_DATABASE_PASSWORD
     S3_ACCESS_KEY_ID
     S3_SECRET_ACCESS_KEY
+    AI_DATABASE_PASSWORD
+    AI_WORKER_DATABASE_PASSWORD
+    AI_BROKER_DATABASE_PASSWORD
+    AI_MODEL_MASTER_KEY
+    RAG_WORKER_CLIENT_SECRET
+    RAG_FILE_CLIENT_SECRET
 )
+# The last six belong to the Python AI runtime: the database logins, the broker
+# login, the model key that encrypts provider API keys, and the knowledge
+# service client secrets.
 # Only for components/keda: the scaler's database login. Without it, create the
 # Secret dxos-keda yourself or leave the component out.
 OPTIONAL=(
@@ -69,6 +78,12 @@ while IFS= read -r line || [ -n "$line" ]; do
 done <"$env_file"
 
 for key in "${SECRETS[@]}"; do
+    if [ "$key" = AI_MODEL_MASTER_KEY ]; then
+        # A Fernet key (32 bytes, urlsafe base64), never put in a URL.
+        [[ "${value[$key]:-}" =~ ^[A-Za-z0-9_-]{43}=$ ]] ||
+            die "$key in $env_file must be a Fernet key (scripts/init-env.sh generates one)"
+        continue
+    fi
     # Letters and digits only: the values are embedded in connection URLs.
     [[ "${value[$key]:-}" =~ ^[A-Za-z0-9]{16,}$ ]] ||
         die "$key in $env_file must be at least 16 letters or digits (development defaults are refused)"
@@ -124,10 +139,12 @@ if [ -n "${value[KEDA_DATABASE_PASSWORD]:-}" ]; then
         --dry-run=client -o yaml | apply
 fi
 
-# The setup Jobs (the master realm's lockout, the KEDA login) run once each;
-# removing finished ones runs them again with the secrets just applied. Both
-# are idempotent.
-"$KUBECTL" -n "$NS" delete job keycloak-master keda-setup --ignore-not-found --interactive=false >/dev/null
+# The setup Jobs (the master realm's lockout, the KEDA login, the AI migration)
+# run once each; removing finished ones runs them again with the secrets just
+# applied (the AI migration also picks up a new AI image's revisions). All are
+# idempotent. The AI API and worker hold their Pods on an init container until
+# the fresh migration reaches the image's head.
+"$KUBECTL" -n "$NS" delete job keycloak-master keda-setup ai-migrate --ignore-not-found --interactive=false >/dev/null
 
 "$KUBECTL" kustomize "$overlay" | apply
 echo "[deploy] applied $overlay; watch: $KUBECTL -n $NS get pods -w"

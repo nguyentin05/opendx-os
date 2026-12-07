@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 DX-OS Open-Core Contributors
+# ai-migrate: the one-shot Alembic migration of cap_ai, as `ai-migrate` in
+# compose.rag.yaml. It runs as the database administrator so it can create the
+# AI roles, extensions, capability row and broker queue, then bring cap_ai to the
+# image's head. Its bootstrap is idempotent, so an apply that reruns it changes
+# nothing. The API and worker hold their Pods on an init container until the head
+# is reached (deployment.yaml); this Job is what reaches it.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ai-migrate
+spec:
+  backoffLimit: 6
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      # Wait for PostgreSQL here, not in the Job's retries: a first start or an
+      # image change can take longer than the retries last.
+      initContainers:
+      - name: wait-for-postgres
+        image: opendx-postgres
+        command: ["sh", "-c", "until pg_isready -h postgres -p 5432 -U dxos_admin -d dxos_db -q; do sleep 3; done"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+        resources:
+          requests: {cpu: 10m, memory: 16Mi}
+          limits: {memory: 64Mi}
+      containers:
+      - name: ai-migrate
+        image: opendx-cap-ai
+        command: ["alembic", "upgrade", "head"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+        env:
+        - name: ADMIN_PASSWORD
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: POSTGRES_PASSWORD}}
+        - name: AI_MIGRATION_DATABASE_URL
+          value: postgres://dxos_admin:$(ADMIN_PASSWORD)@postgres:5432/dxos_db?sslmode=disable
+        - name: AI_BROKER_DATABASE_PASSWORD
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: AI_BROKER_DATABASE_PASSWORD}}
+        - name: AI_DATABASE_PASSWORD
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: AI_DATABASE_PASSWORD}}
+        - name: AI_WORKER_DATABASE_PASSWORD
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: AI_WORKER_DATABASE_PASSWORD}}
+        resources:
+          requests: {cpu: 100m, memory: 256Mi}
+          limits: {memory: 1Gi}
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        - name: home
+          mountPath: /home/dxos
+      volumes:
+      - name: tmp
+        emptyDir: {}
+      - name: home
+        emptyDir: {}

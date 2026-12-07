@@ -166,16 +166,14 @@ services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.0.8@sha256:09a381c715ab0b111835b70f2905955274843a219c6f27efb348e4d9f4086858
     restart: unless-stopped
-    # The realm import puts these two secrets on its service clients, so an
-    # empty one must stop Keycloak here, not leave a client without a secret.
-    # The check runs at start, not at interpolation, so other services start
-    # without them.
-    entrypoint: ["/bin/bash", "-c"]
-    command:
-      - |
-        [ -n "$${KEYCLOAK_IDENTITY_SECRET}" ] && [ -n "$${KEYCLOAK_OPERATOR_SECRET}" ] || { echo "keycloak: set KEYCLOAK_IDENTITY_SECRET and KEYCLOAK_OPERATOR_SECRET (scripts/init-env.sh generates them)" >&2; exit 1; }
-        exec /opt/keycloak/bin/kc.sh start-dev --import-realm
+    # start.sh refuses to start without the service client secrets the realm
+    # import resolves, then runs kc.sh. The check runs at start, not at
+    # interpolation, so other services start without them.
+    entrypoint: ["/bin/bash", "/opt/dxos/start.sh"]
+    command: start-dev --import-realm
     environment:
+      RAG_WORKER_CLIENT_SECRET: ${RAG_WORKER_CLIENT_SECRET:-}
+      RAG_FILE_CLIENT_SECRET: ${RAG_FILE_CLIENT_SECRET:-}
       # Tracing is a preview feature in Keycloak 26.0; off until the operator
       # sets KC_TRACING_ENABLED and an endpoint.
       KC_FEATURES: ${KC_FEATURES:-opentelemetry}
@@ -203,6 +201,7 @@ services:
       # empty store, so restarts keep accounts created at run time.
       - keycloak-data:/opt/keycloak/data
       - ./platform/keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+      - ./platform/keycloak/start.sh:/opt/dxos/start.sh:ro
     # Hasura and cap-process fetch the realm's signing keys at startup, so they
     # wait for this. The image has no curl; bash talks to the management port.
     healthcheck:

@@ -61,11 +61,12 @@ reference examples. To deploy, follow these steps:
 
 Tier 1 (PostgreSQL, Keycloak, Hasura, APISIX, Kestra, SeaweedFS) and the
 identity service
-always runs. With the optional component `components/keda`, cap-hr,
-cap-process, and ClamAV run only while they have work, and start when work
-arrives. The first request after a quiet period then takes a few seconds, and
-the first virus scan takes a minute or two. Without the component, every service
-always runs.
+always runs, and so does the Python AI runtime (`cap-ai`, `cap-ai-worker`, and
+the one-shot `ai-migrate` Job; [Python AI](#python-ai)). With the optional
+component `components/keda`, cap-hr, cap-process, and ClamAV run only while they
+have work, and start when work arrives. The first request after a quiet period
+then takes a few seconds, and the first virus scan takes a minute or two.
+Without the component, every service always runs.
 
 Every workload runs one replica, with no failover. See
 [availability and scaling](production-checklist.md#availability-and-scaling).
@@ -101,8 +102,9 @@ that appends the connecting address to `X-Forwarded-For`.
    the two files pin it differently.
 2. Run `deploy/k8s/apply.sh <overlay> ~/dxos-k8s.env`. It recreates the three
    Secrets (and `dxos-keda` when `KEDA_DATABASE_PASSWORD` is set), runs the
-   setup Jobs again (`keycloak-master`, `keda-setup`), then applies the
-   overlay server-side.
+   setup Jobs again (`keycloak-master`, `keda-setup`, and `ai-migrate`, so a
+   new AI image's Alembic revisions apply), then applies the overlay
+   server-side.
 3. If the release adds a core migration, apply it to the running database:
 
     ```bash
@@ -123,35 +125,38 @@ that appends the connecting address to `X-Forwarded-For`.
 Each apply leaves the previous generation of the generated ConfigMap
 `dxos-public-<hash>` behind. Delete the ones that no pod uses anymore.
 
-## Python AI cutover
+## Python AI
 
-The base overlay doesn't deploy Python AI. If your installation adds AI,
-prepare an overlay for the API and Celery worker that uses the same locked
-image, plus a one-shot Alembic migration Job. Follow the authority and deployment
-boundaries in [ADR 0011](../../adr/0011-python-intelligence-runtime.md).
+The base deploys the whole platform, Python AI included, so AI needs no separate
+overlay or migration step of its own. `cap-ai` (the Assistant and knowledge API,
+port 8084) and `cap-ai-worker` (Celery) run the `opendx-cap-ai` image; both hold
+their Pods on an init container until `cap_ai` reaches the image's Alembic head.
+The Job `ai-migrate` reaches it, as `dxos_admin`: it creates the AI database
+roles, the `vector` and `pgmq` extensions, the `cap-ai` capability row and the
+`dxos_ai_ingest` queue, then runs `alembic upgrade head`. `apply.sh` deletes a
+finished `ai-migrate` before the next apply, so it runs again and picks up a new
+image, exactly as it reruns `keycloak-master` and `keda-setup`. PostgreSQL
+runs `opendx-postgres` (PostgreSQL 17 with pgvector and PGMQ), the same base
+image as before, so an existing data volume stays compatible.
 
-1. Schedule downtime for the legacy AI API and workers, stop new AI work, and
-   back up PostgreSQL and private object storage. Verify the restore before you
-   start the cutover.
-2. Confirm the target PostgreSQL 17 server provides pgvector and PGMQ. The
-   stock PostgreSQL image in the base overlay needs an extension-capable
-   replacement or an equivalent managed database. Enable `vector` and
-   `pgmq` in the application database. Provision the AI database roles and
-   the `dxos_ai_ingest` queue with its restricted broker grants before you
-   start the new runtime.
-3. Apply pending Core migrations separately. Alembic refuses a legacy
-   `cap_ai` schema without `cap_ai.alembic_version` or legacy `cap-ai`
-   entries in `core.schema_migrations`. Use a fresh AI baseline, or have
-   the database owner approve an AI-only rebuild that addresses those legacy
-   markers. Preserve Core data and Core migration history, application data,
-   file metadata, and original private objects. Treat legacy AI data as
-   outside the in-place migration path, including queued jobs, indexes, model
-   settings, and conversation history. Re-register app packages and private
-   originals under current authority and re-ingest where needed.
-4. Run `alembic upgrade head` once with `AI_MIGRATION_DATABASE_URL` set to
-   the migration login. The Job manages only `cap_ai` and must succeed before
-   the API and worker start. Verify readiness and ingestion against the new
-   baseline before reopening AI traffic.
+`RAG_WORKER_CLIENT_SECRET` and `RAG_FILE_CLIENT_SECRET` are the
+secrets of the Keycloak clients `dxos-rag-worker` and `dxos-file-service`. The
+realm declares both clients enabled and resolves their secrets from Keycloak's
+own environment at import; Keycloak refuses to start when either is empty. The
+non-secret values (the service subjects
+`33333333-3333-4333-8333-000000000001` and `...0002`, and `OIDC_TOKEN_URL`) are
+literals in the manifests, and the internal File Service listener of cap-process
+on `:8181` is a separate Service that only the worker reaches.
+
+AI needs a model provider configured in **Quản trị AI** before it answers. That
+provider is registered at run time, with keys held by the operator, not in these
+manifests.
+
+An installation deployed before AI was part of the base keeps its realm file on
+an existing Keycloak store: Keycloak imports `realm-export.json` only into an
+empty store. Enable the two service clients and set their secrets once in the
+admin console (port-forwarded), as the last step of the cutover. A new
+installation needs nothing: the realm import and `ai-migrate` do it.
 
 ## Secrets
 
@@ -165,7 +170,7 @@ what reads it:
 kubectl -n dxos rollout restart deployment
 ```
 
-Three Keycloak-related secrets matter here. `KEYCLOAK_IDENTITY_SECRET` is the
+Keycloak-related secrets matter here. `KEYCLOAK_IDENTITY_SECRET` is the
 secret of the client `dxos-identity-admin` (create, edit, disable and reset
 accounts, and read the realm's people and role assignments);
 `KEYCLOAK_OPERATOR_SECRET` is the secret of the client `dxos-operator-keycloak`,
@@ -177,6 +182,11 @@ Hasura has no secret of its own for tokens: it verifies them with
 `HASURA_GRAPHQL_JWT_SECRET` (Keycloak's JWKS URL, issuer, audience
 `dxos-runtime`, and the `claims_map`), which its Deployment sets from
 `dxos-public` and fixed values, not from `dxos-secrets`.
+`RAG_WORKER_CLIENT_SECRET` and `RAG_FILE_CLIENT_SECRET` reach Keycloak's
+environment, where the realm resolves the two knowledge clients' secrets at
+import, and the AI API, worker and cap-process read them from `dxos-secrets`.
+`AI_MODEL_MASTER_KEY` is the Fernet key that encrypts provider API keys at
+rest: keep it with the backups, because stored keys cannot be read without it.
 `KEDA_DATABASE_PASSWORD` is set on the login `dxos_keda` by `keda-setup` in the
 same way, and `KEYCLOAK_DATABASE_PASSWORD` on the login `dxos_keycloak` by the
 init container of the Keycloak Pod, at its next start.
