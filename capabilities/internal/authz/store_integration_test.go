@@ -256,6 +256,10 @@ INSERT INTO core.roles (name, app_id, description) VALUES ('role_ready', 'ready_
 		if got := strings.Join(byID[user].Roles, ","); got != "role_ready" || byID[admin].Roles[0] != "role_operator" || byID[user].Email != "alice@example.test" {
 			t.Fatalf("users listing: %+v", byID)
 		}
+		// The workflow service account (03_app_registry.sql) is not a person.
+		if _, listed := byID["22222222-2222-4222-8222-000000000005"]; listed {
+			t.Fatal("the workflow service account must not be listed")
+		}
 		roles, err := store.Roles(ctx)
 		if err != nil {
 			t.Fatal(err)
