@@ -247,6 +247,11 @@ def test_optional_vision_uncertainty_survives_indexing(admin_db, indexing, monke
             WHERE revision=(SELECT revision FROM cap_ai.model_slots WHERE purpose='EMBEDDING')
             RETURNING revision
         """))
+        db.execute(text("""
+            INSERT INTO cap_ai.model_deployments(revision, provider_id)
+            SELECT :vision, provider_id FROM cap_ai.models
+            WHERE revision=(SELECT revision FROM cap_ai.model_slots WHERE purpose='EMBEDDING')
+        """), {"vision": vision})
         db.execute(text("UPDATE cap_ai.model_slots SET revision=:rev WHERE purpose='VLM'"),
                    {"rev": vision})
     monkeypatch.setattr(parser, "parse_document", lambda *args, **kwargs: parser.ParsedDocument(
@@ -274,6 +279,11 @@ def bind_vision(admin_db):
             WHERE revision=(SELECT revision FROM cap_ai.model_slots WHERE purpose='EMBEDDING')
             RETURNING revision
         """))
+        db.execute(text("""
+            INSERT INTO cap_ai.model_deployments(revision, provider_id)
+            SELECT :vision, provider_id FROM cap_ai.models
+            WHERE revision=(SELECT revision FROM cap_ai.model_slots WHERE purpose='EMBEDDING')
+        """), {"vision": revision})
         db.execute(text("UPDATE cap_ai.model_slots SET revision=:rev WHERE purpose='VLM'"),
                    {"rev": revision})
     return revision

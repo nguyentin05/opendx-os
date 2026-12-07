@@ -335,6 +335,11 @@ def tiny_budget_embedding(admin_db):
             RETURNING revision
         """))
         assert tiny is not None
+        db.execute(text("""
+            INSERT INTO cap_ai.model_deployments(revision, provider_id)
+            SELECT :tiny, provider_id FROM cap_ai.models
+            WHERE revision=(SELECT revision FROM cap_ai.model_slots WHERE purpose='EMBEDDING')
+        """), {"tiny": tiny})
         db.execute(text(
             "UPDATE cap_ai.model_slots SET revision=:rev WHERE purpose='EMBEDDING'"
         ), {"rev": tiny})

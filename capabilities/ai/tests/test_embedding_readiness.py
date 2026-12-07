@@ -14,9 +14,10 @@ def bind_embedding(db, execution="LOCAL"):
         INSERT INTO cap_ai.models(provider_id,purpose,name,dimension,input_chars,output_tokens)
         VALUES (:provider,'EMBEDDING','test',2,1000,1) RETURNING revision
     """), {"provider": provider})
-    db.execute(text("""
-        INSERT INTO cap_ai.model_deployments(revision, provider_id) VALUES (:rev, :provider)
-    """), {"rev": revision, "provider": provider})
+    if db.scalar(text("SELECT to_regclass('cap_ai.model_deployments')")) is not None:
+        db.execute(text("""
+            INSERT INTO cap_ai.model_deployments(revision, provider_id) VALUES (:rev, :provider)
+        """), {"rev": revision, "provider": provider})
     db.execute(text("UPDATE cap_ai.model_slots SET revision=:rev WHERE purpose='EMBEDDING'"),
                {"rev": revision})
     return provider, revision
