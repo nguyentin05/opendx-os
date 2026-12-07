@@ -31,8 +31,8 @@ images:
 - name: controller
   newName: ghcr.io/nguyentin05/opendx-dxos-controller
   newTag: main
-- name: opendx-dxos-authz
-  newName: ghcr.io/nguyentin05/opendx-dxos-authz
+- name: opendx-dxos-identity
+  newName: ghcr.io/nguyentin05/opendx-dxos-identity
   newTag: main
 - name: opendx-cap-hr
   newName: ghcr.io/nguyentin05/opendx-cap-hr

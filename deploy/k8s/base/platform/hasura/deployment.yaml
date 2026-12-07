@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
-# Hasura as in compose.yaml: restricted database role, console off, roles decided
-# per request by dxos-authz (ADR 0007). Never exposed outside the cluster.
+# Hasura as in compose.yaml: restricted database role, console off. It verifies
+# Keycloak tokens locally in JWT mode (ADR 0017) and reads the client roles of
+# dxos-runtime from the token. Never exposed outside the cluster.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -40,10 +41,15 @@ spec:
           value: "false"
         - name: HASURA_GRAPHQL_DEV_MODE
           value: "false"
-        - name: HASURA_GRAPHQL_AUTH_HOOK
-          value: http://authz:8090/hasura
-        - name: HASURA_GRAPHQL_AUTH_HOOK_MODE
-          value: GET
+        # The issuer comes from the same public value as the other services;
+        # K8s expands only $(NAME).
+        - name: OIDC_ISSUER_URL
+          valueFrom: {configMapKeyRef: {name: dxos-public, key: OIDC_ISSUER_URL}}
+        # The client roles of dxos-runtime are the caller's platform roles, with
+        # role_member as the default when the token sets no default role.
+        - name: HASURA_GRAPHQL_JWT_SECRET
+          value: >-
+            {"jwk_url":"http://keycloak:8085/realms/dxos/protocol/openid-connect/certs","issuer":"$(OIDC_ISSUER_URL)","audience":"dxos-runtime","claims_map":{"x-hasura-user-id":{"path":"$.sub"},"x-hasura-allowed-roles":{"path":"$.resource_access['dxos-runtime'].roles"},"x-hasura-default-role":{"path":"$.dxos_default_role","default":"role_member"}}}
         # The gateway answers CORS for the Workspace UI origin; Hasura sends none.
         - name: HASURA_GRAPHQL_DISABLE_CORS
           value: "true"

@@ -16,9 +16,9 @@ their state in PostgreSQL.
 
 | Area | Responsibility | Status |
 | --- | --- | --- |
-| Keycloak | OIDC sign-in; tokens carry identity only | Implemented |
-| APISIX | Routes `/v1/graphql`, `/api/auth/*`, `/api/cap/{process,hr,ai}/*` and the `dxos` realm; closes the internal effect route; rate limits per client address, short connect timeouts; `/v1/graphql` caps request size and selections | Implemented |
-| `dxos-authz` | Resolves the acting role from `core.user_roles` for Hasura (auth webhook) and the UI; platform operators assign roles | Implemented |
+| Keycloak | OIDC sign-in; tokens carry the caller's identity and the client roles it holds | Implemented |
+| APISIX | Routes `/v1/graphql`, `/api/auth/*`, `/api/identity/*`, `/api/registry/*`, `/api/cap/{process,hr,ai}/*` and the `dxos` realm; closes the internal effect route; rate limits per client address, short connect timeouts; `/v1/graphql` caps request size and selections | Implemented |
+| `dxos-identity` | Mirrors Keycloak accounts and role assignments into `core.users` and `core.user_roles`, serves `/api/auth/me` and the application registry, and administers accounts and roles; Hasura verifies tokens itself | Implemented |
 | PostgreSQL and Hasura | Transactional data and filtered CRUD by role, row, and column; request-serving roles have bounded query time | Implemented; pgvector and PGMQ with the AI Compose overlay |
 | Kestra | Application workflows fed by the cap-process outbox | Implemented |
 | SeaweedFS and ClamAV | File objects, quarantine, and scanning | Implemented |
@@ -40,9 +40,12 @@ versions.
 flowchart LR
     UI["workspace-ui"] --> GW["APISIX"]
     GW -- "/v1/graphql" --> H["Hasura"]
-    H -. "auth webhook" .-> AZ["dxos-authz"]
+    H -- "verifies the token<br/>and its client roles" --> KC["Keycloak"]
     GW -- "/api/cap/process/*" --> P["cap-process<br/>HTTP handlers"]
-    H --> PG[("PostgreSQL")]
+    GW -- "/api/auth/*, /api/identity/*" --> I["dxos-identity"]
+    I -- "Admin API" --> KC
+    I -- "accounts, role mirror" --> PG[("PostgreSQL")]
+    H --> PG
     P --> PG
 
     subgraph LOOPS["cap-process background loops"]
@@ -68,7 +71,7 @@ The GraphQL route accepts at most 256 KiB and 100 selection sets per request
 and 1,200 requests per minute per client address, and rejects JSON-array
 bodies; [gateway limits](../../tasks/operate/install-compose.md#gateway-limits-and-timeouts)
 lists every route. Request-serving database roles have a 10-second statement
-timeout. Hasura, cap-process, authz, and cap-hr also have a 30-second
+timeout. Hasura, cap-process, identity, and cap-hr also have a 30-second
 idle-in-transaction timeout. Background ingestion, the
 Model Gateway, Kestra, and migration and test roles keep no limit because they
 run longer operations. On an existing installation, apply

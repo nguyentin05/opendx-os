@@ -78,31 +78,33 @@ services:
       HASURA_GRAPHQL_ADMIN_SECRET: ${HASURA_ADMIN_SECRET:-dxos_admin_secret}
       HASURA_GRAPHQL_ENABLE_CONSOLE: "false"
       HASURA_GRAPHQL_DEV_MODE: "false"
-      # Keycloak authenticates; dxos-authz decides the caller's role from
-      # core.user_roles on each request (ADR 0007). Tokens carry no roles.
-      HASURA_GRAPHQL_AUTH_HOOK: http://authz:8090/hasura
-      HASURA_GRAPHQL_AUTH_HOOK_MODE: GET
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-http://localhost:${KEYCLOAK_PORT:-8085}/realms/dxos}
+      # Hasura verifies Keycloak tokens locally (ADR 0017) and reads x-hasura-*
+      # from the token itself: the caller's id, its dxos-runtime client roles,
+      # and role_member when no default is set.
+      HASURA_GRAPHQL_JWT_SECRET: >-
+        {"jwk_url":"http://keycloak:8085/realms/dxos/protocol/openid-connect/certs","issuer":"${OIDC_ISSUER_URL:-http://localhost:${KEYCLOAK_PORT:-8085}/realms/dxos}","audience":"dxos-runtime","claims_map":{"x-hasura-user-id":{"path":"$$.sub"},"x-hasura-allowed-roles":{"path":"$$.resource_access['dxos-runtime'].roles"},"x-hasura-default-role":{"path":"$$.dxos_default_role","default":"role_member"}}}
       # The gateway answers CORS for the Workspace UI origin; Hasura sends none.
       HASURA_GRAPHQL_DISABLE_CORS: "true"
     depends_on:
       postgres:
         condition: service_healthy
-      authz:
+      keycloak:
         condition: service_healthy
 
-  authz:
+  identity:
     build:
       context: ./capabilities
       additional_contexts:
         legal: .
       dockerfile: Dockerfile
       args:
-        SERVICE: dxos-authz
+        SERVICE: dxos-identity
     restart: unless-stopped
     environment:
       PORT: "8090"
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
-      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-dxos-authz}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-dxos-identity}
       OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-}
       DATABASE_URL: postgres://dxos_authz:${AUTHZ_DATABASE_PASSWORD:-change-me-local-authz-db}@postgres:5432/${POSTGRES_DB:-dxos_db}?sslmode=disable
       OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-http://localhost:${KEYCLOAK_PORT:-8085}/realms/dxos}
@@ -112,11 +114,12 @@ services:
       # The account that becomes the first platform operator when it signs in
       # and nobody holds role_operator yet. Empty: no bootstrap.
       BOOTSTRAP_OPERATOR_EMAIL: ${BOOTSTRAP_OPERATOR_EMAIL:-}
-      # Lists accounts that have not signed in yet (read-only, view-users) through
-      # the Keycloak client set up by keycloak-directory. Empty: people appear at
-      # their first sign-in.
+      # Creates, edits, disables and resets accounts (manage-users) through the
+      # /api/identity/* API, and reads the realm's people and role assignments
+      # to keep core.users and core.user_roles equal to Keycloak. Empty: the API
+      # refuses every call and the mirror does not follow Keycloak.
       KEYCLOAK_URL: http://keycloak:8085
-      KEYCLOAK_DIRECTORY_SECRET: ${KEYCLOAK_DIRECTORY_SECRET:-}
+      KEYCLOAK_IDENTITY_SECRET: ${KEYCLOAK_IDENTITY_SECRET:-}
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/healthz"]
       interval: 5s
@@ -163,7 +166,15 @@ services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.0.8@sha256:09a381c715ab0b111835b70f2905955274843a219c6f27efb348e4d9f4086858
     restart: unless-stopped
-    command: start-dev --import-realm
+    # The realm import puts these two secrets on its service clients, so an
+    # empty one must stop Keycloak here, not leave a client without a secret.
+    # The check runs at start, not at interpolation, so other services start
+    # without them.
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        [ -n "$${KEYCLOAK_IDENTITY_SECRET}" ] && [ -n "$${KEYCLOAK_OPERATOR_SECRET}" ] || { echo "keycloak: set KEYCLOAK_IDENTITY_SECRET and KEYCLOAK_OPERATOR_SECRET (scripts/init-env.sh generates them)" >&2; exit 1; }
+        exec /opt/keycloak/bin/kc.sh start-dev --import-realm
     environment:
       # Tracing is a preview feature in Keycloak 26.0; off until the operator
       # sets KC_TRACING_ENABLED and an endpoint.
@@ -180,6 +191,9 @@ services:
       KC_HOSTNAME: ${KEYCLOAK_HOSTNAME:-http://localhost:${KEYCLOAK_PORT:-8085}}
       # Address of the Workspace UI, allowed as a sign-in redirect by the realm import.
       DXOS_APP_URL: ${DXOS_APP_URL:-http://localhost:${WORKSPACE_UI_PORT:-5173}}
+      # The realm import resolves ${KEYCLOAK_*_SECRET} in the client secrets from these.
+      KEYCLOAK_IDENTITY_SECRET: ${KEYCLOAK_IDENTITY_SECRET:-}
+      KEYCLOAK_OPERATOR_SECRET: ${KEYCLOAK_OPERATOR_SECRET:-}
       KC_HTTP_PORT: 8085
       KC_HEALTH_ENABLED: "true"
     ports:
@@ -201,19 +215,19 @@ services:
       postgres:
         condition: service_healthy
 
-  # One-shot: creates or disables the read-only Keycloak client dxos-authz lists
-  # users with (platform/keycloak/directory-client.sh), then exits.
-  keycloak-directory:
+  # One-shot: tunes the master realm, which Keycloak creates itself and never
+  # imports (platform/keycloak/master-realm.sh), then exits. The dxos realm is
+  # declared in realm-export.json and imported only into an empty store.
+  keycloak-master:
     image: quay.io/keycloak/keycloak:26.0.8@sha256:09a381c715ab0b111835b70f2905955274843a219c6f27efb348e4d9f4086858
     restart: "no"
-    entrypoint: ["bash", "/opt/dxos/directory-client.sh"]
+    entrypoint: ["bash", "/opt/dxos/master-realm.sh"]
     environment:
       KEYCLOAK_URL: http://keycloak:8085
       KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
-      KEYCLOAK_DIRECTORY_SECRET: ${KEYCLOAK_DIRECTORY_SECRET:-}
     volumes:
-      - ./platform/keycloak/directory-client.sh:/opt/dxos/directory-client.sh:ro
+      - ./platform/keycloak/master-realm.sh:/opt/dxos/master-realm.sh:ro
     depends_on:
       keycloak:
         condition: service_healthy
@@ -302,6 +316,11 @@ services:
       KESTRA_URL: http://kestra:8080
       KESTRA_USER: ${KESTRA_USER:-admin@dxos.local}
       KESTRA_PASSWORD: ${KESTRA_PASSWORD:-change-me-local-kestra}
+      # Keeps the platform's role definitions as client roles of dxos-runtime
+      # (manage-clients) through the Keycloak client dxos-operator-keycloak that
+      # the realm import declares. Empty: the operator leaves Keycloak alone.
+      KEYCLOAK_URL: http://keycloak:8085
+      KEYCLOAK_OPERATOR_SECRET: ${KEYCLOAK_OPERATOR_SECRET:-}
     volumes:
       - ${OPERATOR_APPS_DIR:-./apps}:/apps:ro
     depends_on:
@@ -374,7 +393,7 @@ services:
       - ./platform/apisix/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
     depends_on:
       - hasura
-      - authz
+      - identity
       - cap-process
       - cap-hr
       - keycloak

@@ -79,3 +79,11 @@ func TestApplyRestoresMetadataSnapshotOnFailure(t *testing.T) {
 		t.Fatalf("expected metadata snapshot export (%v) and restore (%v) on failure", exported, restored)
 	}
 }
+
+func TestSyncRolesWithoutSyncerIsNoOp(t *testing.T) {
+	runner := NewRunner(nil, Config{}, nil)
+	res, err := runner.SyncRoles(context.Background())
+	if err != nil || len(res.Created)+len(res.Updated)+len(res.Deleted) != 0 {
+		t.Fatalf("without a syncer: result %+v, error %v", res, err)
+	}
+}

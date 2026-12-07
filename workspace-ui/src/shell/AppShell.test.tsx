@@ -106,7 +106,7 @@ it('keeps the role switcher open during permission refresh and offers only fresh
   vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
     requests.push(path);
     if (path === '/api/auth/me') return Response.json(alice.user);
-    if (path === '/api/auth/apps') return updatedApps;
+    if (path === '/api/registry/apps') return updatedApps;
     return new Headers(init.headers).get('X-Hasura-Role') === 'role_supervisor'
       ? recordResponse('Review record', 'domain_review')
       : recordResponse('Private dispatch');
@@ -124,7 +124,7 @@ it('keeps the role switcher open during permission refresh and offers only fresh
     apps: [{ ...dispatch, roles: [{ name: 'role_supervisor' }] }],
   })));
 
-  expect(requests.slice(1, 3)).toEqual(['/api/auth/me', '/api/auth/apps']);
+  expect(requests.slice(1, 3)).toEqual(['/api/auth/me', '/api/registry/apps']);
   expect(screen.getByRole('button', { name: /Vai trò đang dùng.*Role supervisor/ })).toBe(switcher);
   expect(switcher.getAttribute('aria-expanded')).toBe('true');
   expect(screen.queryByRole('button', { name: 'Role dispatcher' })).toBeNull();
@@ -137,7 +137,7 @@ it('announces the current role and returns focus after keyboard dismissal or sel
   window.history.replaceState(null, '', '/apps/dispatch');
   vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
     if (path === '/api/auth/me') return Response.json(alice.user);
-    if (path === '/api/auth/apps') return Response.json({ apps: alice.apps });
+    if (path === '/api/registry/apps') return Response.json({ apps: alice.apps });
     return new Headers(init.headers).get('X-Hasura-Role') === 'role_supervisor'
       ? recordResponse('Review record', 'domain_review') : recordResponse('Private dispatch');
   });
@@ -218,7 +218,7 @@ it('completes the Keycloak callback once under StrictMode and opens the requeste
       return Response.json({ access_token: alice.token, token_type: 'Bearer', expires_in: 60 });
     }
     if (path === '/api/auth/me') return Response.json(alice.user);
-    if (path === '/api/auth/apps') return Response.json({ apps: alice.apps });
+    if (path === '/api/registry/apps') return Response.json({ apps: alice.apps });
     if (path === '/v1/graphql' && new Headers(init?.headers).get('X-Hasura-Role') === 'role_supervisor') {
       return recordResponse('Review record', 'domain_review');
     }

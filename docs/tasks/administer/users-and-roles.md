@@ -1,6 +1,6 @@
 ---
 title: Users and roles
-description: Create accounts in Keycloak, grant roles, and place people in departments.
+description: Grant roles and place people in departments; create accounts from the Workspace.
 diataxis: how-to
 status: active
 last_reviewed: 2026-12-02
@@ -18,8 +18,9 @@ Keycloak accounts, see [identity](../../concepts/security/identity.md).
 - **The platform** owns roles and departments: who may act as which role, and
   who works in which department.
 
-The platform never creates accounts. An operator grants roles to an account that
-already exists in Keycloak, or that the directory reports.
+An operator creates accounts and grants roles. [Manage people](../operate/manage-people.md)
+covers creating, editing, disabling and resetting accounts; this page covers
+roles and departments.
 
 ## Before you begin
 
@@ -30,16 +31,15 @@ already exists in Keycloak, or that the directory reports.
   (see *First platform operator* in [Installation](../../get-started/installation.md)).
   If you aren't that account, ask an existing platform operator to grant you
   the role.
-- **Keycloak administrator.** To create accounts, you need the Keycloak
-  administrator login: `KEYCLOAK_ADMIN` and `KEYCLOAK_ADMIN_PASSWORD` in `.env`
-  under Compose, or in the `dxos-secrets` secret on Kubernetes
-  ([Configuration](../../reference/configuration.md)).
+- **Account administration.** The Workspace creates accounts through Keycloak
+  with the client secret `KEYCLOAK_IDENTITY_SECRET`; see
+  [Manage people](../operate/manage-people.md#before-you-begin).
 
 The Workspace sidebar shows these administration screens:
 
 | Screen | Who sees it | Use it to |
 | --- | --- | --- |
-| **Người dùng & quyền** (Users and permissions, `/people`) | `role_operator` | Find accounts, and grant or revoke roles |
+| **Người dùng & quyền** (Users and permissions, `/people`) | `role_operator` | Find accounts, create, edit, disable and reset them ([Manage people](../operate/manage-people.md)), and grant or revoke roles |
 | **Quản trị AI** (AI Management, `/ai-management`) | `role_operator` | Configure models ([AI models](ai-models.md)) |
 | **Tổ chức** (Organization, `/organization`) | `role_hr_admin`, the cap-hr administrator role | Maintain departments and place people in them |
 
@@ -48,28 +48,25 @@ departments too, grant yourself `role_hr_admin`.
 
 ## Create an account
 
-1. Open the Keycloak admin console and sign in to the `master` realm with the
-   Keycloak administrator login. Under Compose, the console is at
-   <http://localhost:8085/admin>. On Kubernetes, it isn't public; use
-   `kubectl -n dxos port-forward svc/keycloak 8085:8085`.
-2. Create the user in the `dxos` realm, or in the directory that realm
-   federates. Set the email and a password, and leave the account enabled.
-3. Check **Người dùng & quyền**. Expected result: the account appears after its
-   first sign-in. When the installation sets `KEYCLOAK_DIRECTORY_SECRET`, it
-   can appear as soon as it exists in Keycloak: listing reads the directory at
-   most every 10 seconds, and `dxos-authz` syncs every 5 minutes
-   (`ACCOUNT_SYNC_INTERVAL` of dxos-authz; `compose.yaml` doesn't pass it). You
-   can therefore grant roles before the person signs in for the first time.
+Use [Manage people](../operate/manage-people.md#create-an-account). The
+Workspace creates the account in Keycloak and shows a temporary password once;
+you don't need the Keycloak administrator login.
 
-To disable an account, disable or delete it in Keycloak. With
-`KEYCLOAK_DIRECTORY_SECRET` set, the account is refused and shows
-**Đã khoá** (disabled, `status: DISABLED`) after the next sync. Without it,
-nothing syncs the status: a disabled account stops working when its current
-access token expires (5 minutes in the shipped realm).
+An account created in the `dxos` realm of the Keycloak admin console, or in the
+directory that realm federates, also works. Under Compose, the console is at
+<http://localhost:8085/admin>; on Kubernetes, it isn't public, so use
+`kubectl -n dxos port-forward svc/keycloak 8085:8085`. It appears in
+**Người dùng & quyền** at the next account sync, so you can grant roles before
+the first sign-in.
 
-To reset a password, open the user in the `dxos` realm of the Keycloak admin
-console and choose **Reset password** on the **Credentials** tab. The shipped
-realm's sign-in page has no forgot-password link, so users ask a Keycloak
+## Disable an account or reset its password
+
+Use [Manage people](../operate/manage-people.md#disable-or-enable-an-account)
+and [Reset a password](../operate/manage-people.md#reset-a-password).
+
+An account disabled in the Keycloak admin console instead shows **Đã khoá**
+(`status: DISABLED`) and is refused after the next account sync.
+The shipped realm's sign-in page has no forgot-password link, so users ask an
 administrator.
 
 ## Grant or revoke a role
@@ -91,16 +88,18 @@ it.
 
 ### When a change takes effect
 
-- `dxos-authz` drops that user's cached grants at once, so their next
-  `/api/auth/me` and GraphQL request uses the change.
-- cap-process (commands) and cap-hr keep their own cache and follow within
-  `ROLE_CACHE_TTL` (default 5 seconds). cap-ai checks the database on every
-  request.
-- An open GraphQL subscription, such as a list that updates live, follows within
-  60 seconds.
+- A grant takes effect in GraphQL at the user's next token refresh, at most
+  5 minutes later, or at once with **Làm mới quyền** (refresh permissions) in the
+  top bar, which forces one. It takes effect at once in cap-process (commands),
+  within `ROLE_CACHE_TTL` (default 5 seconds) in cap-hr, and on the next request
+  in cap-ai.
+- A revocation takes effect at once, on the next request: Hasura's generated
+  permissions and every service re-check `core.user_roles`.
+- An open GraphQL subscription, such as a list that updates live, returns no new
+  rows once its token expires (5 minutes); the client reconnects with a fresh
+  token.
 
-The user doesn't need to sign in again. **Làm mới quyền** (refresh permissions)
-in the top bar reloads their roles at once. The full timing is in
+The full timing is in
 [when changes take effect](../../concepts/security/authorization.md#when-changes-take-effect).
 
 ### Use the API instead
@@ -201,4 +200,4 @@ to delete a department.
 The platform records roles in `core.user_roles` and departments in
 `cap_hr.staff`. The exact identity and scope rules are in
 [Identity, roles, and scope](../../reference/data-contracts/identity-and-roles.md)
-and [ADR 0007](../../adr/0007-keycloak-authenticates-platform-authorizes.md).
+and [ADR 0017](../../adr/0017-keycloak-holds-roles.md).

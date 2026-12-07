@@ -18,6 +18,7 @@
 package manager
 
 import (
+	"context"
 	"database/sql"
 	"flag"
 	"fmt"
@@ -33,11 +34,13 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
+	crmanager "sigs.k8s.io/controller-runtime/pkg/manager"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	dxosv1alpha1 "github.com/opendx-os/opendx-os/operator/api/v1alpha1"
 	"github.com/opendx-os/opendx-os/operator/internal/apply"
 	"github.com/opendx-os/opendx-os/operator/internal/controller"
+	"github.com/opendx-os/opendx-os/operator/internal/keycloak"
 	"github.com/opendx-os/opendx-os/operator/internal/workflows"
 )
 
@@ -89,6 +92,17 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		applier.DeployWorkflowsTo(kestra)
 	}
 
+	// The platform's role definitions are kept in Keycloak when both the URL
+	// and the operator client secret are set.
+	if base, secret := os.Getenv("KEYCLOAK_URL"), os.Getenv("KEYCLOAK_OPERATOR_SECRET"); base != "" && secret != "" {
+		kc, err := keycloak.New(base, secret, nil)
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "keycloak: %v\n", err)
+			return 1
+		}
+		applier.SyncRolesTo(kc)
+	}
+
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(dxosv1alpha1.AddToScheme(scheme))
@@ -115,6 +129,25 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		EventRecorder:    mgr.GetEventRecorder("dxos-controller"),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "failed to create controller", "controller", "dxapplication")
+		return 1
+	}
+	// Platform and capability roles exist before any application, so core.roles
+	// is copied to Keycloak at start and every requeue interval, not only when a
+	// DXApplication reconciles: the first operator's role_operator must exist
+	// on a cluster with no application yet.
+	if err := mgr.Add(crmanager.RunnableFunc(func(ctx context.Context) error {
+		for {
+			if _, err := applier.SyncRoles(ctx); err != nil {
+				setupLog.Error(err, "copying core.roles to the identity provider failed")
+			}
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(*requeue):
+			}
+		}
+	})); err != nil {
+		setupLog.Error(err, "failed to set up the role sync")
 		return 1
 	}
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {

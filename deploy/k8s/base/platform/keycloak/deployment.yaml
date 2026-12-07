@@ -110,6 +110,12 @@ spec:
         # The realm import allows sign-in redirects back to the Workspace UI here.
         - name: DXOS_APP_URL
           valueFrom: {configMapKeyRef: {name: dxos-public, key: DXOS_APP_URL}}
+        # The realm import resolves the client secrets ${KEYCLOAK_*_SECRET} from
+        # these. Required on a fresh install; apply.sh refuses to run without them.
+        - name: KEYCLOAK_IDENTITY_SECRET
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: KEYCLOAK_IDENTITY_SECRET}}
+        - name: KEYCLOAK_OPERATOR_SECRET
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: KEYCLOAK_OPERATOR_SECRET}}
         # TLS ends at the load balancer, which sets X-Forwarded-*.
         - name: KC_PROXY_HEADERS
           value: xforwarded

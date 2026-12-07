@@ -33,7 +33,7 @@ re-checks what reaches SQL or decides access, failing closed on a corrupted row.
   effects are `create_work_item` or `complete_work_item` steps on declared
   commands. Only `create_work_item` declares fields.
 - Role names start with `role_`, so no role can take a name Hasura treats as
-  privileged (`admin`); `dxos-authz` never hands one out.
+  privileged (`admin`); `dxos-identity` never hands one out.
 
 An attachment may point only at a file of the same application that the acting user
 uploaded (`core.enforce_attachments`, a trigger on every generated domain table). A
@@ -53,20 +53,24 @@ redefined function with
 ## Identity, roles, and commands
 
 `contracts/fixtures/identity-claims.json` shows the decoded claims of a Keycloak
-access token. It is not a signed token. Tokens carry identity only (`sub`, email,
-name, audience `dxos-runtime`). The caller names the role they act as in
-`X-Hasura-Role`; it is accepted only when `core.user_roles` grants it now, and a
-caller holding exactly one role may omit it. Raw `X-Hasura-User-Id` headers never
+access token. It is not a signed token. Tokens carry the caller's identity
+(`sub`, email, name, audience `dxos-runtime`) and the client roles of
+`dxos-runtime` it holds. The caller names the role they act as in
+`X-Hasura-Role`; it is accepted only when the token names it and
+`core.user_roles` grants it now, and a caller holding exactly one role may omit
+it. Hasura verifies the token itself and re-checks `core.user_roles` and
+`core.users` in every generated permission. Raw `X-Hasura-User-Id` headers never
 create authority. Workflow effect calls come from the workflow engine, which
 presents the workflow service credential instead of a user token and acts as the
 platform's workflow service account ([workflow deployment](api/events.md)).
 
-`dxos-authz` serves two read-only calls for the UI: `GET /api/auth/me` (the
-caller's identity and roles) and `GET /api/auth/apps` (the installed applications
-the caller holds a role in, with those roles and each application's tables as its
-manifest declares them). Neither grants anything. For platform operators
-(`role_operator`) it also lists accounts and roles and grants or revokes a role,
-each change audited in the `core` chain; see
+`dxos-identity` serves two read-only calls for the UI: `GET /api/auth/me` (the
+caller's identity and roles) and `GET /api/registry/apps` (the installed
+applications the caller holds a role in, with those roles and each
+application's tables as its manifest declares them). Neither grants anything.
+For platform operators (`role_operator`) it also lists accounts and roles, grants
+or revokes a role, and creates, edits, disables and resets accounts; each change
+is audited in the `core` chain; see
 [integrating the UI](../tasks/develop/integrate-the-ui.md).
 
 A command is accepted when:

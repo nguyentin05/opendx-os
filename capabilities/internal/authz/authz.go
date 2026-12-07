@@ -13,10 +13,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package authz resolves what an authenticated caller may act as (ADR 0007).
-// Keycloak only says who the caller is; the roles they hold come from
-// core.user_roles on every request, so granting or revoking a role takes
-// effect within the cache lifetime, without a new token.
+// Package authz resolves what an authenticated caller may act as (ADR 0017).
+// Keycloak holds role assignments and core.user_roles mirrors them; a request
+// is authorized against the mirror, so a revocation takes effect within the
+// cache lifetime, without waiting for the token to expire. dxos-identity also
+// administers roles and runs the mirror here (Administer).
 package authz
 
 import (
@@ -101,14 +102,16 @@ type Resolver struct {
 	mu    sync.Mutex
 	cache map[string]cached
 
-	// Role administration; nil unless Administer was called.
+	// Role administration and the mirror; both nil unless Administer was
+	// called, as in the capability services, which only read grants.
 	directory      Directory
+	idp            IdentityProvider
 	bootstrapEmail string
 
-	// People who have not signed in yet; nil unless MirrorAccounts was called.
-	accounts Accounts
-	syncMu   sync.Mutex
-	synced   time.Time
+	syncMu       sync.Mutex
+	synced       time.Time
+	mirrorMu     sync.Mutex
+	mirrorReport *MirrorReport
 }
 
 type cached struct {
@@ -156,8 +159,11 @@ func (r *Resolver) Resolve(ctx context.Context, token string) (*Session, error) 
 	r.mu.Lock()
 	hit, ok := r.cache[p.Subject]
 	r.mu.Unlock()
-	if ok && now.Before(hit.expires) && hit.session.User == *p {
+	if ok && now.Before(hit.expires) && sameIdentity(hit.session.User, *p) {
+		// The grants stay cached, but the principal is the token of this
+		// request: its roles may differ from the cached entry's (a refresh).
 		s := hit.session
+		s.User = *p
 		return &s, nil
 	}
 
@@ -175,6 +181,12 @@ func (r *Resolver) Resolve(ctx context.Context, token string) (*Session, error) 
 			return nil, err
 		} else if made {
 			logf("%s is now the platform operator (first sign-in of BOOTSTRAP_OPERATOR_EMAIL)", p.Email)
+			// Keycloak owns assignments (ADR 0017): without the mapping the
+			// mirror would revoke the row. If this fails, the mirror revokes it
+			// and the next sign-in bootstraps again.
+			if err := r.idp.MapRole(ctx, p.Subject, OperatorRole); err != nil {
+				logf("mapping role_operator for the bootstrap operator in the identity provider failed: %v", err)
+			}
 		}
 	}
 	grants, err := r.store.Grants(ctx, p.Subject)
@@ -191,11 +203,18 @@ func (r *Resolver) Resolve(ctx context.Context, token string) (*Session, error) 
 	return &s, nil
 }
 
+// sameIdentity reports whether two principals name the same account with the
+// same displayed identity. Roles are excluded: they change on token refresh
+// and never require the mirror to run again.
+func sameIdentity(a, b auth.Principal) bool {
+	return a.Subject == b.Subject && a.Email == b.Email && a.Name == b.Name && a.EmailVerified == b.EmailVerified
+}
+
 // PostgresStore is the Store over the platform database. Its connection role
 // (dxos_authz) may read the registry and grants and write only the identity
 // columns of core.users. With ReadOnly (capability services, whose connection
 // may not write core.users) Mirror only reads the account; a user who has not
-// yet been mirrored by dxos-authz is unknown.
+// yet been mirrored by dxos-identity is unknown.
 type PostgresStore struct {
 	DB       *sql.DB
 	ReadOnly bool

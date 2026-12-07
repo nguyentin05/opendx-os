@@ -38,7 +38,7 @@ deploy/k8s/
     kustomization.yaml  tiers + dxos-controller, public settings, images
     namespace.yaml
     platform/           Tier 1, namespace dxos, one folder per service:
-      postgres/ keycloak/ authz/ hasura/ apisix/ kestra/ seaweedfs/ clamav/
+      postgres/ keycloak/ identity/ hasura/ apisix/ kestra/ seaweedfs/ clamav/
     capabilities/       Tier 2, namespace dxos, one folder per service:
       cap-process/ cap-hr/ workspace-ui/
   overlays/             reference examples, not requirements:
@@ -68,7 +68,7 @@ data, and `configmap.yaml` when it reads configuration files.
 
 | Tier | What runs | Where it comes from |
 | --- | --- | --- |
-| 1, platform | PostgreSQL, Keycloak, dxos-authz, Hasura, APISIX, Kestra, SeaweedFS, ClamAV; dxos-controller | `base/platform/`; the controller from `operator/config/default`, in namespace `dxos-operator-system` |
+| 1, platform | PostgreSQL, Keycloak, dxos-identity, Hasura, APISIX, Kestra, SeaweedFS, ClamAV; dxos-controller | `base/platform/`; the controller from `operator/config/default`, in namespace `dxos-operator-system` |
 | 2, capabilities | cap-process, cap-hr, Workspace UI | `base/capabilities/` |
 | 3, applications | One `DXApplication` per package in `apps/` | Not a file here: exported from the package and applied when needed ([Install an application](#deploy)); dxos-controller installs it |
 
@@ -93,7 +93,7 @@ Where the image allows it, it also runs as a fixed non-root user:
 
 | Service | User | Read-only root | Writable |
 | --- | --- | --- | --- |
-| authz, cap-hr, cap-process | 10001 | yes | none |
+| identity, cap-hr, cap-process | 10001 | yes | none |
 | workspace-ui | 101 (nginx) | yes | `/tmp`, `/etc/nginx/conf.d` (rendered at start) |
 | postgres (and its seed init container) | 70 | yes | `/var/run/postgresql`, `/tmp`, the data volume |
 | hasura | 1001 | yes | `/tmp` |
@@ -217,11 +217,21 @@ scripts/init-env.sh ~/dxos-k8s.env
 Keep the file: PostgreSQL takes its passwords only when it first initializes its
 volume.
 
-`KEYCLOAK_DIRECTORY_SECRET` lets operators see people who have not signed in
-yet, to grant them roles: the Job `keycloak-directory` sets up the read-only
-Keycloak client `dxos-directory` (`view-users`) with it. A secrets file written
-before that key existed needs it added:
-`echo "KEYCLOAK_DIRECTORY_SECRET=$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | head -c 32)" >> ~/dxos-k8s.env`.
+`KEYCLOAK_IDENTITY_SECRET` lets platform operators create, edit, disable and
+reset accounts in the Workspace, and lets dxos-identity read the realm's people
+and role assignments to keep the mirror equal to Keycloak
+([Manage people](../docs/tasks/operate/manage-people.md)): the realm import
+declares the Keycloak client `dxos-identity-admin`
+(`view-users manage-users query-clients view-clients`) with this secret.
+It is required on a fresh install. Add a missing key the same way:
+`echo "KEYCLOAK_IDENTITY_SECRET=$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | head -c 32)" >> ~/dxos-k8s.env`.
+
+`KEYCLOAK_OPERATOR_SECRET` is what dxos-controller keeps the platform's role
+definitions with: the realm import declares the Keycloak client
+`dxos-operator-keycloak` (`manage-clients query-clients view-clients`) with it,
+and without it the controller leaves Keycloak alone. It is required on a fresh
+install. Add a missing key the same way:
+`echo "KEYCLOAK_OPERATOR_SECRET=$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | head -c 32)" >> ~/dxos-k8s.env`.
 
 ### Deploy
 
@@ -257,7 +267,7 @@ images:
   digest: sha256:...   # docker buildx imagetools inspect ghcr.io/nguyentin05/opendx-workspace-ui:<tag>
 ```
 
-Do the same for `opendx-dxos-controller`, `opendx-dxos-authz`, `opendx-cap-hr` and
+Do the same for `opendx-dxos-controller`, `opendx-dxos-identity`, `opendx-cap-hr` and
 `opendx-cap-process`, with the digests of one release or one commit of `main`.
 
 Install an application:
@@ -278,7 +288,7 @@ realm only through the Keycloak admin console (port-forwarded) or a new store.
 
 `components/keda` applies one rule to the platform (#175): a Tier 2 service, or
 ClamAV, runs only while it has work, and starts when work arrives. Tier 1 (PostgreSQL,
-Keycloak, dxos-authz, Hasura, APISIX, Kestra) always runs: every request or
+Keycloak, Hasura, APISIX, Kestra) and dxos-identity always run: every request or
 schedule depends on it, and Keycloak and Kestra start too slowly to wake on
 demand.
 

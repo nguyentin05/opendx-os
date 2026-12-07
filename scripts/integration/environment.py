@@ -114,6 +114,7 @@ def private_config():
                   'CAP_PROCESS_PORT': '18091', 'APISIX_GATEWAY_PORT': '19080', 'WORKSPACE_UI_PORT': '15173',
                   'OIDC_ISSUER_URL': 'http://localhost:18085/realms/dxos'}
     for key in ('POSTGRES_PASSWORD', 'HASURA_ADMIN_SECRET', 'KEYCLOAK_ADMIN_PASSWORD', 'KESTRA_PASSWORD',
+                'KEYCLOAK_IDENTITY_SECRET', 'KEYCLOAK_OPERATOR_SECRET',
                 'INTEGRATION_RUNTIME_PASSWORD', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'):
         values[key] = secrets.token_hex(24)
     with open(path, 'x', opener=lambda p, flags: os.open(p, flags, 0o600)) as stream:

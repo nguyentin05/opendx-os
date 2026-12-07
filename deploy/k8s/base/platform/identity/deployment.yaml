@@ -1,21 +1,23 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
-# dxos-authz: resolves the caller's roles on every request (Hasura webhook and
-# /api/auth). Connects with its own restricted database role; tokens are
-# verified against the public issuer (dxos-public) with keys fetched in the cluster.
+# dxos-identity: mirrors Keycloak's accounts and role assignments, serves
+# /api/auth/me and the UI registry, and administers accounts and roles. Hasura
+# verifies tokens itself (ADR 0017). Connects with its own restricted database
+# role; tokens are verified against the public issuer (dxos-public) with keys
+# fetched in the cluster.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: authz
+  name: identity
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: authz
+      app: identity
   template:
     metadata:
       labels:
-        app: authz
+        app: identity
     spec:
       securityContext:
         runAsNonRoot: true
@@ -23,8 +25,8 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       containers:
-      - name: authz
-        image: opendx-dxos-authz
+      - name: identity
+        image: opendx-dxos-identity
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
@@ -47,12 +49,14 @@ spec:
           value: 5s
         - name: BOOTSTRAP_OPERATOR_EMAIL
           valueFrom: {configMapKeyRef: {name: dxos-public, key: BOOTSTRAP_OPERATOR_EMAIL}}
-        # Reads the realm's users (view-users only) through the Keycloak client
-        # set up by the keycloak-directory Job.
+        # Creates, edits, disables and resets accounts (manage-users) and reads
+        # the realm's people and role assignments (view-users, query-clients,
+        # view-clients) to keep the mirror equal to Keycloak. Empty: the API
+        # refuses every call and the mirror does not follow Keycloak.
         - name: KEYCLOAK_URL
           value: http://keycloak:8085
-        - name: KEYCLOAK_DIRECTORY_SECRET
-          valueFrom: {secretKeyRef: {name: dxos-secrets, key: KEYCLOAK_DIRECTORY_SECRET}}
+        - name: KEYCLOAK_IDENTITY_SECRET
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: KEYCLOAK_IDENTITY_SECRET}}
         ports:
         - containerPort: 8090
           name: http

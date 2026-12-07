@@ -253,7 +253,9 @@ the first platform operator:
 
 The account receives `role_operator` on that sign-in, but only while nobody
 holds the role. [Users and roles](../tasks/administer/users-and-roles.md)
-describes what a platform operator does next.
+describes what a platform operator does next. Once that operator exists,
+[Manage people](../tasks/operate/manage-people.md) creates further accounts from
+the Workspace instead of the console.
 
 ## Stop or reset
 

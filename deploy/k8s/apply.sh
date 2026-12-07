@@ -38,7 +38,8 @@ SECRETS=(
     PROCESS_DATABASE_PASSWORD
     AUTHZ_DATABASE_PASSWORD
     HR_DATABASE_PASSWORD
-    KEYCLOAK_DIRECTORY_SECRET
+    KEYCLOAK_IDENTITY_SECRET
+    KEYCLOAK_OPERATOR_SECRET
     KEYCLOAK_DATABASE_PASSWORD
     S3_ACCESS_KEY_ID
     S3_SECRET_ACCESS_KEY
@@ -102,7 +103,8 @@ sed -e "s|\${S3_ACCESS_KEY_ID}|${value[S3_ACCESS_KEY_ID]}|" \
     --dry-run=client -o yaml | apply
 
 # dxos-controller installs applications with the database owner and the
-# Hasura and Kestra admin credentials, like the Compose operator.
+# Hasura and Kestra admin credentials, like the Compose operator. Its Keycloak
+# client keeps the platform's role definitions in dxos-runtime (ADR 0017).
 cat >"$tmp/operator.env" <<EOF
 DATABASE_URL=postgres://dxos_admin:${value[POSTGRES_PASSWORD]}@postgres.${NS}.svc:5432/dxos_db?sslmode=disable
 HASURA_URL=http://hasura.${NS}.svc:8080
@@ -110,6 +112,8 @@ HASURA_ADMIN_SECRET=${value[HASURA_ADMIN_SECRET]}
 KESTRA_URL=http://kestra.${NS}.svc:8080
 KESTRA_USER=${KESTRA_USER}
 KESTRA_PASSWORD=${value[KESTRA_PASSWORD]}
+KEYCLOAK_URL=http://keycloak.${NS}.svc:8085
+KEYCLOAK_OPERATOR_SECRET=${value[KEYCLOAK_OPERATOR_SECRET]}
 EOF
 "$KUBECTL" -n "$OPERATOR_NS" create secret generic dxos-operator-config --from-env-file="$tmp/operator.env" \
     --dry-run=client -o yaml | apply
@@ -120,10 +124,10 @@ if [ -n "${value[KEDA_DATABASE_PASSWORD]:-}" ]; then
         --dry-run=client -o yaml | apply
 fi
 
-# The setup Jobs (Keycloak's read-only client, the KEDA login) run once each;
+# The setup Jobs (the master realm's lockout, the KEDA login) run once each;
 # removing finished ones runs them again with the secrets just applied. Both
 # are idempotent.
-"$KUBECTL" -n "$NS" delete job keycloak-directory keda-setup --ignore-not-found --interactive=false >/dev/null
+"$KUBECTL" -n "$NS" delete job keycloak-master keda-setup --ignore-not-found --interactive=false >/dev/null
 
 "$KUBECTL" kustomize "$overlay" | apply
 echo "[deploy] applied $overlay; watch: $KUBECTL -n $NS get pods -w"

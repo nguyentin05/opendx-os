@@ -46,7 +46,7 @@ def sources():
     return {
         'postgres-seed': ('postgres', True, seed_files()),
         'keycloak-realm': ('keycloak', False, {'realm-export.json': platform / 'keycloak/realm-export.json',
-                                               'directory-client.sh': platform / 'keycloak/directory-client.sh'}),
+                                               'master-realm.sh': platform / 'keycloak/master-realm.sh'}),
         'kestra-config': ('kestra', False, {'config.yaml': platform / 'kestra/config.yaml',
                                             'start.sh': platform / 'kestra/start.sh'}),
         'apisix-config': ('apisix', False, {'config.yaml': platform / 'apisix/config.yaml',

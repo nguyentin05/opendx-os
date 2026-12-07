@@ -83,7 +83,7 @@ directory.
 | :--- | :--- | :--- |
 | 3. Applications | Business processes, one declaration package each | Procurement, equipment maintenance, timesheets |
 | 2. Capabilities | Services shared by every application | cap-hr, cap-process, cap-ai |
-| 1. Platform | Identity, authorization, data, workflows, and the gateway | PostgreSQL, Keycloak, dxos-authz, Hasura, APISIX, Kestra, SeaweedFS, ClamAV |
+| 1. Platform | Identity, authorization, data, workflows, and the gateway | PostgreSQL, Keycloak, dxos-identity, Hasura, APISIX, Kestra, SeaweedFS, ClamAV |
 
 ## Quickstart
 

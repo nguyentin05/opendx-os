@@ -74,8 +74,8 @@ func main() {
 		ttl = parsed
 	}
 	// Keycloak authenticates; the roles a caller holds are read from
-	// core.user_roles (ADR 0007). dxos-authz mirrors users into core.users;
-	// this connection only reads them.
+	// core.user_roles (ADR 0017), the mirror dxos-identity keeps. This
+	// connection only reads them.
 	cfg := auth.VerifierConfig{IssuerURL: os.Getenv("OIDC_ISSUER_URL"), JWKSURL: os.Getenv("OIDC_JWKS_URL"), Audience: os.Getenv("OIDC_AUDIENCE")}
 	authn, err := auth.WaitForAuthenticator(ctx, cfg, time.Minute, log.Printf)
 	if err != nil {
