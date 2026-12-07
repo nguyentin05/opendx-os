@@ -98,6 +98,32 @@ def test_0022_removes_the_protocol_check_and_adds_gateway_tables():
     assert "DROP CONSTRAINT" in text
 
 
+def test_0022_uses_valid_plpgsql_declaration_sections():
+    text = migration_text("0022")
+    blocks = re.findall(r"\$\$(.*?)\$\$", text, re.DOTALL)
+    assert blocks
+    assert all(len(re.findall(r"\bDECLARE\b", block, re.IGNORECASE)) <= 1 for block in blocks)
+    assert not re.search(r"\bDECLARE\s+constraint\b", text, re.IGNORECASE)
+
+
+def test_0022_probe_backfill_ignores_deleted_model_revisions():
+    text = migration_text("0022")
+    insert = re.search(r"INSERT INTO cap_ai\.model_probes.*?;", text, re.DOTALL)
+    assert insert
+    assert re.search(r"JOIN\s+cap_ai\.models\s+\w+\s+ON", insert.group(), re.IGNORECASE)
+
+
+def test_0022_embedding_uncertainty_lookup_keeps_legacy_primary_key():
+    text = migration_text("0022")
+    function = re.search(
+        r"CREATE OR REPLACE FUNCTION cap_ai\.embedding_attempt_uncertain.*?\$\$;",
+        text,
+        re.DOTALL,
+    )
+    assert function
+    assert "|| ':0'" not in function.group()
+
+
 def test_migrations_0001_to_0021_are_still_present():
     expected = {f"{number:04d}" for number in range(1, 22)}
     found = {path.name.split("_", 1)[0] for path in VERSIONS.glob("*.py")}

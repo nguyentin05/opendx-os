@@ -630,6 +630,14 @@ class ModelGateway:
                         if not sent:
                             raise ModelError("MODEL_UNAVAILABLE")
                 except Exception as exc:
+                    cause: BaseException | None = exc
+                    seen_causes = set()
+                    while cause is not None and id(cause) not in seen_causes:
+                        if isinstance(cause, EgressDenied):
+                            finish(key, "FAILED_UNSENT")
+                            raise ModelError("MODEL_DESTINATION_DENIED") from None
+                        seen_causes.add(id(cause))
+                        cause = cause.__cause__ or cause.__context__
                     if not sent:
                         finish(key, "FAILED_UNSENT")
                         # The SDK can wrap a request hook rejection as a connection error.

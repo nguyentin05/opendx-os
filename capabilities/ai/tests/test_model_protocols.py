@@ -82,11 +82,21 @@ def test_protocol_list_exposes_the_admin_shape():
     assert "top_n" in row["allowed_params"]
 
 
+def test_model_params_are_restricted_to_the_model_purpose():
+    with pytest.raises(ValueError, match="temperature"):
+        validate_model_params(protocol_spec("openai"), {"temperature": 0.2}, "EMBEDDING")
+    assert validate_model_params(
+        protocol_spec("openai"), {"dimensions": 768}, "EMBEDDING",
+    ) == {"dimensions": 768}
+    with pytest.raises(ValueError, match="dimensions"):
+        validate_model_params(protocol_spec("cohere"), {"dimensions": 768}, "RERANKER")
+
+
 def test_model_params_accept_bounded_scalars_and_flat_objects():
     spec = protocol_spec("openai")
-    assert validate_model_params(spec, {}) == {}
+    assert validate_model_params(spec, {}, "LLM") == {}
     accepted = {"temperature": 0.2, "stop": ["END"], "response_format": {"type": "json_object"}}
-    assert validate_model_params(spec, accepted) == accepted
+    assert validate_model_params(spec, accepted, "LLM") == accepted
 
 
 @pytest.mark.parametrize("params", [
@@ -97,20 +107,22 @@ def test_model_params_accept_bounded_scalars_and_flat_objects():
 ])
 def test_model_params_reject_unknown_or_too_deep_values(params):
     with pytest.raises(ValueError):
-        validate_model_params(protocol_spec("openai"), params)
+        validate_model_params(protocol_spec("openai"), params, "LLM")
 
 
 def test_model_params_reject_an_oversized_object():
     spec = protocol_spec("openai")
     with pytest.raises(ValueError, match="too large"):
-        validate_model_params(spec, {"stop": ["x" * 4096]})
+        validate_model_params(spec, {"stop": ["x" * 4096]}, "LLM")
 
 
 def test_model_params_reject_rerank_options_on_a_chat_protocol():
     with pytest.raises(ValueError, match="top_n"):
-        validate_model_params(protocol_spec("openai"), {"top_n": 3})
-    assert validate_model_params(protocol_spec("cohere"), {"top_n": 3}) == {"top_n": 3}
-    assert validate_model_params(protocol_spec("nvidia_nim"), {"top_n": 3}) == {"top_n": 3}
+        validate_model_params(protocol_spec("openai"), {"top_n": 3}, "LLM")
+    assert validate_model_params(protocol_spec("cohere"), {"top_n": 3}, "RERANKER") == {"top_n": 3}
+    assert validate_model_params(
+        protocol_spec("nvidia_nim"), {"top_n": 3}, "RERANKER"
+    ) == {"top_n": 3}
 
 
 def test_capabilities_are_boolean_and_bounded():

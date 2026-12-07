@@ -90,7 +90,7 @@ Hai JSON object tùy chọn trên một bản sửa đổi tinh chỉnh cách g�
 
 - `params` đặt giá trị mặc định cho request như `temperature`, `top_p`, `stop`,
   `seed`, `reasoning_effort`, embedding `dimensions` hoặc rerank `top_n`.
-  Protocol quyết định key nào được chấp nhận; object tối đa 4 KiB và chỉ chứa
+  Protocol và mục đích model quyết định key nào được chấp nhận; object tối đa 4 KiB và chỉ chứa
   scalar, list phẳng hoặc một object phẳng. Các trường payload của gateway (`messages`, `input`,
   `query`, `documents`) luôn thắng, nên tham số không thể thay thế dữ liệu được
   gửi.

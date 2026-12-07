@@ -169,8 +169,11 @@ def fallback_bindings(session: Session, purpose: ModelPurpose) -> list[ModelBind
 
 
 def ledger_key(purpose: ModelPurpose, operation_key: str, position: int = 0) -> str:
-    """The ledger identity of one candidate attempt: the slot is position 0."""
-    return sha256(f"{purpose}:{operation_key}:{position}".encode()).hexdigest()
+    """Keep primary identities stable; suffix only ordered fallback candidates."""
+    key = f"{purpose}:{operation_key}"
+    if position:
+        key += f":{position}"
+    return sha256(key.encode()).hexdigest()
 
 
 def fresh_probe(
@@ -547,7 +550,7 @@ def add_model(body: ModelInput, actor: ActorDep, session: SessionDep) -> dict:
     if not supports_purpose(provider, body.purpose):
         raise HTTPException(422, "Provider protocol does not support this purpose")
     try:
-        params = validate_model_params(protocol_spec(provider), body.params)
+        params = validate_model_params(protocol_spec(provider), body.params, body.purpose)
         capabilities = derive_capabilities(
             protocol_spec(provider), body.name, body.capabilities,
         )

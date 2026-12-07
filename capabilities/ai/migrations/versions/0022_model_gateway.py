@@ -17,9 +17,9 @@ def upgrade() -> None:
         -- every check constraint that still enumerates protocols, whatever
         -- PostgreSQL named it.
         DO $$
-        DECLARE constraint record;
+        DECLARE con record;
         BEGIN
-            FOR constraint IN
+            FOR con IN
                 SELECT conname FROM pg_constraint
                 WHERE conrelid = 'cap_ai.model_providers'::regclass
                   AND contype = 'c'
@@ -27,7 +27,7 @@ def upgrade() -> None:
             LOOP
                 EXECUTE format(
                     'ALTER TABLE cap_ai.model_providers DROP CONSTRAINT %I',
-                    constraint.conname
+                    con.conname
                 );
             END LOOP;
         END $$;
@@ -37,10 +37,11 @@ def upgrade() -> None:
         -- in an immutable function.
         CREATE FUNCTION cap_ai.valid_model_params(value jsonb) RETURNS boolean
         LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
-        DECLARE entry record;
-        DECLARE item record;
-        DECLARE element jsonb;
-        DECLARE kind text;
+        DECLARE
+            entry record;
+            item record;
+            element jsonb;
+            kind text;
         BEGIN
             IF jsonb_typeof(value) <> 'object' OR octet_length(value::text) > 4096 THEN
                 RETURN false;
@@ -104,11 +105,16 @@ def upgrade() -> None:
         -- Existing succeeded operations are evidence enough to keep a bound
         -- revision usable across the upgrade; the admin may re-probe at will.
         INSERT INTO cap_ai.model_probes (revision, purpose, state, created_at)
-        SELECT DISTINCT ON (revision, purpose) revision, purpose, 'SUCCEEDED',
-            COALESCE(finished_at, created_at)
-        FROM cap_ai.model_operations
-        WHERE state = 'SUCCEEDED'
-        ORDER BY revision, purpose, COALESCE(finished_at, created_at) DESC;
+        SELECT DISTINCT ON (operation.revision, operation.purpose)
+            operation.revision, operation.purpose, 'SUCCEEDED',
+            COALESCE(operation.finished_at, operation.created_at)
+        FROM cap_ai.model_operations operation
+        JOIN cap_ai.models model
+            ON model.revision = operation.revision
+            AND model.purpose = operation.purpose
+        WHERE operation.state = 'SUCCEEDED'
+        ORDER BY operation.revision, operation.purpose,
+            COALESCE(operation.finished_at, operation.created_at) DESC;
 
         CREATE TABLE cap_ai.model_fallbacks (
             purpose text NOT NULL CHECK (purpose IN ('LLM', 'VLM', 'RERANKER')),
@@ -120,8 +126,9 @@ def upgrade() -> None:
 
         CREATE FUNCTION cap_ai.enforce_model_fallback() RETURNS trigger
         LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
-        DECLARE chosen_execution text;
-        DECLARE primary_execution text;
+        DECLARE
+            chosen_execution text;
+            primary_execution text;
         BEGIN
             SELECT p.execution INTO chosen_execution
             FROM cap_ai.models m JOIN cap_ai.model_providers p ON p.id = m.provider_id
@@ -187,7 +194,7 @@ def upgrade() -> None:
                     convert_to('EMBEDDING:ingest:' || j.id || ':embedding:' ||
                         CASE WHEN j.target_embedding_revision IS NULL THEN ''
                             ELSE j.target_embedding_revision || ':' || j.embedding_attempt || ':'
-                        END || ((COALESCE(missing.ordinal,0) / 8) * 8) || ':0', 'UTF8')
+                        END || ((COALESCE(missing.ordinal,0) / 8) * 8), 'UTF8')
                 ),'hex')
                 WHERE j.id=job AND (v.chunk_count IS NULL OR missing.ordinal IS NOT NULL)
                   AND (j.target_embedding_revision IS NOT NULL OR j.embedding_attempt=0)

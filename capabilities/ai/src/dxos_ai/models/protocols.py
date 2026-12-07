@@ -175,12 +175,22 @@ def _bounded_size(value: dict, limit: int, what: str) -> None:
         raise ValueError(f"{what} is too large ({size} bytes, limit {limit})")
 
 
-def validate_model_params(spec: ProtocolSpec, params: dict) -> dict:
+def validate_model_params(spec: ProtocolSpec, params: dict, purpose: object) -> dict:
     if not isinstance(params, dict):
         raise ValueError("model params must be an object")
+    purpose_name = getattr(purpose, "value", purpose)
+    params_by_purpose = {
+        "LLM": _CHAT_PARAMS,
+        "VLM": _CHAT_PARAMS,
+        "EMBEDDING": _EMBEDDING_PARAMS,
+        "RERANKER": _RERANK_PARAMS,
+    }
+    if purpose_name not in params_by_purpose:
+        raise ValueError(f"unknown model purpose: {purpose_name}")
+    allowed_params = spec.allowed_params & params_by_purpose[purpose_name]
     _bounded_size(params, _MAX_PARAMS_BYTES, "model params")
     for key, value in params.items():
-        if not isinstance(key, str) or key not in spec.allowed_params:
+        if not isinstance(key, str) or key not in allowed_params:
             raise ValueError(f"model parameter not allowed for {spec.prefix}: {key}")
         if not _valid_value(value):
             raise ValueError(

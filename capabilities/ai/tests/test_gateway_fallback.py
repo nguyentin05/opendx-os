@@ -9,6 +9,7 @@ pinned revision never falls back.
 """
 
 import contextlib
+from hashlib import sha256
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -17,6 +18,7 @@ import litellm
 import pytest
 
 from dxos_ai.models import gateway
+from dxos_ai.models.egress import EgressDenied
 from dxos_ai.models.gateway import ModelError, ModelGateway
 from dxos_ai.models.registry import ModelBinding, ModelPurpose, ledger_key
 from dxos_ai.security.processing import ProcessingContext
@@ -110,6 +112,11 @@ def key(position):
     return ledger_key(ModelPurpose.LLM, "operation", position)
 
 
+def test_primary_ledger_key_keeps_the_legacy_identity():
+    assert key(0) == sha256(b"LLM:operation").hexdigest()
+    assert key(1) == sha256(b"LLM:operation:1").hexdigest()
+
+
 def test_a_rejected_primary_falls_through_to_the_secondary(offline):
     primary, secondary = model(), model()
     offline.state["primary"] = primary
@@ -137,6 +144,28 @@ def test_an_uncertain_primary_never_falls_back(offline):
 
     assert offline.state["invoked"] == [primary.revision]
     assert offline.state["finish"] == [(key(0), "UNCERTAIN")]
+
+
+def test_a_wrapped_egress_denial_is_unsent_and_never_falls_back(offline):
+    primary, secondary = model(), model()
+    offline.state["primary"] = primary
+    offline.state["fallbacks"] = [secondary]
+
+    def deny_connection(current, payload, before_send):
+        before_send()
+        offline.state["invoked"].append(current.revision)
+        try:
+            raise EgressDenied("model egress denied")
+        except EgressDenied as error:
+            raise httpx.ConnectError("connect denied") from error
+
+    offline.monkeypatch.setattr(gateway, "invoke", deny_connection)
+
+    with pytest.raises(ModelError, match="MODEL_DESTINATION_DENIED"):
+        run(offline)
+
+    assert offline.state["invoked"] == [primary.revision]
+    assert offline.state["finish"] == [(key(0), "FAILED_UNSENT")]
 
 
 def test_a_policy_refusal_never_falls_back(offline):

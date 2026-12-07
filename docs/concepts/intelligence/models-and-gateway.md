@@ -86,7 +86,7 @@ Two optional JSON objects on a revision refine how it is called:
 
 - `params` sets provider request defaults such as `temperature`, `top_p`,
   `stop`, `seed`, `reasoning_effort`, embedding `dimensions`, or rerank
-  `top_n`. The protocol decides which keys are accepted; the object is at most
+  `top_n`. The protocol and model purpose decide which keys are accepted; the object is at most
   4 KiB and holds scalars, flat lists, or one flat object. Gateway payload fields (`messages`,
   `input`, `query`, `documents`) always win, so a parameter cannot replace the
   data being sent.
