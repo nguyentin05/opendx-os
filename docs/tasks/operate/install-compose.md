@@ -369,9 +369,9 @@ or extract the release archive (see
     scripts/test-compose.sh
     ```
 
-    The overlay runs every service that `compose.yaml` builds — PostgreSQL,
+    The overlay runs every service that `compose.yaml` builds (PostgreSQL,
     `dxos-identity`, `cap-hr`, the Operator, `cap-process`, the Workspace UI and
-    the AI runtime's `opendx-cap-ai` image — from
+    the AI runtime's `opendx-cap-ai` image) from
     `<DXOS_REGISTRY>/opendx-<name>:<DXOS_VERSION>`, and never builds on the
     host. Compose v2.24 or later is required for the `!reset` and `!override`
     tags the overlay uses. The rest of the stack (Hasura, Keycloak's image,
