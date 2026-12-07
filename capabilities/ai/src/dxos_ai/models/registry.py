@@ -28,7 +28,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from dxos_ai.config import settings
-from dxos_ai.models.protocols import protocol_list, protocol_spec, supports_purpose
+from dxos_ai.models.protocols import (
+    derive_capabilities,
+    protocol_list,
+    protocol_spec,
+    supports_purpose,
+    validate_model_params,
+)
 from dxos_ai.security.identity import Actor, ActorDep, SessionDep, require_admin
 
 
@@ -55,6 +61,8 @@ class ModelBinding(BaseModel):
     execution: Execution
     protocol: Protocol
     api_key_ciphertext: bytes | None
+    params: dict = Field(default_factory=dict)
+    capabilities: dict = Field(default_factory=dict)
 
 
 LOCAL_NETWORKS = tuple(map(ip_network, (
@@ -209,6 +217,8 @@ class ModelInput(Input):
     dimension: Annotated[int | None, Field(ge=1, le=4096)] = None
     input_chars: Annotated[int, Field(ge=1, le=4_000_000)] = 24000
     output_tokens: Annotated[int, Field(ge=1, le=65_536)] = 1024
+    params: dict = Field(default_factory=dict)
+    capabilities: dict = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def valid_dimension(self):
@@ -390,6 +400,14 @@ def read_registry(actor: ActorDep, session: SessionDep) -> dict | JSONResponse:
             SELECT revision, purpose, state, input_tokens, output_tokens, created_at, finished_at
             FROM cap_ai.model_operations ORDER BY created_at DESC LIMIT 50
         """,
+        "probes": """
+            SELECT id, revision, purpose, state, created_at
+            FROM cap_ai.model_probes ORDER BY created_at DESC, id DESC LIMIT 50
+        """,
+        "fallbacks": """
+            SELECT purpose, position, revision
+            FROM cap_ai.model_fallbacks ORDER BY purpose, position
+        """,
     }
     processing = read_processing_settings(session)
     try:
@@ -467,11 +485,29 @@ def add_model(body: ModelInput, actor: ActorDep, session: SessionDep) -> dict:
         raise HTTPException(404, "Provider not found")
     if not supports_purpose(provider, body.purpose):
         raise HTTPException(422, "Provider protocol does not support this purpose")
+    try:
+        params = validate_model_params(protocol_spec(provider), body.params)
+        capabilities = derive_capabilities(
+            protocol_spec(provider), body.name, body.capabilities,
+        )
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    values = body.model_dump()
+    values.update({
+        "params": json.dumps(params),
+        "capabilities": json.dumps(capabilities),
+    })
     revision = session.scalar(text("""
-        INSERT INTO cap_ai.models(provider_id, purpose, name, dimension, input_chars, output_tokens)
-        VALUES (:provider_id, :purpose, :name, :dimension, :input_chars, :output_tokens)
+        INSERT INTO cap_ai.models(
+            provider_id, purpose, name, dimension, input_chars, output_tokens,
+            params, capabilities
+        )
+        VALUES (
+            :provider_id, :purpose, :name, :dimension, :input_chars, :output_tokens,
+            CAST(:params AS jsonb), CAST(:capabilities AS jsonb)
+        )
         RETURNING revision
-    """), body.model_dump())
+    """), values)
     audit(session, actor, "ADD_MODEL", str(revision))
     session.commit()
     return {"revision": revision}
