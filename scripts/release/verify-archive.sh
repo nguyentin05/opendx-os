@@ -63,6 +63,7 @@ required=(
     "THIRD_PARTY_LICENSES.txt"
     "README.md"
     "deploy/compose/compose.yaml"
+    "deploy/compose/compose.prod.yaml"
     "deploy/compose/.env.example"
     "platform"
     "apps"

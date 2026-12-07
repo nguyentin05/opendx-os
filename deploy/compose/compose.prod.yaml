@@ -1,0 +1,115 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 DX-OS Open-Core Contributors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Production overlay: released, versioned images from the registry instead of
+# images built on the host, and Keycloak in production mode on PostgreSQL.
+#
+#   docker compose -f deploy/compose/compose.yaml \
+#                  -f deploy/compose/compose.prod.yaml up -d
+#
+# DXOS_VERSION selects the release and is required; BIND_ADDRESS,
+# KEYCLOAK_HOSTNAME, OIDC_ISSUER_URL and DXOS_APP_URL come from
+# deploy/compose/.env (see its production section). Composition with
+# compose.yaml needs Docker Compose v2.24 or later for `!reset` and `!override`.
+
+services:
+  postgres:
+    image: ${DXOS_REGISTRY:-ghcr.io/nguyentin05}/opendx-postgres:${DXOS_VERSION:?set DXOS_VERSION to a release, such as 1.1.0}
+    build: !reset null
+
+  identity:
+    image: ${DXOS_REGISTRY:-ghcr.io/nguyentin05}/opendx-dxos-identity:${DXOS_VERSION:?set DXOS_VERSION to a release, such as 1.1.0}
+    build: !reset null
+
+  cap-hr:
+    image: ${DXOS_REGISTRY:-ghcr.io/nguyentin05}/opendx-cap-hr:${DXOS_VERSION:?set DXOS_VERSION to a release, such as 1.1.0}
+    build: !reset null
+
+  operator:
+    image: ${DXOS_REGISTRY:-ghcr.io/nguyentin05}/opendx-operator:${DXOS_VERSION:?set DXOS_VERSION to a release, such as 1.1.0}
+    build: !reset null
+
+  cap-process:
+    image: ${DXOS_REGISTRY:-ghcr.io/nguyentin05}/opendx-cap-process:${DXOS_VERSION:?set DXOS_VERSION to a release, such as 1.1.0}
+    build: !reset null
+
+  workspace-ui:
+    image: ${DXOS_REGISTRY:-ghcr.io/nguyentin05}/opendx-workspace-ui:${DXOS_VERSION:?set DXOS_VERSION to a release, such as 1.1.0}
+    build: !reset null
+
+  # One image serves the one-shot migration, the API and the worker.
+  ai-migrate:
+    image: ${DXOS_REGISTRY:-ghcr.io/nguyentin05}/opendx-cap-ai:${DXOS_VERSION:?set DXOS_VERSION to a release, such as 1.1.0}
+
+  cap-ai:
+    image: ${DXOS_REGISTRY:-ghcr.io/nguyentin05}/opendx-cap-ai:${DXOS_VERSION:?set DXOS_VERSION to a release, such as 1.1.0}
+    build: !reset null
+
+  cap-ai-worker:
+    image: ${DXOS_REGISTRY:-ghcr.io/nguyentin05}/opendx-cap-ai:${DXOS_VERSION:?set DXOS_VERSION to a release, such as 1.1.0}
+
+  # Creates Keycloak's own PostgreSQL login and database, idempotently, before
+  # Keycloak starts. Production Keycloak never uses keycloak-data: accounts and
+  # sessions live in this database.
+  keycloak-db:
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    restart: "no"
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-dxos_admin}
+      PGDATABASE: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:-dxos_secret}
+      KC_DB_PASSWORD: ${KEYCLOAK_DATABASE_PASSWORD:?set KEYCLOAK_DATABASE_PASSWORD to Keycloak's database password}
+    command:
+      - sh
+      - -c
+      - |
+        psql -v ON_ERROR_STOP=1 -v pw="$$KC_DB_PASSWORD" <<'SQL'
+        SELECT 'CREATE ROLE dxos_keycloak LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS'
+        WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'dxos_keycloak')
+        \gexec
+        ALTER ROLE dxos_keycloak PASSWORD :'pw';
+        SELECT 'CREATE DATABASE dxos_keycloak OWNER dxos_keycloak'
+        WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'dxos_keycloak')
+        \gexec
+        REVOKE CONNECT ON DATABASE dxos_keycloak FROM PUBLIC;
+        SQL
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  keycloak:
+    # start (not start-dev) on PostgreSQL, as deploy/k8s/base runs it. TLS ends
+    # at the operator's own reverse proxy, which sets X-Forwarded-*; this file
+    # bundles no proxy.
+    command: start --import-realm
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/dxos_keycloak
+      KC_DB_USERNAME: dxos_keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DATABASE_PASSWORD:?set KEYCLOAK_DATABASE_PASSWORD to Keycloak's database password}
+      KC_HOSTNAME: ${KEYCLOAK_HOSTNAME:?set KEYCLOAK_HOSTNAME to the public https URL of Keycloak}
+      KC_PROXY_HEADERS: xforwarded
+      KC_HTTP_ENABLED: "true"
+      # One replica: no cluster cache, no multicast.
+      KC_CACHE: local
+    volumes: !override
+      - ../../platform/keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+      - ../../platform/keycloak/start.sh:/opt/dxos/start.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak-db:
+        condition: service_completed_successfully

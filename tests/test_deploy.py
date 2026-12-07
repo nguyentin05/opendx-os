@@ -495,6 +495,85 @@ class EveryOverlay(unittest.TestCase):
                 self.assertLessEqual(len(defaults), 1)
 
 
+class ProductionOverlay(unittest.TestCase):
+    """compose.prod.yaml runs released images and Keycloak in production mode."""
+
+    COMPOSE = ROOT / 'deploy/compose/compose.yaml'
+    OVERLAY = ROOT / 'deploy/compose/compose.prod.yaml'
+    IMAGES = ROOT / '.github/workflows/images.yml'
+
+    @classmethod
+    def load_overlay(cls):
+        # The overlay uses Compose's `!reset` and `!override` tags; both stand for
+        # their value, which is all this test reads.
+        class Loader(yaml.SafeLoader):
+            pass
+
+        def construct(loader, node):
+            if isinstance(node, yaml.MappingNode):
+                return loader.construct_mapping(node, deep=True)
+            if isinstance(node, yaml.SequenceNode):
+                return loader.construct_sequence(node, deep=True)
+            value = loader.construct_scalar(node)
+            return None if value in ('null', '~', '') else value
+
+        Loader.add_constructor('!reset', construct)
+        Loader.add_constructor('!override', construct)
+        return yaml.load(cls.OVERLAY.read_text(), Loader=Loader)
+
+    def built_services(self):
+        compose = yaml.safe_load(self.COMPOSE.read_text())['services']
+        shared = {svc['image'] for svc in compose.values()
+                  if svc.get('build') and 'image' in svc}
+        # The AI services share one image (x-ai-image), so the service that
+        # builds it makes the ones without `build:` built too.
+        return {name for name, svc in compose.items()
+                if svc.get('build') or svc.get('image') in shared}
+
+    def images(self, overlay):
+        return {name: svc['image'] for name, svc in overlay['services'].items() if 'image' in svc}
+
+    def test_every_built_service_runs_a_released_image(self):
+        overlay = self.load_overlay()
+        images = self.images(overlay)
+        compose = yaml.safe_load(self.COMPOSE.read_text())['services']
+        for name in self.built_services():
+            with self.subTest(name):
+                self.assertIn(name, overlay['services'], f'{name} is built but not in the overlay')
+                self.assertIn('/opendx-', images[name])
+                self.assertIn('${DXOS_VERSION:?', images[name])
+                # A service with its own `build:` gets it reset; one that only
+                # shares another's image (ai-migrate, cap-ai-worker) has none.
+                if 'build' in compose[name]:
+                    self.assertIsNone(overlay['services'][name].get('build'),
+                                      f'{name} still builds in the overlay')
+        for name, svc in overlay['services'].items():
+            if 'build' in svc:
+                self.assertIsNone(svc['build'], f'{name} still builds in the overlay')
+
+    def test_overlay_images_are_published(self):
+        matrix = yaml.safe_load(self.IMAGES.read_text())['jobs']['build']['strategy']['matrix']['include']
+        published = {entry['image'] for entry in matrix}
+        for name, image in self.images(self.load_overlay()).items():
+            match = re.search(r'/opendx-[a-z0-9-]+(?=:)', image)
+            if match:
+                self.assertIn(match.group(0)[1:], published, f'{name}: {image} is not published')
+
+    def test_keycloak_runs_in_production_mode_on_postgres(self):
+        keycloak = self.load_overlay()['services']['keycloak']
+        self.assertEqual(keycloak['command'], 'start --import-realm')
+        self.assertEqual(keycloak['environment']['KC_DB'], 'postgres')
+        self.assertEqual(keycloak['environment']['KC_DB_URL'], 'jdbc:postgresql://postgres:5432/dxos_keycloak')
+        self.assertEqual(keycloak['environment']['KC_DB_USERNAME'], 'dxos_keycloak')
+        self.assertEqual(keycloak['environment']['KC_PROXY_HEADERS'], 'xforwarded')
+        self.assertEqual(keycloak['environment']['KC_HTTP_ENABLED'], 'true')
+        self.assertEqual(keycloak['depends_on']['keycloak-db']['condition'],
+                         'service_completed_successfully')
+        # No keycloak-data volume: the realm file and start.sh only.
+        targets = {mount.split(':')[1] for mount in keycloak['volumes']}
+        self.assertEqual(targets, {'/opt/keycloak/data/import/realm-export.json', '/opt/dxos/start.sh'})
+
+
 if __name__ == '__main__':
     unittest.main()
 
