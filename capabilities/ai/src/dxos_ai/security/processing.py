@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -8,10 +9,13 @@ from sqlalchemy.orm import Session
 
 from dxos_ai.models.registry import (
     DataClass,
+    DeploymentBinding,
+    Execution,
     ModelBinding,
     ModelPurpose,
     ProcessingConfigurationError,
     binding,
+    bindings,
     read_processing_settings,
 )
 from dxos_ai.security.identity import Actor, holds_role
@@ -38,10 +42,17 @@ class ProcessingContext:
     background: bool = False
 
 
-def knowledge_available(session: Session, llm: ModelBinding | None) -> bool:
-    if llm is None:
+def knowledge_available(
+    session: Session,
+    deployments: Sequence[DeploymentBinding] | ModelBinding | None,
+) -> bool:
+    if deployments is None:
         return False
-    if llm.execution == "LOCAL":
+    if isinstance(deployments, ModelBinding):
+        items: Sequence[DeploymentBinding | ModelBinding] = (deployments,)
+    else:
+        items = deployments
+    if any(item.execution == "LOCAL" for item in items):
         return True
     try:
         settings = read_processing_settings(session)
@@ -50,15 +61,15 @@ def knowledge_available(session: Session, llm: ModelBinding | None) -> bool:
     return settings.allow_hosted_personal or settings.allow_hosted_application
 
 
-def processing_allowed(
-    session: Session, model: ModelBinding, classes: set[tuple[DataClass, str | None]],
+def execution_allowed(
+    session: Session, execution: Execution, classes: set[tuple[DataClass, str | None]],
 ) -> bool:
-    if not classes or model.execution not in ("LOCAL", "HOSTED"):
+    if not classes or execution not in ("LOCAL", "HOSTED"):
         return False
     known = {"QUERY", "PERSONAL", "APPLICATION"}
     if any(data_class not in known for data_class, _ in classes):
         return False
-    if model.execution == "LOCAL":
+    if execution == "LOCAL":
         return True
     represented = {data_class for data_class, _ in classes}
     if represented == {"QUERY"}:
@@ -72,6 +83,12 @@ def processing_allowed(
     if "APPLICATION" in represented and not settings.allow_hosted_application:
         return False
     return True
+
+
+def processing_allowed(
+    session: Session, model: ModelBinding, classes: set[tuple[DataClass, str | None]],
+) -> bool:
+    return execution_allowed(session, model.execution, classes)
 
 
 def may_process(session: Session, model: ModelBinding, context: ProcessingContext) -> bool:
@@ -94,3 +111,30 @@ def may_process(session: Session, model: ModelBinding, context: ProcessingContex
             return False
         classes.update(source_classes)
     return processing_allowed(session, model, classes)
+
+
+def eligible_deployments(
+    session: Session,
+    deployments: Sequence[DeploymentBinding],
+    context: ProcessingContext,
+    purpose: ModelPurpose,
+) -> list[DeploymentBinding] | None:
+    if context.actor is not None and not holds_role(session, context.actor, lock=True):
+        return None
+    if context.actor is None and context.ingestion_job_id is None:
+        return None
+    if context.ingestion_job_id is None and not context.query:
+        return None
+    if context.requires_knowledge:
+        bound = bindings(session, ModelPurpose.LLM)
+        if bound is None or not knowledge_available(session, bound[1]):
+            return None
+    classes: set[tuple[DataClass, str | None]] = {("QUERY", None)} if context.query else set()
+    if context.sources or context.ingestion_job_id is not None:
+        from dxos_ai.knowledge.access import processing_classes
+
+        source_classes = processing_classes(session, context)
+        if source_classes is None:
+            return None
+        classes.update(source_classes)
+    return [d for d in deployments if execution_allowed(session, d.execution, classes)]

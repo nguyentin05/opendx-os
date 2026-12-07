@@ -5,8 +5,20 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.orm import Session
+from test_knowledge_access import seed_app
+from test_model_gateway import flags, register
+from test_retrieval import active_chunk
 
-from dxos_ai.models.registry import ModelPurpose
+from dxos_ai.database import engine
+from dxos_ai.knowledge.access import ingestion_eligibility
+from dxos_ai.models.registry import ModelPurpose, bindings
+from dxos_ai.security.processing import (
+    ProcessingContext,
+    SourceRef,
+    eligible_deployments,
+    knowledge_available,
+)
 
 PREFIX = "/api/cap/ai/admin"
 HOSTED = "https://models.test.invalid/v1"
@@ -180,3 +192,64 @@ def test_remove_deployment_unblocks_provider_deletion(client, actors, admin_db):
         assert db.scalar(text(
             "SELECT provider_id FROM cap_ai.models WHERE revision=:revision"
         ), {"revision": revision}) is None
+
+
+def test_mixed_deployments_filter_to_local_when_hosted_personal_disabled(
+    client, admin_db, actors,
+):
+    auth = client.actor_headers(actors["admin"])
+    _, revision = register(
+        client, auth, ModelPurpose.LLM,
+        endpoint="http://127.0.0.1:8000/v1", execution="LOCAL",
+    )
+    hosted = add_provider(client, auth)
+    attached = client.post(f"{PREFIX}/deployments", headers=auth, json={
+        "revision": revision, "provider_id": hosted, "priority": 1,
+    })
+    assert attached.status_code == 201, attached.text
+    flags(admin_db, personal=False, application=False)
+
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
+    doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance")
+
+    with Session(engine()) as session:
+        _, deployments = bindings(session, ModelPurpose.LLM)
+        assert {d.execution for d in deployments} == {"LOCAL", "HOSTED"}
+
+        query = ProcessingContext(library.owner, str(uuid4()))
+        assert {d.execution for d in eligible_deployments(
+            session, deployments, query, ModelPurpose.LLM,
+        )} == {"LOCAL", "HOSTED"}
+
+        source = SourceRef(UUID(doc["document_id"]), UUID(doc["version_id"]))
+        personal = ProcessingContext(library.owner, str(uuid4()), sources=(source,))
+        assert [d.execution for d in eligible_deployments(
+            session, deployments, personal, ModelPurpose.LLM,
+        )] == ["LOCAL"]
+
+
+def test_mixed_deployments_knowledge_available_and_ingestion_eligible(
+    client, admin_db, actors,
+):
+    auth = client.actor_headers(actors["admin"])
+    _, revision = register(
+        client, auth, ModelPurpose.EMBEDDING,
+        endpoint="http://127.0.0.1:8000/v1", execution="LOCAL",
+    )
+    hosted = add_provider(client, auth)
+    attached = client.post(f"{PREFIX}/deployments", headers=auth, json={
+        "revision": revision, "provider_id": hosted, "priority": 1,
+    })
+    assert attached.status_code == 201, attached.text
+    flags(admin_db, personal=False, application=False)
+
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
+    doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance")
+
+    with Session(engine()) as session:
+        bound, deployments = bindings(session, ModelPurpose.EMBEDDING)
+        assert {d.execution for d in deployments} == {"LOCAL", "HOSTED"}
+        assert knowledge_available(session, deployments) is True
+        assert ingestion_eligibility(session, UUID(doc["version_id"])) == (
+            bound.revision, None,
+        )
