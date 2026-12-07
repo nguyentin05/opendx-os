@@ -44,7 +44,7 @@ else:
 
 def env_file(directory, **overrides):
     values = {key: 'A1b2C3d4E5f6G7h8' + key.replace('_', '') for key in SECRETS}
-    values['AI_MODEL_MASTER_KEY'] = 'q-Wz_8sT3vLk0aB9xYc1dE2fG4hJ5mN6pR7uV8wXy0Z='  # Fernet-shaped, as init-env.sh writes
+    values['AI_MODEL_MASTER_KEY'] = 'A' * 43 + '='  # Fernet-shaped, as init-env.sh writes
     values.update(overrides)
     values = {k: v for k, v in values.items() if v is not None}  # None leaves the key out
     path = Path(directory) / 'deploy.env'
@@ -72,7 +72,7 @@ class ApplyScript(unittest.TestCase):
                          ('KESTRA_PASSWORD', 'change-me-local-kestra'),
                          ('KESTRA_PASSWORD', None),
                          ('HASURA_ADMIN_SECRET', ''),
-                         ('AI_MODEL_MASTER_KEY', 'A1b2C3d4E5f6G7h8notafernetkey')]:
+                         ('AI_MODEL_MASTER_KEY', 'A' * 44)]:
             with self.subTest(key=key), tempfile.TemporaryDirectory() as directory:
                 result, capture = self.run_script(directory, env_file(directory, **{key: bad}))
                 self.assertEqual(result.returncode, 1)
