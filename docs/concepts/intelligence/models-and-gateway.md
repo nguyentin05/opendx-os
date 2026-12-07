@@ -64,7 +64,7 @@ list of fallback revisions:
 | Slot | Used for | Protocols that can serve it |
 | --- | --- | --- |
 | `LLM` | Assistant turns and evidence-grounded application answers | `openai`, `groq`, `deepseek`, `ollama`, `vllm`, `huggingface`, `nvidia_nim`, `anthropic`, `gemini` |
-| `EMBEDDING` | Vectors for indexing and the query side of search | `openai`, `ollama`, `vllm`, `huggingface`, `nvidia_nim`, `gemini`, `cohere`, `jina_ai`, `infinity` |
+| `EMBEDDING` | Vectors for indexing and the query side of search | `openai`, `vllm`, `nvidia_nim`, `gemini`, `cohere`, `jina_ai`, `infinity` |
 | `VLM` | Optional picture descriptions during indexing | `openai`, `groq`, `ollama`, `vllm`, `nvidia_nim`, `anthropic`, `gemini` |
 | `RERANKER` | Optional reordering of search candidates | `cohere`, `infinity`, `nvidia_nim` |
 
@@ -74,6 +74,11 @@ transport client, the purposes it can serve, its default base URL, and the
 request parameters and capabilities it accepts. Provider registration and model
 registration validate against it, so the protocol list is data, not a database
 enumeration; adding one does not need a migration.
+The Hugging Face Router uses its OpenAI-compatible `/v1` route and currently
+serves `LLM` only. The `ollama` protocol also uses Ollama's OpenAI-compatible
+`/v1` route for `LLM` and `VLM`, so every request goes through the pinned client;
+it does not expose embeddings. Register Ollama's `/v1/embeddings` through the
+`openai` protocol when using it for embeddings.
 
 Binding a revision requires an enabled provider, a matching purpose, and a fresh
 successful probe. Clearing a slot turns that purpose off; disabling a provider
@@ -226,14 +231,19 @@ only the successful candidate's revision is attached to the result.
 
 ## Two-layer egress guard
 
-The gateway checks the exact registered URL and pinned address in its HTTP
-request hook. A second, thread-scoped `socket.connect` audit hook covers sockets
-opened by native-protocol clients or other paths outside that injected client.
-The allow-list is the set of validated addresses for the current call.
+The gateway checks method, origin, path, query, and pinned address in the request
+hook of its injected HTTP client. The hook accepts a request at the exact API
+base path or below it, and the client disables environment proxies and
+redirects. A second `socket.connect` audit hook covers sockets opened outside
+that client; it is active only in the current context and is not inherited by
+new threads. The allow-list is the set of validated addresses for the current
+call.
 `AI_EGRESS_GUARD_MODE=enforce` (the default) blocks a socket outside that set;
 `audit` logs only its address and port and allows it for a controlled rollout.
-The gateway suspends this scope while the final database fence runs, so a
-PostgreSQL reconnect is not mistaken for provider egress. See
+The database fence temporarily allows only the database host's resolved
+addresses and port. The socket hook does not inspect DNS lookups or UDP
+`sendto`, and it does not constrain connections from child threads. Container
+or host `NetworkPolicy` is still required as a third boundary. See
 [configuration](../../reference/configuration.md#ai-services).
 
 ## Uncertain operations are never replayed
@@ -296,8 +306,10 @@ lists the variables.
 ## Example
 
 An administrator registers a local Ollama server as a `LOCAL` provider at a
-private address, adds an embedding revision with dimension 768, probes it, and
-binds it to `EMBEDDING`. Indexing starts on the pending documents.
+private address, adds an `LLM` revision through its OpenAI-compatible `/v1`
+route, probes it, and binds it to `LLM`. To use the same server for embeddings,
+they register its `/v1/embeddings` route with the `openai` protocol and bind an
+`EMBEDDING` revision with dimension 768.
 
 Later the administrator wants a hosted embedding service. The local provider
 cannot be repointed, so they register a new `HOSTED` provider with an HTTPS
@@ -332,6 +344,8 @@ confirms a retry.
 - The protocol registry currently offers `openai`, `groq`, `deepseek`,
   `ollama`, `vllm`, `huggingface`, `nvidia_nim`, `anthropic`, `gemini`,
   `cohere`, `jina_ai`, and `infinity`; each serves only its listed purposes.
+- The `ollama` protocol and Hugging Face do not currently serve `EMBEDDING`;
+  use the `openai` protocol for Ollama's OpenAI-compatible embedding endpoint.
 - One active revision per slot, plus at most 16 ordered fallbacks for `LLM`,
   `VLM`, or `RERANKER`; `EMBEDDING` has no fallback and there is no cross-tier
   fallback.

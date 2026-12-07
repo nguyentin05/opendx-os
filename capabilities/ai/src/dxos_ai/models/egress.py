@@ -25,13 +25,19 @@ EgressMode = Literal["audit", "enforce"]
 
 _logger = logging.getLogger(__name__)
 _active: ContextVar["EgressScope | None"] = ContextVar("model_egress_scope", default=None)
-_suspend_depth: ContextVar[int] = ContextVar("model_egress_suspend_depth", default=0)
+_suspended: ContextVar[frozenset[tuple[str, int]]] = ContextVar(
+    "model_egress_suspended_destinations", default=frozenset(),
+)
 _install_lock = Lock()
 _installed = False
 
 
 class EgressDenied(PermissionError):
     """A connection outside the validated model destination was attempted."""
+
+    def __init__(self, message: str, *, previous_connection: bool = False):
+        super().__init__(message)
+        self.previous_connection = previous_connection
 
 
 def _destination(address: object) -> tuple[str, int] | None:
@@ -55,18 +61,23 @@ class EgressScope:
             raise ValueError(f"unknown egress mode: {mode}")
         self.mode = mode
         self.allowed = allowed
+        # shortcut: a prior connect may overstate sending, until transport exposes send state.
+        self.allowed_connections = 0
         self._token = None
 
     def check(self, address: object) -> None:
         target = _destination(address)
         if target is not None and target in self.allowed:
+            self.allowed_connections += 1
             return
         if target is None:
             message = "model egress denied: non-IP destination"
         else:
             message = f"model egress denied: {target[0]}:{target[1]}"
         if self.mode == "enforce":
-            raise EgressDenied(message)
+            raise EgressDenied(
+                message, previous_connection=self.allowed_connections > 0,
+            )
         if target is None:
             _logger.warning("model_egress_audit non-ip destination")
         else:
@@ -86,12 +97,14 @@ class EgressScope:
 
 
 def _audit(event: str, args: tuple) -> None:
-    if event != "socket.connect" or _suspend_depth.get():
+    if event != "socket.connect":
         return
     scope = _active.get()
     if scope is None:
         return
     address = args[1] if len(args) > 1 else ()
+    if _destination(address) in _suspended.get():
+        return
     scope.check(address)
 
 
@@ -106,10 +119,10 @@ def _install_hook() -> None:
 
 
 @contextmanager
-def suspend_egress() -> Iterator[None]:
-    """Allow non-model sockets (for example a DB reconnect in the send fence)."""
-    token = _suspend_depth.set(_suspend_depth.get() + 1)
+def suspend_egress(allowed: frozenset[tuple[str, int]]) -> Iterator[None]:
+    """Temporarily allow only the listed socket destinations inside the scope."""
+    token = _suspended.set(_suspended.get() | allowed)
     try:
         yield
     finally:
-        _suspend_depth.reset(token)
+        _suspended.reset(token)

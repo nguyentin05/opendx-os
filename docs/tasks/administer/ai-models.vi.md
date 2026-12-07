@@ -39,14 +39,18 @@ Nền tảng có bốn *khe* mô hình. Mỗi khe giữ tối đa một mô hìn
 | Khe | Mục đích | Protocol có thể phục vụ | Bắt buộc? |
 | --- | --- | --- | --- |
 | LLM | Trả lời ứng dụng bằng Assistant và bằng chứng | `openai`, `groq`, `deepseek`, `ollama`, `vllm`, `huggingface`, `nvidia_nim`, `anthropic`, `gemini` | Cho Assistant |
-| EMBEDDING | Vector tương thích để lập chỉ mục và tìm kiếm | `openai`, `ollama`, `vllm`, `huggingface`, `nvidia_nim`, `gemini`, `cohere`, `jina_ai`, `infinity` | Cho chỉ mục sẵn sàng tìm kiếm ([ADR 0013](../../adr/0013-mandatory-embedding.md)) |
+| EMBEDDING | Vector tương thích để lập chỉ mục và tìm kiếm | `openai`, `vllm`, `nvidia_nim`, `gemini`, `cohere`, `jina_ai`, `infinity` | Cho chỉ mục sẵn sàng tìm kiếm ([ADR 0013](../../adr/0013-mandatory-embedding.md)) |
 | VLM | Mô tả ảnh tùy chọn để lập chỉ mục | `openai`, `groq`, `ollama`, `vllm`, `nvidia_nim`, `anthropic`, `gemini` | Không |
 | RERANKER | Xếp hạng lại ứng viên tùy chọn | `cohere`, `infinity`, `nvidia_nim` | Không |
 
 Danh sách **Giao thức** được lấy từ `GET /api/cap/ai/admin/protocols`. Registry
 cũng cung cấp LiteLLM prefix, client, base URL mặc định và các tham số được
 chấp nhận cho từng protocol. Mỗi protocol chỉ dùng được cho các mục đích đã liệt
-kê; API xác thực lựa chọn.
+kê; API xác thực lựa chọn. Hugging Face Router dùng endpoint `/v1` tương thích
+OpenAI và hiện chỉ hỗ trợ `LLM`. Embedding qua protocol `ollama` và Hugging Face
+tạm thời chưa được cung cấp cho đến khi route LiteLLM được xác minh qua request
+guard. Có thể đăng ký endpoint embedding tương thích OpenAI của Ollama bằng
+protocol `openai`.
 
 ### Thêm nhà cung cấp lưu trữ và liên kết mô hình {#add-a-hosted-provider-and-bind-a-model}
 
@@ -431,7 +435,7 @@ khởi động mà không cần chúng. Mỗi project chạy một upstream runt
 
 | Runtime | Project | Phục vụ | Image mặc định |
 | --- | --- | --- | --- |
-| Ollama | `opendx-model-ollama` | LLM, EMBEDDING, VLM qua API tương thích OpenAI | `ollama/ollama:0.40.19` |
+| Ollama | `opendx-model-ollama` | LLM và VLM qua API tương thích OpenAI | `ollama/ollama:0.40.19` |
 | Infinity Python/v2 | `opendx-model-infinity` | RERANKER qua `/rerank` | `michaelf34/infinity:0.0.80-cpu` |
 
 Bạn không cần Infinity để dùng Ollama. Kiểm tra license của mọi mô hình được
@@ -446,12 +450,15 @@ cd deploy/examples/model-serving/ollama
 cp .env.example .env
 docker compose up -d
 docker compose exec ollama ollama pull <chosen-llm>
-docker compose exec ollama ollama pull <chosen-embedding-model>
 docker compose exec ollama ollama pull <chosen-vlm>   # optional
 docker compose exec ollama ollama list
 ```
 
 Kết quả mong đợi: `ollama list` hiển thị các mô hình đã pull.
+Protocol `ollama` của gateway dùng route `/v1` tương thích OpenAI cho LLM và VLM,
+để request luôn đi qua client được bảo vệ. Runtime có endpoint embedding native,
+nhưng protocol này không cung cấp endpoint đó. Hãy đăng ký `/v1/embeddings` tương
+thích OpenAI bằng protocol `openai`.
 
 Project mặc định publish `127.0.0.1:11434` và đặt `OLLAMA_NO_CLOUD=1` để chỉ
 dùng local weights. Không thay mô hình bằng cloud alias. Mô hình lưu trong

@@ -39,7 +39,7 @@ The platform has four model *slots*. Each slot holds at most one active model:
 | Slot | Purpose | Protocols that can serve it | Required? |
 | --- | --- | --- | --- |
 | LLM | Assistant and evidence-grounded application answers | `openai`, `groq`, `deepseek`, `ollama`, `vllm`, `huggingface`, `nvidia_nim`, `anthropic`, `gemini` | For the Assistant |
-| EMBEDDING | Compatible vectors for indexing and search | `openai`, `ollama`, `vllm`, `huggingface`, `nvidia_nim`, `gemini`, `cohere`, `jina_ai`, `infinity` | For a search-ready index ([ADR 0013](../../adr/0013-mandatory-embedding.md)) |
+| EMBEDDING | Compatible vectors for indexing and search | `openai`, `vllm`, `nvidia_nim`, `gemini`, `cohere`, `jina_ai`, `infinity` | For a search-ready index ([ADR 0013](../../adr/0013-mandatory-embedding.md)) |
 | VLM | Optional image descriptions for indexing | `openai`, `groq`, `ollama`, `vllm`, `nvidia_nim`, `anthropic`, `gemini` | No |
 | RERANKER | Optional candidate reranking | `cohere`, `infinity`, `nvidia_nim` | No |
 
@@ -47,6 +47,11 @@ The **Giao thức** (protocol) selector is populated from
 `GET /api/cap/ai/admin/protocols`. The registry also supplies each protocol's
 LiteLLM prefix, client, default base URL, and accepted parameters. A protocol
 can only be used for its listed purposes; the API validates the choice.
+Hugging Face Router uses its OpenAI-compatible `/v1` endpoint and currently
+supports `LLM` only. Hugging Face embeddings and the `ollama` protocol's
+embedding path remain unavailable until their LiteLLM routes are verified
+through the request guard. For Ollama embeddings, register its
+OpenAI-compatible endpoint with the `openai` protocol.
 
 ### Add a hosted provider and bind a model
 
@@ -441,7 +446,7 @@ unmodified upstream runtime:
 
 | Runtime | Project | Serves | Default image |
 | --- | --- | --- | --- |
-| Ollama | `opendx-model-ollama` | LLM, EMBEDDING, VLM over the OpenAI-compatible API | `ollama/ollama:0.40.19` |
+| Ollama | `opendx-model-ollama` | LLM and VLM over the OpenAI-compatible API | `ollama/ollama:0.40.19` |
 | Infinity Python/v2 | `opendx-model-infinity` | RERANKER over `/rerank` | `michaelf34/infinity:0.0.80-cpu` |
 
 You don't need Infinity to use Ollama. Check the license of every model you
@@ -456,12 +461,16 @@ cd deploy/examples/model-serving/ollama
 cp .env.example .env
 docker compose up -d
 docker compose exec ollama ollama pull <chosen-llm>
-docker compose exec ollama ollama pull <chosen-embedding-model>
 docker compose exec ollama ollama pull <chosen-vlm>   # optional
 docker compose exec ollama ollama list
 ```
 
 Expected result: `ollama list` shows the pulled models.
+The gateway's `ollama` protocol uses Ollama's OpenAI-compatible `/v1` route for
+LLM and VLM calls so requests stay on the guarded client. The runtime also has a
+native embedding endpoint, but the gateway does not expose it through this
+protocol. Register its OpenAI-compatible `/v1/embeddings` endpoint with the
+`openai` protocol instead.
 
 The project publishes `127.0.0.1:11434` by default and sets `OLLAMA_NO_CLOUD=1`
 so that only local weights are used. Don't replace a model with a cloud alias.

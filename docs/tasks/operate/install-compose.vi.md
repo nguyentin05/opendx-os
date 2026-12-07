@@ -3,8 +3,8 @@ title: Cài bằng Compose
 description: Cài từ release archive trên một host hoặc trên cụm Kubernetes phát triển.
 diataxis: how-to
 status: active
-last_reviewed: 2026-12-02
-source_reviewed: 2026-12-02
+last_reviewed: 2026-12-07
+source_reviewed: 2026-12-07
 ---
 
 # Cài bằng Compose
@@ -168,8 +168,8 @@ có thể và không thể cung cấp, xem
 
     Model không nằm trong stack này: tổ chức phải cung cấp model. Cho trial
     local, `deploy/examples/model-serving/` (trong archive hoặc Git checkout;
-    `install.sh` không sao chép `deploy/`) là ví dụ chạy Ollama cho LLM,
-    EMBEDDING và VLM, cùng Infinity Python/v2 cho RERANKER. Xem
+    `install.sh` không sao chép `deploy/`) là ví dụ chạy Ollama cho LLM và VLM,
+    cùng Infinity Python/v2 cho RERANKER. Xem
     [Ví dụ: chạy model local](../administer/ai-models.md#example-run-models-locally).
 
 5. Thiết lập đăng nhập và operator đầu tiên. Đăng nhập dùng Keycloak (realm

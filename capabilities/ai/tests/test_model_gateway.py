@@ -445,7 +445,7 @@ def confirmed(model, payload, before_send):
     return ProviderResult(ChatResult("hello", [], 1, 1), 1, 1)
 
 
-def test_new_provider_probe_then_bind_without_restart(client, actors, monkeypatch):
+def test_new_provider_probe_then_bind_without_restart(client, admin_db, actors, monkeypatch):
     auth = client.actor_headers(actors["admin"])
     created = client.post(f"{PREFIX}/providers", headers=auth, json=provider_payload(
         str(uuid4()), f"https://probe-{uuid4()}.test.invalid/v1",
@@ -472,6 +472,12 @@ def test_new_provider_probe_then_bind_without_restart(client, actors, monkeypatc
     assert response.json()["state"] == "SUCCEEDED"
     assert str(probed[0][0]) == revision
     assert probed[0][1] == {"messages": [{"role": "user", "content": "Say hello."}]}
+    audit_actor = admin_db.execute(text("""
+        SELECT actor_id FROM cap_ai.model_audit
+        WHERE action='PROBE_MODEL' AND target=:revision
+        ORDER BY id DESC LIMIT 1
+    """), {"revision": revision}).scalar_one()
+    assert audit_actor == actors["admin"].user_id
 
     bind(client, auth, ModelPurpose.LLM, revision)
     context = ProcessingContext(actors["user"], str(uuid4()))
@@ -517,6 +523,31 @@ def test_fallbacks_are_ordered_probed_and_share_the_primary_execution(client, ac
     assert client.put(f"{PREFIX}/fallbacks/LLM", headers=auth, json={
         "revisions": [local],
     }).status_code == 422
+
+
+def test_binding_a_different_execution_with_fallbacks_returns_409(client, actors):
+    auth = client.actor_headers(actors["admin"])
+    provider, primary = register(client, auth, ModelPurpose.LLM)
+    fallback = add_model(client, auth, provider, ModelPurpose.LLM)
+    bind(client, auth, ModelPurpose.LLM, primary)
+    response = client.put(f"{PREFIX}/fallbacks/LLM", headers=auth, json={
+        "revisions": [fallback],
+    })
+    assert response.status_code == 204, response.text
+
+    local_provider = client.post(f"{PREFIX}/providers", headers=auth, json=provider_payload(
+        str(uuid4()), "http://127.0.0.1:8000/v1", "LOCAL",
+    ))
+    assert local_provider.status_code == 201, local_provider.text
+    local_model = add_model(
+        client, auth, local_provider.json()["id"], ModelPurpose.LLM,
+    )
+    record_probe(ModelPurpose.LLM, local_model)
+
+    switched = client.put(f"{PREFIX}/slots/LLM", headers=auth, json={
+        "revision": local_model,
+    })
+    assert switched.status_code == 409
 
 
 def test_hosted_model_switch_serves_updated_binding(client, actors, monkeypatch):

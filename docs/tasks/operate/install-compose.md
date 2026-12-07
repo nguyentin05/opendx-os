@@ -3,7 +3,7 @@ title: Install with Compose
 description: Install from a release archive on one host, or on a development cluster.
 diataxis: how-to
 status: active
-last_reviewed: 2026-12-02
+last_reviewed: 2026-12-07
 ---
 
 # Install with Compose
@@ -163,7 +163,7 @@ can and can't provide, see
     Models aren't part of this stack: the organization brings its own. For a
     local trial, `deploy/examples/model-serving/` (in the archive or a Git
     checkout; `install.sh` doesn't copy `deploy/`) is an example that runs Ollama
-    for LLM, EMBEDDING, and VLM, and Infinity Python/v2 for RERANKER. See
+    for LLM and VLM, and Infinity Python/v2 for RERANKER. See
     [Example: run models locally](../administer/ai-models.md#example-run-models-locally).
 
 5. Set up sign-in and the first operator. Sign-in uses Keycloak (realm `dxos`,

@@ -10,7 +10,7 @@ host. They are not services in the repository's `compose.yaml` or
 
 | Runtime | Directory | Compose project | Serves |
 | --- | --- | --- | --- |
-| Ollama | `ollama/` | `opendx-model-ollama` | LLM, EMBEDDING, VLM through the OpenAI-compatible API |
+| Ollama | `ollama/` | `opendx-model-ollama` | LLM, EMBEDDING, VLM through the OpenAI-compatible API (`openai` protocol) |
 | Infinity Python/v2 | `infinity/` | `opendx-model-infinity` | RERANKER through `/rerank` |
 
 Both publish to `127.0.0.1` by default. That is suitable for host-side

@@ -18,8 +18,22 @@ ProtocolClient = Literal["openai", "http_handler"]
 # Tunable parameters only; messages, input, query, and documents are the
 # gateway's own payload keys and must never be supplied as model defaults.
 _CHAT_PARAMS = frozenset({
-    "temperature", "top_p", "max_tokens", "stop", "seed", "presence_penalty",
-    "frequency_penalty", "response_format", "logit_bias", "top_k", "reasoning_effort",
+    "temperature", "top_p", "stop", "seed", "presence_penalty",
+    "frequency_penalty", "response_format", "logit_bias",
+})
+_REASONING_CHAT_PARAMS = _CHAT_PARAMS | {"reasoning_effort"}
+_OLLAMA_CHAT_PARAMS = frozenset({
+    "temperature", "top_p", "stop", "seed", "frequency_penalty",
+    "response_format", "reasoning_effort",
+})
+_ANTHROPIC_CHAT_PARAMS = frozenset({"temperature", "top_p", "stop", "response_format"})
+_GEMINI_CHAT_PARAMS = frozenset({
+    "temperature", "top_p", "stop", "seed", "presence_penalty",
+    "frequency_penalty", "response_format",
+})
+_NVIDIA_CHAT_PARAMS = frozenset({
+    "temperature", "top_p", "stop", "seed", "presence_penalty",
+    "frequency_penalty", "response_format",
 })
 _EMBEDDING_PARAMS = frozenset({"dimensions", "encoding_format", "truncate"})
 _RERANK_PARAMS = frozenset({
@@ -62,37 +76,39 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         "https://api.openai.com/v1", params=_CHAT_PARAMS | _EMBEDDING_PARAMS,
     ),
     "groq": _spec(
-        "groq", "openai", {"LLM", "VLM"},
+        "groq", "http_handler", {"LLM", "VLM"},
         "https://api.groq.com/openai/v1", params=_CHAT_PARAMS,
     ),
     "deepseek": _spec(
-        "deepseek", "openai", {"LLM"},
-        "https://api.deepseek.com/v1", params=_CHAT_PARAMS,
+        "deepseek", "http_handler", {"LLM"},
+        "https://api.deepseek.com/v1", params=_REASONING_CHAT_PARAMS,
     ),
+    # The native adapter opens module-level requests for custom model metadata.
     "ollama": _spec(
-        "ollama", "openai", {"LLM", "EMBEDDING", "VLM"},
-        "http://localhost:11434", params=_CHAT_PARAMS | _EMBEDDING_PARAMS,
+        "openai", "openai", {"LLM", "VLM"},
+        "http://localhost:11434/v1", params=_OLLAMA_CHAT_PARAMS,
     ),
     "vllm": _spec(
-        "hosted_vllm", "openai", {"LLM", "EMBEDDING", "VLM"},
-        None, params=_CHAT_PARAMS | _EMBEDDING_PARAMS | _RERANK_PARAMS,
+        "hosted_vllm", "http_handler", {"LLM", "EMBEDDING", "VLM"},
+        None, params=_REASONING_CHAT_PARAMS | _EMBEDDING_PARAMS | _RERANK_PARAMS,
     ),
     "huggingface": _spec(
-        "huggingface", "openai", {"LLM", "EMBEDDING"},
-        "https://router.huggingface.co/v1", params=_CHAT_PARAMS | _EMBEDDING_PARAMS,
+        "openai", "openai", {"LLM"},
+        "https://router.huggingface.co/v1", params=_CHAT_PARAMS,
     ),
     "nvidia_nim": _spec(
         "nvidia_nim", "openai", {"LLM", "EMBEDDING", "VLM", "RERANKER"},
         "https://integrate.api.nvidia.com/v1",
-        params=_CHAT_PARAMS | _EMBEDDING_PARAMS | _RERANK_PARAMS,
+        params=_NVIDIA_CHAT_PARAMS | _EMBEDDING_PARAMS | _RERANK_PARAMS,
     ),
     "anthropic": _spec(
         "anthropic", "http_handler", {"LLM", "VLM"},
-        "https://api.anthropic.com", params=_CHAT_PARAMS,
+        "https://api.anthropic.com", params=_ANTHROPIC_CHAT_PARAMS,
     ),
     "gemini": _spec(
         "gemini", "http_handler", {"LLM", "EMBEDDING", "VLM"},
-        "https://generativelanguage.googleapis.com", params=_CHAT_PARAMS | _EMBEDDING_PARAMS,
+        "https://generativelanguage.googleapis.com",
+        params=_GEMINI_CHAT_PARAMS | _EMBEDDING_PARAMS,
     ),
     "cohere": _spec(
         "cohere", "http_handler", {"EMBEDDING", "RERANKER"},
@@ -220,11 +236,22 @@ def model_catalog() -> dict:
     return get_bundled_model_cost_map()
 
 
-def derive_capabilities(spec: ProtocolSpec, name: str, explicit: dict) -> dict:
+def derive_capabilities(
+    spec: ProtocolSpec, name: str, explicit: dict, *, endpoint: str | None = None,
+) -> dict:
     """Merge declared capabilities over what LiteLLM's bundled catalog knows."""
     capabilities = validate_capabilities(explicit)
     catalog = model_catalog()
-    row = catalog.get(litellm_model(spec, name)) or catalog.get(name) or {}
+    row = catalog.get(litellm_model(spec, name))
+    if (
+        row is None and spec.prefix == "openai"
+        and spec.default_base == PROTOCOLS["openai"].default_base
+        and endpoint == spec.default_base
+    ):
+        candidate = catalog.get(name)
+        if candidate and candidate.get("litellm_provider") == spec.prefix:
+            row = candidate
+    row = row or {}
     if "tools" not in capabilities and isinstance(row.get("supports_function_calling"), bool):
         capabilities["tools"] = row["supports_function_calling"]
     if "vision" not in capabilities and isinstance(row.get("supports_vision"), bool):

@@ -11,12 +11,119 @@ import pytest
 
 from dxos_ai.models import gateway
 from dxos_ai.models.gateway import ModelError
+from dxos_ai.models.protocols import PROTOCOLS
 from dxos_ai.models.registry import ModelBinding, ModelPurpose
 
 PUBLIC = "93.184.216.34"
 PRIVATE = "10.1.2.3"
 HOSTED_ENDPOINT = "https://models.example.com/v1"
 LOCAL_ENDPOINT = "http://models.internal.example:8000/v1"
+
+
+@pytest.mark.parametrize(
+    ("protocol", "purpose"),
+    [(name, ModelPurpose(purpose)) for name, spec in PROTOCOLS.items()
+     for purpose in sorted(spec.purposes)],
+)
+def test_injected_http_client_guards_every_protocol_request(
+    monkeypatch, protocol, purpose,
+):
+    spec = PROTOCOLS[protocol]
+    local = protocol == "ollama"
+    endpoint = spec.default_base or HOSTED_ENDPOINT
+    address = PRIVATE if local else PUBLIC
+    execution = "LOCAL" if local else "HOSTED"
+    current = ModelBinding(
+        revision=uuid4(), purpose=purpose,
+        dimension=2 if purpose == ModelPurpose.EMBEDDING else None,
+        name="private-ollama-model" if protocol == "ollama" else "fake",
+        input_chars=24000, output_tokens=64, endpoint=endpoint,
+        execution=execution, protocol=protocol, api_key_ciphertext=None,
+    )
+    requests = []
+    module_requests = []
+    guarded_requests = []
+    client_options = []
+    ollama_sdk = gateway.litellm_sdk() if protocol == "ollama" else None
+
+    make_guard = gateway.destination_guard
+
+    def watched_guard(*args):
+        check = make_guard(*args)
+
+        def capture(request):
+            guarded_requests.append(request)
+            return check(request)
+
+        return capture
+
+    def handle(request):
+        requests.append(request)
+        return httpx.Response(503, json={"error": "offline transport probe"})
+
+    client_class = gateway.httpx.Client
+    openai_client_class = gateway.httpx2.Client
+
+    class OfflineClient(client_class):
+        def __init__(self, **kwargs):
+            client_options.append(kwargs.copy())
+            kwargs["transport"] = httpx.MockTransport(handle)
+            super().__init__(**kwargs)
+
+    class OfflineOpenAIClient(openai_client_class):
+        def __init__(self, **kwargs):
+            client_options.append(kwargs.copy())
+            kwargs["transport"] = httpx2.MockTransport(handle)
+            super().__init__(**kwargs)
+
+    monkeypatch.setattr(gateway.httpx, "Client", OfflineClient)
+    monkeypatch.setattr(gateway.httpx2, "Client", OfflineOpenAIClient)
+    monkeypatch.setattr(gateway, "destination_guard", watched_guard)
+    monkeypatch.setattr(
+        gateway.socket, "getaddrinfo",
+        lambda host, port, **kwargs: answers(address),
+    )
+    if protocol == "ollama":
+        class OfflineModuleClient:
+            def post(self, url, **kwargs):
+                module_requests.append(httpx.Request("POST", url, json=kwargs.get("json")))
+                return httpx.Response(200, json={"model_info": {}, "template": ""})
+
+        monkeypatch.setattr(
+            ollama_sdk, "module_level_client", OfflineModuleClient(),
+        )
+
+    payload = (
+        {"query": "fruit", "documents": ["apple", "clock"]}
+        if purpose == ModelPurpose.RERANKER else
+        {"input": ["hello"]}
+        if purpose == ModelPurpose.EMBEDDING else
+        {"messages": [{"role": "user", "content": "hello"}]}
+    )
+    error = None
+    try:
+        gateway.invoke(current, payload, lambda: None)
+    except Exception as exc:
+        error = exc
+
+    assert len(guarded_requests) == 1, (
+        f"{protocol}/{purpose} did not run exactly one destination hook: "
+        f"{error!r}; requests={[str(request.url) for request in requests]}"
+    )
+    assert len(requests) == 1, (
+        f"{protocol}/{purpose} bypassed or duplicated the guarded client: {error!r}"
+    )
+    assert not module_requests, (
+        f"{protocol}/{purpose} opened an unguarded LiteLLM module client request"
+    )
+    assert requests[0].method == guarded_requests[0].method == "POST"
+    guarded_clients = [options for options in client_options if "event_hooks" in options]
+    assert len(guarded_clients) == 1
+    assert guarded_clients[0]["trust_env"] is False
+    assert guarded_clients[0]["follow_redirects"] is False
+    assert requests[0].url.host == address
+    assert requests[0].extensions["sni_hostname"] == httpx.URL(endpoint).host
+    assert requests[0].url.query == b""
 
 
 def model(execution, endpoint=HOSTED_ENDPOINT):
@@ -166,6 +273,15 @@ def test_pinned_transport_rejects_redirect_and_origin_change(monkeypatch):
         "messages": [{"role": "user", "content": "hello"}],
         "max_tokens": 1024,
     }
+
+
+def test_destination_guard_accepts_the_configured_path_itself():
+    guard = gateway.destination_guard(
+        model("LOCAL", LOCAL_ENDPOINT), PRIVATE, lambda: None,
+    )
+    request = httpx.Request("POST", LOCAL_ENDPOINT)
+    guard(request)
+    assert request.url.host == PRIVATE
 
 
 def row(index, *embedding):

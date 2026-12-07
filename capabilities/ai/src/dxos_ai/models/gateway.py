@@ -55,6 +55,23 @@ class ModelError(Exception):
     pass
 
 
+def _egress_denial(error: BaseException) -> EgressDenied | None:
+    pending = [error]
+    seen: set[int] = set()
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        if isinstance(current, EgressDenied):
+            return current
+        seen.add(id(current))
+        if current.__cause__ is not None:
+            pending.append(current.__cause__)
+        if current.__context__ is not None:
+            pending.append(current.__context__)
+    return None
+
+
 # A provider rejection proves the request was answered, not processed, so the
 # gateway may resend it. Timeouts and connection failures stay ambiguous and are
 # never retried, because the provider may already have done the work.
@@ -223,8 +240,24 @@ def endpoint_port(endpoint: str) -> int:
     return url.port or (443 if url.scheme == "https" else 80)
 
 
+def database_socket_targets() -> frozenset[tuple[str, int]]:
+    url = engine().url
+    if not url.host:
+        return frozenset()
+    port = url.port or 5432
+    try:
+        addresses = socket.getaddrinfo(url.host, port, type=socket.SOCK_STREAM)
+    except OSError:
+        return frozenset()
+    return frozenset(
+        (str(normalized_address(ip_address(row[4][0]))), port)
+        for row in addresses if row[0] in (socket.AF_INET, socket.AF_INET6)
+    )
+
+
 def destination_guard(model: ModelBinding, selected_ip: str, before_send: Callable[[], None]):
     cfg_url = urlsplit(model.endpoint)
+    cfg_path = cfg_url.path.rstrip("/")
 
     def check_request(request: httpx.Request | httpx2.Request) -> None:
         if (
@@ -232,12 +265,16 @@ def destination_guard(model: ModelBinding, selected_ip: str, before_send: Callab
             or request.url.host != cfg_url.hostname
             or (request.url.port or (443 if cfg_url.scheme == "https" else 80))
             != (cfg_url.port or (443 if cfg_url.scheme == "https" else 80))
-            or request.url.query or not request.url.path.startswith(cfg_url.path.rstrip("/") + "/")
+            or request.url.query
+            or not (
+                request.url.path == cfg_path
+                or request.url.path.startswith(cfg_path + "/")
+            )
         ):
             raise ModelError("MODEL_DESTINATION_DENIED")
         # The fence opens its own DB session; a pooled reconnect is not model
         # egress and must not be refused by the socket scope.
-        with suspend_egress():
+        with suspend_egress(database_socket_targets()):
             before_send()
         request.extensions["sni_hostname"] = cfg_url.hostname
         request.url = request.url.copy_with(host=selected_ip)
@@ -380,15 +417,19 @@ def invoke(
 
     with EgressScope(settings().ai_egress_guard_mode, allowed):
         try:
-            if model.purpose == ModelPurpose.RERANKER:
+            if spec.client == "http_handler" or model.purpose == ModelPurpose.RERANKER:
                 check_request = destination_guard(model, selected_ip, before_send)
                 with httpx.Client(
                     event_hooks={"request": [check_request]}, trust_env=False,
                     follow_redirects=False,
                 ) as http:
-                    response = litellm.rerank(
-                        **request_payload, client=HTTPHandler(client=http),
-                    )
+                    client = HTTPHandler(client=http)
+                    if model.purpose == ModelPurpose.RERANKER:
+                        response = litellm.rerank(**request_payload, client=client)
+                    elif model.purpose == ModelPurpose.EMBEDDING:
+                        response = litellm.embedding(**request_payload, client=client)
+                    else:
+                        response = litellm.completion(**request_payload, client=client)
             elif spec.client == "openai":
                 check_request = destination_guard(model, selected_ip, before_send)
                 with httpx2.Client(
@@ -403,15 +444,6 @@ def invoke(
                         response = litellm.embedding(**request_payload, client=client)
                     else:
                         response = litellm.completion(**request_payload, client=client)
-            else:
-                # A native SDK owns its HTTP client. The scope's address list is
-                # the backstop; the fence still runs before anything is sent.
-                with suspend_egress():
-                    before_send()
-                if model.purpose == ModelPurpose.EMBEDDING:
-                    response = litellm.embedding(**request_payload)
-                else:
-                    response = litellm.completion(**request_payload)
         except EgressDenied as error:
             raise ModelError("MODEL_DESTINATION_DENIED") from error
 
@@ -630,14 +662,13 @@ class ModelGateway:
                         if not sent:
                             raise ModelError("MODEL_UNAVAILABLE")
                 except Exception as exc:
-                    cause: BaseException | None = exc
-                    seen_causes = set()
-                    while cause is not None and id(cause) not in seen_causes:
-                        if isinstance(cause, EgressDenied):
-                            finish(key, "FAILED_UNSENT")
-                            raise ModelError("MODEL_DESTINATION_DENIED") from None
-                        seen_causes.add(id(cause))
-                        cause = cause.__cause__ or cause.__context__
+                    denial = _egress_denial(exc)
+                    if denial is not None:
+                        if denial.previous_connection:
+                            finish(key, "UNCERTAIN")
+                            raise ModelError("MODEL_CALL_UNCERTAIN") from None
+                        finish(key, "FAILED_UNSENT")
+                        raise ModelError("MODEL_DESTINATION_DENIED") from None
                     if not sent:
                         finish(key, "FAILED_UNSENT")
                         # The SDK can wrap a request hook rejection as a connection error.
@@ -822,7 +853,10 @@ def probe_model(
             raise ModelError("MODEL_UNAVAILABLE")
     except Exception as exc:
         session.rollback()
-        state = "UNCERTAIN" if sent else "FAILED_UNSENT"
+        denial = _egress_denial(exc)
+        state = (
+            "UNCERTAIN" if denial.previous_connection else "FAILED_UNSENT"
+        ) if denial is not None else ("UNCERTAIN" if sent else "FAILED_UNSENT")
         finish(request_id, state)
         record_probe(revision, purpose, state)
         response = getattr(exc, "response", None)

@@ -33,6 +33,18 @@ def test_enforce_blocks_an_unlisted_destination():
         server.close()
 
 
+def test_denied_socket_records_whether_an_allowed_connection_preceded_it():
+    scope = EgressScope("enforce", frozenset({("192.0.2.10", 443)}))
+    scope.check(("192.0.2.10", 443))
+    with pytest.raises(EgressDenied) as denied:
+        scope.check(("198.51.100.10", 443))
+    assert denied.value.previous_connection is True
+
+    with pytest.raises(EgressDenied) as initial:
+        EgressScope("enforce", frozenset()).check(("198.51.100.10", 443))
+    assert initial.value.previous_connection is False
+
+
 def test_enforce_allows_the_pinned_destination():
     server, address = listening()
     try:
@@ -62,26 +74,22 @@ def test_audit_mode_allows_and_logs_without_payload(caplog):
         server.close()
 
 
-def test_suspension_allows_an_unlisted_destination_and_restores():
-    server, address = listening()
+def test_suspension_only_allows_an_explicit_destination_and_restores():
+    allowed_server, allowed_address = listening()
+    denied_server, denied_address = listening()
     try:
         with EgressScope("enforce", frozenset()):
-            with suspend_egress():
-                with socket.socket() as client:
-                    client.settimeout(1)
-                    client.connect(address)
-                    accepted, _ = server.accept()
-                    accepted.close()
+            with suspend_egress(frozenset({allowed_address})):
+                connect(allowed_address)
+                accepted, _ = allowed_server.accept()
+                accepted.close()
+                with pytest.raises(EgressDenied):
+                    connect(denied_address)
             with pytest.raises(EgressDenied):
-                connect(address)
-        # The guard is inactive outside the scope.
-        with socket.socket() as client:
-            client.settimeout(1)
-            client.connect(address)
-            accepted, _ = server.accept()
-            accepted.close()
+                connect(denied_address)
     finally:
-        server.close()
+        allowed_server.close()
+        denied_server.close()
 
 
 def test_nested_scopes_restore_the_outer_scope():

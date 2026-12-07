@@ -168,6 +168,33 @@ def test_a_wrapped_egress_denial_is_unsent_and_never_falls_back(offline):
     assert offline.state["finish"] == [(key(0), "FAILED_UNSENT")]
 
 
+def test_egress_denial_after_an_allowed_connection_is_uncertain(offline):
+    primary, secondary = model(), model()
+    offline.state["primary"] = primary
+    offline.state["fallbacks"] = [secondary]
+    denials = []
+
+    def deny_after_connection(current, payload, before_send):
+        before_send()
+        offline.state["invoked"].append(current.revision)
+        denied = EgressDenied("model egress denied", previous_connection=True)
+        denials.append(denied)
+        assert denied.previous_connection is True
+        try:
+            raise denied
+        except EgressDenied as error:
+            raise httpx.ConnectError("connect denied") from error
+
+    offline.monkeypatch.setattr(gateway, "invoke", deny_after_connection)
+
+    with pytest.raises(ModelError, match="MODEL_CALL_UNCERTAIN"):
+        run(offline)
+
+    assert offline.state["invoked"] == [primary.revision]
+    assert offline.state["finish"] == [(key(0), "UNCERTAIN")]
+    assert denials and denials[0].previous_connection
+
+
 def test_a_policy_refusal_never_falls_back(offline):
     offline.state["fallbacks"] = [model()]
     offline.state["policy"] = False

@@ -68,7 +68,7 @@ sách fallback có thứ tự tùy chọn:
 | Slot | Used for | Protocol có thể phục vụ |
 | --- | --- | --- |
 | `LLM` | Lượt của Assistant và câu trả lời ứng dụng dựa trên bằng chứng | `openai`, `groq`, `deepseek`, `ollama`, `vllm`, `huggingface`, `nvidia_nim`, `anthropic`, `gemini` |
-| `EMBEDDING` | Vector cho việc lập chỉ mục và phía truy vấn của tìm kiếm | `openai`, `ollama`, `vllm`, `huggingface`, `nvidia_nim`, `gemini`, `cohere`, `jina_ai`, `infinity` |
+| `EMBEDDING` | Vector cho việc lập chỉ mục và phía truy vấn của tìm kiếm | `openai`, `vllm`, `nvidia_nim`, `gemini`, `cohere`, `jina_ai`, `infinity` |
 | `VLM` | Mô tả ảnh tùy chọn trong quá trình lập chỉ mục | `openai`, `groq`, `ollama`, `vllm`, `nvidia_nim`, `anthropic`, `gemini` |
 | `RERANKER` | Sắp xếp lại tùy chọn các ứng viên tìm kiếm | `cohere`, `infinity`, `nvidia_nim` |
 
@@ -78,6 +78,12 @@ các mục đích có thể phục vụ, base URL mặc định, cùng request p
 capability được chấp nhận. Việc đăng ký provider và model đều xác thực theo
 registry này, nên danh sách protocol là dữ liệu chứ không phải enum trong
 database; thêm một protocol không cần migration.
+Hugging Face Router dùng route `/v1` tương thích OpenAI và hiện chỉ phục vụ
+`LLM`. Các đường embedding của Hugging Face và Ollama chưa được cung cấp qua
+protocol tương ứng. Protocol `ollama` dùng route `/v1` tương thích OpenAI cho
+`LLM` và `VLM`, để mọi request đi qua client được ghim; protocol này không cung
+cấp embedding. Có thể đăng ký route `/v1/embeddings` của Ollama bằng protocol
+`openai` để dùng embedding.
 
 Gắn một bản sửa đổi yêu cầu nhà cung cấp đã được bật, mục đích phù hợp và một
 probe thành công còn mới. Xóa gắn kết một khe sẽ tắt mục đích đó; vô hiệu hóa
@@ -227,14 +233,18 @@ gọi, và chỉ revision của candidate thành công được gắn vào kết
 
 ## Hàng rào egress hai lớp {#two-layer-egress-guard}
 
-Gateway kiểm tra URL đã đăng ký chính xác và địa chỉ được ghim trong request
-hook HTTP. Một audit hook `socket.connect` theo thread bao phủ socket do client
-native protocol hoặc đường code khác ngoài HTTP client được inject mở. Allow-list
-là tập địa chỉ đã xác thực cho cuộc gọi hiện tại. Mặc định
+Gateway kiểm tra method, origin, path, query và địa chỉ được ghim trong request
+hook của HTTP client được inject. Hook cho phép request đúng tại API base path
+hoặc bên dưới; client tắt proxy từ environment và redirect. Audit hook
+`socket.connect` thứ hai bao phủ socket mở ngoài client đó; hook chỉ hoạt động
+trong context hiện tại và không được kế thừa bởi thread mới. Allow-list là tập
+địa chỉ đã xác thực cho cuộc gọi hiện tại. Mặc định
 `AI_EGRESS_GUARD_MODE=enforce` chặn socket ngoài tập đó; `audit` chỉ ghi địa chỉ
-và port rồi cho phép, phục vụ rollout có kiểm soát. Gateway tạm dừng scope này
-khi chạy kiểm tra database cuối cùng để kết nối lại PostgreSQL không bị nhầm là
-egress tới provider. Xem [cấu hình](../../reference/configuration.md#ai-services).
+và port rồi cho phép trong rollout có kiểm soát. Database fence tạm cho phép
+chỉ địa chỉ và port đã phân giải của database. Socket hook không kiểm tra DNS
+lookup hoặc UDP `sendto`, cũng không giới hạn kết nối từ thread con. Vẫn cần
+`NetworkPolicy` ở container hoặc host làm ranh giới thứ ba. Xem
+[cấu hình](../../reference/configuration.md#ai-services).
 
 ## Không bao giờ phát lại các vận hành không chắc chắn {#uncertain-operations-are-never-replayed}
 
@@ -298,8 +308,10 @@ liệt kê các biến.
 ## Ví dụ {#example}
 
 Quản trị viên đăng ký một máy chủ Ollama nội bộ làm provider `LOCAL` tại địa chỉ
-riêng, thêm một revision embedding có dimension 768, probe revision rồi gắn nó
-vào `EMBEDDING`. Việc lập chỉ mục bắt đầu trên các tài liệu đang chờ.
+riêng, thêm revision `LLM` qua route `/v1` tương thích OpenAI, probe revision rồi
+gắn nó vào `LLM`. Để dùng cùng server cho embedding, họ đăng ký route
+`/v1/embeddings` bằng protocol `openai` và gắn revision `EMBEDDING` có dimension
+768.
 
 Sau đó, quản trị viên muốn dùng dịch vụ embedding được lưu trữ. Provider nội bộ
 không thể đổi đích đến, nên họ đăng ký một provider `HOSTED` mới với HTTPS
@@ -334,6 +346,8 @@ khi người dùng được cấp quyền xác nhận thử lại.
 - Registry protocol hiện cung cấp `openai`, `groq`, `deepseek`, `ollama`,
   `vllm`, `huggingface`, `nvidia_nim`, `anthropic`, `gemini`, `cohere`,
   `jina_ai` và `infinity`; mỗi protocol chỉ phục vụ các mục đích được liệt kê.
+- Protocol `ollama` và Hugging Face hiện không phục vụ `EMBEDDING`; dùng protocol
+  `openai` cho endpoint embedding tương thích OpenAI của Ollama.
 - Mỗi slot có một revision hoạt động, cộng tối đa 16 fallback có thứ tự cho
   `LLM`, `VLM` hoặc `RERANKER`; `EMBEDDING` không có fallback và không có
   fallback khác lớp thực thi.

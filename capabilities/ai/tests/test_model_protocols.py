@@ -3,7 +3,10 @@
 
 """The data-driven protocol registry that replaces hard-coded provider branches."""
 
+from uuid import uuid4
+
 import pytest
+from fastapi import HTTPException
 from pydantic import ValidationError
 
 from dxos_ai.models import protocols
@@ -26,10 +29,9 @@ def test_unknown_protocol_is_rejected():
         protocol_spec("not-a-protocol")
 
 
-def test_every_protocol_has_a_unique_nonempty_prefix():
+def test_every_protocol_has_a_nonempty_prefix():
     prefixes = [spec.prefix for spec in PROTOCOLS.values()]
     assert all(prefixes)
-    assert len(prefixes) == len(set(prefixes))
 
 
 def test_every_protocol_has_at_least_one_purpose():
@@ -42,6 +44,9 @@ def test_every_protocol_has_at_least_one_purpose():
     ("openai", ModelPurpose.LLM, True),
     ("openai", ModelPurpose.EMBEDDING, True),
     ("openai", ModelPurpose.VLM, True),
+    ("huggingface", ModelPurpose.LLM, True),
+    ("huggingface", ModelPurpose.EMBEDDING, False),
+    ("ollama", ModelPurpose.EMBEDDING, False),
     ("cohere", ModelPurpose.RERANKER, True),
     ("cohere", ModelPurpose.EMBEDDING, True),
     ("cohere", ModelPurpose.LLM, False),
@@ -80,6 +85,17 @@ def test_protocol_list_exposes_the_admin_shape():
     assert row["default_base"] == "https://api.cohere.com"
     assert row["client"] == "http_handler"
     assert "top_n" in row["allowed_params"]
+
+
+def test_protocol_clients_and_unverified_purposes_are_explicit():
+    for name in ("groq", "deepseek", "vllm"):
+        assert protocol_spec(name).client == "http_handler"
+    assert protocol_spec("ollama").client == "openai"
+    assert protocol_spec("ollama").default_base == "http://localhost:11434/v1"
+    assert protocol_spec("huggingface").prefix == "openai"
+    assert protocol_spec("huggingface").client == "openai"
+    assert protocol_spec("huggingface").purposes == frozenset({"LLM"})
+    assert "EMBEDDING" not in protocol_spec("ollama").purposes
 
 
 def test_model_params_are_restricted_to_the_model_purpose():
@@ -125,6 +141,17 @@ def test_model_params_reject_rerank_options_on_a_chat_protocol():
     ) == {"top_n": 3}
 
 
+@pytest.mark.parametrize("param", ["logit_bias", "presence_penalty", "seed"])
+def test_anthropic_rejects_unsupported_chat_params(param):
+    with pytest.raises(ValueError, match=param):
+        validate_model_params(protocol_spec("anthropic"), {param: 1}, "LLM")
+
+
+def test_max_tokens_cannot_be_configured_as_a_model_default():
+    with pytest.raises(ValueError, match="max_tokens"):
+        validate_model_params(protocol_spec("openai"), {"max_tokens": 32}, "LLM")
+
+
 def test_capabilities_are_boolean_and_bounded():
     assert validate_capabilities({"tools": True, "vision": False}) == {
         "tools": True, "vision": False,
@@ -150,6 +177,61 @@ def test_derive_capabilities_merges_the_catalog_under_explicit_values(monkeypatc
         "tools": True, "vision": False,
     }
     assert derive_capabilities(spec, "unknown-model", {"tools": False}) == {"tools": False}
+
+
+def test_derive_capabilities_does_not_match_an_unqualified_model_name(monkeypatch):
+    monkeypatch.setattr(protocols, "model_catalog", lambda: {
+        "gpt-test": {"litellm_provider": "openai", "supports_vision": False},
+    })
+    assert derive_capabilities(protocol_spec("openai"), "gpt-test", {}) == {}
+    ollama = protocol_spec("ollama")
+    assert derive_capabilities(
+        ollama, "gpt-test", {}, endpoint=ollama.default_base,
+    ) == {}
+
+
+def test_derive_capabilities_uses_bare_openai_catalog_only_for_default_endpoint(monkeypatch):
+    monkeypatch.setattr(protocols, "model_catalog", lambda: {
+        "gpt-test": {"litellm_provider": "openai", "supports_vision": True},
+    })
+    spec = protocol_spec("openai")
+    assert derive_capabilities(
+        spec, "gpt-test", {}, endpoint=spec.default_base,
+    ) == {"vision": True}
+    assert derive_capabilities(
+        spec, "gpt-test", {}, endpoint="https://models.example/v1",
+    ) == {}
+
+
+def test_slot_execution_change_with_existing_fallbacks_returns_409(monkeypatch):
+    from dxos_ai.models import registry
+
+    class Session:
+        committed = False
+
+        def execute(self, *args, **kwargs):
+            return self
+
+        def scalars(self):
+            return iter(["HOSTED"])
+
+        def commit(self):
+            self.committed = True
+
+    session = Session()
+    monkeypatch.setattr(registry, "write_access", lambda *args: None)
+    monkeypatch.setattr(registry, "binding", lambda *args: type("Model", (), {
+        "execution": "LOCAL",
+    })())
+    monkeypatch.setattr(registry, "fresh_probe", lambda *args: True)
+    monkeypatch.setattr(registry, "audit", lambda *args, **kwargs: None)
+
+    with pytest.raises(HTTPException) as error:
+        registry.select_model(
+            ModelPurpose.LLM, registry.SlotInput(revision=uuid4()), None, session,
+        )
+    assert error.value.status_code == 409
+    assert session.committed is False
 
 
 def test_provider_input_accepts_only_registered_protocols():

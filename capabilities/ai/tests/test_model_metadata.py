@@ -98,6 +98,13 @@ def test_0022_removes_the_protocol_check_and_adds_gateway_tables():
     assert "DROP CONSTRAINT" in text
 
 
+def test_0022_drops_only_the_named_protocol_check():
+    text = migration_text("0022")
+    assert "DROP CONSTRAINT IF EXISTS model_providers_protocol_check" in text
+    assert "pg_get_constraintdef" not in text
+    assert "FROM pg_constraint" not in text
+
+
 def test_0022_uses_valid_plpgsql_declaration_sections():
     text = migration_text("0022")
     blocks = re.findall(r"\$\$(.*?)\$\$", text, re.DOTALL)
@@ -113,15 +120,10 @@ def test_0022_probe_backfill_ignores_deleted_model_revisions():
     assert re.search(r"JOIN\s+cap_ai\.models\s+\w+\s+ON", insert.group(), re.IGNORECASE)
 
 
-def test_0022_embedding_uncertainty_lookup_keeps_legacy_primary_key():
+def test_0022_leaves_the_legacy_embedding_uncertainty_function_untouched():
     text = migration_text("0022")
-    function = re.search(
-        r"CREATE OR REPLACE FUNCTION cap_ai\.embedding_attempt_uncertain.*?\$\$;",
-        text,
-        re.DOTALL,
-    )
-    assert function
-    assert "|| ':0'" not in function.group()
+    assert "embedding_attempt_uncertain" not in text
+    assert "CREATE FUNCTION cap_ai.embedding_attempt_uncertain" in migration_text("0008")
 
 
 def test_migrations_0001_to_0021_are_still_present():

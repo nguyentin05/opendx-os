@@ -542,17 +542,18 @@ def update_provider(
 @router.post("/models", status_code=201)
 def add_model(body: ModelInput, actor: ActorDep, session: SessionDep) -> dict:
     write_access(actor, session)
-    provider = session.scalar(text(
-        "SELECT protocol FROM cap_ai.model_providers WHERE id=:id"
-    ), {"id": body.provider_id})
+    provider = session.execute(text(
+        "SELECT protocol, endpoint FROM cap_ai.model_providers WHERE id=:id"
+    ), {"id": body.provider_id}).mappings().one_or_none()
     if not provider:
         raise HTTPException(404, "Provider not found")
-    if not supports_purpose(provider, body.purpose):
+    if not supports_purpose(provider["protocol"], body.purpose):
         raise HTTPException(422, "Provider protocol does not support this purpose")
     try:
-        params = validate_model_params(protocol_spec(provider), body.params, body.purpose)
+        spec = protocol_spec(provider["protocol"])
+        params = validate_model_params(spec, body.params, body.purpose)
         capabilities = derive_capabilities(
-            protocol_spec(provider), body.name, body.capabilities,
+            spec, body.name, body.capabilities, endpoint=provider["endpoint"],
         )
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
@@ -583,10 +584,20 @@ def select_model(
 ) -> Response:
     write_access(actor, session)
     if body.revision:
-        if not binding(session, purpose, body.revision):
+        selected = binding(session, purpose, body.revision)
+        if selected is None:
             raise HTTPException(422, "Enabled model with this purpose required")
         if not fresh_probe(session, purpose, body.revision):
             raise HTTPException(422, "A recent successful probe is required")
+        fallback_executions = session.execute(text("""
+            SELECT p.execution
+            FROM cap_ai.model_fallbacks f
+            JOIN cap_ai.models m ON m.revision=f.revision
+            JOIN cap_ai.model_providers p ON p.id=m.provider_id
+            WHERE f.purpose=:purpose
+        """), {"purpose": purpose}).scalars()
+        if any(execution != selected.execution for execution in fallback_executions):
+            raise HTTPException(409, "Clear model fallbacks before changing execution")
     session.execute(text("UPDATE cap_ai.model_slots SET revision=:rev WHERE purpose=:purpose"), {
         "rev": body.revision, "purpose": purpose,
     })
