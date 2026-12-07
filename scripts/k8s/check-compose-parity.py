@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
-"""Compare compose.yaml with the Kubernetes base, so the two deployments do not drift.
+"""Compare compose.yaml and compose.rag.yaml with the Kubernetes base, so the two deployments do not drift.
 
     scripts/k8s/check-compose-parity.py
 
@@ -13,6 +13,10 @@ and the base of the PostgreSQL image Compose builds) is pinned as
 name:tag@sha256:<digest>, and each one is pinned to the same digest everywhere. Values are not compared: they differ by design (localhost against a real
 domain, secrets). Every intended difference is listed in ALLOWED with its reason;
 anything else fails. Needs kubectl (for `kubectl kustomize`) and PyYAML.
+
+compose.rag.yaml overrides services of compose.yaml (postgres, cap-process) and
+adds the AI runtime (ai-migrate, cap-ai, cap-ai-worker). The AI services run the
+image Compose builds from capabilities/ai, published as opendx-cap-ai.
 """
 import re
 import subprocess
@@ -23,18 +27,33 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 
+# Merged before compose.yaml's services: Compose merges maps and replaces lists,
+# and only environment maps (not the services) need merging here.
+OVERLAYS = ('compose.rag.yaml',)
+
 # Compose service -> Kubernetes workload, when the names differ.
 RENAMED = {'operator': 'dxos-operator-controller-manager'}
 
 # (service, variable): why it exists on one side only.
 ALLOWED = {
     ('postgres', 'PGDATA'): 'k8s only: a fresh volume has lost+found at its root, so the data lives in a subdirectory',
-    ('postgres', 'AI_DATABASE_PASSWORD'): 'compose only: cap-ai is not deployed on Kubernetes yet',
-    ('postgres', 'AI_WORKER_DATABASE_PASSWORD'): 'compose only: cap-ai is not deployed on Kubernetes yet',
     ('hasura', 'DB_PASSWORD'): 'k8s only: the connection URL is built from the Secret with $(DB_PASSWORD)',
     ('authz', 'DB_PASSWORD'): 'k8s only: the connection URL is built from the Secret with $(DB_PASSWORD)',
     ('cap-hr', 'DB_PASSWORD'): 'k8s only: the connection URL is built from the Secret with $(DB_PASSWORD)',
     ('cap-process', 'DB_PASSWORD'): 'k8s only: the connection URL is built from the Secret with $(DB_PASSWORD)',
+    ('cap-ai', 'DB_PASSWORD'): 'k8s only: the connection URL is built from the Secret with $(DB_PASSWORD)',
+    ('cap-ai', 'BROKER_PASSWORD'): 'k8s only: the broker URL is built from the Secret with $(BROKER_PASSWORD)',
+    ('cap-ai-worker', 'DB_PASSWORD'): 'k8s only: the connection URL is built from the Secret with $(DB_PASSWORD)',
+    ('cap-ai-worker', 'BROKER_PASSWORD'): 'k8s only: the broker URL is built from the Secret with $(BROKER_PASSWORD)',
+    ('ai-migrate', 'ADMIN_PASSWORD'): 'k8s only: the migration URL is built from the Secret with $(ADMIN_PASSWORD)',
+    ('cap-ai-worker', 'RAG_WORKER_BEARER_TOKEN'): 'compose only: an optional static token that replaces the client credentials; the worker renews tokens from RAG_WORKER_CLIENT_SECRET on Kubernetes',
+    ('cap-ai', 'LANGSMITH_TRACING'): 'compose only: optional LangSmith tracing, off by default; Kubernetes does not pass it',
+    ('cap-ai', 'LANGSMITH_API_KEY'): 'compose only: optional LangSmith tracing, off by default; Kubernetes does not pass it',
+    ('cap-ai', 'LANGSMITH_PROJECT'): 'compose only: optional LangSmith tracing, off by default; Kubernetes does not pass it',
+    ('cap-ai', 'LANGSMITH_ENDPOINT'): 'compose only: optional LangSmith tracing, off by default; Kubernetes does not pass it',
+    ('cap-ai', 'LANGSMITH_WORKSPACE_ID'): 'compose only: optional LangSmith tracing, off by default; Kubernetes does not pass it',
+    ('cap-ai', 'LANGSMITH_AGENT_ID'): 'compose only: optional LangSmith tracing, off by default; Kubernetes does not pass it',
+    ('cap-ai', 'LANGSMITH_AGENT_ENVIRONMENT'): 'compose only: optional LangSmith tracing, off by default; Kubernetes does not pass it',
     ('apisix', 'APISIX_TRUSTED_PROXY'): 'k8s only: the load balancer appends the client address; on Compose no proxy is trusted and the connecting address counts',
     ('keycloak', 'KC_PROXY_HEADERS'): 'k8s only: Keycloak runs behind the Ingress, which sets X-Forwarded-*',
     ('keycloak', 'KC_DB'): 'k8s only: production mode on PostgreSQL (#170); Compose keeps start-dev with a file store',
@@ -77,13 +96,10 @@ ALLOWED = {
 # operator/config/default, not from per-variable environment entries.
 SKIP_ENV = {'operator'}
 
-# Compose builds an image; Kubernetes runs the upstream one. Services in this
-# set compare ports and variables as usual but not the image; the upstream
-# image must still be the base the Compose build starts from (BUILT_FROM).
-BUILT_VS_UPSTREAM = {
-    'postgres': 'Kubernetes keeps postgres:17-alpine without pgvector and PGMQ; '
-                'the AI database image follows in a separate issue',
-}
+# Compose builds an image; Kubernetes runs the published one of the same source.
+# BUILT_AS maps a built Compose service to the opendx-<suffix> image it becomes,
+# when the service name differs from the image (the AI runtime is one image).
+BUILT_AS = {'ai-migrate': 'cap-ai', 'cap-ai': 'cap-ai', 'cap-ai-worker': 'cap-ai'}
 BUILT_FROM = {'postgres': 'platform/postgres/image/Dockerfile'}
 
 PINNED = re.compile(r'[^@\s]+:[^@\s]+@sha256:[0-9a-f]{64}')
@@ -108,6 +124,27 @@ def compose_services():
             ports.add(int(str(entry).rsplit(':', 1)[-1].split('/')[0]))
         services[name] = {'image': default(svc['image']) if 'image' in svc else None,
                           'built': build is not None, 'env': names, 'ports': ports}
+    # The knowledge overlay overrides these services and adds the AI runtime; merge
+    # its environment names and ports into the base entries and add the new ones.
+    # Its services share one image (x-ai-image); the one that builds it makes every
+    # service with that image a built one too.
+    shared = set()
+    for overlay in OVERLAYS:
+        for svc in yaml.safe_load((ROOT / overlay).read_text())['services'].values():
+            if svc.get('build') is not None and 'image' in svc:
+                shared.add(default(svc['image']))
+    for overlay in OVERLAYS:
+        for name, svc in yaml.safe_load((ROOT / overlay).read_text())['services'].items():
+            env = svc.get('environment') or {}
+            names = set(env) if isinstance(env, dict) else {e.split('=', 1)[0] for e in env}
+            ports = {int(str(e).rsplit(':', 1)[-1].split('/')[0]) for e in svc.get('ports') or []}
+            entry = services.setdefault(name, {'image': None, 'built': False, 'env': set(), 'ports': set()})
+            entry['env'] |= names
+            entry['ports'] |= ports
+            if 'image' in svc and not entry['image']:
+                entry['image'] = default(svc['image'])
+            if svc.get('build') is not None or entry['image'] in shared:
+                entry['built'] = True
     return services
 
 
@@ -177,11 +214,9 @@ def main():
         if k is None:
             problems.append(f'{name}: in compose.yaml but not in deploy/k8s/base')
             continue
-        if c['built'] and name in BUILT_VS_UPSTREAM:
-            pass
-        elif c['built']:
-            if not re.fullmatch(rf'ghcr\.io/[^/]+/opendx-(dxos-)?{re.escape(name if name != "operator" else "dxos-controller")}:.+',
-                                k['image']):
+        if c['built']:
+            suffix = BUILT_AS.get(name, name if name != 'operator' else 'dxos-controller')
+            if not re.fullmatch(rf'ghcr\.io/[^/]+/opendx-(dxos-)?{re.escape(suffix)}:.+', k['image']):
                 problems.append(f'{name}: built from source in compose, but k8s runs {k["image"]}')
         elif c['image'] != k['image']:
             problems.append(f'{name}: image {c["image"]} in compose, {k["image"]} in k8s')

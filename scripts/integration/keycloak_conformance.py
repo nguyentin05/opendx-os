@@ -45,9 +45,12 @@ CLIENT_ID = "dxos-portal"
 USERNAME = "conformance-user"
 PASSWORD = "conformance-password"
 WORKSPACE_ID = "11111111-1111-4111-8111-111111111111"
+# Each knowledge service client is declared enabled with its secret resolved from
+# this environment variable at import (Keycloak resolves ${...} from its own
+# environment). The workflow and compose.yaml pass the same variables.
 SERVICE_CLIENTS = [
-    ("dxos-rag-worker", "33333333-3333-4333-8333-000000000001"),
-    ("dxos-file-service", "33333333-3333-4333-8333-000000000002"),
+    ("dxos-rag-worker", "33333333-3333-4333-8333-000000000001", "RAG_WORKER_CLIENT_SECRET"),
+    ("dxos-file-service", "33333333-3333-4333-8333-000000000002", "RAG_FILE_CLIENT_SECRET"),
 ]
 REDIRECT_URI = "http://localhost:5173/"
 
@@ -246,37 +249,38 @@ def main():
         client["directAccessGrantsEnabled"] = True
         request(f"/admin/realms/{REALM}/clients/{client['id']}", client, token=admin, method="PUT")
 
-    # Confidential service clients ship disabled with a generated secret, so a
-    # stack without the knowledge overlay cannot mint service tokens. ai-up
-    # enables them with its own secrets; the check below does the same.
-    for client_id, subject in SERVICE_CLIENTS:
+    # The knowledge service clients ship enabled, with their secrets resolved from
+    # the environment Keycloak was started with. The check confirms each one is
+    # enabled, confidential with a service account, imported with the environment
+    # value (not the literal placeholder), and mints a client-credentials token.
+    for client_id, subject, variable in SERVICE_CLIENTS:
+        expected_secret = os.environ.get(variable, "")
         clients = request(f"/admin/realms/{REALM}/clients?clientId={client_id}", token=admin)
         check(len(clients) == 1, f"{client_id} client is missing")
         if not clients:
             continue
         client = clients[0]
-        check(client.get("enabled") is False, f"{client_id} must be imported disabled")
+        check(client.get("enabled") is True, f"{client_id} must be imported enabled")
         check(client.get("publicClient") is False, f"{client_id} must be confidential")
         check(client.get("serviceAccountsEnabled") is True, f"{client_id} has no service account")
         check(client.get("standardFlowEnabled") is False, f"{client_id} must not use the browser flow")
         check(client.get("directAccessGrantsEnabled") is False, f"{client_id} must not use the password grant")
         installed = request(f"/admin/realms/{REALM}/clients/{client['id']}/client-secret", token=admin).get("value") or ""
-        check(len(installed) >= 16 and "${" not in installed, f"{client_id} imported without a generated secret")
-        for guess in ("", "${RAG_WORKER_CLIENT_SECRET}"):
+        check(expected_secret and installed == expected_secret,
+              f"{client_id} secret does not resolve from {variable} in Keycloak's environment")
+        check("${" not in installed, f"{client_id} imported the literal placeholder, not the environment value")
+        # A guessed placeholder or an empty secret must not mint a token.
+        for guess in ("", "${" + variable + "}"):
             try:
                 request(f"/realms/{REALM}/protocol/openid-connect/token",
                         {"grant_type": "client_credentials", "client_id": client_id, "client_secret": guess}, form=True)
                 errors.append(f"{client_id} issued a token for a guessed secret")
             except urllib.error.HTTPError:
                 pass
-        secret = f"conformance-{client_id}-secret"
-        # A partial representation recreates the service account; send it whole.
-        client.update(enabled=True, secret=secret)
-        request(f"/admin/realms/{REALM}/clients/{client['id']}", client, token=admin, method="PUT")
         try:
             token = request(
                 f"/realms/{REALM}/protocol/openid-connect/token",
-                {"grant_type": "client_credentials", "client_id": client_id, "client_secret": secret},
+                {"grant_type": "client_credentials", "client_id": client_id, "client_secret": installed},
                 form=True,
             )["access_token"]
             claims = decode_claims(token)
@@ -404,7 +408,8 @@ def main():
 
     print(
         "[keycloak-conformance] PASS: realm discovery, JWKS, audience mapper, portal and service-client token claims, "
-        "brute-force and password policy, admin-only profile edits, wrong-password rejection, and RP-initiated logout verified."
+        "enabled knowledge clients resolving secrets from the environment, brute-force and password policy, "
+        "admin-only profile edits, wrong-password rejection, and RP-initiated logout verified."
     )
     return 0
 

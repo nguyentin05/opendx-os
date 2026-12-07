@@ -148,66 +148,11 @@ ENABLED_CAPABILITIES="$(
 )"
 export ENABLED_CAPABILITIES
 
-# The realm ships the knowledge service clients disabled with a generated
-# secret; enable them here with the secrets from the overlay env file.
-configure_service_clients() {
-    AI_ENV_FILE="$ENV_FILE" \
-    KC_URL="http://localhost:$(env_value KEYCLOAK_PORT 8085)" \
-    KC_ADMIN="$(env_value KEYCLOAK_ADMIN admin)" \
-    KC_ADMIN_PASSWORD="$(env_value KEYCLOAK_ADMIN_PASSWORD admin)" \
-    RAG_WORKER_CLIENT_SECRET="$(env_value RAG_WORKER_CLIENT_SECRET '')" \
-    RAG_FILE_CLIENT_SECRET="$(env_value RAG_FILE_CLIENT_SECRET '')" \
-    python3 - <<'PY'
-import json, os, sys, time, urllib.error, urllib.parse, urllib.request
-
-base = os.environ["KC_URL"]
-
-def call(path, data=None, token=None, form=False, method=None):
-    headers = {"Accept": "application/json"}
-    if token:
-        headers["Authorization"] = "Bearer " + token
-    body = None
-    if data is not None:
-        body = urllib.parse.urlencode(data).encode() if form else json.dumps(data).encode()
-        headers["Content-Type"] = "application/x-www-form-urlencoded" if form else "application/json"
-    with urllib.request.urlopen(urllib.request.Request(base + path, body, headers, method=method), timeout=10) as r:
-        raw = r.read()
-        return json.loads(raw) if raw else None
-
-deadline = time.time() + 300
-while True:
-    try:
-        admin = call("/realms/master/protocol/openid-connect/token",
-                     {"grant_type": "password", "client_id": "admin-cli",
-                      "username": os.environ["KC_ADMIN"], "password": os.environ["KC_ADMIN_PASSWORD"]},
-                     form=True)["access_token"]
-        clients = {}
-        for client_id in ("dxos-rag-worker", "dxos-file-service"):
-            found = call("/admin/realms/dxos/clients?clientId=" + client_id, token=admin)
-            if len(found) != 1:
-                raise LookupError(client_id)
-            clients[client_id] = found[0]
-        break
-    except (urllib.error.URLError, OSError, LookupError, KeyError):
-        if time.time() > deadline:
-            sys.exit("[ai-up] FAIL: Keycloak or its dxos service clients are unavailable")
-        time.sleep(5)
-
-for client_id, env in (("dxos-rag-worker", "RAG_WORKER_CLIENT_SECRET"),
-                       ("dxos-file-service", "RAG_FILE_CLIENT_SECRET")):
-    secret = os.environ[env]
-    if len(secret) < 32:
-        sys.exit("[ai-up] FAIL: " + env + " in " + os.environ.get("AI_ENV_FILE", "the env file") + " is missing or too short")
-    # A partial representation recreates the service account; send it whole.
-    client = dict(clients[client_id], enabled=True, secret=secret)
-    call("/admin/realms/dxos/clients/" + client["id"], client, token=admin, method="PUT")
-print("[ai-up] knowledge service clients enabled")
-PY
-}
+# The realm declares the knowledge service clients enabled and resolves their
+# secrets from RAG_WORKER_CLIENT_SECRET and RAG_FILE_CLIENT_SECRET at import, so
+# Keycloak imports them from this file's values; no Admin API call is needed.
 
 printf '[ai-up] starting project %s with the knowledge overlay\n' "$project"
-compose up -d --build keycloak
-configure_service_clients
 compose up -d --build
 
 deadline=$((SECONDS + 300))

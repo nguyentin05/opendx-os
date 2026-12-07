@@ -70,9 +70,35 @@ spec:
           valueFrom: {secretKeyRef: {name: dxos-secrets, key: S3_SECRET_ACCESS_KEY}}
         - name: CLAMAV_ADDRESS
           value: clamav:3310
+        # Knowledge services: personal-library uploads, and the internal listener
+        # on :8181 that cap-ai-worker reaches through its own Service port. The
+        # worker authenticates with the dxos-rag-worker client credentials.
+        - name: RAG_PRIVATE_UPLOAD_ENABLED
+          value: "true"
+        - name: RAG_APP_KNOWLEDGE_UPLOAD_ENABLED
+          value: "false"
+        - name: RAG_INTERNAL_LISTEN
+          value: ":8181"
+        - name: RAG_INTERNAL_AI_URL
+          value: http://cap-ai:8084
+        - name: RAG_INTERNAL_BEARER_TOKEN
+          value: ""
+        - name: OIDC_TOKEN_URL
+          value: http://keycloak:8085/realms/dxos/protocol/openid-connect/token
+        - name: RAG_FILE_CLIENT_ID
+          value: dxos-file-service
+        - name: RAG_FILE_CLIENT_SECRET
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: RAG_FILE_CLIENT_SECRET}}
+        # The fixed service-account subjects in the realm (platform/keycloak/realm-export.json).
+        - name: RAG_WORKER_SERVICE_SUBJECT
+          value: 33333333-3333-4333-8333-000000000001
+        - name: RAG_FILE_SERVICE_SUBJECT
+          value: 33333333-3333-4333-8333-000000000002
         ports:
         - containerPort: 8081
           name: http
+        - containerPort: 8181
+          name: internal
         readinessProbe:
           httpGet: {path: /healthz, port: http}
           periodSeconds: 5

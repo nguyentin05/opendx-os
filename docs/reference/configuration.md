@@ -13,8 +13,9 @@ come from `.env` at the repository root (start from `.env.example`, or generate
 it with `scripts/init-env.sh`); `compose.yaml` and the AI overlay
 `compose.rag.yaml` pass them to the services. On Kubernetes the same values
 come from the `dxos-public` ConfigMap and the Secrets that `deploy/k8s/apply.sh`
-creates. The model setup for `scripts/seed-models.py` lives in its own file,
-`.env.models`, which no service reads.
+creates; the base deploys the Python AI runtime too, with the values below fixed
+in its manifests. The model setup for `scripts/seed-models.py` lives in its own
+file, `.env.models`, which no service reads.
 
 How to read the tables:
 
@@ -76,13 +77,15 @@ only when the PostgreSQL volume is first initialized.
 | `KEYCLOAK_DIRECTORY_SECRET` | Empty: accounts appear at their first sign-in | authz, keycloak-directory | Yes |
 | `KEYCLOAK_DATABASE_PASSWORD` | Placeholder | Kubernetes only: Keycloak's own database login. Compose keeps Keycloak's file store and ignores it | Yes |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Placeholder | seaweedfs, cap-process | Yes |
-| `AI_DATABASE_PASSWORD`, `AI_WORKER_DATABASE_PASSWORD`, `AI_BROKER_DATABASE_PASSWORD` | Empty; the AI overlay refuses to start without them | postgres, ai-migrate, cap-ai, cap-ai-worker | Yes |
-| `RAG_WORKER_CLIENT_SECRET`, `RAG_FILE_CLIENT_SECRET` | Empty | cap-ai-worker, cap-process (Keycloak service clients) | Yes |
-| `AI_MODEL_MASTER_KEY` | Empty | cap-ai, cap-ai-worker: encrypts provider API keys | Yes |
+| `AI_DATABASE_PASSWORD`, `AI_WORKER_DATABASE_PASSWORD`, `AI_BROKER_DATABASE_PASSWORD` | Empty; the AI overlay and Keycloak's import refuse to start without them | postgres init, ai-migrate, cap-ai, cap-ai-worker | Yes |
+| `RAG_WORKER_CLIENT_SECRET`, `RAG_FILE_CLIENT_SECRET` | Empty; Keycloak refuses to start without them | keycloak (resolves the two service clients' secrets at import), cap-ai-worker, cap-process | Yes |
+| `AI_MODEL_MASTER_KEY` | Empty | cap-ai, cap-ai-worker: encrypts provider API keys. Keep it with the backups | Yes |
 
 `scripts/ai-up.sh` fills the AI and knowledge-client values above (and the
 non-secret service subjects and client IDs below) when they are empty, in
-`AI_ENV_FILE` (default `.env`), and never prints them.
+`AI_ENV_FILE` (default `.env`), and never prints them. The two service clients
+are declared enabled in the realm, so Keycloak no longer needs an Admin API
+step to enable them.
 
 ## Identity, Keycloak, and OIDC
 
@@ -156,8 +159,10 @@ environment and the controller flags.
 
 ## AI services
 
-These variables apply to the AI overlay (`compose.rag.yaml`, started by
-`scripts/ai-up.sh` or `make ai-up`).
+These variables apply to the AI runtime: `compose.rag.yaml` on Compose (started
+by `scripts/ai-up.sh` or `make ai-up`) and `deploy/k8s/base` on Kubernetes,
+which deploys it as part of the base. The client secrets and the database
+passwords are in [the secrets table](#secrets-generated-by-scriptsinit-envsh).
 
 | Variable | Default | Read by | Secret |
 | --- | --- | --- | --- |
@@ -166,16 +171,17 @@ These variables apply to the AI overlay (`compose.rag.yaml`, started by
 | `AI_MODEL_MASTER_KEY` | Empty | cap-ai, cap-ai-worker: the Fernet key that encrypts provider API keys. Keep it with the backups: stored keys cannot be read without it | Yes |
 | `RAG_PRIVATE_UPLOAD_ENABLED` | `true` in the AI overlay; unset means off, and the base `compose.yaml` does not pass it | cap-process: personal library uploads; only the value `true` enables them | No |
 | `RAG_APP_KNOWLEDGE_UPLOAD_ENABLED` | `false` | cap-process: application knowledge uploads, refused with 503 unless the value is `true`; cap-ai: reports `can_upload` to managers only when uploads are on | No |
-| `RAG_WORKER_SERVICE_SUBJECT` | `33333333-3333-4333-8333-000000000001` | cap-process, cap-ai; required by the overlay | No |
-| `RAG_FILE_SERVICE_SUBJECT` | `33333333-3333-4333-8333-000000000002` | cap-process, cap-ai; required by the overlay | No |
+| `RAG_WORKER_SERVICE_SUBJECT` | `33333333-3333-4333-8333-000000000001` | cap-process, cap-ai; required by the overlay, a literal in `deploy/k8s` | No |
+| `RAG_FILE_SERVICE_SUBJECT` | `33333333-3333-4333-8333-000000000002` | cap-process, cap-ai; required by the overlay, a literal in `deploy/k8s` | No |
 | `RAG_WORKER_CLIENT_ID` | `dxos-rag-worker` | cap-ai-worker | No |
 | `RAG_FILE_CLIENT_ID` | `dxos-file-service` | cap-process | No |
-| `RAG_WORKER_BEARER_TOKEN`, `RAG_FILE_BEARER_TOKEN` | Empty | Optional static tokens for the same services; a static token wins over the client secret, which renews automatically | Yes |
+| `RAG_WORKER_BEARER_TOKEN`, `RAG_FILE_BEARER_TOKEN` | Empty | Optional static tokens for the same services; a static token wins over the client secret, which renews automatically. Not passed by `deploy/k8s` | Yes |
 | `RAG_INTERNAL_BEARER_TOKEN` | `RAG_FILE_BEARER_TOKEN` | cap-process | Yes |
 | `AI_ENV_FILE` | `.env` | `scripts/ai-up.sh`: where generated AI secrets are written | No |
 
 The overlay also fixes the internal addresses `RAG_INTERNAL_AI_URL`,
-`RAG_INTERNAL_FILE_URL`, `RAG_INTERNAL_LISTEN`, and `AI_BROKER_URL`. See
+`RAG_INTERNAL_FILE_URL`, `RAG_INTERNAL_LISTEN` and `AI_BROKER_URL`; `deploy/k8s`
+fixes the same ones in its manifests. See
 [AI models and providers](../tasks/administer/ai-models.md#slow-providers) for
 when to raise the timeouts.
 
@@ -245,7 +251,7 @@ what reads a changed secret ([Deploy on Kubernetes](../tasks/operate/deploy-kube
 
 | Object | Namespace | Keys | Source |
 | --- | --- | --- | --- |
-| Secret `dxos-secrets` | `dxos` | `POSTGRES_PASSWORD`, `HASURA_ADMIN_SECRET`, `KEYCLOAK_ADMIN_PASSWORD`, `KESTRA_PASSWORD`, `KESTRA_WEBHOOK_KEY`, `WORKFLOW_SERVICE_TOKEN`, `KESTRA_DATABASE_PASSWORD`, `HASURA_DATABASE_PASSWORD`, `PROCESS_DATABASE_PASSWORD`, `AUTHZ_DATABASE_PASSWORD`, `HR_DATABASE_PASSWORD`, `KEYCLOAK_DIRECTORY_SECRET`, `KEYCLOAK_DATABASE_PASSWORD`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (all required) | Env file |
+| Secret `dxos-secrets` | `dxos` | `POSTGRES_PASSWORD`, `HASURA_ADMIN_SECRET`, `KEYCLOAK_ADMIN_PASSWORD`, `KESTRA_PASSWORD`, `KESTRA_WEBHOOK_KEY`, `WORKFLOW_SERVICE_TOKEN`, `KESTRA_DATABASE_PASSWORD`, `HASURA_DATABASE_PASSWORD`, `PROCESS_DATABASE_PASSWORD`, `AUTHZ_DATABASE_PASSWORD`, `HR_DATABASE_PASSWORD`, `KEYCLOAK_DIRECTORY_SECRET`, `KEYCLOAK_DATABASE_PASSWORD`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `AI_DATABASE_PASSWORD`, `AI_WORKER_DATABASE_PASSWORD`, `AI_BROKER_DATABASE_PASSWORD`, `AI_MODEL_MASTER_KEY`, `RAG_WORKER_CLIENT_SECRET`, `RAG_FILE_CLIENT_SECRET` (all required) | Env file |
 | Secret `seaweedfs-s3` | `dxos` | `s3.json`: the S3 identity filled with the key pair | `platform/seaweedfs/s3.json` and the env file |
 | Secret `dxos-operator-config` | `dxos-operator-system` | `DATABASE_URL`, `HASURA_URL`, `HASURA_ADMIN_SECRET`, `KESTRA_URL`, `KESTRA_USER`, `KESTRA_PASSWORD` | Built by `apply.sh` |
 | Secret `dxos-keda` | `dxos` | `KEDA_DATABASE_PASSWORD` (optional; only with the `components/keda` component) | Env file |

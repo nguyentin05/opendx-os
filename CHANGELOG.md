@@ -11,6 +11,33 @@ is published; see [Releasing](docs/contribute/releasing.md).
 
 ## [Unreleased]
 
+### Added
+
+- Kubernetes: the base deploys the Python AI runtime, the same way Compose runs
+  `compose.rag.yaml`. PostgreSQL runs `opendx-postgres` (PostgreSQL 17 with
+  pgvector and PGMQ, the base Compose builds), and the one-shot `ai-migrate` Job
+  brings `cap_ai` to the image's Alembic head; the `cap-ai` API and
+  `cap-ai-worker` hold their Pods on an init container until it does. cap-process
+  gets the internal File Service listener on `:8181`, the `RAG_*` settings and
+  APISIX routes `/api/cap/ai` as on Compose. `apply.sh` and `dxos-secrets` gain
+  the six AI secrets.
+
+### Changed
+
+- Keycloak: the knowledge service clients `dxos-rag-worker` and
+  `dxos-file-service` are declared enabled in `realm-export.json`, with their
+  secrets resolved from `RAG_WORKER_CLIENT_SECRET` and `RAG_FILE_CLIENT_SECRET`
+  in Keycloak's environment at import. Keycloak refuses to start when either is
+  empty, and `scripts/ai-up.sh` no longer enables the clients through the Admin
+  API. The Keycloak conformance check asserts both clients, their environment
+  secrets and a client-credentials token.
+
+### Fixed
+
+- `opendx-postgres` builds pgvector without `-march=native`. The published image
+  carried the build machine's AVX-512 instructions, and PostgreSQL crashed with
+  `SIGILL` on `CREATE EXTENSION vector` on CPUs without them.
+
 ## [1.0.0] - 2026-12-04
 
 ### Added

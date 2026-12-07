@@ -43,8 +43,9 @@
     },
     {
       "clientId": "dxos-rag-worker",
-      "enabled": false,
+      "enabled": true,
       "publicClient": false,
+      "secret": "${RAG_WORKER_CLIENT_SECRET}",
       "serviceAccountsEnabled": true,
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
@@ -64,8 +65,9 @@
     },
     {
       "clientId": "dxos-file-service",
-      "enabled": false,
+      "enabled": true,
       "publicClient": false,
+      "secret": "${RAG_FILE_CLIENT_SECRET}",
       "serviceAccountsEnabled": true,
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,

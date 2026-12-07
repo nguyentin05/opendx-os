@@ -5,6 +5,7 @@ import contextlib
 import importlib.util
 import io
 import ipaddress
+import json
 import os
 from pathlib import Path
 import re
@@ -43,6 +44,7 @@ else:
 
 def env_file(directory, **overrides):
     values = {key: 'A1b2C3d4E5f6G7h8' + key.replace('_', '') for key in SECRETS}
+    values['AI_MODEL_MASTER_KEY'] = 'q-Wz_8sT3vLk0aB9xYc1dE2fG4hJ5mN6pR7uV8wXy0Z='  # Fernet-shaped, as init-env.sh writes
     values.update(overrides)
     values = {k: v for k, v in values.items() if v is not None}  # None leaves the key out
     path = Path(directory) / 'deploy.env'
@@ -69,7 +71,8 @@ class ApplyScript(unittest.TestCase):
                          ('S3_ACCESS_KEY_ID', 'change-me-local-s3-access-key'),
                          ('KESTRA_PASSWORD', 'change-me-local-kestra'),
                          ('KESTRA_PASSWORD', None),
-                         ('HASURA_ADMIN_SECRET', '')]:
+                         ('HASURA_ADMIN_SECRET', ''),
+                         ('AI_MODEL_MASTER_KEY', 'A1b2C3d4E5f6G7h8notafernetkey')]:
             with self.subTest(key=key), tempfile.TemporaryDirectory() as directory:
                 result, capture = self.run_script(directory, env_file(directory, **{key: bad}))
                 self.assertEqual(result.returncode, 1)
@@ -165,6 +168,92 @@ class GeneratedConfigMaps(unittest.TestCase):
             self.assertTrue(source.endswith(data), key)
         # APISIX standalone mode loads apisix.yaml only once it sees the closing marker.
         self.assertEqual(doc['data']['apisix.yaml'].rstrip().splitlines()[-1], '#END')
+
+
+class AiDeployment(unittest.TestCase):
+    """The Python AI runtime deploys like Compose's compose.rag.yaml: PostgreSQL with
+    pgvector and PGMQ, an Alembic Job before the API and worker serve, the AI secrets,
+    and the two knowledge clients declared enabled in the realm."""
+
+    @classmethod
+    def setUpClass(cls):
+        def load(name):
+            return yaml.safe_load((ROOT / f'deploy/k8s/base/capabilities/cap-ai/{name}').read_text())
+        cls.migration = load('migration-job.yaml')
+        cls.api = load('deployment.yaml')
+        cls.worker = load('worker-deployment.yaml')
+
+    @staticmethod
+    def container(spec, name):
+        return next(c for c in spec['containers'] if c['name'] == name)
+
+    @staticmethod
+    def env(container):
+        return {e['name']: e for e in container.get('env', [])}
+
+    def test_migration_runs_before_the_api_and_worker_serve(self):
+        # The API and worker hold their Pods on an init container that reads the
+        # image's Alembic head and waits for cap_ai.alembic_version to match it.
+        for workload in (self.api, self.worker):
+            wait = workload['spec']['template']['spec']['initContainers'][0]
+            script = wait['command'][-1]
+            self.assertIn('ScriptDirectory.from_config', script)
+            self.assertIn('cap_ai.alembic_version', script)
+            self.assertIn('time.sleep', script)
+        # The one Job reaches the head, as the administrator.
+        migrate = self.env(self.container(self.migration['spec']['template']['spec'], 'ai-migrate'))
+        self.assertEqual(self.migration['spec']['template']['spec']['containers'][0]['command'],
+                         ['alembic', 'upgrade', 'head'])
+        self.assertIn('AI_MIGRATION_DATABASE_URL', migrate)
+        self.assertIn('AI_BROKER_DATABASE_PASSWORD', migrate)
+
+    def test_api_and_worker_use_their_own_logins(self):
+        api = self.env(self.container(self.api['spec']['template']['spec'], 'cap-ai'))
+        worker = self.env(self.container(self.worker['spec']['template']['spec'], 'cap-ai-worker'))
+        self.assertIn('dxos_ai_api', api['DATABASE_URL']['value'])
+        self.assertIn('dxos_ai_worker', worker['DATABASE_URL']['value'])
+        for env in (api, worker):
+            self.assertIn('pgmq://dxos_ai_broker:', env['AI_BROKER_URL']['value'])
+            self.assertIn('AI_MODEL_MASTER_KEY', env)
+        self.assertIn('RAG_WORKER_CLIENT_SECRET', worker)
+        self.assertIn('RAG_INTERNAL_FILE_URL', worker)
+
+    def test_postgres_runs_the_pgvector_image_with_the_ai_logins(self):
+        kustomization = yaml.safe_load((ROOT / 'deploy/k8s/base/kustomization.yaml').read_text())
+        postgres = [i for i in kustomization['images'] if i['name'] == 'opendx-postgres']
+        self.assertEqual(postgres, [{'name': 'opendx-postgres',
+                                     'newName': 'ghcr.io/nguyentin05/opendx-postgres', 'newTag': 'main'}])
+        statefulset = yaml.safe_load((ROOT / 'deploy/k8s/base/platform/postgres/statefulset.yaml').read_text())
+        pod = statefulset['spec']['template']['spec']
+        self.assertEqual(pod['containers'][0]['image'], 'opendx-postgres')
+        self.assertEqual(pod['initContainers'][0]['image'], 'opendx-postgres')
+        env = self.env(pod['containers'][0])
+        for key in ('AI_DATABASE_PASSWORD', 'AI_WORKER_DATABASE_PASSWORD', 'AI_BROKER_DATABASE_PASSWORD'):
+            self.assertEqual(env[key]['valueFrom']['secretKeyRef'], {'name': 'dxos-secrets', 'key': key})
+
+    def test_knowledge_clients_ship_enabled_with_environment_secrets(self):
+        realm = json.loads((ROOT / 'platform/keycloak/realm-export.json').read_text())
+        clients = {c['clientId']: c for c in realm['clients']}
+        for client_id, variable in (('dxos-rag-worker', 'RAG_WORKER_CLIENT_SECRET'),
+                                    ('dxos-file-service', 'RAG_FILE_CLIENT_SECRET')):
+            client = clients[client_id]
+            self.assertIs(client['enabled'], True, client_id)
+            self.assertIs(client['serviceAccountsEnabled'], True, client_id)
+            self.assertIs(client['publicClient'], False, client_id)
+            self.assertEqual(client['secret'], '${' + variable + '}', client_id)
+
+    def test_keycloak_gets_both_secrets_and_refuses_to_start_without_them(self):
+        deployment = yaml.safe_load((ROOT / 'deploy/k8s/base/platform/keycloak/deployment.yaml').read_text())
+        env = self.env(self.container(deployment['spec']['template']['spec'], 'keycloak'))
+        for key in ('RAG_WORKER_CLIENT_SECRET', 'RAG_FILE_CLIENT_SECRET'):
+            self.assertEqual(env[key]['valueFrom']['secretKeyRef'], {'name': 'dxos-secrets', 'key': key})
+        self.assertEqual(deployment['spec']['template']['spec']['containers'][0]['command'],
+                         ['/bin/bash', '/opt/dxos/start.sh'])  # a ConfigMap file has no execute bit
+        script = (ROOT / 'platform/keycloak/start.sh').read_text()
+        for variable in ('RAG_WORKER_CLIENT_SECRET', 'RAG_FILE_CLIENT_SECRET'):
+            self.assertIn(variable, script)
+        self.assertIn('exit 1', script)
+        self.assertIn('kc.sh', script)
 
 
 def load_parity():
@@ -278,8 +367,8 @@ class RenderedManifests(unittest.TestCase):
                     if s['metadata'].get('namespace') == 'dxos' for p in s['spec']['ports']}
         apisix = (ROOT / 'platform/apisix/apisix.yaml').read_text()
         upstreams = {(h, int(p)) for h, p in re.findall(r'"([a-z0-9-]+):(\d+)": 1', apisix)}
-        # cap-ai runs only with the RAG overlay of Compose and is not deployed here.
-        self.assertEqual(upstreams - services, {('cap-ai', 8084)})
+        # The whole platform, cap-ai included, is deployed by the base.
+        self.assertEqual(upstreams - services, set())
 
     def test_only_the_ui_gateway_and_keycloak_are_public(self):
         backends = set()

@@ -58,7 +58,7 @@ SECRETS=(
     # SeaweedFS S3 key pair, shared by SeaweedFS and cap-process.
     S3_ACCESS_KEY_ID
     S3_SECRET_ACCESS_KEY
-    # Restricted AI logins and broker, used by the compose.rag.yaml overlay.
+    # Restricted AI database logins and the broker login.
     AI_DATABASE_PASSWORD
     AI_WORKER_DATABASE_PASSWORD
     AI_BROKER_DATABASE_PASSWORD
