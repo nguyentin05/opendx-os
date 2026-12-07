@@ -11,7 +11,7 @@ import socket
 import time
 from collections.abc import Callable
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from hashlib import sha256
 from ipaddress import ip_address
@@ -151,6 +151,7 @@ class ChatResult:
     tool_calls: list[dict]
     input_tokens: int | None
     output_tokens: int | None
+    revision: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -522,6 +523,14 @@ class ModelGateway:
                 and model.revision != context.expected_model_revision
             ):
                 raise ModelError("MODEL_UNAVAILABLE")
+            if (
+                purpose == ModelPurpose.LLM and payload.get("tools")
+                and model.capabilities.get("tools") is False
+            ) or (
+                purpose == ModelPurpose.VLM
+                and model.capabilities.get("vision") is False
+            ):
+                raise ModelError("MODEL_CAPABILITY_UNSUPPORTED")
             if not may_process(session, model, context):
                 raise ModelError("MODEL_PROCESSING_DENIED")
             if not session.scalar(text("SELECT cap_ai.begin_model_operation(:key, :rev, :p)"), {
@@ -641,7 +650,10 @@ class ModelGateway:
                 raise ModelError("MODEL_CALL_UNCERTAIN") from None
 
             finish(key, "SUCCEEDED", result.input_tokens, result.output_tokens)
-            return result.value
+            value = result.value
+            if isinstance(value, ChatResult):
+                value = replace(value, revision=model.revision)
+            return value
 
 
 def finish(key: str, state: str, input_tokens: int | None = None, output_tokens: int | None = None):
@@ -649,6 +661,15 @@ def finish(key: str, state: str, input_tokens: int | None = None, output_tokens:
         session.execute(text("SELECT cap_ai.finish_model_operation(:key, :state, :i, :o)"), {
             "key": key, "state": state, "i": input_tokens, "o": output_tokens,
         })
+
+
+def record_probe(revision: UUID, purpose: ModelPurpose, state: str) -> None:
+    """Keep every probe outcome; only SUCCEEDED satisfies the binding gate."""
+    with Session(engine()) as session, session.begin():
+        session.execute(text("""
+            INSERT INTO cap_ai.model_probes (revision, purpose, state)
+            VALUES (:revision, :purpose, :state)
+        """), {"revision": revision, "purpose": purpose, "state": state})
 
 
 def payload_size(payload: dict) -> int:
@@ -735,6 +756,7 @@ def probe_model(
         session.rollback()
         state = "UNCERTAIN" if sent else "FAILED_UNSENT"
         finish(request_id, state)
+        record_probe(revision, purpose, state)
         response = getattr(exc, "response", None)
         logging.getLogger(__name__).warning(
             "Synthetic model probe failed: revision=%s state=%s provider_http_status=%s",
@@ -743,4 +765,5 @@ def probe_model(
         return {"state": state}
     session.commit()
     finish(request_id, "SUCCEEDED", result.input_tokens, result.output_tokens)
+    record_probe(revision, purpose, "SUCCEEDED")
     return {"state": "SUCCEEDED"}

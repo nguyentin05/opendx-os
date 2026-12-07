@@ -66,6 +66,14 @@ def flags(admin_db, personal=False, application=False):
         """), {"personal": personal, "application": application})
 
 
+def record_probe(purpose, revision):
+    with Session(engine()) as session, session.begin():
+        session.execute(text("""
+            INSERT INTO cap_ai.model_probes (revision, purpose, state)
+            VALUES (:revision, :purpose, 'SUCCEEDED')
+        """), {"revision": revision, "purpose": purpose})
+
+
 def register(client, auth, purpose, *, endpoint=HOSTED, execution="HOSTED", key=None):
     response = client.post(f"{PREFIX}/providers", headers=auth, json={
         "name": str(uuid4()),
@@ -84,6 +92,7 @@ def register(client, auth, purpose, *, endpoint=HOSTED, execution="HOSTED", key=
     })
     assert response.status_code == 201, response.text
     revision = response.json()["revision"]
+    record_probe(purpose, revision)
     assert client.put(f"{PREFIX}/slots/{purpose}", headers=auth, json={
         "revision": revision,
     }).status_code == 204
@@ -425,6 +434,7 @@ def add_model(client, auth, provider, purpose):
 
 
 def bind(client, auth, purpose, revision):
+    record_probe(purpose, revision)
     assert client.put(f"{PREFIX}/slots/{purpose}", headers=auth, json={
         "revision": revision,
     }).status_code == 204
@@ -442,6 +452,12 @@ def test_new_provider_probe_then_bind_without_restart(client, actors, monkeypatc
     ))
     assert created.status_code == 201, created.text
     revision = add_model(client, auth, created.json()["id"], ModelPurpose.LLM)
+
+    unprobed = client.put(f"{PREFIX}/slots/{ModelPurpose.LLM}", headers=auth, json={
+        "revision": revision,
+    })
+    assert unprobed.status_code == 422
+    assert "probe" in unprobed.json()["detail"].lower()
 
     probed = []
 
@@ -656,6 +672,7 @@ def test_assistant_send_rechecks_live_admission(
     auth = client.actor_headers(admin)
     provider, revision = register(client, auth, ModelPurpose.LLM)
     next_revision = add_model(client, auth, provider, ModelPurpose.LLM)
+    record_probe(ModelPurpose.LLM, next_revision)
     library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance")
     flags(admin_db, personal=True)

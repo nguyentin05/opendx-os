@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     rag_worker_bearer_token: SecretStr | None = None
     ai_parser_artifacts: str = "/opt/docling-models"
     ai_model_master_key: SecretStr | None = None
+    # A bound revision must have a successful probe no older than this window.
+    ai_model_probe_max_age_seconds: Annotated[
+        int, Field(ge=60, le=31_536_000)
+    ] = 2_592_000
     # Layer 2 egress policy: "audit" logs a socket outside the pinned model
     # destination, "enforce" refuses it. Start in audit only for a rollout.
     ai_egress_guard_mode: Literal["audit", "enforce"] = "enforce"

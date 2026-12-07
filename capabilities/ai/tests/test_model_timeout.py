@@ -178,6 +178,10 @@ def llm_slot(admin_db):
 def test_worker_calls_use_the_background_limit(client, actors, monkeypatch, limits, llm_slot):
     auth = client.actor_headers(actors["admin"])
     revision = add_model(client, auth, ModelPurpose.LLM)
+    monkeypatch.setattr(gateway, "invoke", recording_invoke([]))
+    assert client.post(f"{PREFIX}/models/LLM/{revision}/probe", headers=auth).json() == {
+        "state": "SUCCEEDED",
+    }
     assert client.put(f"{PREFIX}/slots/LLM", headers=auth, json={
         "revision": revision,
     }).status_code == 204

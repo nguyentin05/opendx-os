@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, MultiFernet
 from fastapi import APIRouter, HTTPException, Response
 from fastapi.responses import JSONResponse
 from pydantic import (
@@ -149,11 +149,23 @@ def model_lock(session: Session, *, shared: bool = False) -> None:
     session.execute(text(f"SELECT {function}(hashtext('dxos.ai.models'))"))
 
 
-def fernet() -> Fernet:
-    key = settings().ai_model_master_key
-    if key is None:
-        raise ValueError("Model credential encryption unavailable")
-    return Fernet(key.get_secret_value().encode("ascii"))
+def fernet() -> MultiFernet:
+    """The credential cipher: the first configured key encrypts, all decrypt.
+
+    ``AI_MODEL_MASTER_KEY`` is one Fernet key or a comma-separated rotation list.
+    New writes use the first key, so rotating means prepending a new key and
+    keeping the old one until every stored credential has been re-encrypted.
+    """
+    setting = settings().ai_model_master_key
+    if setting is None:
+        raise ValueError("AI_MODEL_MASTER_KEY is not configured")
+    keys = [part.strip() for part in setting.get_secret_value().split(",") if part.strip()]
+    if not keys:
+        raise ValueError("AI_MODEL_MASTER_KEY is not configured")
+    try:
+        return MultiFernet([Fernet(key.encode("ascii")) for key in keys])
+    except (ValueError, UnicodeEncodeError):
+        raise ValueError("AI_MODEL_MASTER_KEY contains an invalid Fernet key") from None
 
 
 def audit(session: Session, actor: Actor, action: str, target: str, **details: object) -> None:
@@ -518,8 +530,22 @@ def select_model(
     purpose: ModelPurpose, body: SlotInput, actor: ActorDep, session: SessionDep,
 ) -> Response:
     write_access(actor, session)
-    if body.revision and not binding(session, purpose, body.revision):
-        raise HTTPException(422, "Enabled model with this purpose required")
+    if body.revision:
+        if not binding(session, purpose, body.revision):
+            raise HTTPException(422, "Enabled model with this purpose required")
+        fresh = session.scalar(text("""
+            SELECT EXISTS (
+                SELECT 1 FROM cap_ai.model_probes
+                WHERE revision=:revision AND purpose=:purpose
+                  AND state='SUCCEEDED'
+                  AND created_at >= now() - make_interval(secs => :age)
+            )
+        """), {
+            "revision": body.revision, "purpose": purpose,
+            "age": settings().ai_model_probe_max_age_seconds,
+        })
+        if not fresh:
+            raise HTTPException(422, "A recent successful probe is required")
     session.execute(text("UPDATE cap_ai.model_slots SET revision=:rev WHERE purpose=:purpose"), {
         "rev": body.revision, "purpose": purpose,
     })
