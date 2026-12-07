@@ -299,13 +299,15 @@ func (s PostgresStore) Roles(ctx context.Context) ([]Grant, error) {
 	return roles, rows.Err()
 }
 
-// Users implements Directory.
+// Users implements Directory. It lists people only: the platform's service
+// accounts (@dxos.internal, the rule of core.administer_account) are left out.
 func (s PostgresStore) Users(ctx context.Context) ([]User, error) {
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT u.id::text, u.email, u.display_name, u.status,
 		       coalesce(array_agg(ur.role_name ORDER BY ur.role_name) FILTER (WHERE ur.role_name IS NOT NULL), '{}')
 		  FROM core.users u
 		  LEFT JOIN core.user_roles ur ON ur.user_id = u.id
+		 WHERE lower(u.email) NOT LIKE '%@dxos.internal'
 		 GROUP BY u.id
 		 ORDER BY lower(u.display_name), u.id`)
 	if err != nil {
