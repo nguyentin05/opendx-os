@@ -240,6 +240,7 @@ def endpoint_port(endpoint: str) -> int:
     return url.port or (443 if url.scheme == "https" else 80)
 
 
+@cache
 def database_socket_targets() -> frozenset[tuple[str, int]]:
     url = engine().url
     if not url.host:
@@ -444,6 +445,8 @@ def invoke(
                         response = litellm.embedding(**request_payload, client=client)
                     else:
                         response = litellm.completion(**request_payload, client=client)
+            else:
+                raise ModelError("MODEL_UNAVAILABLE")
         except EgressDenied as error:
             raise ModelError("MODEL_DESTINATION_DENIED") from error
 

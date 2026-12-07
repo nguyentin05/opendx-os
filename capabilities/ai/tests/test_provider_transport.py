@@ -18,6 +18,40 @@ PUBLIC = "93.184.216.34"
 PRIVATE = "10.1.2.3"
 HOSTED_ENDPOINT = "https://models.example.com/v1"
 LOCAL_ENDPOINT = "http://models.internal.example:8000/v1"
+EXPECTED_PATHS = {
+    ("openai", ModelPurpose.LLM): "/v1/chat/completions",
+    ("openai", ModelPurpose.EMBEDDING): "/v1/embeddings",
+    ("openai", ModelPurpose.VLM): "/v1/chat/completions",
+    ("groq", ModelPurpose.LLM): "/openai/v1/chat/completions",
+    ("groq", ModelPurpose.VLM): "/openai/v1/chat/completions",
+    ("deepseek", ModelPurpose.LLM): "/v1/chat/completions",
+    ("ollama", ModelPurpose.LLM): "/v1/chat/completions",
+    ("ollama", ModelPurpose.VLM): "/v1/chat/completions",
+    ("vllm", ModelPurpose.LLM): "/v1/chat/completions",
+    ("vllm", ModelPurpose.EMBEDDING): "/v1/embeddings",
+    ("vllm", ModelPurpose.VLM): "/v1/chat/completions",
+    ("huggingface", ModelPurpose.LLM): "/v1/chat/completions",
+    ("nvidia_nim", ModelPurpose.LLM): "/v1/chat/completions",
+    ("nvidia_nim", ModelPurpose.EMBEDDING): "/v1/embeddings",
+    ("nvidia_nim", ModelPurpose.VLM): "/v1/chat/completions",
+    ("nvidia_nim", ModelPurpose.RERANKER): "/v1/retrieval/fake/reranking",
+    ("anthropic", ModelPurpose.LLM): "/v1/messages",
+    ("anthropic", ModelPurpose.VLM): "/v1/messages",
+    ("gemini", ModelPurpose.LLM): "/v1beta/models/fake:generateContent",
+    ("gemini", ModelPurpose.EMBEDDING): "/v1beta/models/fake:batchEmbedContents",
+    ("gemini", ModelPurpose.VLM): "/v1beta/models/fake:generateContent",
+    ("cohere", ModelPurpose.RERANKER): "/v2/rerank",
+    ("jina_ai", ModelPurpose.EMBEDDING): "/v1/embeddings",
+    ("infinity", ModelPurpose.EMBEDDING): "/v1/embeddings",
+    ("infinity", ModelPurpose.RERANKER): "/v1/rerank",
+}
+
+
+def test_expected_url_paths_cover_the_protocol_purpose_matrix():
+    assert set(EXPECTED_PATHS) == {
+        (name, ModelPurpose(purpose))
+        for name, spec in PROTOCOLS.items() for purpose in spec.purposes
+    }
 
 
 @pytest.mark.parametrize(
@@ -117,6 +151,9 @@ def test_injected_http_client_guards_every_protocol_request(
         f"{protocol}/{purpose} opened an unguarded LiteLLM module client request"
     )
     assert requests[0].method == guarded_requests[0].method == "POST"
+    assert requests[0].url.path == EXPECTED_PATHS[(protocol, purpose)], (
+        f"{protocol}/{purpose} sent to unexpected path {requests[0].url.path}"
+    )
     guarded_clients = [options for options in client_options if "event_hooks" in options]
     assert len(guarded_clients) == 1
     assert guarded_clients[0]["trust_env"] is False

@@ -48,7 +48,7 @@ def test_every_protocol_has_at_least_one_purpose():
     ("huggingface", ModelPurpose.EMBEDDING, False),
     ("ollama", ModelPurpose.EMBEDDING, False),
     ("cohere", ModelPurpose.RERANKER, True),
-    ("cohere", ModelPurpose.EMBEDDING, True),
+    ("cohere", ModelPurpose.EMBEDDING, False),
     ("cohere", ModelPurpose.LLM, False),
     ("infinity", ModelPurpose.RERANKER, True),
     ("infinity", ModelPurpose.EMBEDDING, True),
@@ -81,10 +81,12 @@ def test_protocol_list_exposes_the_admin_shape():
     rows = protocol_list()
     assert {row["name"] for row in rows} == set(PROTOCOLS)
     row = next(item for item in rows if item["name"] == "cohere")
-    assert row["purposes"] == ["EMBEDDING", "RERANKER"]
+    assert row["purposes"] == ["RERANKER"]
     assert row["default_base"] == "https://api.cohere.com"
     assert row["client"] == "http_handler"
     assert "top_n" in row["allowed_params"]
+    gemini = next(item for item in rows if item["name"] == "gemini")
+    assert gemini["default_base"] == "https://generativelanguage.googleapis.com/v1beta"
 
 
 def test_protocol_clients_and_unverified_purposes_are_explicit():

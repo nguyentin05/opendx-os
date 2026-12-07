@@ -68,7 +68,7 @@ sách fallback có thứ tự tùy chọn:
 | Slot | Used for | Protocol có thể phục vụ |
 | --- | --- | --- |
 | `LLM` | Lượt của Assistant và câu trả lời ứng dụng dựa trên bằng chứng | `openai`, `groq`, `deepseek`, `ollama`, `vllm`, `huggingface`, `nvidia_nim`, `anthropic`, `gemini` |
-| `EMBEDDING` | Vector cho việc lập chỉ mục và phía truy vấn của tìm kiếm | `openai`, `vllm`, `nvidia_nim`, `gemini`, `cohere`, `jina_ai`, `infinity` |
+| `EMBEDDING` | Vector cho việc lập chỉ mục và phía truy vấn của tìm kiếm | `openai`, `vllm`, `nvidia_nim`, `gemini`, `jina_ai`, `infinity` |
 | `VLM` | Mô tả ảnh tùy chọn trong quá trình lập chỉ mục | `openai`, `groq`, `ollama`, `vllm`, `nvidia_nim`, `anthropic`, `gemini` |
 | `RERANKER` | Sắp xếp lại tùy chọn các ứng viên tìm kiếm | `cohere`, `infinity`, `nvidia_nim` |
 
@@ -83,7 +83,8 @@ Hugging Face Router dùng route `/v1` tương thích OpenAI và hiện chỉ ph�
 protocol tương ứng. Protocol `ollama` dùng route `/v1` tương thích OpenAI cho
 `LLM` và `VLM`, để mọi request đi qua client được ghim; protocol này không cung
 cấp embedding. Có thể đăng ký route `/v1/embeddings` của Ollama bằng protocol
-`openai` để dùng embedding.
+`openai` để dùng embedding. Cohere hiện chỉ hỗ trợ `RERANKER`; route embedding
+cần endpoint được cấu hình rõ và chưa được xác minh qua gateway.
 
 Gắn một bản sửa đổi yêu cầu nhà cung cấp đã được bật, mục đích phù hợp và một
 probe thành công còn mới. Xóa gắn kết một khe sẽ tắt mục đích đó; vô hiệu hóa
@@ -346,8 +347,8 @@ khi người dùng được cấp quyền xác nhận thử lại.
 - Registry protocol hiện cung cấp `openai`, `groq`, `deepseek`, `ollama`,
   `vllm`, `huggingface`, `nvidia_nim`, `anthropic`, `gemini`, `cohere`,
   `jina_ai` và `infinity`; mỗi protocol chỉ phục vụ các mục đích được liệt kê.
-- Protocol `ollama` và Hugging Face hiện không phục vụ `EMBEDDING`; dùng protocol
-  `openai` cho endpoint embedding tương thích OpenAI của Ollama.
+- Protocol `ollama`, Hugging Face và Cohere hiện không phục vụ `EMBEDDING`; dùng
+  protocol `openai` cho endpoint tương thích OpenAI của Ollama.
 - Mỗi slot có một revision hoạt động, cộng tối đa 16 fallback có thứ tự cho
   `LLM`, `VLM` hoặc `RERANKER`; `EMBEDDING` không có fallback và không có
   fallback khác lớp thực thi.

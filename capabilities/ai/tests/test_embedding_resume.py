@@ -176,7 +176,7 @@ def record_operation(admin_db, claim, offset, state="UNCERTAIN"):
     operation = ingestion.embedding_key(
         claim.job_id, claim.target_revision, claim.embedding_attempt, offset,
     )
-    key = sha256(f"EMBEDDING:{operation}:0".encode()).hexdigest()
+    key = sha256(f"EMBEDDING:{operation}".encode()).hexdigest()
     with admin_db.begin() as db:
         db.execute(text("""
             INSERT INTO cap_ai.model_operations(operation_key,revision,purpose,state)
@@ -441,7 +441,7 @@ def test_recorded_figure_attempt_is_not_replayed(admin_db, indexing, monkeypatch
         db.execute(text("""
             INSERT INTO cap_ai.model_operations(operation_key,revision,purpose,state)
             VALUES (:key,:rev,'VLM','UNCERTAIN')
-        """), {"key": sha256(f"VLM:{first}:0".encode()).hexdigest(), "rev": vision_revision})
+        """), {"key": sha256(f"VLM:{first}".encode()).hexdigest(), "rev": vision_revision})
     seen = []
 
     def invoke(model, payload, before_send):

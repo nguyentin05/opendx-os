@@ -39,7 +39,7 @@ The platform has four model *slots*. Each slot holds at most one active model:
 | Slot | Purpose | Protocols that can serve it | Required? |
 | --- | --- | --- | --- |
 | LLM | Assistant and evidence-grounded application answers | `openai`, `groq`, `deepseek`, `ollama`, `vllm`, `huggingface`, `nvidia_nim`, `anthropic`, `gemini` | For the Assistant |
-| EMBEDDING | Compatible vectors for indexing and search | `openai`, `vllm`, `nvidia_nim`, `gemini`, `cohere`, `jina_ai`, `infinity` | For a search-ready index ([ADR 0013](../../adr/0013-mandatory-embedding.md)) |
+| EMBEDDING | Compatible vectors for indexing and search | `openai`, `vllm`, `nvidia_nim`, `gemini`, `jina_ai`, `infinity` | For a search-ready index ([ADR 0013](../../adr/0013-mandatory-embedding.md)) |
 | VLM | Optional image descriptions for indexing | `openai`, `groq`, `ollama`, `vllm`, `nvidia_nim`, `anthropic`, `gemini` | No |
 | RERANKER | Optional candidate reranking | `cohere`, `infinity`, `nvidia_nim` | No |
 
@@ -50,8 +50,9 @@ can only be used for its listed purposes; the API validates the choice.
 Hugging Face Router uses its OpenAI-compatible `/v1` endpoint and currently
 supports `LLM` only. Hugging Face embeddings and the `ollama` protocol's
 embedding path remain unavailable until their LiteLLM routes are verified
-through the request guard. For Ollama embeddings, register its
-OpenAI-compatible endpoint with the `openai` protocol.
+through the request guard. Cohere currently serves reranking only because its
+embedding route needs an explicit path not yet verified here. For Ollama
+embeddings, register its OpenAI-compatible endpoint with the `openai` protocol.
 
 ### Add a hosted provider and bind a model
 

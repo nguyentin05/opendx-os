@@ -106,7 +106,7 @@ def test_legacy_failed_delivery_requires_uncertain_confirmation(client, admin_db
         db.execute(text("""
             UPDATE cap_ai.document_versions SET chunk_count=NULL WHERE id=:ver
         """), {"ver": doc["version_id"]})
-        key = sha256(f"EMBEDDING:ingest:{doc['job_id']}:embedding:0:0".encode()).hexdigest()
+        key = sha256(f"EMBEDDING:ingest:{doc['job_id']}:embedding:0".encode()).hexdigest()
         db.execute(text("""
             INSERT INTO cap_ai.model_operations(operation_key,revision,purpose,state)
             VALUES (:key,:rev,'EMBEDDING','MAY_HAVE_SENT')

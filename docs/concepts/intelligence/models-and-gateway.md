@@ -64,7 +64,7 @@ list of fallback revisions:
 | Slot | Used for | Protocols that can serve it |
 | --- | --- | --- |
 | `LLM` | Assistant turns and evidence-grounded application answers | `openai`, `groq`, `deepseek`, `ollama`, `vllm`, `huggingface`, `nvidia_nim`, `anthropic`, `gemini` |
-| `EMBEDDING` | Vectors for indexing and the query side of search | `openai`, `vllm`, `nvidia_nim`, `gemini`, `cohere`, `jina_ai`, `infinity` |
+| `EMBEDDING` | Vectors for indexing and the query side of search | `openai`, `vllm`, `nvidia_nim`, `gemini`, `jina_ai`, `infinity` |
 | `VLM` | Optional picture descriptions during indexing | `openai`, `groq`, `ollama`, `vllm`, `nvidia_nim`, `anthropic`, `gemini` |
 | `RERANKER` | Optional reordering of search candidates | `cohere`, `infinity`, `nvidia_nim` |
 
@@ -78,7 +78,9 @@ The Hugging Face Router uses its OpenAI-compatible `/v1` route and currently
 serves `LLM` only. The `ollama` protocol also uses Ollama's OpenAI-compatible
 `/v1` route for `LLM` and `VLM`, so every request goes through the pinned client;
 it does not expose embeddings. Register Ollama's `/v1/embeddings` through the
-`openai` protocol when using it for embeddings.
+`openai` protocol when using it for embeddings. Cohere currently supports
+`RERANKER` only; its embedding path needs explicit endpoint configuration that
+has not been verified through the gateway.
 
 Binding a revision requires an enabled provider, a matching purpose, and a fresh
 successful probe. Clearing a slot turns that purpose off; disabling a provider
@@ -344,8 +346,8 @@ confirms a retry.
 - The protocol registry currently offers `openai`, `groq`, `deepseek`,
   `ollama`, `vllm`, `huggingface`, `nvidia_nim`, `anthropic`, `gemini`,
   `cohere`, `jina_ai`, and `infinity`; each serves only its listed purposes.
-- The `ollama` protocol and Hugging Face do not currently serve `EMBEDDING`;
-  use the `openai` protocol for Ollama's OpenAI-compatible embedding endpoint.
+- The `ollama` protocol, Hugging Face, and Cohere do not currently serve
+  `EMBEDDING`; use the `openai` protocol for Ollama's OpenAI-compatible endpoint.
 - One active revision per slot, plus at most 16 ordered fallbacks for `LLM`,
   `VLM`, or `RERANKER`; `EMBEDDING` has no fallback and there is no cross-tier
   fallback.

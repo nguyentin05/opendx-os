@@ -107,12 +107,12 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
     ),
     "gemini": _spec(
         "gemini", "http_handler", {"LLM", "EMBEDDING", "VLM"},
-        "https://generativelanguage.googleapis.com",
+        "https://generativelanguage.googleapis.com/v1beta",
         params=_GEMINI_CHAT_PARAMS | _EMBEDDING_PARAMS,
     ),
     "cohere": _spec(
-        "cohere", "http_handler", {"EMBEDDING", "RERANKER"},
-        "https://api.cohere.com", params=_EMBEDDING_PARAMS | _RERANK_PARAMS,
+        "cohere", "http_handler", {"RERANKER"},
+        "https://api.cohere.com", params=_RERANK_PARAMS,
     ),
     "jina_ai": _spec(
         "jina_ai", "http_handler", {"EMBEDDING"},

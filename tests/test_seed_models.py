@@ -53,7 +53,7 @@ EMPTY = {'providers': [], 'models': [], 'slots': [], 'processing_settings': {
     'allow_hosted_personal': False, 'allow_hosted_application': False}}
 PROTOCOLS = [
     {'name': 'openai', 'purposes': ['LLM', 'EMBEDDING', 'VLM']},
-    {'name': 'cohere', 'purposes': ['EMBEDDING', 'RERANKER']},
+    {'name': 'cohere', 'purposes': ['RERANKER']},
 ]
 
 
@@ -176,7 +176,7 @@ class Apply(unittest.TestCase):
         api = FakeApi()
         ok, out = run(api, slots, {}, EMPTY | {'protocols': PROTOCOLS})
         self.assertFalse(ok)
-        self.assertIn("protocol 'cohere' serves EMBEDDING, RERANKER, not LLM", out)
+        self.assertIn("protocol 'cohere' serves RERANKER, not LLM", out)
         self.assertEqual(api.calls, [])
 
     def test_dry_run_reports_an_unusable_protocol(self):

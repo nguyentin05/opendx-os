@@ -49,6 +49,7 @@ HOSTED = "https://models.test.invalid/v1"
 def registry(admin_db, monkeypatch):
     with admin_db.begin() as db:
         db.execute(text("UPDATE cap_ai.model_slots SET revision=NULL"))
+        db.execute(text("DELETE FROM cap_ai.model_fallbacks"))
         db.execute(text("""
             INSERT INTO cap_ai.processing_settings(singleton)
             VALUES (true) ON CONFLICT (singleton) DO UPDATE
@@ -74,7 +75,9 @@ def record_probe(purpose, revision):
         """), {"revision": revision, "purpose": purpose})
 
 
-def register(client, auth, purpose, *, endpoint=HOSTED, execution="HOSTED", key=None):
+def register(
+    client, auth, purpose, *, endpoint=HOSTED, execution="HOSTED", key=None, bind=True,
+):
     response = client.post(f"{PREFIX}/providers", headers=auth, json={
         "name": str(uuid4()),
         "endpoint": endpoint,
@@ -92,10 +95,11 @@ def register(client, auth, purpose, *, endpoint=HOSTED, execution="HOSTED", key=
     })
     assert response.status_code == 201, response.text
     revision = response.json()["revision"]
-    record_probe(purpose, revision)
-    assert client.put(f"{PREFIX}/slots/{purpose}", headers=auth, json={
-        "revision": revision,
-    }).status_code == 204
+    if bind:
+        record_probe(purpose, revision)
+        assert client.put(f"{PREFIX}/slots/{purpose}", headers=auth, json={
+            "revision": revision,
+        }).status_code == 204
     return provider, revision
 
 
@@ -434,7 +438,8 @@ def add_model(client, auth, provider, purpose):
 
 
 def bind(client, auth, purpose, revision):
-    record_probe(purpose, revision)
+    if revision is not None:
+        record_probe(purpose, revision)
     assert client.put(f"{PREFIX}/slots/{purpose}", headers=auth, json={
         "revision": revision,
     }).status_code == 204
@@ -472,11 +477,12 @@ def test_new_provider_probe_then_bind_without_restart(client, admin_db, actors, 
     assert response.json()["state"] == "SUCCEEDED"
     assert str(probed[0][0]) == revision
     assert probed[0][1] == {"messages": [{"role": "user", "content": "Say hello."}]}
-    audit_actor = admin_db.execute(text("""
-        SELECT actor_id FROM cap_ai.model_audit
-        WHERE action='PROBE_MODEL' AND target=:revision
-        ORDER BY id DESC LIMIT 1
-    """), {"revision": revision}).scalar_one()
+    with admin_db.connect() as db:
+        audit_actor = db.execute(text("""
+            SELECT actor_id FROM cap_ai.model_audit
+            WHERE action='PROBE_MODEL' AND target=:revision
+            ORDER BY id DESC LIMIT 1
+        """), {"revision": revision}).scalar_one()
     assert audit_actor == actors["admin"].user_id
 
     bind(client, auth, ModelPurpose.LLM, revision)
@@ -517,7 +523,7 @@ def test_fallbacks_are_ordered_probed_and_share_the_primary_execution(client, ac
     }).status_code == 422
     _, local = register(
         client, auth, ModelPurpose.LLM,
-        endpoint="http://127.0.0.1:8000/v1", execution="LOCAL",
+        endpoint="http://127.0.0.1:8000/v1", execution="LOCAL", bind=False,
     )
     record_probe(ModelPurpose.LLM, local)
     assert client.put(f"{PREFIX}/fallbacks/LLM", headers=auth, json={
@@ -529,6 +535,7 @@ def test_binding_a_different_execution_with_fallbacks_returns_409(client, actors
     auth = client.actor_headers(actors["admin"])
     provider, primary = register(client, auth, ModelPurpose.LLM)
     fallback = add_model(client, auth, provider, ModelPurpose.LLM)
+    record_probe(ModelPurpose.LLM, fallback)
     bind(client, auth, ModelPurpose.LLM, primary)
     response = client.put(f"{PREFIX}/fallbacks/LLM", headers=auth, json={
         "revisions": [fallback],
@@ -723,7 +730,7 @@ def small_assistant_budget(client, actors, admin_db):
 
 
 def recorded_operation(admin_db, context):
-    key = sha256(f"LLM:{context.operation_key}:0".encode()).hexdigest()
+    key = sha256(f"LLM:{context.operation_key}".encode()).hexdigest()
     with admin_db.connect() as db:
         return db.execute(text(
             "SELECT revision,state FROM cap_ai.model_operations WHERE operation_key=:key"
@@ -1010,7 +1017,7 @@ def test_rerank_capacity_reports_the_bound_revision_and_limit_without_sending(
     models = ModelGateway()
     invoked = []
     monkeypatch.setattr(gateway, "invoke", lambda *args: invoked.append(True))
-    key = sha256(f"RERANKER:{ctx.operation_key}:0".encode()).hexdigest()
+    key = sha256(f"RERANKER:{ctx.operation_key}".encode()).hexdigest()
 
     assert models.rerank_capacity(ctx) is None
     bind(client, auth, ModelPurpose.RERANKER, revision)
@@ -1071,7 +1078,7 @@ def test_malformed_embedding_response_stays_uncertain_without_resend(client, adm
         ctx = context(actors["user"])
         with pytest.raises(ModelError, match="MODEL_CALL_UNCERTAIN"):
             ModelGateway().embed(["query"], ctx)
-        key = sha256(f"EMBEDDING:{ctx.operation_key}:0".encode()).hexdigest()
+        key = sha256(f"EMBEDDING:{ctx.operation_key}".encode()).hexdigest()
         with admin_db.connect() as db:
             assert db.execute(text(
                 "SELECT revision,state FROM cap_ai.model_operations WHERE operation_key=:key"

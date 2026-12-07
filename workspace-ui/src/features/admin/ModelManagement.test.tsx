@@ -35,7 +35,7 @@ const cohere = {
 const protocols = [
   { name: 'openai', prefix: 'openai', client: 'openai', purposes: ['LLM', 'EMBEDDING', 'VLM'],
     default_base: 'https://api.openai.com/v1', allowed_params: [], required_params: [] },
-  { name: 'cohere', prefix: 'cohere', client: 'http_handler', purposes: ['EMBEDDING', 'RERANKER'],
+  { name: 'cohere', prefix: 'cohere', client: 'http_handler', purposes: ['RERANKER'],
     default_base: 'https://api.cohere.com', allowed_params: [], required_params: [] },
   { name: 'groq', prefix: 'groq', client: 'openai', purposes: ['LLM', 'VLM'],
     default_base: 'https://api.groq.com/openai/v1', allowed_params: [], required_params: [] },
@@ -427,5 +427,5 @@ it('warns when the selected provider protocol cannot serve the model purpose', a
   fireEvent.change(screen.getByRole('combobox', { name: 'Mục đích' }), {
     target: { value: 'EMBEDDING' },
   });
-  expect(screen.queryByText(/không phục vụ mục đích/)).toBeNull();
+  expect(screen.getByText(/Giao thức cohere không phục vụ mục đích Embedding/)).toBeTruthy();
 });

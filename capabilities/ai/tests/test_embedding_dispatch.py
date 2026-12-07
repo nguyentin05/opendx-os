@@ -198,7 +198,7 @@ def test_expired_exhausted_delivery_reports_uncertainty(client, admin_db, actors
                 lease_until=now()-interval '1 second',target_embedding_revision=:rev
             WHERE id=:job
         """), {"job": doc["job_id"], "rev": revision})
-        key = sha256(f"EMBEDDING:ingest:{doc['job_id']}:embedding:{revision}:0:0:0".encode())
+        key = sha256(f"EMBEDDING:ingest:{doc['job_id']}:embedding:{revision}:0:0".encode())
         db.execute(text("""
             INSERT INTO cap_ai.model_operations(operation_key,revision,purpose,state)
             VALUES (:key,:rev,'EMBEDDING','SUCCEEDED')

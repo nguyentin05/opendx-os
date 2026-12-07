@@ -39,7 +39,7 @@ Nền tảng có bốn *khe* mô hình. Mỗi khe giữ tối đa một mô hìn
 | Khe | Mục đích | Protocol có thể phục vụ | Bắt buộc? |
 | --- | --- | --- | --- |
 | LLM | Trả lời ứng dụng bằng Assistant và bằng chứng | `openai`, `groq`, `deepseek`, `ollama`, `vllm`, `huggingface`, `nvidia_nim`, `anthropic`, `gemini` | Cho Assistant |
-| EMBEDDING | Vector tương thích để lập chỉ mục và tìm kiếm | `openai`, `vllm`, `nvidia_nim`, `gemini`, `cohere`, `jina_ai`, `infinity` | Cho chỉ mục sẵn sàng tìm kiếm ([ADR 0013](../../adr/0013-mandatory-embedding.md)) |
+| EMBEDDING | Vector tương thích để lập chỉ mục và tìm kiếm | `openai`, `vllm`, `nvidia_nim`, `gemini`, `jina_ai`, `infinity` | Cho chỉ mục sẵn sàng tìm kiếm ([ADR 0013](../../adr/0013-mandatory-embedding.md)) |
 | VLM | Mô tả ảnh tùy chọn để lập chỉ mục | `openai`, `groq`, `ollama`, `vllm`, `nvidia_nim`, `anthropic`, `gemini` | Không |
 | RERANKER | Xếp hạng lại ứng viên tùy chọn | `cohere`, `infinity`, `nvidia_nim` | Không |
 
@@ -50,7 +50,8 @@ kê; API xác thực lựa chọn. Hugging Face Router dùng endpoint `/v1` tư�
 OpenAI và hiện chỉ hỗ trợ `LLM`. Embedding qua protocol `ollama` và Hugging Face
 tạm thời chưa được cung cấp cho đến khi route LiteLLM được xác minh qua request
 guard. Có thể đăng ký endpoint embedding tương thích OpenAI của Ollama bằng
-protocol `openai`.
+protocol `openai`. Cohere hiện chỉ phục vụ rerank vì route embedding cần path
+endpoint cụ thể chưa được xác minh ở gateway.
 
 ### Thêm nhà cung cấp lưu trữ và liên kết mô hình {#add-a-hosted-provider-and-bind-a-model}
 

@@ -705,7 +705,7 @@ def test_uncertain_attempts_stay_blocked_until_accepted(client, admin_db, actors
             VALUES (:key,:rev,'EMBEDDING','MAY_HAVE_SENT')
         """), {
             "key": sha256(
-                f"EMBEDDING:ingest:{doc['job_id']}:embedding:{revision}:0:0:0".encode()
+                f"EMBEDDING:ingest:{doc['job_id']}:embedding:{revision}:0:0".encode()
             ).hexdigest(),
             "rev": revision,
         })
@@ -730,7 +730,7 @@ def test_uncertain_attempts_stay_blocked_until_accepted(client, admin_db, actors
             WHERE operation_key=:key
         """), {
             "key": sha256(
-                f"EMBEDDING:ingest:{doc['job_id']}:embedding:{revision}:0:0:0".encode()
+                f"EMBEDDING:ingest:{doc['job_id']}:embedding:{revision}:0:0".encode()
             ).hexdigest(),
         }) == "MAY_HAVE_SENT"
         assert not db.scalar(text(
