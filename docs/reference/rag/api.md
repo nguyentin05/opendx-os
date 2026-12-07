@@ -3,7 +3,7 @@ title: Knowledge API
 description: HTTP contract for scoped knowledge ingestion and retrieval.
 diataxis: reference
 status: active
-last_reviewed: 2026-12-05
+last_reviewed: 2026-12-07
 ---
 
 # Knowledge and Assistant API
@@ -35,13 +35,15 @@ server. `GET /api/cap/ai/health` checks deployed database readiness without cont
 | `GET, DELETE /conversations/{id}` | Paginated history or owner removal |
 | `POST /conversations/{id}/messages` | Non-streaming turn with UUID `Idempotency-Key` |
 | `GET /conversations/{id}/citations/{chunk}` | Owner and live source validation against a persisted message citation |
-| `GET /admin/registry` | Providers, models, slots, processing settings, and `assistant_settings` |
+| `GET /admin/registry` | Providers, models, slots, probes, ordered fallbacks, protocols, processing settings, and `assistant_settings` |
+| `GET /admin/protocols` | Supported protocol specifications and purpose matrix |
 | `POST /admin/providers`, `PATCH /admin/providers/{id}` | Register a provider (201) or change one (204) |
 | `POST /admin/models` | Register an immutable model revision (201) |
-| `PUT /admin/slots/{purpose}` | Bind a model revision to a slot, or clear it (204) |
+| `PUT /admin/slots/{purpose}` | Bind a model revision to a slot, or clear it (204); a binding requires a fresh successful probe |
+| `PUT /admin/fallbacks/{purpose}` | Replace ordered fallback revisions for `LLM`, `VLM`, or `RERANKER`; an empty list clears them |
 | `PATCH /admin/processing-settings` | Change the two hosted knowledge switches, `allow_hosted_personal` and `allow_hosted_application` |
 | `PATCH /admin/assistant-settings` | Change `working_context_limit` ([below](#model-gateway)) |
-| `POST /admin/models/{purpose}/{revision}/probe` | Run a synthetic probe of a bound model revision |
+| `POST /admin/models/{purpose}/{revision}/probe` | Run a synthetic probe of a registered model revision |
 | `DELETE /admin/providers/{id}`, `DELETE /admin/models/{revision}` | Remove an entry (204); 409 while it is still referenced, 404 when unknown |
 
 The `/admin` routes require the platform operator (`role_operator`) as the
@@ -101,7 +103,9 @@ APISIX routes public paths only.
 The four slots use one LiteLLM-based gateway. The platform operator's calls
 under `/admin` manage providers, immutable model revisions, slot bindings, and the
 two hosted knowledge switches. Registry reads return credential presence and
-safe audit and operation state. Synthetic probes use fixed inputs.
+safe audit and operation state. Model rows include bounded `params` and
+`capabilities`; protocol details are available from `/admin/protocols`.
+Synthetic probes use fixed inputs and can be run before binding.
 
 A reranker reorders candidates but does not drop them by default. Each
 returned row must carry a unique in-range index and, if present, a finite
@@ -123,9 +127,17 @@ and a missing settings singleton returns 503 for the registry and
 settings endpoints. See [AI Management](../../tasks/administer/ai-models.md#assistant-working-context).
 
 The gateway evaluates current role, source, and processing settings before
-dispatch, then claims a durable operation and records that it may have
-sent a request. The final transport check repeats authority and
-destination checks. It also verifies the pinned model revision and
-current input budget for Assistant generation and compaction. An uncertain
-operation is never sent again. Hosted knowledge is default-deny per enabled
-class; see [Processing policy](authorization.md#model-processing-policy).
+dispatch, then claims a durable operation and records that it may have sent a
+request. A binding and each fallback require a recent successful probe; the
+window is `AI_MODEL_PROBE_MAX_AGE_SECONDS` (30 days by default). Fallbacks are
+ordered and limited to the same execution class. A provider rejection proven
+unsent or a local capability mismatch can advance to the next candidate; an
+uncertain send, policy or budget refusal cannot. Retries and candidates share
+one deadline. The HTTP request hook validates the exact URL and pinned address;
+a thread-scoped socket hook also guards egress outside that client. Its mode is
+`AI_EGRESS_GUARD_MODE` (`enforce` by default, or `audit` during rollout). The
+final transport check repeats authority and destination checks. It also verifies
+the pinned model revision and current input budget for Assistant generation and
+compaction. An uncertain operation is never sent again. Hosted knowledge is
+default-deny per enabled class; see
+[Processing policy](authorization.md#model-processing-policy).

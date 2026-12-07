@@ -3,8 +3,8 @@ title: API tri thức
 description: Hợp đồng HTTP cho ingestion và truy xuất tri thức theo phạm vi.
 diataxis: reference
 status: active
-last_reviewed: 2026-12-05
-source_reviewed: 2026-12-05
+last_reviewed: 2026-12-07
+source_reviewed: 2026-12-07
 ---
 
 # API tri thức và Assistant
@@ -37,13 +37,15 @@ phía máy chủ. `GET /api/cap/ai/health` kiểm tra trạng thái sẵn sàng 
 | `GET, DELETE /conversations/{id}` | Lịch sử theo phân trang hoặc xóa cuộc hội thoại bởi chủ sở hữu |
 | `POST /conversations/{id}/messages` | Lượt hội thoại không streaming với UUID `Idempotency-Key` |
 | `GET /conversations/{id}/citations/{chunk}` | Xác thực chủ sở hữu và nguồn trực tiếp đối với trích dẫn trong tin nhắn đã lưu |
-| `GET /admin/registry` | Provider, model, slot, thiết lập xử lý và `assistant_settings` |
+| `GET /admin/registry` | Provider, model, slot, probe, fallback có thứ tự, protocol, thiết lập xử lý và `assistant_settings` |
+| `GET /admin/protocols` | Đặc tả protocol được hỗ trợ và ma trận mục đích |
 | `POST /admin/providers`, `PATCH /admin/providers/{id}` | Đăng ký provider (201) hoặc thay đổi provider (204) |
 | `POST /admin/models` | Đăng ký revision model bất biến (201) |
-| `PUT /admin/slots/{purpose}` | Gán revision model cho slot hoặc xóa liên kết (204) |
+| `PUT /admin/slots/{purpose}` | Gán revision model cho slot hoặc xóa liên kết (204); binding yêu cầu probe thành công còn mới |
+| `PUT /admin/fallbacks/{purpose}` | Thay danh sách revision fallback có thứ tự cho `LLM`, `VLM` hoặc `RERANKER`; danh sách rỗng sẽ xóa fallback |
 | `PATCH /admin/processing-settings` | Thay đổi hai switch tri thức hosted, `allow_hosted_personal` và `allow_hosted_application` |
 | `PATCH /admin/assistant-settings` | Thay đổi `working_context_limit` ([bên dưới](#model-gateway)) |
-| `POST /admin/models/{purpose}/{revision}/probe` | Chạy phép thử tổng hợp cho revision model đã gán |
+| `POST /admin/models/{purpose}/{revision}/probe` | Chạy phép thử tổng hợp cho revision model đã đăng ký |
 | `DELETE /admin/providers/{id}`, `DELETE /admin/models/{revision}` | Xóa mục (204); trả 409 nếu vẫn còn được tham chiếu, 404 nếu không tồn tại |
 
 Các route `/admin` yêu cầu vai trò đang dùng là platform operator
@@ -107,7 +109,9 @@ Bốn slot dùng chung một gateway dựa trên LiteLLM. Các lệnh của plat
 operator trong `/admin` quản lý provider, revision model bất biến, liên kết
 slot và hai switch tri thức hosted. Kết quả đọc registry trả về việc thông tin
 xác thực có hiện diện hay không cùng trạng thái audit và operation an toàn.
-Các phép thử tổng hợp dùng đầu vào cố định.
+Model row có `params` và `capabilities` với giới hạn kích thước; thông tin
+protocol có tại `/admin/protocols`. Synthetic probe dùng đầu vào cố định và có
+thể chạy trước khi liên kết.
 
 Reranker sắp xếp lại ứng viên nhưng mặc định không loại bỏ ứng viên. Mỗi hàng
 được trả về phải có index duy nhất nằm trong phạm vi; nếu có score thì score
@@ -130,9 +134,16 @@ thì các endpoint registry và thiết lập trả 503. Xem
 
 Gateway đánh giá vai trò, nguồn và thiết lập xử lý hiện tại trước khi dispatch,
 sau đó claim một operation bền vững và ghi nhận rằng yêu cầu có thể đã được
-gửi. Kiểm tra transport cuối cùng xác thực lại thẩm quyền và đích nhận. Kiểm
-tra này cũng xác minh revision model đã ghim và ngân sách đầu vào hiện tại cho
-việc tạo câu trả lời và rút gọn hội thoại của Assistant. Operation không chắc
-chắn sẽ không bao giờ được gửi lại. Tri thức hosted mặc định bị từ chối với
-mỗi lớp dữ liệu được bật; xem
-[Chính sách xử lý](authorization.md#model-processing-policy).
+gửi. Binding và từng fallback yêu cầu probe thành công còn mới; khoảng thời gian
+là `AI_MODEL_PROBE_MAX_AGE_SECONDS` (mặc định 30 ngày). Fallback có thứ tự và
+chỉ dùng cùng lớp thực thi. Từ chối của provider chứng minh request chưa gửi hoặc
+mismatch capability cục bộ có thể chuyển sang candidate kế tiếp; lần gửi không
+chắc chắn, từ chối chính sách hoặc ngân sách thì không. Retry và candidate dùng
+chung một deadline. HTTP request hook xác thực URL chính xác và địa chỉ được
+ghim; socket hook theo thread cũng bảo vệ egress ngoài client đó. Chế độ là
+`AI_EGRESS_GUARD_MODE` (mặc định `enforce`, hoặc `audit` khi rollout). Kiểm tra
+transport cuối cùng xác thực lại thẩm quyền và đích nhận. Kiểm tra này cũng xác
+minh revision model đã ghim và ngân sách đầu vào hiện tại cho việc tạo câu trả lời
+và rút gọn hội thoại của Assistant. Operation không chắc chắn sẽ không bao giờ
+được gửi lại. Tri thức hosted mặc định bị từ chối với mỗi lớp dữ liệu được bật;
+xem [Chính sách xử lý](authorization.md#model-processing-policy).

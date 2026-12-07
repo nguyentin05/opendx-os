@@ -47,6 +47,8 @@ def test_every_protocol_has_at_least_one_purpose():
     ("cohere", ModelPurpose.LLM, False),
     ("infinity", ModelPurpose.RERANKER, True),
     ("infinity", ModelPurpose.EMBEDDING, True),
+    ("nvidia_nim", ModelPurpose.RERANKER, True),
+    ("vllm", ModelPurpose.RERANKER, False),
     ("anthropic", ModelPurpose.LLM, True),
     ("anthropic", ModelPurpose.EMBEDDING, False),
     ("gemini", ModelPurpose.VLM, True),
@@ -108,6 +110,7 @@ def test_model_params_reject_rerank_options_on_a_chat_protocol():
     with pytest.raises(ValueError, match="top_n"):
         validate_model_params(protocol_spec("openai"), {"top_n": 3})
     assert validate_model_params(protocol_spec("cohere"), {"top_n": 3}) == {"top_n": 3}
+    assert validate_model_params(protocol_spec("nvidia_nim"), {"top_n": 3}) == {"top_n": 3}
 
 
 def test_capabilities_are_boolean_and_bounded():

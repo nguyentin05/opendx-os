@@ -3,7 +3,7 @@ title: Configuration
 description: Environment variables and settings that configure an installation.
 diataxis: reference
 status: active
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-07
 ---
 
 # Configuration
@@ -56,7 +56,8 @@ the change made by hand in PostgreSQL.
 
 `scripts/init-env.sh [--force] [path]` copies `.env.example` to `.env` (mode
 `600`) and replaces each variable below with a random value: 32 letters and
-digits, and a Fernet key for `AI_MODEL_MASTER_KEY`. It refuses to overwrite an
+digits, and a Fernet key for `AI_MODEL_MASTER_KEY`. The key may also be
+configured as a comma-separated rotation list. It refuses to overwrite an
 existing file without `--force`. Passwords of the runtime logins are applied
 only when the PostgreSQL volume is first initialized.
 
@@ -78,7 +79,7 @@ only when the PostgreSQL volume is first initialized.
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Placeholder | seaweedfs, cap-process | Yes |
 | `AI_DATABASE_PASSWORD`, `AI_WORKER_DATABASE_PASSWORD`, `AI_BROKER_DATABASE_PASSWORD` | Empty; the AI overlay refuses to start without them | postgres, ai-migrate, cap-ai, cap-ai-worker | Yes |
 | `RAG_WORKER_CLIENT_SECRET`, `RAG_FILE_CLIENT_SECRET` | Empty | cap-ai-worker, cap-process (Keycloak service clients) | Yes |
-| `AI_MODEL_MASTER_KEY` | Empty | cap-ai, cap-ai-worker: encrypts provider API keys | Yes |
+| `AI_MODEL_MASTER_KEY` | Empty | cap-ai, cap-ai-worker: comma-separated Fernet keys; the first encrypts and all listed keys decrypt during rotation. Keep every active key with backups | Yes |
 
 `scripts/ai-up.sh` fills the AI and knowledge-client values above (and the
 non-secret service subjects and client IDs below) when they are empty, in
@@ -161,9 +162,11 @@ These variables apply to the AI overlay (`compose.rag.yaml`, started by
 
 | Variable | Default | Read by | Secret |
 | --- | --- | --- | --- |
+| `AI_EGRESS_GUARD_MODE` | `enforce` (`audit` or `enforce`) | cap-ai, cap-ai-worker: socket egress guard blocks out-of-scope connections in `enforce`, logs address and port in `audit` | No |
+| `AI_MODEL_PROBE_MAX_AGE_SECONDS` | `2592000` (60–31,536,000) | cap-ai: maximum age of successful probe required to bind a model or add a fallback | No |
 | `AI_MODEL_TIMEOUT_SECONDS` | `18` (over 0, at most `120`) | cap-ai, cap-ai-worker: interactive model calls (Assistant answers, query embedding and reranking, LLM and RERANKER probes) | No |
 | `AI_MODEL_BACKGROUND_TIMEOUT_SECONDS` | `120` (over 0, at most `180`) | cap-ai, cap-ai-worker: worker model calls (indexing embeddings, picture captions, EMBEDDING and VLM probes) | No |
-| `AI_MODEL_MASTER_KEY` | Empty | cap-ai, cap-ai-worker: the Fernet key that encrypts provider API keys. Keep it with the backups: stored keys cannot be read without it | Yes |
+| `AI_MODEL_MASTER_KEY` | Empty | cap-ai, cap-ai-worker: comma-separated Fernet keys; the first encrypts and every listed key decrypts during rotation. Keep every active key with backups | Yes |
 | `RAG_PRIVATE_UPLOAD_ENABLED` | `true` in the AI overlay; unset means off, and the base `compose.yaml` does not pass it | cap-process: personal library uploads; only the value `true` enables them | No |
 | `RAG_APP_KNOWLEDGE_UPLOAD_ENABLED` | `false` | cap-process: application knowledge uploads, refused with 503 unless the value is `true`; cap-ai: reports `can_upload` to managers only when uploads are on | No |
 | `RAG_WORKER_SERVICE_SUBJECT` | `33333333-3333-4333-8333-000000000001` | cap-process, cap-ai; required by the overlay | No |
@@ -214,7 +217,7 @@ without `AI_<SLOT>_MODEL` is skipped. See
 | `AI_<SLOT>_MODEL` | Empty: slot skipped | Model name served by the provider | No |
 | `AI_<SLOT>_ENDPOINT` | None; required with a model | Provider base URL; `HOSTED` needs `https` | No |
 | `AI_<SLOT>_EXECUTION` | None; required with a model | `HOSTED` or `LOCAL` | No |
-| `AI_<SLOT>_PROTOCOL` | None; required with a model | `openai`, `cohere`, or `infinity` | No |
+| `AI_<SLOT>_PROTOCOL` | None; required with a model | A protocol from the live registry that supports the slot purpose | No |
 | `AI_<SLOT>_API_KEY` | Empty | Provider key; never printed | Yes |
 | `AI_<SLOT>_DIMENSION` | None | Vector length; required for `EMBEDDING` | No |
 | `AI_<SLOT>_INPUT_CHARS` | `24000` (API default) | Input limit | No |

@@ -3,8 +3,8 @@ title: Cấu hình
 description: Các biến môi trường và thiết lập cấu hình một bản cài đặt.
 diataxis: reference
 status: active
-last_reviewed: 2026-11-30
-source_reviewed: 2026-11-30
+last_reviewed: 2026-12-07
+source_reviewed: 2026-12-07
 ---
 
 # Cấu hình
@@ -58,7 +58,8 @@ PostgreSQL.
 
 `scripts/init-env.sh [--force] [path]` sao chép `.env.example` thành `.env` (chế
 độ `600`) và thay mỗi biến bên dưới bằng một giá trị ngẫu nhiên: 32 chữ cái và
-chữ số, cùng một khóa Fernet cho `AI_MODEL_MASTER_KEY`. Script từ chối ghi đè
+chữ số, cùng một khóa Fernet cho `AI_MODEL_MASTER_KEY`. Khóa này cũng hỗ trợ
+danh sách xoay vòng phân tách bằng dấu phẩy. Script từ chối ghi đè
 tệp hiện có nếu không có `--force`. Mật khẩu của các tài khoản đăng nhập runtime
 chỉ được áp dụng khi PostgreSQL khởi tạo ổ đĩa lần đầu.
 
@@ -80,7 +81,7 @@ chỉ được áp dụng khi PostgreSQL khởi tạo ổ đĩa lần đầu.
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Placeholder | seaweedfs, cap-process | Yes |
 | `AI_DATABASE_PASSWORD`, `AI_WORKER_DATABASE_PASSWORD`, `AI_BROKER_DATABASE_PASSWORD` | Empty; overlay AI từ chối khởi động nếu thiếu chúng | postgres, ai-migrate, cap-ai, cap-ai-worker | Yes |
 | `RAG_WORKER_CLIENT_SECRET`, `RAG_FILE_CLIENT_SECRET` | Empty | cap-ai-worker, cap-process (service client của Keycloak) | Yes |
-| `AI_MODEL_MASTER_KEY` | Empty | cap-ai, cap-ai-worker: mã hóa khóa API của provider | Yes |
+| `AI_MODEL_MASTER_KEY` | Empty | cap-ai, cap-ai-worker: danh sách Fernet phân tách bằng dấu phẩy; key đầu mã hóa, mọi key giải mã khi xoay vòng | Yes |
 
 `scripts/ai-up.sh` điền các giá trị AI và knowledge-client ở trên (cùng các
 service subject và client ID phi-secret bên dưới) khi chúng còn trống, trong
@@ -163,9 +164,11 @@ Các biến này áp dụng cho AI overlay (`compose.rag.yaml`, được khởi 
 
 | Variable | Default | Read by | Secret |
 | --- | --- | --- | --- |
+| `AI_EGRESS_GUARD_MODE` | `enforce` (`audit` hoặc `enforce`) | cap-ai, cap-ai-worker: socket guard chặn kết nối ngoài phạm vi ở chế độ `enforce`, ghi địa chỉ và port ở chế độ `audit` | No |
+| `AI_MODEL_PROBE_MAX_AGE_SECONDS` | `2592000` (60–31.536.000) | cap-ai: tuổi tối đa của probe thành công khi liên kết model hoặc thêm fallback | No |
 | `AI_MODEL_TIMEOUT_SECONDS` | `18` (lớn hơn 0, tối đa `120`) | cap-ai, cap-ai-worker: lệnh gọi mô hình tương tác (câu trả lời Assistant, embedding truy vấn và reranking, probe LLM và RERANKER) | No |
 | `AI_MODEL_BACKGROUND_TIMEOUT_SECONDS` | `120` (lớn hơn 0, tối đa `180`) | cap-ai, cap-ai-worker: lệnh gọi mô hình của worker (embedding lập chỉ mục, mô tả ảnh, probe EMBEDDING và VLM) | No |
-| `AI_MODEL_MASTER_KEY` | Empty | cap-ai, cap-ai-worker: khóa Fernet mã hóa khóa API của provider. Giữ khóa này cùng bản sao lưu: không thể đọc các khóa đã lưu khi thiếu khóa này | Yes |
+| `AI_MODEL_MASTER_KEY` | Empty | cap-ai, cap-ai-worker: danh sách Fernet phân tách bằng dấu phẩy; key đầu mã hóa, mọi key giải mã khi xoay vòng. Giữ mọi key đang dùng cùng bản sao lưu | Yes |
 | `RAG_PRIVATE_UPLOAD_ENABLED` | `true` trong AI overlay; khi bỏ đặt thì tắt, và `compose.yaml` gốc không truyền biến này | cap-process: tải lên thư viện cá nhân; chỉ giá trị `true` mới bật tính năng | No |
 | `RAG_APP_KNOWLEDGE_UPLOAD_ENABLED` | `false` | cap-process: tải lên knowledge của ứng dụng, từ chối với 503 trừ khi giá trị là `true`; cap-ai: chỉ báo cáo `can_upload` cho manager khi tính năng tải lên đang bật | No |
 | `RAG_WORKER_SERVICE_SUBJECT` | `33333333-3333-4333-8333-000000000001` | cap-process, cap-ai; overlay yêu cầu biến này | No |
@@ -216,7 +219,7 @@ Management API, rồi gắn mỗi slot sau khi probe thành công; `--dry-run` k
 | `AI_<SLOT>_MODEL` | Empty: bỏ qua slot | Tên mô hình do provider phục vụ | No |
 | `AI_<SLOT>_ENDPOINT` | None; bắt buộc với mô hình | Base URL của provider; `HOSTED` cần `https` | No |
 | `AI_<SLOT>_EXECUTION` | None; bắt buộc với mô hình | `HOSTED` hoặc `LOCAL` | No |
-| `AI_<SLOT>_PROTOCOL` | None; bắt buộc với mô hình | `openai`, `cohere` hoặc `infinity` | No |
+| `AI_<SLOT>_PROTOCOL` | None; bắt buộc với mô hình | Protocol trong registry hiện tại có thể phục vụ mục đích của slot | No |
 | `AI_<SLOT>_API_KEY` | Empty | Khóa provider; không bao giờ được in ra | Yes |
 | `AI_<SLOT>_DIMENSION` | None | Độ dài vector; bắt buộc cho `EMBEDDING` | No |
 | `AI_<SLOT>_INPUT_CHARS` | `24000` (mặc định API) | Giới hạn đầu vào | No |

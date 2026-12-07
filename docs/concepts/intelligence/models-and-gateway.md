@@ -1,9 +1,9 @@
 ---
 title: Models and gateway
-description: How providers, the four model slots, immutable model revisions and the audited Model Gateway decide where model data goes.
+description: How providers, the four model slots, immutable model revisions, probes, ordered fallback and the audited Model Gateway decide where model data goes.
 diataxis: explanation
 status: active
-last_reviewed: 2026-12-05
+last_reviewed: 2026-12-07
 ---
 
 # Models and gateway
@@ -22,11 +22,13 @@ records a durable outcome. No other code calls a model SDK.
 flowchart LR
     subgraph Registry["Registry (platform operator)"]
         P["Provider<br/>execution, endpoint, protocol,<br/>encrypted key"]
-        R["Model revision<br/>name, dimension,<br/>input and output limits"]
+        R["Model revision<br/>name, params, capabilities,<br/>dimension, input/output limits"]
         S["Slot<br/>LLM | EMBEDDING | VLM | RERANKER"]
+        F["Fallbacks<br/>ordered revisions,<br/>proven-unsent advance"]
         P --> R --> S
+        S --> G["Model Gateway"]
+        F --> G
     end
-    S --> G["Model Gateway"]
     G --> D{"Checks before send"}
     D -->|allowed| X["Provider endpoint<br/>pinned address"]
     D -->|denied| N["Explicit outcome<br/>no send"]
@@ -44,38 +46,78 @@ addresses are refused. The endpoint, execution class, and protocol of a provider
 cannot change after registration; replacing a destination means registering a
 new provider and a new model revision
 ([ADR 0012](../../adr/0012-dynamic-provider-management.md)). A provider can be
-renamed, disabled, or given a new API key. Keys are encrypted with a
-deployment-held Fernet key (`AI_MODEL_MASTER_KEY`) and are write-only through
-the API; the registry shows only whether a key exists.
+renamed, disabled, or given a new API key. Keys are encrypted with one or more
+deployment-held Fernet keys (`AI_MODEL_MASTER_KEY`; the first encrypts, every
+listed key decrypts) and are write-only through the API; the registry shows only
+whether a key exists.
 
 **A model revision** is an immutable record of one model at one provider: its
 name, its output dimension (embedding models only, 1 to 4,096), the largest
-request it accepts in characters (`input_chars`, default 24,000), and its output
-limit (`output_tokens`, default 1,024). Changing any of these means a new
-revision, so everything indexed or answered can name the exact revision that
-produced it.
+request it accepts in characters (`input_chars`, default 24,000), its output
+limit (`output_tokens`, default 1,024), optional request `params`, and optional
+`capabilities`. Changing any of these means a new revision, so everything
+indexed or answered can name the exact revision that produced it.
 
-**A slot** holds at most one active revision for each purpose:
+**A slot** holds one active revision for each purpose, plus an optional ordered
+list of fallback revisions:
 
-| Slot | Used for | Protocol |
+| Slot | Used for | Protocols that can serve it |
 | --- | --- | --- |
-| `LLM` | Assistant turns and evidence-grounded application answers | OpenAI-compatible |
-| `EMBEDDING` | Vectors for indexing and the query side of search | OpenAI-compatible |
-| `VLM` | Optional picture descriptions during indexing | OpenAI-compatible |
-| `RERANKER` | Optional reordering of search candidates | Cohere or Infinity |
+| `LLM` | Assistant turns and evidence-grounded application answers | `openai`, `groq`, `deepseek`, `ollama`, `vllm`, `huggingface`, `nvidia_nim`, `anthropic`, `gemini` |
+| `EMBEDDING` | Vectors for indexing and the query side of search | `openai`, `ollama`, `vllm`, `huggingface`, `nvidia_nim`, `gemini`, `cohere`, `jina_ai`, `infinity` |
+| `VLM` | Optional picture descriptions during indexing | `openai`, `groq`, `ollama`, `vllm`, `nvidia_nim`, `anthropic`, `gemini` |
+| `RERANKER` | Optional reordering of search candidates | `cohere`, `infinity`, `nvidia_nim` |
 
-Binding a revision requires an enabled provider and a matching purpose.
-Clearing a slot turns that purpose off; disabling a provider stops all dispatch
-through it at once. The platform never selects a public-cloud route on its own.
+The gateway publishes this protocol registry at
+`GET /api/cap/ai/admin/protocols`: each entry names the LiteLLM prefix, the
+transport client, the purposes it can serve, its default base URL, and the
+request parameters and capabilities it accepts. Provider registration and model
+registration validate against it, so the protocol list is data, not a database
+enumeration; adding one does not need a migration.
+
+Binding a revision requires an enabled provider, a matching purpose, and a fresh
+successful probe. Clearing a slot turns that purpose off; disabling a provider
+stops all dispatch through it at once. The platform never selects a public-cloud
+route on its own.
+
+## Model parameters and capabilities
+
+Two optional JSON objects on a revision refine how it is called:
+
+- `params` sets provider request defaults such as `temperature`, `top_p`,
+  `stop`, `seed`, `reasoning_effort`, embedding `dimensions`, or rerank
+  `top_n`. The protocol decides which keys are accepted; the object is at most
+  4 KiB and holds scalars, flat lists, or one flat object. Gateway payload fields (`messages`,
+  `input`, `query`, `documents`) always win, so a parameter cannot replace the
+  data being sent.
+- `capabilities` records what the model supports. Its keys are `tools`,
+  `vision`, `json`, `rerank`, and `embedding`, each a boolean, at most 2 KiB.
+  When `tools` or `vision` is omitted, the gateway derives it from LiteLLM's
+  bundled catalog for the provider-prefixed model name. Only an explicit
+  `false` blocks work: an LLM request with tools is skipped when `tools` is
+  false, and a VLM call when `vision` is false (`MODEL_CAPABILITY_UNSUPPORTED`).
+  Undeclared capabilities remain the provider's responsibility.
+
+The registered name is the provider's own model id; the gateway adds the
+protocol prefix exactly once. A name may contain slashes (`openai/gpt-oss-120b`
+is a real model id), and it is never deduplicated against the prefix.
 
 ## Probes
 
 A probe sends a fixed synthetic input (a greeting, a sample sentence, a one-pixel
-image, or a two-document rerank) to a registered revision before or after
-binding it. It carries no tenant data, is recorded in the audit log and the
-operation ledger like any other call, and reports `SUCCEEDED`, `FAILED_UNSENT`,
-or `UNCERTAIN`. A successful probe shows that the destination answers in the
-expected shape within the time limit.
+image, or a two-document rerank) to a registered revision, whether or not it is
+bound. It carries no tenant data, is recorded in the audit log, the operation
+ledger, and `cap_ai.model_probes` like any other call, and reports `SUCCEEDED`,
+`FAILED_UNSENT`, or `UNCERTAIN`. A successful probe shows that the destination
+answers in the expected shape within the time limit.
+
+Every outcome is recorded; only a `SUCCEEDED` one counts. Binding a slot or
+placing a revision in a fallback list requires such a probe no older than
+`AI_MODEL_PROBE_MAX_AGE_SECONDS` (default 30 days, between 60 seconds and one
+year). The check runs when the binding changes, not on every call, so an
+established binding keeps serving until an administrator changes it. Migration
+`0022` backfills probes from operations that had already succeeded, so an
+upgrade does not invalidate a working binding.
 
 ## The gateway's checks
 
@@ -86,19 +128,23 @@ sequenceDiagram
     participant DB as cap_ai (registry, ledger)
     participant P as Provider
     C->>G: purpose, payload, processing context
-    G->>DB: read bound revision under shared lock
+    G->>DB: read primary and ordered fallbacks under shared lock
     G->>G: authority and processing policy
-    G->>DB: claim operation key (MAY_HAVE_SENT)
+    G->>DB: claim candidate key (MAY_HAVE_SENT)
     alt key already used
         G-->>C: MODEL_CALL_UNCERTAIN, no send
     end
     G->>G: payload size and context budget
-    G->>G: final fence: same binding, policy, exact URL, pinned address
+    G->>G: final fence: same candidate, policy, exact URL, pinned address
     G->>P: POST, no redirects
     P-->>G: response or rejection
     alt transient rejection (429, 503, 500/502)
         G->>G: bounded backoff, re-check lease and policy
         G->>P: resend, at most two retries
+    end
+    alt definitive rejection and another candidate
+        G->>DB: FAILED_UNSENT for this candidate
+        G->>G: next candidate under the same deadline
     end
     G->>G: validate shape (dimension, indexes)
     G->>DB: SUCCEEDED, FAILED_UNSENT or UNCERTAIN
@@ -107,20 +153,27 @@ sequenceDiagram
 
 Before anything leaves the process, the gateway:
 
-1. Reads the currently bound revision for the purpose. If none is bound, or the
-   caller pinned a different revision, the result is `MODEL_UNAVAILABLE`.
+1. Reads the primary revision and the ordered fallbacks for the purpose. The
+   result is `MODEL_UNAVAILABLE` when there is no primary; a caller that pinned
+   a revision gets only that revision, because a different model would
+   invalidate the budget the caller measured.
 2. Applies the [processing policy](data-processing.md): the caller or indexing
    job must still hold its authority, every source in the payload must still be
    readable, and the payload's data classes must be allowed for this execution
-   class. Otherwise the result is `MODEL_PROCESSING_DENIED`.
-3. Claims a durable operation key in the ledger with the state `MAY_HAVE_SENT`.
-4. Checks the payload against the revision's `input_chars` and, for Assistant
+   class. Otherwise the result is `MODEL_PROCESSING_DENIED`. The same policy is
+   rechecked for every candidate before its send.
+3. Skips a candidate that explicitly declares the needed capability absent.
+   This is local proof, so no provider call and no ledger entry are made.
+4. Claims that candidate's durable operation key in the ledger with the state
+   `MAY_HAVE_SENT`.
+5. Checks the payload against the revision's `input_chars` and, for Assistant
    calls, the working context budget (`MODEL_INPUT_TOO_LARGE`).
-5. Resolves the endpoint, requires every resolved address to fit the execution
+6. Resolves the endpoint, requires every resolved address to fit the execution
    class, and pins one address for the connection while still verifying the
    HTTPS host name.
-6. Immediately before transport, repeats the binding and policy checks, then
-   allows only a `POST` to the registered scheme, host, port, and path.
+7. Immediately before transport, repeats the candidate, policy, and destination
+   checks, then allows only a `POST` to the registered scheme, host, port, and
+   path.
 
 The SDK runs with retries, fallbacks, caching, proxies from the environment,
 and redirects all turned off. The gateway itself retries only a *rejected*
@@ -129,15 +182,59 @@ processing the call (429 without `insufficient_quota`, 503, and 500/502). A 429
 or 503 is a definitive refusal; a 500/502 is treated as transient, though a
 provider could in principle generate before failing, which the bounded retry
 accepts. Each retry waits a short exponential backoff, re-checks the call's time
-limit and the binding and policy fence, and never switches model, with at most
-two retries and all attempts sharing one time limit. A timeout or dropped
-connection stays ambiguous and is never resent. Permanent rejections (context
-window exceeded, authentication, permission, bad request, not found,
-unprocessable input, and content policy) fail at once, mapping to
-`MODEL_INPUT_TOO_LARGE` or `MODEL_UNAVAILABLE`. The gateway checks responses
-before use: an embedding must have the registered dimension and finite values,
-and a reranker must return valid, distinct indexes (`MODEL_INVALID_RESPONSE`
-otherwise).
+limit and the policy fence, and stays on the same revision, with at most two
+retries. Retries and fallback candidates share one time limit. A timeout or
+dropped connection stays ambiguous, ends the whole call, and is never resent.
+A definitive rejection ends that candidate as `FAILED_UNSENT`; if another
+ordered candidate exists, the gateway may advance to it. Permanent rejections
+(context window exceeded, authentication, permission, bad request, not found,
+unprocessable input, and content policy) are definitive too: they end the
+candidate and may advance. When every candidate ends without a result, the last
+provider error is reported as `MODEL_INPUT_TOO_LARGE` or `MODEL_UNAVAILABLE`.
+The gateway checks responses before use: an embedding must have the registered
+dimension and finite values, and a reranker must return valid, distinct indexes
+(`MODEL_INVALID_RESPONSE` otherwise).
+
+## Ordered fallback
+
+A slot may carry up to 16 fallback revisions for `LLM`, `VLM`, or `RERANKER`.
+The platform operator replaces the ordered list atomically with
+`PUT /api/cap/ai/admin/fallbacks/{purpose}` and the body
+`{"revisions": ["<first>", "<second>"]}`; an empty list removes every fallback,
+and the change is audited as `SET_FALLBACKS`. Every revision must be distinct,
+match the purpose, be enabled, share the primary's execution class, and have a
+fresh successful probe. The primary must already be bound and is always
+position 0, so it is not repeated in the list.
+
+At call time the gateway reads the primary and the ordered fallbacks under one
+shared lock. Each candidate gets its own ledger key, derived from the purpose,
+the caller's operation key, and the candidate's position. The gateway advances
+to the next candidate only after a *proven-unsent* outcome:
+
+- the provider definitively rejected the request, so the candidate is recorded
+  `FAILED_UNSENT`; or
+- the candidate locally declares the needed capability absent, so no provider
+  call and no ledger entry are made.
+
+It never advances after `UNCERTAIN`, a processing-policy or authority refusal, a
+budget refusal, payload validation, an egress-guard denial, or a caller-pinned
+revision. `EMBEDDING` never falls back: vectors from a different model cannot
+satisfy the index's active revision. Fallbacks must stay in the same execution
+class, so a hosted failure never silently sends data to a local service or the
+reverse. Every retry and every candidate shares the call's one deadline, and
+only the successful candidate's revision is attached to the result.
+
+## Two-layer egress guard
+
+The gateway checks the exact registered URL and pinned address in its HTTP
+request hook. A second, thread-scoped `socket.connect` audit hook covers sockets
+opened by native-protocol clients or other paths outside that injected client.
+The allow-list is the set of validated addresses for the current call.
+`AI_EGRESS_GUARD_MODE=enforce` (the default) blocks a socket outside that set;
+`audit` logs only its address and port and allows it for a controlled rollout.
+The gateway suspends this scope while the final database fence runs, so a
+PostgreSQL reconnect is not mistaken for provider egress. See
+[configuration](../../reference/configuration.md#ai-services).
 
 ## Uncertain operations are never replayed
 
@@ -156,10 +253,13 @@ ends in one ledger state:
 | `UNCERTAIN` | The request may have reached the provider and failed afterwards |
 
 An operation key can be claimed only once. A caller that retries with the same
-key receives `MODEL_CALL_UNCERTAIN` without a send. Indexing that meets an
-uncertain batch waits for an authorized user to confirm a new attempt, and an
-Assistant turn ends as `UNAVAILABLE` with `MODEL_CALL_UNCERTAIN`. The ledger
-records outcomes and token observations, not prompt content
+key receives `MODEL_CALL_UNCERTAIN` without a send. A fallback is not a retry:
+it is a different immutable revision with its own key, and it is attempted only
+after a proven-unsent outcome; an uncertain candidate ends the call before any
+later key is claimed. Indexing that meets an uncertain batch waits for an
+authorized user to confirm a new attempt, and an Assistant turn ends as
+`UNAVAILABLE` with `MODEL_CALL_UNCERTAIN`. The ledger records outcomes and
+token observations, not prompt content
 ([ADR 0010](../../adr/0010-model-operations-without-monetary-admission.md)).
 
 ## Time limits
@@ -173,8 +273,9 @@ Each call has a time limit, read by `cap-ai` and `cap-ai-worker` at start-up:
 
 The upper bounds follow the surrounding budgets: an Assistant turn holds its
 lease for 200 seconds across all its calls, and a worker task stops after 240
-seconds. A call that exceeds its limit after sending is `UNCERTAIN`, so a limit
-that is too short for a slow provider shows up as uncertain probes and
+seconds. Retries and fallback candidates share the one limit; neither gets a
+fresh budget. A call that exceeds its limit after sending is `UNCERTAIN`, so a
+limit that is too short for a slow provider shows up as uncertain probes and
 indexing; [Slow providers](../../tasks/administer/ai-models.md#slow-providers)
 explains how to tune it.
 
@@ -186,7 +287,9 @@ never read. It calls the same administration API as the UI, so endpoint
 validation, key encryption, probes, and the audit log apply unchanged. Slots
 with the same endpoint, execution, and protocol share one provider, an existing
 provider or revision with the same values is reused, and a slot is bound only
-after its probe succeeds. The
+after its probe succeeds. The script also checks every protocol and purpose
+against the registry before its first write, and exits non-zero with the
+unsupported slot instead of half-applying the file. The
 [task page](../../tasks/administer/ai-models.md#set-up-models-from-the-environment)
 lists the variables.
 
@@ -209,35 +312,52 @@ confirms a retry.
 
 - Model data leaves `cap-ai` only through the gateway, to a destination a
   current platform operator registered and bound.
+- A slot changes only to a revision with a fresh successful probe, and every
+  fallback candidate has one too.
 - Before each send, the gateway checks the binding, the caller's authority, and
   the processing policy again; a decision made earlier cannot authorize a later
   send.
 - A hosted destination is reached only on a public address over HTTPS, a local
-  one only on a private or loopback address; redirects are not followed.
+  one only on a private or loopback address; redirects are not followed. A
+  socket-level guard backs the pinned destination and can enforce or only audit
+  it during a rollout.
+- A fallback stays in the same execution class and runs only after a
+  proven-unsent outcome.
 - An operation that may have been sent is never sent again under the same key.
-- Every registry change, slot binding, probe, and settings change is audited
-  with the acting administrator.
+- Every registry change, slot binding, fallback list, probe, and settings change
+  is audited with the acting administrator.
 
 ## Limits
 
-- The supported protocols are OpenAI-compatible for `LLM`, `EMBEDDING`, and
-  `VLM`, and Cohere or Infinity for `RERANKER`.
-- One active revision per slot; there is no automatic failover to another
-  model.
-- Only a rejected response is retried, at most twice; a timeout or dropped
-  connection is never resent, and raising a time limit does not add retries.
+- The protocol registry currently offers `openai`, `groq`, `deepseek`,
+  `ollama`, `vllm`, `huggingface`, `nvidia_nim`, `anthropic`, `gemini`,
+  `cohere`, `jina_ai`, and `infinity`; each serves only its listed purposes.
+- One active revision per slot, plus at most 16 ordered fallbacks for `LLM`,
+  `VLM`, or `RERANKER`; `EMBEDDING` has no fallback and there is no cross-tier
+  fallback.
+- A fallback is chosen only after a proven-unsent outcome; an uncertain send,
+  policy refusal, or pinned revision never moves to another model.
+- Only a rejected response is retried, at most twice per candidate; a timeout or
+  dropped connection is never resent, and raising a time limit does not add
+  retries.
+- A probe must be at most `AI_MODEL_PROBE_MAX_AGE_SECONDS` old (30 days by
+  default) when a slot is bound or a fallback is added.
 - An embedding dimension above 4,096 cannot be registered.
-- Rotating the master key requires replacing every provider key; see
+- The master key may be a comma-separated rotation list; rotate by prepending
+  the new key and re-encrypting every provider credential before removing the
+  old one. See
   [Credentials and model-operation logs](../../tasks/administer/ai-models.md#credentials-and-model-operation-logs).
 
 ## Related
 
 - [AI models and providers](../../tasks/administer/ai-models.md): register,
-  probe, bind, and tune.
+  probe, bind, add fallbacks, and tune.
 - [Data processing](data-processing.md): which data classes each execution
   class may receive.
 - [Knowledge API: Model Gateway](../../reference/rag/api.md#model-gateway) and
   [RAG authorization](../../reference/rag/authorization.md#model-processing-policy).
 - ADRs [0010](../../adr/0010-model-operations-without-monetary-admission.md),
-  [0011](../../adr/0011-python-intelligence-runtime.md), and
-  [0012](../../adr/0012-dynamic-provider-management.md).
+  [0011](../../adr/0011-python-intelligence-runtime.md),
+  [0012](../../adr/0012-dynamic-provider-management.md),
+  [0016](../../adr/0016-bounded-retry-of-rejected-model-responses.md), and
+  [0017](../../adr/0017-provider-agnostic-model-gateway.md).

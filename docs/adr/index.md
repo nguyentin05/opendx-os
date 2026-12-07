@@ -3,7 +3,7 @@ title: Architecture decision records
 description: Every accepted decision, with a one-line summary and its current status.
 diataxis: explanation
 status: active
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-07
 ---
 
 # Architecture decision records
@@ -31,6 +31,7 @@ decisions; this page lists and links every record.
 | [0014](0014-global-model-processing-policy.md) | Global model processing policy | Two installation-wide hosted knowledge switches replace per-purpose processing approvals. | Accepted | 2026-11-29 |
 | [0015](0015-runtime-application-knowledge-policy.md) | Runtime application knowledge policy | Application documents are uploaded at runtime under a manifest policy (`allowedRoles`, `manageRoles`); package knowledge sources are removed. | Accepted; package-source decisions of 0009 superseded | 2026-11-30 |
 | [0016](0016-bounded-retry-of-rejected-model-responses.md) | Bounded retry of rejected model responses | The gateway retries an explicit provider rejection (429 without quota, 503, 500/502) up to twice, and never an ambiguous send. | Accepted | 2026-12-05 |
+| [0017](0017-provider-agnostic-model-gateway.md) | Provider-agnostic model gateway | A protocol registry and fresh probes govern model bindings; an ordered same-tier fallback advances only on proven-unsent outcomes, with layered egress enforcement. | Accepted | 2026-12-07 |
 
 ## Read the older decisions
 

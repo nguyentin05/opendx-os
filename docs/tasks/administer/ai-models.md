@@ -3,7 +3,7 @@ title: AI models and providers
 description: Register hosted or local model providers, bind model slots, control what is sent, and tune timeouts.
 diataxis: how-to
 status: active
-last_reviewed: 2026-12-05
+last_reviewed: 2026-12-07
 ---
 
 # AI models and providers
@@ -36,16 +36,17 @@ licenses. For the design, read
 
 The platform has four model *slots*. Each slot holds at most one active model:
 
-| Slot | Purpose | Protocol (**Giao thức**) | Required? |
+| Slot | Purpose | Protocols that can serve it | Required? |
 | --- | --- | --- | --- |
-| LLM | Assistant and evidence-grounded application answers | `openai` (OpenAI-compatible chat completions) | For the Assistant |
-| EMBEDDING | Compatible vectors for indexing and search | `openai` (OpenAI-compatible embeddings) | For a search-ready index ([ADR 0013](../../adr/0013-mandatory-embedding.md)) |
-| VLM | Optional image descriptions for indexing | `openai` (OpenAI-compatible chat with image inputs) | No |
-| RERANKER | Optional candidate reranking | `cohere` (Cohere v1 rerank) or `infinity` (Infinity rerank) | No |
+| LLM | Assistant and evidence-grounded application answers | `openai`, `groq`, `deepseek`, `ollama`, `vllm`, `huggingface`, `nvidia_nim`, `anthropic`, `gemini` | For the Assistant |
+| EMBEDDING | Compatible vectors for indexing and search | `openai`, `ollama`, `vllm`, `huggingface`, `nvidia_nim`, `gemini`, `cohere`, `jina_ai`, `infinity` | For a search-ready index ([ADR 0013](../../adr/0013-mandatory-embedding.md)) |
+| VLM | Optional image descriptions for indexing | `openai`, `groq`, `ollama`, `vllm`, `nvidia_nim`, `anthropic`, `gemini` | No |
+| RERANKER | Optional candidate reranking | `cohere`, `infinity`, `nvidia_nim` | No |
 
-The API accepts exactly `openai`, `cohere`, and `infinity`. An `openai` provider
-can't serve RERANKER, and a `cohere` or `infinity` provider serves only
-RERANKER.
+The **Giao thức** (protocol) selector is populated from
+`GET /api/cap/ai/admin/protocols`. The registry also supplies each protocol's
+LiteLLM prefix, client, default base URL, and accepted parameters. A protocol
+can only be used for its listed purposes; the API validates the choice.
 
 ### Add a hosted provider and bind a model
 
@@ -57,7 +58,7 @@ RERANKER.
     | **Tên** (name) | A name you'll recognize, for example the provider's name |
     | **Điểm kết nối** (endpoint) | The provider's exact API base URL, such as `https://api.openai.com/v1` |
     | **Nơi xử lý** (where processing runs) | **Bên ngoài** (hosted, `HOSTED`) |
-    | **Giao thức** (protocol) | `openai`, or `cohere` or `infinity` for a reranker |
+    | **Giao thức** (protocol) | Choose from the supported registry; it must serve the model purpose |
     | **Khóa API** (API key) | The provider's API key |
 
 3. Choose **Thêm nhà cung cấp** (add provider). Expected result: **Đã lưu thay
@@ -81,15 +82,19 @@ RERANKER.
       provider's HTTP status.
     - `FAILED_UNSENT`: nothing was sent. Check that the provider is enabled and
       the endpoint is valid.
-7. Before you bind a hosted model: binding sends what users type (`QUERY`) to
-   the provider at once. Document content stays local until you turn on a
-   switch in step 8 ([What is sent to a hosted model](#what-is-sent-to-a-hosted-model)).
-   Under **Mô hình đang hoạt động** (active models), choose the model in its
-   slot's list. Bind only a model whose probe ended `SUCCEEDED`; the screen
-   doesn't enforce this. Expected result: **Đã lưu thay đổi.** For a hosted
-   model, a notice says **Prompt và tài liệu được bật sẽ được gửi tới**
-   *provider* (prompts and enabled documents are sent to *provider*).
-8. Decide what knowledge may go to the hosted model: see
+7. Bind only after a successful probe within `AI_MODEL_PROBE_MAX_AGE_SECONDS`
+   (30 days by default). The API enforces freshness when you bind; the latest
+   successful probe must be no older than the configured window. A successful
+   operation backfilled during migration `0022` also counts.
+8. Under **Mô hình đang hoạt động** (active models), choose the model in its
+   slot's list. For a hosted model, binding sends what users type (`QUERY`) to
+   the provider at once. Document content stays local until you enable a switch
+   in step 9 ([What is sent to a hosted model](#what-is-sent-to-a-hosted-model)).
+   The API refuses a binding without a fresh successful probe. Expected result:
+   **Đã lưu thay đổi.** For a hosted model, a notice says **Prompt và tài liệu
+   được bật sẽ được gửi tới** *provider* (prompts and enabled documents are
+   sent to *provider*).
+9. Decide what knowledge may go to the hosted model: see
    [What is sent to a hosted model](#what-is-sent-to-a-hosted-model).
 
 Then confirm that the purpose works from where users use it:
@@ -157,10 +162,31 @@ model needs no switch. **Lỗi đánh chỉ mục ứng dụng** (application in
 errors) lists failed application documents; choose **Thử lại** *app* / *source*
 to queue one again.
 
-The Assistant requires an active LLM. There is no automatic hosted fallback: no
-public-cloud route is selected automatically, and you don't need to bind every
-slot. Without a VLM, documents are indexed without picture captions. Without a
-reranker, search keeps its existing fusion ranking.
+The Assistant requires an active LLM; no public-cloud route is selected
+automatically. You don't need to bind every slot. Without a VLM, documents are
+indexed without picture captions. Without a reranker, search keeps its existing
+fusion ranking.
+
+### Configure ordered fallbacks
+
+A platform operator can replace a slot's fallback order through the admin API:
+
+```http
+PUT /api/cap/ai/admin/fallbacks/LLM
+Content-Type: application/json
+
+{"revisions": ["<first-revision-uuid>", "<second-revision-uuid>"]}
+```
+
+Use `LLM`, `VLM`, or `RERANKER`; an empty `revisions` list clears the fallbacks.
+The primary revision must already be bound. Each fallback must be enabled, serve
+the same purpose, use the same `LOCAL` or `HOSTED` execution class as the
+primary, and have a fresh successful probe. The platform operator replaces the
+whole ordered list atomically; the registry shows the result. The gateway moves
+to the next revision only after a provider rejection proves the prior request
+was not processed, or after a local capability check proves it cannot serve the
+request. It never falls back after an uncertain send, policy or budget denial,
+or when a caller pins a revision. `EMBEDDING` cannot have fallbacks.
 
 ### Qualify rerank scores (optional)
 
@@ -250,7 +276,7 @@ real data.
 | `AI_<SLOT>_MODEL` | The model name the provider serves; a slot without it is skipped |
 | `AI_<SLOT>_ENDPOINT` | The provider base URL; `HOSTED` needs HTTPS |
 | `AI_<SLOT>_EXECUTION` | `HOSTED` or `LOCAL` |
-| `AI_<SLOT>_PROTOCOL` | `openai`, `cohere`, or `infinity` |
+| `AI_<SLOT>_PROTOCOL` | A protocol from the live registry that supports the slot purpose |
 | `AI_<SLOT>_API_KEY` | Optional; never printed |
 | `AI_EMBEDDING_DIMENSION` | The vector length; required for `EMBEDDING` |
 | `AI_<SLOT>_INPUT_CHARS`, `AI_<SLOT>_OUTPUT_TOKENS` | Optional (API defaults 24,000 and 1,024) |
@@ -388,12 +414,18 @@ authorization](../../reference/rag/authorization.md#model-processing-policy) and
 ## Credentials and model-operation logs
 
 Set one Fernet key in `AI_MODEL_MASTER_KEY` for the API and worker. The
-deployment helper generates one. Store it outside the database and back
-it up separately from database backups. The UI clears submitted secrets
-and reports only whether a credential exists. To rotate the master key,
-disable the providers, quiesce the AI services, securely retain the old
-backup and key, update the deployment key, and replace each provider
-credential through **Quản trị AI** before reenabling dispatch.
+deployment helper generates one. Store it outside the database and back it up
+separately from database backups. The UI clears submitted secrets and reports
+only whether a credential exists.
+
+To rotate keys without losing access to stored credentials, set a comma-separated
+list with the new key first and every old decryption key after it, for example
+`AI_MODEL_MASTER_KEY=<new-key>,<old-key>`. Restart both AI services with the same
+list, then replace every provider credential through **Quản trị AI** so each is
+encrypted with the first key. After confirming all credentials were replaced,
+remove the old key from the list and restart both services. Keep a protected
+backup of the old key until that confirmation; removing a key too early makes
+credentials encrypted only by it unreadable.
 
 **Lượt gọi mô hình gần đây** shows safe outcomes and confirmed token
 observations. A durable operation whose network result is uncertain stays

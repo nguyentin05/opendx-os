@@ -3,8 +3,8 @@ title: Mô hình và nhà cung cấp AI
 description: Đăng ký nhà cung cấp mô hình lưu trữ hoặc nội bộ, liên kết các khe mô hình, kiểm soát dữ liệu gửi đi và điều chỉnh thời gian chờ.
 diataxis: how-to
 status: active
-last_reviewed: 2026-12-05
-source_reviewed: 2026-12-05
+last_reviewed: 2026-12-07
+source_reviewed: 2026-12-07
 ---
 
 # Mô hình và nhà cung cấp AI
@@ -36,16 +36,17 @@ Xem [Intelligence](../../concepts/intelligence/index.md) để biết thiết k�
 
 Nền tảng có bốn *khe* mô hình. Mỗi khe giữ tối đa một mô hình đang hoạt động:
 
-| Khe | Mục đích | Giao thức (**Giao thức**) | Bắt buộc? |
+| Khe | Mục đích | Protocol có thể phục vụ | Bắt buộc? |
 | --- | --- | --- | --- |
-| LLM | Trả lời ứng dụng bằng Assistant và bằng chứng | `openai` (chat completions tương thích OpenAI) | Cho Assistant |
-| EMBEDDING | Vector tương thích để lập chỉ mục và tìm kiếm | `openai` (embeddings tương thích OpenAI) | Cho chỉ mục sẵn sàng tìm kiếm ([ADR 0013](../../adr/0013-mandatory-embedding.md)) |
-| VLM | Mô tả ảnh tùy chọn để lập chỉ mục | `openai` (chat tương thích OpenAI có đầu vào ảnh) | Không |
-| RERANKER | Xếp hạng lại ứng viên tùy chọn | `cohere` (Cohere v1 rerank) hoặc `infinity` (Infinity rerank) | Không |
+| LLM | Trả lời ứng dụng bằng Assistant và bằng chứng | `openai`, `groq`, `deepseek`, `ollama`, `vllm`, `huggingface`, `nvidia_nim`, `anthropic`, `gemini` | Cho Assistant |
+| EMBEDDING | Vector tương thích để lập chỉ mục và tìm kiếm | `openai`, `ollama`, `vllm`, `huggingface`, `nvidia_nim`, `gemini`, `cohere`, `jina_ai`, `infinity` | Cho chỉ mục sẵn sàng tìm kiếm ([ADR 0013](../../adr/0013-mandatory-embedding.md)) |
+| VLM | Mô tả ảnh tùy chọn để lập chỉ mục | `openai`, `groq`, `ollama`, `vllm`, `nvidia_nim`, `anthropic`, `gemini` | Không |
+| RERANKER | Xếp hạng lại ứng viên tùy chọn | `cohere`, `infinity`, `nvidia_nim` | Không |
 
-API chỉ nhận chính xác `openai`, `cohere` và `infinity`. Nhà cung cấp `openai`
-không thể phục vụ RERANKER, còn nhà cung cấp `cohere` hoặc `infinity` chỉ phục vụ
-RERANKER.
+Danh sách **Giao thức** được lấy từ `GET /api/cap/ai/admin/protocols`. Registry
+cũng cung cấp LiteLLM prefix, client, base URL mặc định và các tham số được
+chấp nhận cho từng protocol. Mỗi protocol chỉ dùng được cho các mục đích đã liệt
+kê; API xác thực lựa chọn.
 
 ### Thêm nhà cung cấp lưu trữ và liên kết mô hình {#add-a-hosted-provider-and-bind-a-model}
 
@@ -58,7 +59,7 @@ RERANKER.
     | **Tên** (name) | Tên bạn dễ nhận ra, ví dụ tên nhà cung cấp |
     | **Điểm kết nối** (endpoint) | API base URL chính xác của nhà cung cấp, ví dụ `https://api.openai.com/v1` |
     | **Nơi xử lý** (where processing runs) | **Bên ngoài** (hosted, `HOSTED`) |
-    | **Giao thức** (protocol) | `openai`, hoặc `cohere` hoặc `infinity` cho reranker |
+    | **Giao thức** (protocol) | Chọn từ registry; protocol phải hỗ trợ mục đích của model |
     | **Khóa API** (API key) | API key của nhà cung cấp |
 
 3. Chọn **Thêm nhà cung cấp** (add provider). Kết quả mong đợi: **Đã lưu thay
@@ -82,15 +83,18 @@ RERANKER.
       nhà cung cấp.
     - `FAILED_UNSENT`: không có gì được gửi. Kiểm tra nhà cung cấp đã bật và
       endpoint hợp lệ.
-7. Trước khi liên kết mô hình lưu trữ: liên kết gửi dữ liệu người dùng nhập
-   (`QUERY`) cho nhà cung cấp ngay lập tức. Nội dung tài liệu vẫn ở nội bộ đến
-   khi bạn bật switch ở bước 8
-   ([Dữ liệu được gửi đến mô hình lưu trữ](#what-is-sent-to-a-hosted-model)).
-   Trong **Mô hình đang hoạt động**, chọn mô hình trong danh sách của khe.
-   Chỉ liên kết mô hình có probe kết thúc `SUCCEEDED`; màn hình không tự ép
-   điều này. Kết quả mong đợi: **Đã lưu thay đổi.** Với mô hình lưu trữ,
-   thông báo: **Prompt và tài liệu được bật sẽ được gửi tới** *provider*.
-8. Quyết định loại tri thức nào được gửi đến mô hình lưu trữ: xem
+7. Chỉ liên kết sau khi probe thành công còn mới theo
+   `AI_MODEL_PROBE_MAX_AGE_SECONDS` (mặc định 30 ngày). API ép buộc độ mới khi
+   liên kết; probe thành công gần nhất không được cũ hơn khoảng cấu hình. Một
+   operation thành công được migration `0022` backfill cũng được tính.
+8. Trong **Mô hình đang hoạt động**, chọn mô hình trong danh sách của khe. Với
+   mô hình lưu trữ, binding gửi dữ liệu người dùng nhập (`QUERY`) cho nhà cung
+   cấp ngay lập tức. Nội dung tài liệu vẫn ở nội bộ đến khi bạn bật switch ở
+   bước 9 ([Dữ liệu được gửi đến mô hình lưu trữ](#what-is-sent-to-a-hosted-model)).
+   API từ chối binding nếu không có probe thành công còn mới. Kết quả mong đợi:
+   **Đã lưu thay đổi.** Với mô hình lưu trữ, thông báo:
+   **Prompt và tài liệu được bật sẽ được gửi tới** *provider*.
+9. Quyết định loại tri thức nào được gửi đến mô hình lưu trữ: xem
    [Dữ liệu được gửi đến mô hình lưu trữ](#what-is-sent-to-a-hosted-model).
 
 Sau đó xác nhận mục đích hoạt động tại nơi người dùng sử dụng:
@@ -157,10 +161,30 @@ Nếu mô hình lưu trữ, job theo từng loại tài liệu chờ thêm khi s
 (application indexing errors) liệt kê tài liệu ứng dụng thất bại; chọn
 **Thử lại** *app* / *source* để đưa một tài liệu vào hàng đợi.
 
-Assistant yêu cầu LLM đang hoạt động. Không có hosted fallback tự động: không
-tự động chọn public-cloud route và bạn không cần liên kết mọi khe. Không có
-VLM thì tài liệu được lập chỉ mục không có picture caption. Không có reranker
-thì tìm kiếm giữ ranking fusion hiện tại.
+Assistant yêu cầu LLM đang hoạt động; không tự chọn public-cloud route. Bạn
+không cần liên kết mọi khe. Không có VLM thì tài liệu được lập chỉ mục không có
+picture caption. Không có reranker thì tìm kiếm giữ ranking fusion hiện tại.
+
+### Cấu hình fallback có thứ tự {#configure-ordered-fallbacks}
+
+Platform operator có thể thay thứ tự fallback của một khe qua admin API:
+
+```http
+PUT /api/cap/ai/admin/fallbacks/LLM
+Content-Type: application/json
+
+{"revisions": ["<first-revision-uuid>", "<second-revision-uuid>"]}
+```
+
+Dùng `LLM`, `VLM` hoặc `RERANKER`; danh sách `revisions` rỗng sẽ xóa fallback.
+Revision primary phải được liên kết trước. Mỗi fallback phải đang bật, phục vụ
+cùng mục đích, dùng cùng lớp thực thi `LOCAL` hoặc `HOSTED` với primary và có
+probe thành công còn mới. Platform operator thay nguyên tử toàn bộ danh sách có
+thứ tự; registry hiển thị kết quả. Gateway chỉ chuyển sang revision kế tiếp sau
+khi provider từ chối và chứng minh request trước chưa được xử lý, hoặc kiểm tra
+capability cục bộ chứng minh revision không đáp ứng request. Gateway không
+fallback sau lần gửi không chắc chắn, từ chối chính sách hoặc ngân sách, hay khi
+caller ghim revision. `EMBEDDING` không thể dùng fallback.
 
 ### Xác định điều kiện rerank score (tùy chọn) {#qualify-rerank-scores-optional}
 
@@ -248,7 +272,7 @@ trên demo installation, không bao giờ trên stack chứa dữ liệu thực.
 | `AI_<SLOT>_MODEL` | Tên mô hình nhà cung cấp phục vụ; khe không có giá trị sẽ bị bỏ qua |
 | `AI_<SLOT>_ENDPOINT` | Base URL của nhà cung cấp; `HOSTED` yêu cầu HTTPS |
 | `AI_<SLOT>_EXECUTION` | `HOSTED` hoặc `LOCAL` |
-| `AI_<SLOT>_PROTOCOL` | `openai`, `cohere` hoặc `infinity` |
+| `AI_<SLOT>_PROTOCOL` | Protocol trong registry hiện tại có thể phục vụ mục đích của slot |
 | `AI_<SLOT>_API_KEY` | Tùy chọn; không bao giờ in ra |
 | `AI_EMBEDDING_DIMENSION` | Độ dài vector; bắt buộc với `EMBEDDING` |
 | `AI_<SLOT>_INPUT_CHARS`, `AI_<SLOT>_OUTPUT_TOKENS` | Tùy chọn (API mặc định 24.000 và 1.024) |
@@ -382,10 +406,16 @@ và [Verification](../../contribute/verification.md).
 
 Đặt một Fernet key trong `AI_MODEL_MASTER_KEY` cho API và worker. Deployment
 helper tạo key. Lưu key ngoài database và backup riêng khỏi database backups.
-UI xóa secrets đã gửi và chỉ báo có credential hay không. Để rotate master key,
-tắt nhà cung cấp, làm AI services yên tĩnh, giữ an toàn backup và key cũ, cập
-nhật deployment key, thay credential từng nhà cung cấp qua **Quản trị AI** rồi
-bật lại dispatch.
+UI xóa secrets đã gửi và chỉ báo có credential hay không.
+
+Để xoay key mà vẫn giải mã được credential đã lưu, đặt danh sách phân tách bằng
+dấu phẩy, trong đó key mới đứng đầu và mọi key cũ theo sau, ví dụ
+`AI_MODEL_MASTER_KEY=<new-key>,<old-key>`. Khởi động lại cả hai AI service với
+cùng danh sách, rồi thay từng credential provider qua **Quản trị AI** để chúng
+được mã hóa bằng key đầu tiên. Sau khi xác nhận đã thay mọi credential, xóa key
+cũ khỏi danh sách và khởi động lại service. Giữ bản sao bảo vệ của key cũ đến
+khi xác nhận xong; xóa key quá sớm khiến credential chỉ được mã hóa bằng key đó
+không thể đọc được.
 
 **Lượt gọi mô hình gần đây** hiển thị kết quả an toàn và confirmed token
 observations. Thao tác bền bỉ mà kết quả mạng uncertain không đủ điều kiện replay.

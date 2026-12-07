@@ -74,7 +74,7 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         "http://localhost:11434", params=_CHAT_PARAMS | _EMBEDDING_PARAMS,
     ),
     "vllm": _spec(
-        "hosted_vllm", "openai", {"LLM", "EMBEDDING", "VLM", "RERANKER"},
+        "hosted_vllm", "openai", {"LLM", "EMBEDDING", "VLM"},
         None, params=_CHAT_PARAMS | _EMBEDDING_PARAMS | _RERANK_PARAMS,
     ),
     "huggingface": _spec(
@@ -82,8 +82,9 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         "https://router.huggingface.co/v1", params=_CHAT_PARAMS | _EMBEDDING_PARAMS,
     ),
     "nvidia_nim": _spec(
-        "nvidia_nim", "openai", {"LLM", "EMBEDDING", "VLM"},
-        "https://integrate.api.nvidia.com/v1", params=_CHAT_PARAMS | _EMBEDDING_PARAMS,
+        "nvidia_nim", "openai", {"LLM", "EMBEDDING", "VLM", "RERANKER"},
+        "https://integrate.api.nvidia.com/v1",
+        params=_CHAT_PARAMS | _EMBEDDING_PARAMS | _RERANK_PARAMS,
     ),
     "anthropic": _spec(
         "anthropic", "http_handler", {"LLM", "VLM"},

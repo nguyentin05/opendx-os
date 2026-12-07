@@ -4,7 +4,7 @@ description: Các quyết định đã được chấp thuận, tóm tắt và t
 diataxis: explanation
 status: active
 last_reviewed: 2026-12-02
-source_reviewed: 2026-11-30
+source_reviewed: 2026-12-07
 ---
 
 # Các bản ghi quyết định kiến trúc
@@ -32,6 +32,7 @@ này liệt kê và liên kết đến mọi bản ghi.
 | [0014](0014-global-model-processing-policy.md) | Chính sách xử lý model toàn cục | Hai switch tri thức hosted áp dụng toàn cài đặt thay cho phê duyệt xử lý theo từng mục đích. | Đã chấp thuận | 2026-11-29 |
 | [0015](0015-runtime-application-knowledge-policy.md) | Chính sách tri thức ứng dụng runtime | Tài liệu ứng dụng được tải lên runtime theo chính sách manifest (`allowedRoles`, `manageRoles`); nguồn tri thức package bị loại bỏ. | Đã chấp thuận; các quyết định về nguồn package của 0009 bị thay thế | 2026-11-30 |
 | [0016](0016-bounded-retry-of-rejected-model-responses.md) | Thử lại có giới hạn cho phản hồi mô hình bị từ chối | Gateway thử lại một từ chối rõ ràng từ nhà cung cấp (429 không kèm quota, 503, 500/502) tối đa hai lần, và không bao giờ thử lại một lần gửi không chắc chắn. | Đã chấp thuận | 2026-12-05 |
+| [0017](0017-provider-agnostic-model-gateway.md) | Model Gateway không phụ thuộc nhà cung cấp | Registry protocol và probe mới điều khiển binding; fallback cùng lớp thực thi chỉ chuyển tiếp khi chứng minh chưa gửi, với hàng rào egress nhiều lớp. | Đã chấp thuận | 2026-12-07 |
 
 ## Đọc các quyết định cũ {#read-the-older-decisions}
 
