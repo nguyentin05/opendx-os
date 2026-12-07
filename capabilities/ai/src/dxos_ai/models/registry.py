@@ -28,6 +28,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from dxos_ai.config import settings
+from dxos_ai.models.protocols import protocol_list, protocol_spec, supports_purpose
 from dxos_ai.security.identity import Actor, ActorDep, SessionDep, require_admin
 
 
@@ -40,7 +41,7 @@ class ModelPurpose(StrEnum):
 
 DataClass = Literal["QUERY", "PERSONAL", "APPLICATION"]
 Execution = Literal["LOCAL", "HOSTED"]
-Protocol = Literal["openai", "cohere", "infinity"]
+Protocol = str
 
 
 class ModelBinding(BaseModel):
@@ -185,8 +186,14 @@ class ProviderInput(Input):
     name: Annotated[str, Field(min_length=1, max_length=120)]
     execution: Execution
     endpoint: Annotated[str, Field(max_length=512)]
-    protocol: Protocol
+    protocol: Annotated[str, Field(min_length=1, max_length=64)]
     api_key: Annotated[SecretStr | None, Field(max_length=4096)] = None
+
+    @field_validator("protocol")
+    @classmethod
+    def known_protocol(cls, value: str) -> str:
+        protocol_spec(value)
+        return value
 
 
 class ProviderUpdate(Input):
@@ -393,9 +400,16 @@ def read_registry(actor: ActorDep, session: SessionDep) -> dict | JSONResponse:
         key: [dict(row) for row in session.execute(text(query)).mappings()]
         for key, query in queries.items()
     } | {
+        "protocols": protocol_list(),
         "processing_settings": processing.model_dump(),
         "assistant_settings": assistant.model_dump(),
     }
+
+
+@router.get("/protocols")
+def read_protocols(actor: ActorDep, session: SessionDep) -> list[dict]:
+    require_admin(actor, session)
+    return protocol_list()
 
 
 @router.post("/providers", status_code=201)
@@ -451,7 +465,7 @@ def add_model(body: ModelInput, actor: ActorDep, session: SessionDep) -> dict:
     ), {"id": body.provider_id})
     if not provider:
         raise HTTPException(404, "Provider not found")
-    if (provider == "openai") == (body.purpose == ModelPurpose.RERANKER):
+    if not supports_purpose(provider, body.purpose):
         raise HTTPException(422, "Provider protocol does not support this purpose")
     revision = session.scalar(text("""
         INSERT INTO cap_ai.models(provider_id, purpose, name, dimension, input_chars, output_tokens)

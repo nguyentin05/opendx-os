@@ -17,6 +17,7 @@ from dxos_ai.agent.prompts import assistant_prompt
 from dxos_ai.agent.skill_registry import SkillConfigurationError, discover_skills
 from dxos_ai.agent.tools import ToolAvailability, ToolRegistration, resolve_tools
 from dxos_ai.knowledge.catalog import KnowledgeCatalog, build_knowledge_catalog
+from dxos_ai.models.protocols import litellm_model, protocol_spec
 from dxos_ai.models.registry import (
     AssistantConfigurationError,
     ModelBinding,
@@ -167,12 +168,13 @@ def budget_for(
     limit = working_context_limit
     encoding = None
     # An OpenAI-compatible endpoint can serve a different model under the same name.
-    if (
-        model.execution == "HOSTED" and model.protocol == "openai"
-        and _direct_openai_endpoint(model.endpoint)
-    ):
-        row = _model_catalog().get(model.name, {})
-        if row.get("litellm_provider") == "openai" and row.get("mode") == "chat":
+    if model.execution == "HOSTED" and _direct_openai_endpoint(model.endpoint):
+        spec = protocol_spec(model.protocol)
+        row = (
+            _model_catalog().get(litellm_model(spec, model.name))
+            or _model_catalog().get(model.name, {})
+        )
+        if row.get("litellm_provider") == spec.prefix and row.get("mode") == "chat":
             window = row.get("max_input_tokens")
             if type(window) is int and window > 0:
                 # The input cap is also a conservative shared window when total is unspecified.
