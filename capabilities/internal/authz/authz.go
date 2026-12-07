@@ -188,6 +188,14 @@ func (r *Resolver) Resolve(ctx context.Context, token string) (*Session, error) 
 			return nil, err
 		} else if made {
 			logf("%s is now the platform operator (first sign-in of BOOTSTRAP_OPERATOR_EMAIL)", p.Email)
+			// Keycloak owns assignments (ADR 0017): without the mapping the
+			// mirror would revoke the row. If this fails, the mirror revokes it
+			// and the next sign-in bootstraps again.
+			if r.mappings != nil {
+				if err := r.mappings.MapRole(ctx, p.Subject, OperatorRole); err != nil {
+					logf("mapping role_operator for the bootstrap operator in the identity provider failed: %v", err)
+				}
+			}
 		}
 	}
 	grants, err := r.store.Grants(ctx, p.Subject)

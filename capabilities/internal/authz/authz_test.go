@@ -381,6 +381,14 @@ func TestFirstOperatorIsBootstrappedByEmail(t *testing.T) {
 	if code, _ := call(t, h, "/api/auth/me", "good", ""); code != http.StatusOK || len(dir.bootstrap) != 1 || dir.bootstrap[0] != alice {
 		t.Fatalf("the configured account must be bootstrapped: %d %v", code, dir.bootstrap)
 	}
+	// The bootstrap also maps role_operator in Keycloak, or the mirror would revoke it.
+	mapped := &recordingMappings{}
+	r = NewResolver(&fakeAuthn{name: "Alice"}, &fakeStore{status: "ACTIVE"}, 0)
+	r.Administer(&fakeDirectory{}, "alice@example.test")
+	r.MapRolesWith(mapped)
+	if code, _ := call(t, Handler(r), "/api/auth/me", "good", ""); code != http.StatusOK || len(mapped.order) != 1 || mapped.order[0] != "keycloak:map:"+alice+":"+OperatorRole {
+		t.Fatalf("the bootstrap operator must be mapped in Keycloak: %d %v", code, mapped.order)
+	}
 	other := &fakeDirectory{}
 	r = NewResolver(&fakeAuthn{name: "Alice"}, &fakeStore{status: "ACTIVE"}, 0)
 	r.Administer(other, "someone.else@example.org")
