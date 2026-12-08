@@ -1,129 +1,168 @@
 <div align="center">
 
-<img src="assets/logo.png" alt="OpenDX-OS" width="400">
+<img src="assets/logo.png" alt="OpenDX-OS" width="320">
 
-**Nền tảng mã nguồn mở cho các ứng dụng nội bộ của tổ chức**
+# OpenDX-OS
 
-[![License](https://img.shields.io/badge/license-Apache--2.0-2fb998?style=flat-square)](LICENSE)
+**Open-Core Digital Transformation Operating System**
+
+Nền tảng mã nguồn mở giúp tổ chức xây dựng, triển khai và vận hành các ứng dụng nghiệp vụ trên một hệ thống thống nhất.
+
+[![License](https://img.shields.io/badge/license-Apache--2.0-2f6fdf?style=flat-square)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/nguyentin05/opendx-os/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/nguyentin05/opendx-os/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/nguyentin05/opendx-os?style=flat-square&color=2fb998)](https://github.com/nguyentin05/opendx-os/releases)
-[![Docs](https://img.shields.io/badge/t%C3%A0i_li%E1%BB%87u-tr%E1%BB%B1c_tuy%E1%BA%BFn-2fb998?style=flat-square)](https://nguyentin05.github.io/opendx-os/docs/)
+[![Release](https://img.shields.io/github/v/release/nguyentin05/opendx-os?style=flat-square)](https://github.com/nguyentin05/opendx-os/releases)
+[![Documentation](https://img.shields.io/badge/docs-online-2f6fdf?style=flat-square)](https://nguyentin05.github.io/opendx-os/docs/)
 
 **Tiếng Việt** | [English](README.en.md)
 
+[Documentation](https://nguyentin05.github.io/opendx-os/docs/) · [Quick Start](https://nguyentin05.github.io/opendx-os/docs/get-started/quickstart/) · [GitHub Issues](https://github.com/nguyentin05/opendx-os/issues)
+
 </div>
+
+---
 
 ## OpenDX-OS là gì?
 
-OpenDX-OS là nền tảng mã nguồn mở giúp tổ chức và doanh nghiệp số hóa các quy trình nội bộ như mua sắm, bảo trì thiết bị hay chấm công lên cùng một hệ thống. Thay vì mua hoặc viết một phần mềm riêng cho từng việc, tổ chức mô tả mỗi quy trình bằng một gói khai báo, và nền tảng lo phần còn lại.
+OpenDX-OS là nền tảng mã nguồn mở dành cho tổ chức và doanh nghiệp muốn số hóa các quy trình nội bộ như mua sắm, bảo trì thiết bị và quản lý chấm công trên cùng một hệ thống.
 
-Dự án do đội Devora, Trường Đại học Mở TP.HCM, phát triển cho OLP Phần mềm
-nguồn mở 2026.
+Thay vì phát triển một phần mềm riêng cho từng nghiệp vụ, tổ chức mô tả ứng dụng bằng các gói khai báo. OpenDX-OS đảm nhiệm việc triển khai cấu trúc dữ liệu, phân quyền, quy trình và giao diện chạy ứng dụng.
 
-## Tính năng cốt lõi
+Dự án được phát triển bởi đội **Devora – Trường Đại học Mở TP. Hồ Chí Minh**, tham gia OLP Phần mềm nguồn mở 2026.
 
-- **Ứng dụng sinh từ bản khai báo.** Lược đồ dữ liệu, phân quyền, luồng phê
-  duyệt và giao diện được sinh tự động từ một bản khai báo duy nhất. Ứng dụng
-  được cài đặt, nâng cấp hoặc gỡ bỏ trong khi hệ thống vẫn vận hành.
-- **Đối soát cấu hình liên tục.** Operator định kỳ đối chiếu hệ thống với bản
-  khai báo, khôi phục các thay đổi thực hiện ngoài quy trình và từ chối những
-  thay đổi có nguy cơ làm mất dữ liệu.
-- **Quy tắc nghiệp vụ được khai báo.** Thẩm quyền phê duyệt, thứ tự các bước và
-  nguyên tắc tách biệt trách nhiệm (người lập không tự phê duyệt) được định
-  nghĩa trong bản khai báo và được thực thi ở từng yêu cầu.
-- **Kiểm soát đồng thời và truy vết.** Mỗi lần chuyển trạng thái được kiểm tra
-  theo phiên bản hồ sơ để tránh ghi đè, đồng thời lưu vết người thực hiện, thời
-  điểm và vai trò.
-- **Phân quyền tập trung.** Người dùng xác thực một lần qua Keycloak. Quyền
-  truy cập được xác định theo vai trò và phòng ban, và việc thu hồi vai trò có
-  hiệu lực trong vài giây.
-- **Không gian làm việc thống nhất.** Các ứng dụng dùng chung giao diện, danh
-  sách công việc cá nhân, tệp đính kèm được quét mã độc và dữ liệu cập nhật theo
-  thời gian thực.
-- **Trợ lý AI tuân thủ phân quyền.** Trợ lý trả lời dựa trên tài liệu nội bộ,
-  chỉ trong phạm vi tài liệu người hỏi được phép truy cập. Đây là thành phần tùy
-  chọn, hiện được hỗ trợ trên Docker Compose.
-- **Triển khai linh hoạt.** Docker Compose cho môi trường một máy chủ,
-  Kubernetes cho môi trường cụm, với cùng các gói ứng dụng.
+## Vì sao OpenDX-OS?
 
-| Danh sách theo vai trò | Hồ sơ và lịch sử |
-| :---: | :---: |
-| <img src="docs/assets/landing/list.webp" alt="Danh sách đề nghị mua sắm" width="420"> | <img src="docs/assets/landing/detail.webp" alt="Hồ sơ đề nghị và lịch sử" width="420"> |
-| **Việc của tôi** | **Người dùng và vai trò** |
-| <img src="docs/assets/landing/work.webp" alt="Việc của tôi" width="420"> | <img src="docs/assets/landing/people.webp" alt="Người dùng và vai trò" width="420"> |
+Các ứng dụng nội bộ thường phát triển riêng lẻ, dẫn đến dữ liệu phân tán, quy trình thiếu nhất quán và chi phí tích hợp, bảo trì tăng cao.
 
-## Tương thích Kubernetes
+OpenDX-OS hướng đến giải quyết những vấn đề này bằng cách:
 
-OpenDX-OS mở rộng Kubernetes API bằng custom resource `DXApplication` và quản lý
-ứng dụng theo mô hình operator. Mỗi ứng dụng nghiệp vụ là một resource;
-`dxos-controller` chạy trong cụm, liên tục đối soát trạng thái thực tế với trạng
-thái đã khai báo và chỉ áp dụng phần chênh lệch lên cơ sở dữ liệu, phân quyền và
-luồng công việc.
+- **Thống nhất nền tảng:** các ứng dụng nghiệp vụ sử dụng chung hạ tầng định danh, dữ liệu, lưu trữ và workflow.
+- **Khai báo thay vì viết lại:** ứng dụng được mô tả bằng manifest và các tài nguyên đi kèm.
+- **Tái sử dụng năng lực:** các capability dùng chung có thể phục vụ nhiều ứng dụng.
+- **Quản lý vòng đời:** Operator triển khai, nâng cấp và đối soát cấu hình ứng dụng.
+- **Kiểm soát truy cập:** quyền được thực thi ở backend, dựa trên danh tính và vai trò.
+- **Mở rộng linh hoạt:** hỗ trợ Docker Compose và Kubernetes theo các cách triển khai hiện có.
 
-- **Vòng đời chuẩn Kubernetes.** Cài đặt, nâng cấp và gỡ bỏ bằng `kubectl`. Tiến trình được báo cáo qua status của resource và event của Kubernetes.
-- **An toàn khi thay đổi.** Cấu hình mới chỉ được công bố khi đã áp dụng hoàn
-  tất, và một lần nâng cấp thất bại giữ nguyên phiên bản đang chạy. Khi gỡ bỏ,
-  finalizer thu hồi quyền và luồng công việc, còn dữ liệu được giữ lại.
-- **Quản lý như hạ tầng.** Bản khai báo được lưu trong Git, xét duyệt qua pull
-  request, và quyền áp dụng được giới hạn bằng RBAC.
-- **Tách khỏi đường xử lý yêu cầu.** Controller không tham gia phục vụ người
-  dùng, nên ứng dụng tiếp tục hoạt động khi controller tạm dừng.
+## Tính năng chính
 
-Với Docker Compose, cùng cơ chế đối soát chạy định kỳ trên thư mục apps/.
+| Năng lực | Mô tả |
+| --- | --- |
+| Declarative Applications | Mô tả ứng dụng bằng manifest, workflow và knowledge resources. |
+| Dynamic Application Runtime | App Shell dựng giao diện ứng dụng từ cấu hình đã được công bố. |
+| Application Lifecycle Management | Operator validate, plan, apply và định kỳ reconcile trạng thái ứng dụng. |
+| Identity & Access Control | Đăng nhập tập trung qua Keycloak; quyền truy cập được kiểm soát theo vai trò. |
+| Workflow Automation | Tích hợp Kestra để thực thi workflow nghiệp vụ. |
+| Data & File Management | PostgreSQL quản lý dữ liệu; SeaweedFS lưu trữ tệp và ClamAV quét mã độc. |
+| AI & Knowledge Assistant | `cap-ai` cung cấp tìm kiếm tri thức và AI Assistant có kiểm soát quyền truy cập tài liệu. |
 
-## Kiến trúc
+> Phạm vi triển khai của từng capability có thể khác nhau theo môi trường. Xem tài liệu và roadmap để phân biệt chức năng đã triển khai với phần đang được phát triển.
 
-| Tầng | Vai trò | Thành phần |
-| :--- | :--- | :--- |
-| 3. Ứng dụng | Quy trình nghiệp vụ, mỗi quy trình một gói khai báo | Mua sắm, bảo trì thiết bị, chấm công |
-| 2. Năng lực | Dịch vụ dùng chung cho mọi ứng dụng | cap-hr, cap-process, cap-ai |
-| 1. Nền tảng | Định danh, phân quyền, dữ liệu, luồng và gateway | PostgreSQL, Keycloak, dxos-identity, Hasura, APISIX, Kestra, SeaweedFS, ClamAV |
+## Kiến trúc hệ thống
 
-## Bắt đầu nhanh
+OpenDX-OS được tổ chức thành ba tầng, kết hợp với **Control Plane** quản lý vòng đời ứng dụng:
+
+- **Tier 1 – Headless Open-Core Platform:** hạ tầng dùng chung như định danh, dữ liệu, API gateway, workflow và lưu trữ.
+- **Tier 2 – Reusable Capabilities:** các năng lực H-P-D-I và App Shell dùng chung cho nhiều ứng dụng.
+- **Tier 3 – Declarative Applications:** các ứng dụng nghiệp vụ được đóng gói bằng manifest và tài nguyên liên quan.
+- **Control Plane:** Operator tiếp nhận gói ứng dụng, kiểm tra, lập kế hoạch, triển khai và reconcile cấu hình; không nằm trên đường xử lý request thông thường.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/architecture/system-dark.png">
+  <img src="assets/architecture/system-light.png" alt="Kiến trúc tổng thể OpenDX-OS" width="100%">
+</picture>
+
+## Kiến trúc AI Agent
+
+AI Assistant được triển khai như một năng lực dùng chung ở Tier 2 thông qua `cap-ai`. Các ứng dụng Tier 3 khai báo chính sách tri thức và cung cấp tài liệu; không cần xây dựng một AI backend riêng cho từng ứng dụng.
+
+Luồng xử lý chính:
+
+1. Người dùng gửi câu hỏi từ Workspace UI.
+2. Assistant API xác thực request, kiểm tra quyền và quản lý lượt hội thoại.
+3. Agent Runtime điều phối model và các tool.
+4. Tool Registry lựa chọn tool phù hợp và kiểm tra quyền tại thời điểm thực thi.
+5. RAG tìm kiếm trong phạm vi tri thức người dùng được phép truy cập; kết quả được dùng để tạo câu trả lời kèm trích dẫn.
+6. Model Gateway quản lý các lời gọi model đến nhà cung cấp được cấu hình.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/architecture/ai-agent-dark.png">
+  <img src="assets/architecture/ai-agent-light.png" alt="Kiến trúc AI Agent của OpenDX-OS" width="100%">
+</picture>
+
+## Công nghệ
+
+| Khu vực | Công nghệ |
+| --- | --- |
+| Identity | Keycloak |
+| API Gateway | Apache APISIX |
+| Data & GraphQL | PostgreSQL, Hasura |
+| Workflow | Kestra |
+| Object Storage | SeaweedFS |
+| File Security | ClamAV |
+| AI Runtime | Python, FastAPI, LangGraph |
+| Model Gateway | LiteLLM |
+| Frontend | React |
+| Operator | Go |
+
+## Chạy thử với Docker Compose
 
 ### Yêu cầu
 
-- Docker Compose v2 trở lên.
+- Docker Engine và Docker Compose v2 trở lên.
 - Git.
 - Python 3.12 trở lên.
 
-### Chạy bằng Docker Compose
+### Khởi chạy
 
 ```bash
 git clone https://github.com/nguyentin05/opendx-os.git
 cd opendx-os
-scripts/init-env.sh          # sinh deploy/compose/.env với mật khẩu ngẫu nhiên
+
+# Khởi tạo biến môi trường và mật khẩu
+scripts/init-env.sh
+
+# Khởi chạy các dịch vụ
 docker compose -f deploy/compose/compose.yaml up -d --build
-scripts/test-compose.sh      # chờ các dịch vụ sẵn sàng
-scripts/seed-demo.py seed    # tài khoản và phòng ban mẫu
-scripts/seed-demo.py flow    # chạy thử một đề nghị mua sắm
+
+# Chờ các dịch vụ sẵn sàng
+scripts/test-compose.sh
+
+# Tạo dữ liệu demo
+scripts/seed-demo.py seed
+
+# Chạy thử một quy trình đề nghị mua sắm
+scripts/seed-demo.py flow
 ```
 
-Mở <http://localhost:5173> và đăng nhập bằng `an.nguyen` (người đề nghị),
-`cuong.le` (trưởng phòng) hoặc `giang.vo` (tài chính). Mật khẩu do
-`seed-demo.py` in ra. Để bật Trợ lý AI, xem
-[Cài đặt](https://nguyentin05.github.io/opendx-os/docs/get-started/installation/).
+Mở [http://localhost:5173](http://localhost:5173) để truy cập Workspace UI. Các tài khoản demo gồm `an.nguyen`, `cuong.le` và `giang.vo`; mật khẩu được script `seed-demo.py` in ra khi tạo dữ liệu.
+
+Để cấu hình AI Assistant, xem [hướng dẫn cài đặt](https://nguyentin05.github.io/opendx-os/docs/get-started/installation/).
+
+## Dành cho Developer
+
+Muốn xây dựng ứng dụng nghiệp vụ trên OpenDX-OS?
+
+1. Tìm hiểu [kiến trúc nền tảng](https://nguyentin05.github.io/opendx-os/docs/concepts/architecture/).
+2. Làm theo tutorial [tạo ứng dụng đầu tiên](https://nguyentin05.github.io/opendx-os/docs/tutorials/first-application/).
+3. Tham khảo [Manifest Reference](https://nguyentin05.github.io/opendx-os/docs/reference/manifest/).
+4. Tìm hiểu [Data Contracts](https://nguyentin05.github.io/opendx-os/docs/reference/data-contracts/).
 
 ## Tài liệu
 
-Tài liệu song ngữ: [tiếng Việt](https://nguyentin05.github.io/opendx-os/docs/) và
-[tiếng Anh](https://nguyentin05.github.io/opendx-os/docs/en/).
+- [Documentation – Tiếng Việt](https://nguyentin05.github.io/opendx-os/docs/)
+- [Documentation – English](https://nguyentin05.github.io/opendx-os/docs/en/)
+- [Quick Start](https://nguyentin05.github.io/opendx-os/docs/get-started/quickstart/)
+- [Cài đặt](https://nguyentin05.github.io/opendx-os/docs/get-started/installation/)
+- [Triển khai Docker Compose](https://nguyentin05.github.io/opendx-os/docs/tasks/operate/install-compose/)
+- [Triển khai Kubernetes](https://nguyentin05.github.io/opendx-os/docs/tasks/operate/deploy-kubernetes/)
+- [Roadmap](ROADMAP.md)
 
-- [Bắt đầu nhanh](https://nguyentin05.github.io/opendx-os/docs/get-started/quickstart/)
-- [Viết ứng dụng đầu tiên](https://nguyentin05.github.io/opendx-os/docs/tutorials/first-application/)
-- [Cài bằng Docker Compose](https://nguyentin05.github.io/opendx-os/docs/tasks/operate/install-compose/)
-- [Triển khai lên Kubernetes](https://nguyentin05.github.io/opendx-os/docs/tasks/operate/deploy-kubernetes/)
-- [Hiệu năng](https://nguyentin05.github.io/opendx-os/docs/reference/performance/)
+## Cộng đồng và đóng góp
 
-## Cộng đồng và giấy phép
+- Trao đổi trên [Discord](https://discord.gg/Mt7zskvcpU).
+- Báo lỗi hoặc đề xuất tính năng qua [GitHub Issues](https://github.com/nguyentin05/opendx-os/issues).
+- Đọc [CONTRIBUTING.md](CONTRIBUTING.md) trước khi gửi pull request.
+- Báo cáo lỗ hổng bảo mật theo [SECURITY.md](SECURITY.md).
 
-Hỏi đáp trên [Discord](https://discord.gg/Mt7zskvcpU), báo lỗi và đề xuất tại
-[GitHub Issues](https://github.com/nguyentin05/opendx-os/issues). Trước khi gửi
-pull request, hãy đọc [hướng dẫn đóng góp](CONTRIBUTING.md) và
-[bộ quy tắc ứng xử](CODE_OF_CONDUCT.md). Lỗ hổng bảo mật xin báo riêng theo
-[chính sách bảo mật](SECURITY.md). Hướng phát triển tiếp theo nằm trong
-[lộ trình](ROADMAP.md).
+## License
 
-OpenDX-OS được phát hành theo [Apache License 2.0](LICENSE). Ghi công và giấy
-phép bên thứ ba nằm trong [NOTICE](NOTICE), [COPYRIGHT.txt](COPYRIGHT.txt) và
-[THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
+OpenDX-OS được phát hành theo [Apache License 2.0](LICENSE). Thông tin ghi công và giấy phép bên thứ ba được lưu trong [NOTICE](NOTICE), [COPYRIGHT.txt](COPYRIGHT.txt) và [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
