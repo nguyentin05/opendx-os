@@ -13,6 +13,15 @@ is published; see [Releasing](docs/contribute/releasing.md).
 
 ### Added
 
+- Compose: a production file `deploy/compose/compose.prod.yaml` runs the
+  released, versioned images from GHCR
+  (`<DXOS_REGISTRY>/opendx-<name>:<DXOS_VERSION>`) instead of building on the
+  host, and runs Keycloak in production mode (`start`, `--import-realm`) on its
+  own PostgreSQL database `dxos_keycloak`, created by a one-shot `keycloak-db`
+  service as the Kubernetes init container does. `DXOS_VERSION`,
+  `DXOS_REGISTRY`, `KEYCLOAK_HOSTNAME` and the public origins are documented in
+  `deploy/compose/.env.example`. The development stack is unchanged
+  ([Production install](docs/tasks/operate/install-compose.md#production-install)).
 - Workspace: platform operators create, edit, disable and reset accounts from
   **Người dùng & quyền**, through `dxos-identity` and the Keycloak client
   `dxos-identity-admin`, enabled by `KEYCLOAK_IDENTITY_SECRET`

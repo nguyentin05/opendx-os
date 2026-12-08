@@ -51,6 +51,7 @@ new_tree() {
     done
     mkdir -p "${root}/package/deploy/compose"
     echo content > "${root}/package/deploy/compose/compose.yaml"
+    echo content > "${root}/package/deploy/compose/compose.prod.yaml"
     echo content > "${root}/package/deploy/compose/.env.example"
     echo content > "${root}/package/scripts/install.sh"
     echo content > "${root}/package/scripts/package_release.sh"
