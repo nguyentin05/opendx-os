@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import { Icon, Modal } from './ai-center-ui';
 import { ModelsTab } from './ModelsTab';
+import { ModelDetailDialog } from './ModelDetailDialog';
 import { OverviewTab } from './OverviewTab';
 import { LiveTab } from './LiveTab';
 import { PoliciesTab } from './PoliciesTab';
@@ -12,11 +13,11 @@ import { KnowledgeTab } from './KnowledgeTab';
 import { useLivePolling } from './useLivePolling';
 import { registryRequest } from './registry-client';
 import {
-  formatNumber, maxContextLimit, maxInputChars, maxOutputTokens, minContextLimit,
+  maxContextLimit, maxInputChars, maxOutputTokens, minContextLimit,
   purposes, purposeLabel, snapshotFrom,
 } from './ai-center-types';
 import type {
-  AssistantSettings, Model, MonitoringSnapshot, ProcessingSettings, Provider, Purpose, Registry,
+  AssistantSettings, Model, MonitoringSnapshot, ProbeTarget, ProcessingSettings, Provider, Purpose, Registry,
 } from './ai-center-types';
 
 const assistantSettingsPath = '/assistant-settings';
@@ -165,41 +166,6 @@ function ModelDialog({ model, providers, busy, error, onClose, onSubmit }: {
   </Modal>;
 }
 
-function DetailDialog({ model, provider, bound, onClose, onCreateRevision }: {
-  model: Model;
-  provider?: Provider;
-  bound: boolean;
-  onClose: () => void;
-  onCreateRevision: () => void;
-}) {
-  return <Modal
-    open
-    title="Chi tiết model"
-    subtitle="Model revisions không chỉnh sửa trực tiếp."
-    onClose={onClose}
-    footer={<>
-      <button type="button" className="ai-btn" onClick={onClose}>Đóng</button>
-      <button type="button" className="ai-btn ai-btn-primary" onClick={onCreateRevision}>Tạo revision mới</button>
-    </>}
-  >
-    <div>
-      <h3>{model.name}</h3>
-      <p className="ai-revision">{model.revision}</p>
-    </div>
-    <div className="ai-detail-grid ai-detail-fields">
-      <div><p className="ai-small ai-muted">Provider</p><strong>{provider?.name ?? '—'}</strong></div>
-      <div><p className="ai-small ai-muted">Mục đích</p><strong>{purposeLabel(model.purpose)}</strong></div>
-      <div><p className="ai-small ai-muted">Input chars</p><strong>{formatNumber(model.input_chars)}</strong></div>
-      <div><p className="ai-small ai-muted">Output tokens</p><strong>{formatNumber(model.output_tokens)}</strong></div>
-      <div><p className="ai-small ai-muted">Dimension</p><strong>{formatNumber(model.dimension)}</strong></div>
-      <div><p className="ai-small ai-muted">Slot</p><strong>{bound ? 'Đã gán' : 'Chưa gán'}</strong></div>
-    </div>
-    <p className="ai-small ai-muted">
-      Đăng ký revision mới khi cần đổi cấu hình; revision hiện tại vẫn giữ nguyên.
-    </p>
-  </Modal>;
-}
-
 function DeleteDialog({ title, message, busy, error, onClose, onSubmit }: {
   title: string;
   message: string;
@@ -234,7 +200,7 @@ export function ModelManagement({ token }: { token: string }) {
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
   const [stale, setStale] = useState(false);
-  const [probeRevision, setProbeRevision] = useState<string>();
+  const [probeTarget, setProbeTarget] = useState<ProbeTarget>();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [livePaused, setLivePaused] = useState(false);
   const [visible, setVisible] = useState(() => !document.hidden);
@@ -346,7 +312,7 @@ export function ModelManagement({ token }: { token: string }) {
     } finally {
       if (!signal.aborted) {
         if (path === assistantSettingsPath) setContextLimitDraft(null);
-        setProbeRevision(undefined);
+        setProbeTarget(undefined);
         setBusy(false);
       }
     }
@@ -362,11 +328,12 @@ export function ModelManagement({ token }: { token: string }) {
     void change(assistantSettingsPath, 'PATCH', { working_context_limit: limit });
   }
 
-  function probe(model: Model) {
+  function probe(model: Model, deploymentId?: string) {
     if (busy || stale) return;
-    setProbeRevision(model.revision);
+    setProbeTarget({ revision: model.revision, deploymentId });
     void change(
-      '/models/' + encodeURIComponent(model.purpose) + '/' + encodeURIComponent(model.revision) + '/probe',
+      '/models/' + encodeURIComponent(model.purpose) + '/' + encodeURIComponent(model.revision) + '/probe'
+        + (deploymentId ? '?deployment_id=' + encodeURIComponent(deploymentId) : ''),
       'POST', undefined, true,
     );
   }
@@ -449,9 +416,6 @@ export function ModelManagement({ token }: { token: string }) {
   const dialogModel = dialog && (dialog.kind === 'model-revision' || dialog.kind === 'model-detail' || dialog.kind === 'model-delete')
     ? registry?.models.find(model => model.revision === dialog.id)
     : undefined;
-  const dialogModelProvider = dialogModel
-    ? registry?.providers.find(provider => provider.id === dialogModel.provider_id)
-    : undefined;
   const dialogModelBound = Boolean(dialogModel && registry?.slots.some(slot => slot.revision === dialogModel.revision));
 
   return <section className="ai-control-center" aria-labelledby="ai-management">
@@ -506,7 +470,7 @@ export function ModelManagement({ token }: { token: string }) {
           registry={registry}
           busy={busy}
           stale={stale}
-          probeRevision={probeRevision}
+          probe={probeTarget}
           onAddProvider={() => openDialog({ kind: 'provider-add' })}
           onEditProvider={provider => openDialog({ kind: 'provider-edit', id: provider.id })}
           onDeleteProvider={provider => openDialog({ kind: 'provider-delete', id: provider.id })}
@@ -563,12 +527,17 @@ export function ModelManagement({ token }: { token: string }) {
       onClose={() => setDialog(null)}
       onSubmit={submitModel}
     />}
-    {dialog?.kind === 'model-detail' && dialogModel && <DetailDialog
+    {dialog?.kind === 'model-detail' && dialogModel && registry && <ModelDetailDialog
       model={dialogModel}
-      provider={dialogModelProvider}
+      registry={registry}
       bound={dialogModelBound}
+      locked={busy || stale}
+      error={error}
+      status={status}
+      probe={probeTarget}
       onClose={() => setDialog(null)}
       onCreateRevision={() => setDialog({ kind: 'model-revision', id: dialogModel.revision })}
+      onProbeDeployment={probe}
     />}
     {dialog?.kind === 'provider-delete' && dialogProvider && <DeleteDialog
       title="Xác nhận xóa provider"

@@ -2409,6 +2409,81 @@ body:has(.workspace-agent-drawer[open][aria-modal="true"]) {
   background: #17263a66;
 }
 
+.workspace-main .ai-dialog.ai-dialog-wide {
+  inline-size: min(760px, calc(100% - 28px));
+  max-inline-size: min(760px, calc(100% - 28px));
+}
+
+.ai-deployment-section {
+  display: grid;
+  gap: 10px;
+  padding-block-start: 4px;
+  border-block-start: 1px solid var(--workspace-line);
+}
+
+.ai-deployment-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ai-deployment-list {
+  display: grid;
+  gap: 10px;
+}
+
+.ai-deployment-row {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--workspace-line);
+  border-radius: 8px;
+}
+
+.ai-deployment-row.is-inactive {
+  background: #f4f6f9;
+  opacity: 0.72;
+}
+
+.ai-deployment-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ai-deployment-meta {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px 14px;
+}
+
+.ai-deployment-meta strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-deployment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ai-deployment-summary {
+  margin-block-start: 2px;
+}
+
+.ai-deployment-cell {
+  display: grid;
+  gap: 4px;
+}
+
+@media (max-width: 700px) {
+  .ai-deployment-meta {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .ai-dialog-form {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;

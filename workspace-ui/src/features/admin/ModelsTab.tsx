@@ -6,16 +6,16 @@ import {
   deploymentScope, deploymentSummary, deploymentsFor, formatNumber, purposes, purposeLabel,
   registryDeployments, slotDisplay,
 } from './ai-center-types';
-import type { Model, Provider, Purpose, Registry } from './ai-center-types';
+import type { Model, ProbeTarget, Provider, Purpose, Registry } from './ai-center-types';
 
 export function ModelsTab({
-  registry, busy, stale, probeRevision,
+  registry, busy, stale, probe,
   onAddProvider, onEditProvider, onDeleteProvider, onAddModel, onProbe, onDetail, onDeleteModel, onSlotChange,
 }: {
   registry: Registry;
   busy: boolean;
   stale: boolean;
-  probeRevision?: string;
+  probe?: ProbeTarget;
   onAddProvider: () => void;
   onEditProvider: (provider: Provider) => void;
   onDeleteProvider: (provider: Provider) => void;
@@ -139,7 +139,8 @@ export function ModelsTab({
                     <div className="ai-actions">
                       <button type="button" className="ai-btn ai-btn-small" disabled={locked}
                         onClick={() => onProbe(model)}>
-                        <Icon name="flask" />{probeRevision === model.revision ? 'Đang kiểm tra…' : 'Probe'}
+                        <Icon name="flask" />{probe?.revision === model.revision && !probe.deploymentId
+                          ? 'Đang kiểm tra…' : 'Probe'}
                       </button>
                       <button type="button" className="ai-btn ai-btn-small" disabled={locked}
                         onClick={() => onDetail(model)}>Chi tiết</button>

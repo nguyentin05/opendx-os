@@ -88,6 +88,13 @@ async function openModels() {
   return screen.findByRole('table');
 }
 
+async function openDetail(modelName = 'gpt-4o') {
+  const table = await openModels();
+  const row = within(table).getByRole('row', { name: new RegExp(modelName) });
+  fireEvent.click(within(row).getByRole('button', { name: 'Chi tiết' }));
+  return screen.getByRole('dialog', { name: 'Chi tiết model' });
+}
+
 function openKnowledge() {
   fireEvent.click(screen.getByRole('tab', { name: 'Knowledge' }));
 }
@@ -133,6 +140,29 @@ function mutableFixture(initial: object) {
     return new Response(null, { status: 500 });
   });
   vi.stubGlobal('fetch', fetch);
+  return state;
+}
+
+function deploymentFixture(initial: object) {
+  const state = {
+    registry: structuredClone(initial) as any,
+    mutations: [] as Array<{ method: string; path: string; body?: any }>,
+    failReload: false,
+  };
+  let reads = 0;
+  vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET';
+    if (input === '/api/cap/ai/admin/registry') {
+      reads += 1;
+      if (state.failReload && reads > 1) return new Response(null, { status: 503 });
+      return Response.json(structuredClone(state.registry));
+    }
+    if (method === 'POST' && input.includes('/probe')) {
+      state.mutations.push({ method, path: input });
+      return Response.json({ state: 'SUCCEEDED' });
+    }
+    return new Response(null, { status: 500 });
+  }));
   return state;
 }
 
@@ -528,4 +558,69 @@ it('searches operations by attached deployment provider and alias, including dis
   fireEvent.change(search, { target: { value: 'không-tồn-tại' } });
   expect(within(table).queryByRole('row', { name: /gpt-4o/ })).toBeNull();
   expect(within(table).getByText('Không có lượt gọi phù hợp.')).toBeTruthy();
+});
+
+it('lists every deployment and explains why each cannot serve', async () => {
+  serve(registry({
+    providers: [hosted, local, disabledLocal],
+    deployments: [
+      deploymentRow('d-active', 'rev-llm-hosted', 'p-openai', { model_name: 'gpt-4o-2024' }),
+      deploymentRow('d-off', 'rev-llm-hosted', 'p-local', { enabled: false }),
+      deploymentRow('d-provider-off', 'rev-llm-hosted', 'p-disabled'),
+      deploymentRow('d-missing', 'rev-llm-hosted', 'p-missing'),
+    ],
+  }));
+  render(<ModelManagement token="tok" />);
+  const dialog = await openDetail();
+  expect(within(dialog).getAllByRole('article')).toHaveLength(4);
+  expect(within(dialog).getByText('Đang bật')).toBeTruthy();
+  expect(within(dialog).getByText('Đã tắt')).toBeTruthy();
+  expect(within(dialog).getByText('Provider đang tắt')).toBeTruthy();
+  expect(within(dialog).getByText('Provider đã xóa')).toBeTruthy();
+  expect(within(dialog).getByText('gpt-4o-2024')).toBeTruthy();
+  expect(within(dialog).getAllByText('Theo tên revision')).toHaveLength(3);
+
+  const disabled = within(dialog).getByRole('article', { name: 'Deployment Nội bộ' });
+  expect((within(disabled).getByRole('button', { name: 'Probe' }) as HTMLButtonElement).disabled)
+    .toBe(true);
+  const providerOff = within(dialog).getByRole('article', { name: 'Deployment Nội bộ tắt' });
+  expect((within(providerOff).getByRole('button', { name: 'Probe' }) as HTMLButtonElement).disabled)
+    .toBe(true);
+  const missing = within(dialog).getByRole('article', { name: 'Deployment p-missing' });
+  expect((within(missing).getByRole('button', { name: 'Probe' }) as HTMLButtonElement).disabled)
+    .toBe(true);
+});
+
+it('probes one deployment and shows the result inside the dialog', async () => {
+  const state = deploymentFixture(registry({
+    providers: [hosted, local],
+    deployments: [
+      deploymentRow('d-active', 'rev-llm-hosted', 'p-openai'),
+      deploymentRow('d-local', 'rev-llm-hosted', 'p-local'),
+    ],
+  }));
+  render(<ModelManagement token="tok" />);
+  const dialog = await openDetail();
+  const row = within(dialog).getByRole('article', { name: 'Deployment OpenAI' });
+  await act(async () => {
+    fireEvent.click(within(row).getByRole('button', { name: 'Probe' }));
+  });
+  expect(state.mutations).toEqual([{
+    method: 'POST',
+    path: '/api/cap/ai/admin/models/LLM/rev-llm-hosted/probe?deployment_id=d-active',
+  }]);
+  expect(within(dialog).getByRole('status').textContent).toContain('Kết quả kiểm tra: SUCCEEDED');
+});
+
+it('keeps the table probe revision-scoped', async () => {
+  const state = deploymentFixture(registry());
+  render(<ModelManagement token="tok" />);
+  const table = await openModels();
+  const row = within(table).getByRole('row', { name: /gpt-4o/ });
+  await act(async () => {
+    fireEvent.click(within(row).getByRole('button', { name: 'Probe' }));
+  });
+  expect(state.mutations).toEqual([{
+    method: 'POST', path: '/api/cap/ai/admin/models/LLM/rev-llm-hosted/probe',
+  }]);
 });
