@@ -2,6 +2,7 @@
 // Copyright 2026 DX-OS Open-Core Contributors
 
 import { useLayoutEffect, useRef, useState } from 'react';
+import logoMark from '../assets/logo-mark.png';
 import type { MouseEvent, ReactNode } from 'react';
 import type { Session } from '../auth';
 import { roleLabel } from '../core/labels';
@@ -109,12 +110,12 @@ export function AppShell({
         >
           Menu
         </button>
-        <WorkspaceLink href="/" onNavigate={go} className="workspace-brand">OpenDX-OS</WorkspaceLink>
+        <WorkspaceLink href="/" onNavigate={go} className="workspace-brand"><img src={logoMark} alt="" />OpenDX-OS</WorkspaceLink>
         <div className="workspace-account">
           {assistant}
           {session && <span className="workspace-identity">{session.user.display_name}</span>}
           {onRefresh && <button onClick={onRefreshPermissions ?? onRefresh} disabled={pending}>Làm mới quyền</button>}
-          {onSignOut && <button onClick={onSignOut}>Đăng xuất</button>}
+          {onSignOut && <button className="workspace-sign-out" onClick={onSignOut}>Đăng xuất</button>}
         </div>
       </header>
 

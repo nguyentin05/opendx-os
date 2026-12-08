@@ -56,8 +56,8 @@ function ActivityChart({ operations }: { operations: MonitoringSnapshot['operati
   const grid = Array.from({ length: 5 }, (_, index) => {
     const y = 12 + index * 30;
     return <g key={y}>
-      <line x1="30" x2="600" y1={y} y2={y} stroke="#e3e8ef" />
-      <text x="19" y={y + 4} textAnchor="end" fontSize="10" fill="#657488">{Math.round(max * (4 - index) / 4)}</text>
+      <line x1="30" x2="600" y1={y} y2={y} stroke="#e1ebe8" />
+      <text x="19" y={y + 4} textAnchor="end" fontSize="10" fill="#5f716d">{Math.round(max * (4 - index) / 4)}</text>
     </g>;
   });
 
@@ -69,9 +69,9 @@ function ActivityChart({ operations }: { operations: MonitoringSnapshot['operati
       const llmHeight = bucket.llm / max * 120;
       const otherHeight = bucket.other / max * 120;
       return <g key={bucket.from}>
-        <rect x={x} y={132 - llmHeight} width="23" height={llmHeight} rx="3" fill="#2358a6" />
-        <rect x={x + 26} y={132 - otherHeight} width="23" height={otherHeight} rx="3" fill="#69a99b" />
-        <text x={x + 24} y="151" fontSize="10" fill="#657488" textAnchor="middle">
+        <rect x={x} y={132 - llmHeight} width="23" height={llmHeight} rx="3" fill="#0f7a68" />
+        <rect x={x + 26} y={132 - otherHeight} width="23" height={otherHeight} rx="3" fill="#9cd3c4" />
+        <text x={x + 24} y="151" fontSize="10" fill="#5f716d" textAnchor="middle">
           {formatTime(bucket.from)}
         </text>
       </g>;
@@ -88,7 +88,7 @@ function StatusDistribution({ operations }: { operations: MonitoringSnapshot['op
   const rows = [...known, ...unknown];
   const total = operations.length;
   const colors: Record<string, string> = {
-    pending: '#2358a6', success: '#14764e', failed: '#b52e38', warning: '#946000', off: '#596779',
+    pending: '#0f7a68', success: '#14764e', failed: '#b52e38', warning: '#946000', off: '#566965',
   };
 
   return <article className="ai-card ai-distribution">
@@ -182,8 +182,8 @@ export function OverviewTab({ registry, snapshot, stale, lastUpdated, onManageMo
             <p>Phân bố lượt gọi trong snapshot hiện tại</p>
           </div>
           <div className="ai-legend">
-            <span><i style={{ background: '#2358a6' }} />LLM</span>
-            <span><i style={{ background: '#69a99b' }} />Khác</span>
+            <span><i style={{ background: '#0f7a68' }} />LLM</span>
+            <span><i style={{ background: '#9cd3c4' }} />Khác</span>
           </div>
         </div>
         <ActivityChart operations={operations} />
