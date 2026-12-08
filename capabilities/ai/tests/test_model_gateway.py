@@ -624,6 +624,38 @@ def test_final_send_fence_rechecks_flags(client, admin_db, actors, monkeypatch):
     assert calls == ["invoked"]
 
 
+def test_retry_after_rejection_rechecks_flags_between_attempts(
+    client, admin_db, actors, monkeypatch,
+):
+    # Review focus: an administrator who revokes the source's policy while the Router is
+    # between attempts must be seen by the next attempt's per-attempt fence, so the retry
+    # never sends.
+    auth = client.actor_headers(actors["admin"])
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
+    doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance")
+    register(client, auth, ModelPurpose.LLM)
+    flags(admin_db, personal=True, application=False)
+    source = SourceRef(UUID(doc["document_id"]), UUID(doc["version_id"]))
+    context = ProcessingContext(library.owner, str(uuid4()), sources=(source,))
+    sends = []
+
+    def send(binding, state, request):
+        sends.append(binding.name)
+        if len(sends) == 1:
+            # First attempt: an answered rejection; revoke the policy before the retry.
+            flags(admin_db, personal=False, application=False)
+            return gateway.httpx2.Response(
+                503, json={"error": {"message": "unavailable"}},
+            )
+        pytest.fail("the retry must be fenced before it sends")
+
+    monkeypatch.setattr(gateway, "_send_hook", send)
+    with pytest.raises(ModelError, match="MODEL_PROCESSING_DENIED"):
+        ModelGateway().generate([], context)
+    # Exactly one attempt reached the wire; the retry was blocked.
+    assert len(sends) == 1
+
+
 @pytest.fixture
 def small_assistant_budget(client, actors, admin_db):
     auth = client.actor_headers(actors["admin"])
@@ -791,6 +823,56 @@ def test_assistant_holds_model_lock_during_transport(client, admin_db, actors, m
     monkeypatch.setattr(gateway, "_send_hook", send)
     assert ModelGateway().generate([{"role": "user", "content": "hello"}], ctx).text == "hello"
     assert recorded_operation(admin_db, ctx) == (UUID(revision), "SUCCEEDED")
+
+
+def test_reranker_holds_model_lock_during_transport(client, admin_db, actors):
+    # The RERANKER path uses the direct litellm.rerank seam, but must still hold the
+    # shared model lock for the whole HTTP attempt: the server probes it on arrival.
+    # A transaction-scoped exclusive try-lock conflicts with the gateway's shared lock
+    # and is released at commit, so it never leaks.
+    observed = []
+
+    class RerankServer(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            with admin_db.begin() as db:
+                observed.append(db.scalar(text(
+                    "SELECT NOT COALESCE("
+                    "pg_try_advisory_xact_lock(hashtext('dxos.ai.models')), true)"
+                )))
+            payload = json.dumps({
+                "results": [{"index": 0, "relevance_score": 1.0}],
+            }).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), RerankServer) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            auth = client.actor_headers(actors["admin"])
+            register(
+                client, auth, ModelPurpose.RERANKER,
+                endpoint=f"http://127.0.0.1:{server.server_port}/v1", execution="LOCAL",
+            )
+            try:
+                ModelGateway().rerank(
+                    "query", ["document"], ProcessingContext(actors["user"], str(uuid4())),
+                )
+            except ModelError:
+                # The classification outcome is irrelevant here; only the lock matters.
+                pass
+            # True means the exclusive probe failed, i.e. the shared lock was held.
+            assert observed == [True]
+        finally:
+            server.shutdown()
+            thread.join(timeout=3)
 
 
 def test_application_answer_keeps_model_character_limit(

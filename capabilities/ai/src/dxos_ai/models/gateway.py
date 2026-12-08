@@ -265,6 +265,9 @@ class _Attempt:
     guard: Callable[[], None] | None
     deadline: float
     sent: bool = False
+    # Set when a *later* attempt's fence refuses the send; authoritative over ``sent``,
+    # which a previous attempt may already have set, so the refusal stays a pre-send one.
+    fence_code: str | None = None
 
 
 # Set by ModelGateway.call() for the duration of one router.*() dispatch. A transport
@@ -344,6 +347,10 @@ class _GuardedTransport(httpx2.HTTPTransport):
         try:
             response = self._guarded(request, state)
         except _FenceError as refusal:
+            if state is not None:
+                # A retry whose fence now refuses the send: remember the reason so
+                # call() records it as a pre-send refusal, not a post-send rejection.
+                state.fence_code = refusal.code
             return _synthetic_response(refusal.code)
         if response.status_code == 502:
             # 502 is absent from litellm's RetryPolicy map and would fall to the
@@ -355,6 +362,8 @@ class _GuardedTransport(httpx2.HTTPTransport):
         if response.status_code == 429 and _is_insufficient_quota(response):
             # A quota rejection is permanent; answering it as a non-retryable fence
             # response records FAILED_UNSENT without failing over to another provider.
+            if state is not None:
+                state.fence_code = "MODEL_UNAVAILABLE"
             return _synthetic_response("MODEL_UNAVAILABLE")
         return response
 
@@ -934,6 +943,11 @@ class ModelGateway:
         try:
             result = self._dispatch(router, purpose, revision_obj, eligible, payload)
         except Exception as exc:
+            if attempt.fence_code is not None:
+                # A retry's fence refused the send after an earlier attempt had sent:
+                # nothing left the process on this attempt, so it stays unsent.
+                finish(key, "FAILED_UNSENT")
+                raise ModelError(attempt.fence_code) from None
             if isinstance(exc, _FenceError):
                 # RERANKER's direct seam raises the refusal directly (nothing was sent).
                 finish(key, "FAILED_UNSENT")
@@ -973,23 +987,29 @@ class ModelGateway:
         """
         timeout = model_timeout()
         if purpose == ModelPurpose.RERANKER:
-            # No sync ``Router.rerank`` in litellm 1.111.0: keep the direct seam, with the
-            # same per-attempt fence the transport runs for the other purposes.
+            # No sync ``Router.rerank`` in litellm 1.111.0: keep the direct seam, but hold
+            # the shared lock across the whole HTTP attempt exactly as the guarded transport
+            # does for the other purposes. ``before_send`` fences and marks the send inside
+            # the destination-guard hook, which runs immediately before the wire.
             state = attempt_call.get()
+            if state is None:
+                raise ModelError("MODEL_UNAVAILABLE")
             deployment = eligible[0]
             binding = _binding_for(revision_obj, deployment)
+            with Session(engine()) as session, session.begin():
+                model_lock(session, shared=True)
 
-            def before_send() -> None:
-                if state is None:
-                    raise ModelError("MODEL_UNAVAILABLE")
-                if state.guard is not None:
-                    state.guard()
-                with Session(engine()) as session, session.begin():
-                    model_lock(session, shared=True)
-                    _fence_deployment(session, state, deployment.deployment_id, binding)
+                def before_send() -> None:
+                    if state.guard is not None:
+                        state.guard()
+                    try:
+                        _fence_deployment(session, state, deployment.deployment_id, binding)
+                    except _FenceError as refusal:
+                        state.fence_code = refusal.code
+                        raise
                     state.sent = True
 
-            return invoke(binding, payload, before_send)
+                return invoke(binding, payload, before_send)
 
         payload_named = dict(payload)
         if purpose == ModelPurpose.EMBEDDING:
