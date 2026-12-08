@@ -13,16 +13,13 @@ Goal: find the cause of a failure from evidence, and fix it.
 Start with the evidence, not with a configuration change:
 
 ```bash
-docker compose ps
-docker compose logs --tail=100 <service>
+docker compose -f deploy/compose/compose.yaml ps
+docker compose -f deploy/compose/compose.yaml logs --tail=100 <service>
 scripts/test-compose.sh
 ```
 
-With AI, run these with the project and files of `make ai-up`
-(`-p opendx-os-ai -f compose.yaml -f compose.rag.yaml`), or set
-`COMPOSE_PROJECT_NAME` and `COMPOSE_FILE` in `.env`
-([Install with Compose](install-compose.md#out-of-tree-archive-installation),
-step 4). Plain `docker compose` otherwise reaches the base project.
+The Python AI runtime is part of the same project, so these commands cover it
+too.
 
 On Kubernetes, use `kubectl -n dxos get pods`, `kubectl get dxapplications`, and
 `kubectl -n dxos logs <pod>`. Record the exact command, revision, and error
@@ -32,21 +29,21 @@ before you change anything; a fix without evidence is a guess.
 
 | Symptom | Likely cause | Action |
 | --- | --- | --- |
-| A port is already in use | Another service on the host | Override the matching `*_PORT` in `.env`, or stop the other service |
+| A port is already in use | Another service on the host | Override the matching `*_PORT` in `deploy/compose/.env`, or stop the other service |
 | A service restarts or stays unhealthy | Missing dependency, bad credential, or a first-start race | Read its logs; `scripts/test-compose.sh` reports which entry point failed |
-| Database login fails after changing a password | Passwords are applied only on the first data volume | Change the role's password to match ([Change a database password](install-compose.md#change-a-database-password)). `docker compose down -v` also works, but it deletes all data |
+| Database login fails after changing a password | Passwords are applied only on the first data volume | Change the role's password to match ([Change a database password](install-compose.md#change-a-database-password)). `docker compose -f deploy/compose/compose.yaml down -v` also works, but it deletes all data |
 | The UI loads but sign-in fails | Keycloak not ready, wrong issuer, or clock skew | Check `KEYCLOAK_HOSTNAME`, the realm `dxos`, and that the browser can reach the issuer |
 | Keycloak shows `Invalid parameter: redirect_uri` | The Workspace UI address changed after the `keycloak-data` volume was created; `DXOS_APP_URL` applies only to a new volume | Add `<DXOS_APP_URL>/*` to **Valid redirect URIs** of the client `dxos-portal` in the admin console |
 | Sign-in fails on a host name over `http://` | Browsers sign in only on HTTPS or `localhost` | Serve the host names through a TLS reverse proxy ([Install with Compose](install-compose.md#out-of-tree-archive-installation), step 6) |
 | One user can't sign in after wrong passwords | The realm locks an account for a while after five wrong passwords | Wait for the lock to end (at most 15 minutes), or clear it on the user's page under **Users** in the admin console |
-| One user is refused although the password is right | The account is disabled in Keycloak or in the federated directory | Enable it there. dxos-authz refuses a disabled account within `ACCOUNT_SYNC_INTERVAL` (default `5m`) |
-| The first operator gets no `role_operator` | The account's email isn't `BOOTSTRAP_OPERATOR_EMAIL`, isn't verified, or someone already holds the role | Mark the email verified in Keycloak and sign in again. `docker compose logs authz` shows `is now the platform operator` on success |
-| `make ai-up` fails on credentials | The AI env file changed after the volume existed | Use the same credential values, or start from a fresh named project |
+| One user is refused although the password is right | The account is disabled in Keycloak or in the federated directory | Enable it there. dxos-identity refuses a disabled account within `ACCOUNT_SYNC_INTERVAL` (default `5m`), and Hasura's `ACTIVE` check stops its data access at once |
+| The first operator gets no `role_operator` | The account's email isn't `BOOTSTRAP_OPERATOR_EMAIL`, isn't verified, or someone already holds the role | Mark the email verified in Keycloak and sign in again. `docker compose -f deploy/compose/compose.yaml logs identity` shows `is now the platform operator` on success |
+| An AI service exits at start | `AI_*_DATABASE_PASSWORD` or `AI_MODEL_MASTER_KEY` is empty in `deploy/compose/.env` | Run `scripts/init-env.sh --force` on a fresh install, or set the missing value; the AI container log names it |
 | Nothing works after `down -v` | The volume was deleted; the database is empty | Start again and wait for the Operator to install `apps/` |
 
 ## An application is missing or not Ready
 
-1. Follow the Operator: `docker compose logs -f operator`. It reconciles every
+1. Follow the Operator: `docker compose -f deploy/compose/compose.yaml logs -f operator`. It reconciles every
    30 seconds.
 2. Validate and plan the package before you install it:
 

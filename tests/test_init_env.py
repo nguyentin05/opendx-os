@@ -29,7 +29,7 @@ SCRIPT = ROOT / "scripts" / "init-env.sh"
 SECRETS = ("POSTGRES_PASSWORD", "HASURA_ADMIN_SECRET", "KEYCLOAK_ADMIN_PASSWORD", "KESTRA_PASSWORD",
            "KESTRA_WEBHOOK_KEY", "WORKFLOW_SERVICE_TOKEN", "KESTRA_DATABASE_PASSWORD", "HASURA_DATABASE_PASSWORD",
            "PROCESS_DATABASE_PASSWORD", "AUTHZ_DATABASE_PASSWORD", "HR_DATABASE_PASSWORD",
-           "KEYCLOAK_DIRECTORY_SECRET", "KEYCLOAK_DATABASE_PASSWORD", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY",
+           "KEYCLOAK_IDENTITY_SECRET", "KEYCLOAK_OPERATOR_SECRET", "KEYCLOAK_DATABASE_PASSWORD", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY",
            "AI_DATABASE_PASSWORD", "AI_WORKER_DATABASE_PASSWORD",
            "AI_BROKER_DATABASE_PASSWORD", "RAG_WORKER_CLIENT_SECRET", "RAG_FILE_CLIENT_SECRET")
 # AI_MODEL_MASTER_KEY is random too, but must be a Fernet key (32 bytes, urlsafe base64).
@@ -47,7 +47,7 @@ def parse(path: pathlib.Path) -> dict[str, str]:
 
 class InitEnvTest(unittest.TestCase):
     def test_generates_random_secrets_and_refuses_to_overwrite(self) -> None:
-        example = parse(ROOT / ".env.example")
+        example = parse(ROOT / "deploy/compose/.env.example")
         with tempfile.TemporaryDirectory() as tmp:
             first, second = pathlib.Path(tmp) / "a.env", pathlib.Path(tmp) / "b.env"
             for target in (first, second):

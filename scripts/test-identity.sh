@@ -25,8 +25,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # Like docker compose: the environment wins over .env, which wins over the default.
 setting() {
     eval "value=\${$1:-}"
-    if [ -z "$value" ] && [ -f "$ROOT/.env" ]; then
-        value="$(sed -n "s/^$1=//p" "$ROOT/.env" | tail -n 1)"
+    if [ -z "$value" ] && [ -f "$ROOT/deploy/compose/.env" ]; then
+        value="$(sed -n "s/^$1=//p" "$ROOT/deploy/compose/.env" | tail -n 1)"
     fi
     printf '%s' "${value:-$2}"
 }

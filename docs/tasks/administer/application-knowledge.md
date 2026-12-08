@@ -48,10 +48,9 @@ upload to replace a document. For details, see the
 ## Upgrade from package knowledge
 
 Perform the cutover in a maintenance window. Uploads stay disabled until the
-last step. The commands below are for Docker Compose. `PROJECT` is the Compose
-project the AI stack runs as (`opendx-os-ai` after `make ai-up`, unless
-`COMPOSE_PROJECT_NAME` is set), and `DC` stands for
-`docker compose -p "$PROJECT" -f compose.yaml -f compose.rag.yaml`.
+last step. The commands below are for Docker Compose. The AI runtime runs in the
+platform's Compose project `opendx-os`, and `DC` stands for
+`docker compose -f deploy/compose/compose.yaml`.
 
 1. Back up the installation ([backup and restore](../operate/backup-restore.md)).
    Keep the `package-artifacts` volume until the new stack is qualified.
@@ -65,7 +64,7 @@ project the AI stack runs as (`opendx-os-ai` after `make ai-up`, unless
    `scripts/cleanup-package-knowledge.sql` (the old release doesn't ship it)
    while the database is still at AI revision `0014`. Point `psql` at the
    installation database as `POSTGRES_USER` (set `PGHOST`, `PGPORT`, `PGUSER`,
-   `PGPASSWORD` and `PGDATABASE` from `.env`):
+   `PGPASSWORD` and `PGDATABASE` from `deploy/compose/.env`):
 
     ```sh
     psql -X -f <new-release>/scripts/cleanup-package-knowledge.sql
@@ -101,7 +100,7 @@ project the AI stack runs as (`opendx-os-ai` after `make ai-up`, unless
     ```sh
     $DC build
     $DC run --rm --no-deps ai-migrate
-    make ai-up
+    $DC up -d
     ```
 
 8. Retire the dispatcher:
@@ -109,12 +108,12 @@ project the AI stack runs as (`opendx-os-ai` after `make ai-up`, unless
       (realm `dxos`, **Clients**);
     - remove the stopped dispatcher container with `$DC up -d --remove-orphans`;
     - remove `AI_DISPATCHER_DATABASE_PASSWORD` and the `RAG_DISPATCHER_*`
-      values from `.env`;
+      values from `deploy/compose/.env`;
     - after the new stack is qualified, remove the `<project>_package-artifacts`
-      volume and the artifact paths the cleanup listed. `docker compose down -v`
+      volume and the artifact paths the cleanup listed. `docker compose -f deploy/compose/compose.yaml down -v`
       no longer removes that volume because no service declares it.
 9. Complete the [live source checks](../../contribute/verification.md#stack-test-scripts),
-   then set `RAG_APP_KNOWLEDGE_UPLOAD_ENABLED=true` in `.env` and recreate
+   then set `RAG_APP_KNOWLEDGE_UPLOAD_ENABLED=true` in `deploy/compose/.env` and recreate
    cap-process and cap-ai with `$DC up -d cap-process cap-ai`. To populate the new library,
    upload the desired originals through Workspace.
 

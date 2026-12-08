@@ -38,17 +38,18 @@ doesn't replace the [acceptance scenarios](../../reference/security/acceptance.m
       identity provider and SMTP settings.
 - [ ] `BOOTSTRAP_OPERATOR_EMAIL` names a real operator, and that account's
       password isn't a demo password.
-- [ ] Accounts are created in Keycloak or the federated directory; the platform
-      never creates them.
+- [ ] Accounts are created through the Workspace
+      ([Manage people](manage-people.md)), in Keycloak, or in the federated
+      directory.
 
 ## Secrets and configuration
 
-- [ ] `.env` (Compose) or `~/dxos-k8s.env` (Kubernetes) was generated from
+- [ ] `deploy/compose/.env` (Compose) or `~/dxos-k8s.env` (Kubernetes) was generated from
       `scripts/init-env.sh` or an equivalent secret source, is outside Git, and
       is backed up. On Kubernetes, it's the only copy.
-- [ ] On Compose, `.env` exists in the installation directory. Without it,
-      Compose falls back to the Keycloak administrator `admin`/`admin` and the
-      `change-me-local-*` development secrets in `compose.yaml`.
+- [ ] On Compose, `deploy/compose/.env` exists. Without it, Compose falls back
+      to the Keycloak administrator `admin`/`admin` and the
+      `change-me-local-*` development secrets in `deploy/compose/compose.yaml`.
 - [ ] Database passwords were set on the first data volume. Changing them later
       means changing each role's password too
       ([Change a database password](install-compose.md#change-a-database-password)).

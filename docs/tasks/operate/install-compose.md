@@ -21,13 +21,12 @@ database exists. Record evidence with [Verification](../../contribute/verificati
 For every environment variable and its default, see
 [configuration](../../reference/configuration.md).
 
-The stack uses these Compose files:
+The stack uses this Compose file, with `deploy/compose/.env` beside it:
 
-| File | Adds |
+| File | Runs |
 | --- | --- |
-| `compose.yaml` | PostgreSQL, Hasura, `dxos-authz`, Keycloak, SeaweedFS, ClamAV, Kestra, the Operator, cap-process, cap-hr, APISIX, and the Workspace UI |
-| `compose.rag.yaml` | Python AI API and worker, one-shot Alembic, and PostgreSQL with pgvector and PGMQ. Start with [the AI installation steps](../administer/ai-models.md#compose-installation). |
-| `compose.integration.yaml` | Fixtures for the integration test suite only |
+| `deploy/compose/compose.yaml` | PostgreSQL (with pgvector and PGMQ), Hasura, `dxos-identity`, Keycloak, SeaweedFS, ClamAV, Kestra, the Operator, cap-process, cap-hr, APISIX, the Workspace UI, and the Python AI runtime (`ai-migrate`, `cap-ai`, `cap-ai-worker`). Start with [the AI setup](../administer/ai-models.md#compose-installation) to bind a model. |
+| `deploy/compose/compose.integration.yaml` | Fixtures for the integration test suite only |
 
 ## Before you begin
 
@@ -78,9 +77,9 @@ can and can't provide, see
     Expected result: the installer ends with `==> OpenDX-OS (DX-OS Open-Core)
     installation completed successfully at: /opt/opendx-os`. It copies
     `platform`, `apps`, `contracts`, `operator`, `capabilities`,
-    `workspace-ui`, `scripts`, the Compose files, `.env.example`, the
-    `Makefile`, and the license files. It doesn't copy `deploy/` or `tests/`;
-    they stay in the extracted archive.
+    `workspace-ui`, `scripts`, `deploy/` (with `deploy/compose/`), the
+    `Makefile`, and the license files. It doesn't copy `tests/`; it stays in
+    the extracted archive.
 
     To test the archive, run `/tmp/dxos-open-core-<version>/scripts/test-installation.sh`
     from the extracted archive. It packs and installs the source tree again in a
@@ -92,14 +91,19 @@ can and can't provide, see
 
     ```bash
     cd /opt/opendx-os
-    scripts/init-env.sh      # .env with random secrets
-    docker compose up -d
+    scripts/init-env.sh      # writes deploy/compose/.env with random secrets
+    docker compose -f deploy/compose/compose.yaml up -d
     scripts/test-compose.sh
     ```
 
-    `scripts/init-env.sh` refuses to overwrite an existing `.env`. Its
-    `--force` option replaces the file with new secrets, which no longer match
-    a data volume that already exists.
+    `scripts/init-env.sh` refuses to overwrite an existing
+    `deploy/compose/.env`. Its `--force` option replaces the file with new
+    secrets, which no longer match a data volume that already exists. An
+    installation that kept its `.env` at the repository root moves it to
+    `deploy/compose/.env`; its volumes keep their data, and Compose reuses them
+    because the project name is still `opendx-os`. In that file, change
+    `OPERATOR_APPS_DIR` from `./apps` to `../../apps`, because paths are now
+    relative to `deploy/compose/`.
 
     Expected result: `scripts/test-compose.sh` waits up to 300 seconds
     (`WAIT_SECONDS`) for every service, logs in as each runtime role from
@@ -119,46 +123,32 @@ can and can't provide, see
     cap-ai), and creates Kestra's own `dxos_kestra` database
     (`KESTRA_DATABASE_PASSWORD`), all in
     `platform/postgres/init/08_runtime_passwords.sh`. This happens once per data
-    volume: changing a value in `.env` later doesn't change the role's
-    password. To change one on a running installation, see
+    volume: changing a value in `deploy/compose/.env` later doesn't change the
+    role's password. To change one on a running installation, see
     [Change a database password](#change-a-database-password).
-    `docker compose down -v` also applies new values, but it deletes every
-    volume, and with them all data, accounts, and files.
+    `docker compose -f deploy/compose/compose.yaml down -v` also applies new
+    values, but it deletes every volume, and with them all data, accounts, and
+    files.
 
     `scripts/init-env.sh` also generates the SeaweedFS S3 key pair
     (`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`). SeaweedFS builds its identity
     from it at start (`platform/seaweedfs/start.sh` fills the template
-    `platform/seaweedfs/s3.json`), and cap-process signs with it. Without `.env`,
-    Compose falls back to the `change-me-local-*` development values in
-    `compose.yaml`, which suit only a local machine. To change the pair, update
-    `.env` and run `docker compose up -d seaweedfs cap-process`; the stored
-    objects are kept.
+    `platform/seaweedfs/s3.json`), and cap-process signs with it. Without
+    `deploy/compose/.env`, Compose falls back to the `change-me-local-*`
+    development values in `deploy/compose/compose.yaml`, which suit only a
+    local machine. To change the pair, update `deploy/compose/.env` and run
+    `docker compose -f deploy/compose/compose.yaml up -d seaweedfs cap-process`;
+    the stored objects are kept.
 
-4. Optional: start the AI services. `make ai-up` starts its own Compose
-    project, `opendx-os-ai` unless `COMPOSE_PROJECT_NAME` names another one,
-    with new, empty volumes and the same host ports as the stack from step 3.
-    Either skip `docker compose up -d` in step 3, or stop that stack first with
-    `docker compose down` (without `-v`, which keeps its volumes, unused). Then
-    run `make ai-up`. It creates service
-    credentials in `.env` (set `AI_ENV_FILE` to another path to keep them in a
-    separate file), initializes PostgreSQL, and enables the Personal Library
-    after its application is Ready.
-
-    Expected result: `[ai-up] Personal Library is available. Configure the
-    Assistant's LLM from Workspace AI Management.` The new project has its own
-    Keycloak store, so create the accounts again, or seed them (step 7).
-
-    Every later Compose command for this installation needs the same project
-    and files: `docker compose -p opendx-os-ai -f compose.yaml -f compose.rag.yaml …`.
-    To use plain `docker compose`, add these lines to `.env`:
-
-    ```bash
-    COMPOSE_PROJECT_NAME=opendx-os-ai
-    COMPOSE_FILE=compose.yaml:compose.rag.yaml
-    ```
-
-    To enable generated answers, configure an LLM in Workspace AI Management.
-    See [AI installation and setup](../administer/ai-models.md).
+4. The AI runtime runs with this stack. `ai-migrate` creates the AI roles,
+    extensions, capability row and broker queue, then `cap-ai` and
+    `cap-ai-worker` start. `scripts/init-env.sh` fills their secrets
+    (`AI_*_DATABASE_PASSWORD`, `AI_MODEL_MASTER_KEY`, `RAG_*_CLIENT_SECRET`)
+    in `deploy/compose/.env`; the service-account subjects and client ids are
+    fixed in the realm. The Personal Library application is installed and
+    becomes Ready like the sample apps. To enable generated answers, configure
+    an LLM in Workspace AI Management. See
+    [AI installation and setup](../administer/ai-models.md).
 
     Models aren't part of this stack: the organization brings its own. For a
     local trial, `deploy/examples/model-serving/` (in the archive or a Git
@@ -171,22 +161,23 @@ can and can't provide, see
 
     - Create accounts in the Keycloak admin console
       (`http://localhost:8085/admin`, `KEYCLOAK_ADMIN`/`KEYCLOAK_ADMIN_PASSWORD`),
-      or in the directory that Keycloak federates.
-    - A user appears in `core.users` on their first request. With
-      `KEYCLOAK_DIRECTORY_SECRET` set (`scripts/init-env.sh` sets it), they
-      appear as soon as an operator lists accounts, so you can give roles and a
-      department before their first sign-in. An account disabled or deleted in
-      Keycloak is refused within minutes (the dxos-authz
-      `ACCOUNT_SYNC_INTERVAL`, default `5m`, which `compose.yaml` doesn't pass).
-      Without it, a disabled account keeps working until its access token
-      expires. The one-shot service `keycloak-directory` sets up the Keycloak
-      client `dxos-directory` that lists the accounts; it may only read the
-      users of realm `dxos`.
-    - Set `BOOTSTRAP_OPERATOR_EMAIL` in `.env` to the email of the account that
+      or in the directory that Keycloak federates. A platform operator also
+      creates, edits, disables and resets accounts in the Workspace
+      ([Manage people](manage-people.md)). The realm import declares the Keycloak
+      client `dxos-identity-admin` (create, edit, disable, reset; and read the
+      realm's people and role assignments for the mirror) with the secret
+      `KEYCLOAK_IDENTITY_SECRET`.
+    - People appear in `core.users` as soon as an operator lists accounts, or
+      at the next account sync, so you can give roles and a department before their first
+      sign-in. An account disabled or deleted in Keycloak is refused within
+      minutes (the dxos-identity `ACCOUNT_SYNC_INTERVAL`, default `5m`, which
+      `deploy/compose/compose.yaml` doesn't pass). The `dxos-identity-admin` client acts only
+      on realm `dxos`.
+    - Set `BOOTSTRAP_OPERATOR_EMAIL` in `deploy/compose/.env` to the email of the account that
       administers the installation, and mark that email verified in Keycloak.
       Its first sign-in makes it the platform operator (`role_operator`), once,
       while nobody holds that role. An unverified email is ignored. To check,
-      run `docker compose logs authz | grep "now the platform operator"`. It
+      run `docker compose -f deploy/compose/compose.yaml logs identity | grep "now the platform operator"`. It
       shows `<email> is now the platform operator (first sign-in of
       BOOTSTRAP_OPERATOR_EMAIL)`.
     - Users can't change their own email or name, and the realm locks an account
@@ -204,9 +195,10 @@ can and can't provide, see
     `/api/auth/users/{id}/roles/{role}`
     ([integrating the UI](../develop/integrate-the-ui.md#8-administration)), and
     users who hold `role_hr_admin` maintain departments and staff through
-    `/api/cap/hr`. Roles take effect within `ROLE_CACHE_TTL` (default `5s`), with
-    no new token
-    ([ADR 0007](../../adr/0007-keycloak-authenticates-platform-authorizes.md)).
+    `/api/cap/hr`. A revocation stops GraphQL data access at once; a grant
+    reaches it at the user's next token refresh (at most 5 minutes, or at once
+    with **Làm mới quyền**)
+    ([ADR 0017](../../adr/0017-keycloak-holds-roles.md)).
 
 6. If you serve the platform on other addresses, set the browser origins. The
     Workspace UI sends a `Content-Security-Policy` that lets the browser call
@@ -227,7 +219,7 @@ can and can't provide, see
 
     Published ports listen on `BIND_ADDRESS` (default `127.0.0.1`), so a proxy
     on the same host reaches them and the network doesn't. Keep that default.
-    Then set these values in `.env` (or as container environment variables
+    Then set these values in `deploy/compose/.env` (or as container environment variables
     when you run the images elsewhere), for example:
 
     ```bash
@@ -270,8 +262,9 @@ can and can't provide, see
     data or real accounts: every demo account has the same known password.
 
 8. Install applications. The `operator` service installs exactly the
-    application packages in `OPERATOR_APPS_DIR` (default `./apps`, mounted
-    read-only), checking every `OPERATOR_RECONCILE_INTERVAL` (default `30s`). It
+    application packages in `OPERATOR_APPS_DIR` (default `../../apps`, the
+    repository's `apps/` relative to `deploy/compose/`, mounted read-only),
+    checking every `OPERATOR_RECONCILE_INTERVAL` (default `30s`). It
     runs `dxos-operator reconcile --dir /apps --interval 30s`, the same planner
     and apply code as the Kubernetes controller. No container needs recreating:
 
@@ -291,11 +284,11 @@ can and can't provide, see
     example, a capability that isn't enabled) doesn't hold back the others. A
     refused package is retried when it changes, or after ten minutes. While any
     package is invalid (for instance, half-copied), nothing is uninstalled.
-    Follow the Operator with `docker compose logs -f operator`, and read each
+    Follow the Operator with `docker compose -f deploy/compose/compose.yaml logs -f operator`, and read each
     package's state from the registry:
 
     ```bash
-    docker compose exec -T postgres sh -c \
+    docker compose -f deploy/compose/compose.yaml exec -T postgres sh -c \
       'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT app_id, status, last_error FROM core.apps"'
     ```
 
@@ -308,7 +301,7 @@ can and can't provide, see
     stamps the Operator version from `git describe --tags --always --dirty`
     (falling back to `dev`), so `operator/bin/dxos-operator version` reports the
     built revision. Then validate and apply application manifests with your own
-    `.env` values:
+    `deploy/compose/.env` values:
 
     ```bash
     operator/bin/dxos-operator validate apps/procurement/manifest.yaml
@@ -319,14 +312,14 @@ can and can't provide, see
 
 ## Change a database password
 
-The runtime role passwords in `.env` reach PostgreSQL only when its data
-volume is first created. To change one on a running installation, change the
-role and the service that logs in with it together:
+The runtime role passwords in `deploy/compose/.env` reach PostgreSQL only when
+its data volume is first created. To change one on a running installation,
+change the role and the service that logs in with it together:
 
-| `.env` variable | Role | Service |
+| `deploy/compose/.env` variable | Role | Service |
 | --- | --- | --- |
 | `HASURA_DATABASE_PASSWORD` | `dxos_hasura` | `hasura` |
-| `AUTHZ_DATABASE_PASSWORD` | `dxos_authz` | `authz` |
+| `AUTHZ_DATABASE_PASSWORD` | `dxos_authz` | `identity` |
 | `PROCESS_DATABASE_PASSWORD` | `dxos_process` | `cap-process` |
 | `HR_DATABASE_PASSWORD` | `dxos_hr` | `cap-hr` |
 | `KESTRA_DATABASE_PASSWORD` | `dxos_kestra` | `kestra` |
@@ -336,16 +329,17 @@ role and the service that logs in with it together:
     reach your shell history:
 
     ```bash
-    docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+    docker compose -f deploy/compose/compose.yaml exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
     ```
 
     ```sql
     \password dxos_process
     ```
 
-2. Put the same value in `.env` (here `PROCESS_DATABASE_PASSWORD`).
+2. Put the same value in `deploy/compose/.env` (here
+   `PROCESS_DATABASE_PASSWORD`).
 3. Recreate the service so that it reads the new value:
-   `docker compose up -d cap-process`.
+   `docker compose -f deploy/compose/compose.yaml up -d cap-process`.
 
 Expected result: the service starts, and `scripts/test-compose.sh` passes. The
 data volumes are kept.
@@ -360,7 +354,8 @@ fresh installation, and restore:
 
 1. Take a verified backup on the current release
    ([Backup and restore](backup-restore.md)).
-2. Install the new release with the same `.env`, on empty volumes.
+2. Install the new release with the same `deploy/compose/.env`, on empty
+   volumes.
 3. Restore the backup. The restored database holds the schema of the earlier
    release, so apply the core migrations that the new release adds with
    `scripts/migrate-core.sh --database-url-env <VAR> --through <version>`. It
@@ -380,7 +375,7 @@ over a fixed 60-second window, and answer `429` above it:
 | --- | --- |
 | `/v1/graphql` | 1,200 |
 | `/api/cap/process/*`, `/api/cap/hr/*`, `/api/cap/ai/*` | 600 each |
-| `/api/auth/*` | 300 |
+| `/api/auth/*`, `/api/identity/*` | 300 |
 | `/realms/dxos/*` (discovery, tokens, keys) | 120 |
 
 The demo, the Workspace UI, and the test scripts stay well below these. The
@@ -476,10 +471,13 @@ command-line tool above keeps working without a cluster.
     package and demonstrates drift repair.
 
 3. Read the status conditions: `Valid`, `SchemaInSync`, `PermissionsInSync`,
-   `Published`, `Ready`, plus `status.activeVersion`. A blocked schema change
-   keeps the previous version serving. Deleting the resource revokes its grants
-   and marks the `core.apps` row `Removed`; the domain tables, data, and roles
-   are kept. A resource may set `spec.interval` and `spec.suspend`, and the
+   `Published`, `RolesInSync`, `Ready`, plus `status.activeVersion`. A blocked
+   schema change keeps the previous version serving. `RolesInSync=False`
+   (`KeycloakUnavailable`) means the role definitions could not be copied to
+   Keycloak; the application keeps serving and the next reconcile retries.
+   Deleting the resource revokes its grants and marks the `core.apps` row
+   `Removed`; the domain tables, data, and roles are kept. A resource may set
+   `spec.interval` and `spec.suspend`, and the
    `dxos.io/reconcileAt` annotation requests an immediate reconciliation
    ([control plane](../../concepts/architecture/control-plane.md#kubernetes-controller)).
 4. Remove the cluster with `scripts/k8s/dev-cluster.sh down`.

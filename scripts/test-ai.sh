@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 project="dxos-ai-test-$$"
 models="$(mktemp -d)"
 compose() {
-    docker compose -p "$project" -f compose.yaml -f compose.rag.yaml "$@"
+    docker compose -p "$project" -f deploy/compose/compose.yaml "$@"
 }
 export POSTGRES_DB=dxos_ai_test POSTGRES_PORT=0 BIND_ADDRESS=127.0.0.1
 export POSTGRES_USER=dxos_admin POSTGRES_PASSWORD=local-ai-test

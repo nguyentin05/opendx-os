@@ -76,23 +76,33 @@ func GenerateHasuraOperations(app *manifest.DXApplication) ([]HasuraMetadataPayl
 
 	var ops []HasuraMetadataPayload
 
-	// 1. Track the domain tables and the shared tables they read.
-	for i := range app.Spec.Tables {
-		ops = append(ops, trackTable(ParseTableRef(app.Spec.Tables[i].Name)))
-	}
-	for _, t := range SharedTablesRead(app) {
-		ops = append(ops, trackTable(ParseTableRef(t)))
-	}
-
-	// Tables used by OWNER_ONLY live predicates are tracked without granting
-	// clients direct access to authority rows.
-	for _, t := range SharedTablesRead(app) {
-		if t == "core.files" {
-			for _, name := range []string{"users", "user_roles", "apps", "capabilities"} {
-				ops = append(ops, trackTable(TableRef{Schema: "core", Name: name}))
-			}
-			break
+	// 1. Track the domain tables, the shared tables they read, and the tables
+	// its permission predicates inspect. Authority tables are tracked without
+	// granting clients direct access to them.
+	tracked := map[TableRef]bool{}
+	track := func(ref TableRef) {
+		if !tracked[ref] {
+			tracked[ref] = true
+			ops = append(ops, trackTable(ref))
 		}
+	}
+	for i := range app.Spec.Tables {
+		track(ParseTableRef(app.Spec.Tables[i].Name))
+	}
+	for _, t := range SharedTablesRead(app) {
+		track(ParseTableRef(t))
+	}
+	if usesRoles(app) {
+		// Every permission of an application role rechecks current authority
+		// inside Hasura's SQL.
+		track(TableRef{Schema: "core", Name: "users"})
+		track(TableRef{Schema: "core", Name: "user_roles"})
+	}
+	if slices.Contains(SharedTablesRead(app), "core.files") {
+		// The OWNER_ONLY live predicate also reads the application and
+		// capability state.
+		track(TableRef{Schema: "core", Name: "apps"})
+		track(TableRef{Schema: "core", Name: "capabilities"})
 	}
 
 	// 2. Relationships along foreign keys (to shared tables and to other tables
@@ -146,7 +156,7 @@ func GenerateHasuraOperations(app *manifest.DXApplication) ([]HasuraMetadataPayl
 		for _, sel := range tbl.Access.Select {
 			ops = append(ops, permission("pg_create_select_permission", ref, sel.Role, map[string]any{
 				"columns":            sel.Columns,
-				"filter":             nonNil(selectFilter(sel)),
+				"filter":             nonNil(conjoinFilters(roleAuthority(sel.Role), selectFilter(sel))),
 				"allow_aggregations": false,
 			}))
 		}
@@ -163,7 +173,7 @@ func GenerateHasuraOperations(app *manifest.DXApplication) ([]HasuraMetadataPayl
 			maps.Copy(presets, ins.Presets)
 			ops = append(ops, permission("pg_create_insert_permission", ref, ins.Role, map[string]any{
 				"columns":      ins.Columns,
-				"check":        nonNil(conjoinFilters(initial, ins.RecordFilter)),
+				"check":        nonNil(conjoinFilters(roleAuthority(ins.Role), conjoinFilters(initial, ins.RecordFilter))),
 				"set":          presets,
 				"backend_only": false,
 			}))
@@ -178,8 +188,8 @@ func GenerateHasuraOperations(app *manifest.DXApplication) ([]HasuraMetadataPayl
 			}
 			ops = append(ops, permission("pg_create_update_permission", ref, upd.Role, map[string]any{
 				"columns": upd.Columns,
-				"filter":  nonNil(updateFilter(tbl, upd)),
-				"check":   nonNil(editable),
+				"filter":  nonNil(conjoinFilters(roleAuthority(upd.Role), updateFilter(tbl, upd))),
+				"check":   nonNil(conjoinFilters(roleAuthority(upd.Role), editable)),
 			}))
 		}
 	}
@@ -190,7 +200,7 @@ func GenerateHasuraOperations(app *manifest.DXApplication) ([]HasuraMetadataPayl
 		for _, role := range shared.Roles {
 			ops = append(ops, permission("pg_create_select_permission", ParseTableRef(shared.Table), role, map[string]any{
 				"columns":            shared.Columns,
-				"filter":             nonNil(sharedFilter(app, shared.Table, role)),
+				"filter":             nonNil(conjoinFilters(roleAuthority(role), sharedFilter(app, shared.Table, role))),
 				"allow_aggregations": false,
 			}))
 		}
@@ -232,14 +242,14 @@ func childPermissions(app *manifest.DXApplication, tbl *manifest.TableDef) []Has
 	for _, sel := range tbl.Access.Select {
 		ops = append(ops, permission("pg_create_select_permission", ref, sel.Role, map[string]any{
 			"columns":            sel.Columns,
-			"filter":             readable(sel.Role),
+			"filter":             conjoinFilters(roleAuthority(sel.Role), readable(sel.Role)),
 			"allow_aggregations": false,
 		}))
 	}
 	for _, ins := range tbl.Access.Insert {
 		ops = append(ops, permission("pg_create_insert_permission", ref, ins.Role, map[string]any{
 			"columns":      append([]string{tbl.BelongsTo.Column}, ins.Columns...),
-			"check":        editable(ins.Role),
+			"check":        conjoinFilters(roleAuthority(ins.Role), editable(ins.Role)),
 			"set":          map[string]string{},
 			"backend_only": false,
 		}))
@@ -247,16 +257,36 @@ func childPermissions(app *manifest.DXApplication, tbl *manifest.TableDef) []Has
 	for _, upd := range tbl.Access.Update {
 		ops = append(ops, permission("pg_create_update_permission", ref, upd.Role, map[string]any{
 			"columns": upd.Columns,
-			"filter":  editable(upd.Role),
-			"check":   editable(upd.Role),
+			"filter":  conjoinFilters(roleAuthority(upd.Role), editable(upd.Role)),
+			"check":   conjoinFilters(roleAuthority(upd.Role), editable(upd.Role)),
 		}))
 	}
 	for _, del := range tbl.Access.Delete {
 		ops = append(ops, permission("pg_create_delete_permission", ref, del.Role, map[string]any{
-			"filter": editable(del.Role),
+			"filter": conjoinFilters(roleAuthority(del.Role), editable(del.Role)),
 		}))
 	}
 	return ops
+}
+
+// exists is a row filter that requires a row of a core authority table, so
+// Hasura rechecks the database on every request and every live-query refetch.
+func exists(name string, where map[string]any) map[string]any {
+	return map[string]any{"_exists": map[string]any{"_table": TableRef{Schema: "core", Name: name}, "_where": where}}
+}
+
+func eq(v string) map[string]any { return map[string]any{"_eq": v} }
+
+// roleAuthority is the row filter every permission of an application role
+// carries: the caller holds the role now and their account is active. A cache
+// or a token cannot keep a revoked role or a disabled account readable, and it
+// needs the column grants and tracking that GenerateDDL and
+// GenerateHasuraOperations emit for core.users and core.user_roles.
+func roleAuthority(role string) map[string]any {
+	return map[string]any{"_and": []any{
+		exists("user_roles", map[string]any{"user_id": eq("X-Hasura-User-Id"), "role_name": eq(role)}),
+		exists("users", map[string]any{"id": eq("X-Hasura-User-Id"), "status": eq("ACTIVE")}),
+	}}
 }
 
 // updateFilter is the row filter of an update rule: its scope and record
@@ -332,10 +362,6 @@ func sharedFilter(app *manifest.DXApplication, table, role string) map[string]an
 	}
 	// OWNER_ONLY metadata is intersected with current primary-DB authority;
 	// cached webhook roles cannot keep a revoked subscription readable.
-	exists := func(name string, where map[string]any) map[string]any {
-		return map[string]any{"_exists": map[string]any{"_table": TableRef{Schema: "core", Name: name}, "_where": where}}
-	}
-	eq := func(v string) map[string]any { return map[string]any{"_eq": v} }
 	private := map[string]any{"_and": []any{
 		map[string]any{"read_policy": eq("OWNER_ONLY"), "uploaded_by": eq("X-Hasura-User-Id")},
 		exists("users", map[string]any{"id": eq("X-Hasura-User-Id"), "status": eq("ACTIVE")}),

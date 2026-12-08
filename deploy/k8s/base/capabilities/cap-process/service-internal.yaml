@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 DX-OS Open-Core Contributors
+# cap-process's internal File Service listener (the Compose file sets
+# RAG_INTERNAL_LISTEN=:8181). Only the knowledge worker inside the cluster
+# reaches it, with the dxos-rag-worker service account; APISIX has no route to
+# it and it is not published. A separate Service keeps it reachable when the
+# opt-in KEDA component turns the public cap-process Service into a name for the
+# interceptor.
+apiVersion: v1
+kind: Service
+metadata:
+  name: cap-process-internal
+spec:
+  selector:
+    app: cap-process
+  ports:
+  - name: internal
+    port: 8181

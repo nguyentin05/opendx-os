@@ -3,8 +3,8 @@
 # Copyright 2026 DX-OS Open-Core Contributors
 """Runs rag_sources.py against the running Compose stack of this directory.
 
-The stack runs the knowledge overlay (make ai-up) on a database whose name
-contains "test", and has the demo accounts of `scripts/seed-demo.py seed`.
+The stack runs the AI runtime on a database whose name contains "test", and
+has the demo accounts of `scripts/seed-demo.py seed`.
 Three of them sign in through seed-demo's temporary client. The probe runs in a
 container on the stack network, because S3 is not published; that container
 adds Python and websocket-client with apk.
@@ -31,12 +31,18 @@ def main():
     # Secrets reach the container through the environment, never the command line.
     secrets = {'RAG_TEST_OIDC_TOKEN_' + who: token for who, token in tokens.items()}
     secrets['RAG_TEST_HASURA_ADMIN_SECRET'] = demo.ENV.get('HASURA_ADMIN_SECRET', 'dxos_admin_secret')
+    # The demo users are real Keycloak accounts: map their roles there, as a
+    # seeder does (ADR 0017), so their tokens carry the roles.
+    if demo.ENV.get('KEYCLOAK_ADMIN_PASSWORD'):
+        secrets['RAG_TEST_KEYCLOAK_URL'] = 'http://keycloak:8085'
+        secrets['RAG_TEST_KEYCLOAK_ADMIN'] = demo.ENV.get('KEYCLOAK_ADMIN', 'admin')
+        secrets['RAG_TEST_KEYCLOAK_ADMIN_PASSWORD'] = demo.ENV['KEYCLOAK_ADMIN_PASSWORD']
     settings = {'RAG_TEST_HASURA_URL': 'http://hasura:8080',
                 'RAG_TEST_FILE_API_URL': 'http://cap-process:8081',
                 'RAG_TEST_AI_API_URL': 'http://cap-ai:8084',
                 'RAG_TEST_S3_ENDPOINT': 'http://seaweedfs:8333',
                 'RAG_TEST_S3_BUCKET': demo.ENV.get('S3_BUCKET', 'dxos-attachments')}
-    command = ['docker', 'compose', 'run', '--rm', '--no-deps', '-T', '-u', 'root',
+    command = ['docker', 'compose', '-f', 'deploy/compose/compose.yaml', 'run', '--rm', '--no-deps', '-T', '-u', 'root',
                '-v', f'{ROOT / "scripts" / "integration"}:/probe:ro']
     for key, value in settings.items():
         command += ['-e', f'{key}={value}']

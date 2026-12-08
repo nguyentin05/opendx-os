@@ -179,7 +179,7 @@ Install the package with the method that matches your stack:
 
     ```bash
     cp -r ~/opendx-apps/visitor-log apps/
-    docker compose logs -f operator
+    docker compose -f deploy/compose/compose.yaml logs -f operator
     ```
 
     The `operator` service installs it on its next pass, at most
@@ -197,7 +197,7 @@ Install the package with the method that matches your stack:
 Check the registry:
 
 ```bash
-docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c \
+docker compose -f deploy/compose/compose.yaml exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c \
   "SELECT app_id, version, status, last_error FROM core.apps WHERE app_id = '\''visitor_log'\''"'
 ```
 

@@ -46,9 +46,12 @@ new_tree() {
         mkdir -p "${root}/package/${dir}"
         echo content > "${root}/package/${dir}/.keep"
     done
-    for file in LICENSE NOTICE COPYRIGHT.txt THIRD_PARTY_LICENSES.txt README.md compose.yaml .env.example; do
+    for file in LICENSE NOTICE COPYRIGHT.txt THIRD_PARTY_LICENSES.txt README.md; do
         echo content > "${root}/package/${file}"
     done
+    mkdir -p "${root}/package/deploy/compose"
+    echo content > "${root}/package/deploy/compose/compose.yaml"
+    echo content > "${root}/package/deploy/compose/.env.example"
     echo content > "${root}/package/scripts/install.sh"
     echo content > "${root}/package/scripts/package_release.sh"
 }

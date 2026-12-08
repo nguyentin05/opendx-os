@@ -1,0 +1,128 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 DX-OS Open-Core Contributors
+# cap-ai: the Python Assistant and knowledge API, with the settings of the
+# Compose AI runtime. It connects as dxos_ai_api and splits its work through the
+# PGMQ broker. The init container holds the API back until the ai-migrate Job has
+# brought cap_ai to the image's migration head, so the API never serves against
+# an unmigrated schema. It reads the head from the image itself and waits with
+# the restricted API login, so the Pod never needs the administrator password.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cap-ai
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cap-ai
+  template:
+    metadata:
+      labels:
+        app: cap-ai
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+      - name: wait-for-migration
+        image: opendx-cap-ai
+        command:
+        - python
+        - -c
+        - |
+          import os, sys, time
+          import psycopg
+          from alembic.config import Config
+          from alembic.script import ScriptDirectory
+          head = ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
+          if not head:
+              sys.exit("no AI migration revision in the image")
+          deadline = time.monotonic() + 1800
+          while True:
+              try:
+                  with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=5) as connection:
+                      row = connection.execute(
+                          "SELECT version_num FROM cap_ai.alembic_version").fetchone()
+                  if row and row[0] == head:
+                      break
+              except psycopg.Error:
+                  pass
+              if time.monotonic() > deadline:
+                  sys.exit("AI schema did not reach migration " + head)
+              time.sleep(5)
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+        env:
+        - name: DB_PASSWORD
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: AI_DATABASE_PASSWORD}}
+        - name: DATABASE_URL
+          value: postgres://dxos_ai_api:$(DB_PASSWORD)@postgres:5432/dxos_db?sslmode=disable
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {memory: 256Mi}
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        - name: home
+          mountPath: /home/dxos
+      containers:
+      - name: cap-ai
+        image: opendx-cap-ai
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+        env:
+        - name: DB_PASSWORD
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: AI_DATABASE_PASSWORD}}
+        - name: DATABASE_URL
+          value: postgres://dxos_ai_api:$(DB_PASSWORD)@postgres:5432/dxos_db?sslmode=disable
+        - name: BROKER_PASSWORD
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: AI_BROKER_DATABASE_PASSWORD}}
+        - name: AI_BROKER_URL
+          value: pgmq://dxos_ai_broker:$(BROKER_PASSWORD)@postgres:5432/dxos_db
+        - name: AI_MODEL_MASTER_KEY
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: AI_MODEL_MASTER_KEY}}
+        - name: AI_MODEL_TIMEOUT_SECONDS
+          value: "18"
+        - name: AI_MODEL_BACKGROUND_TIMEOUT_SECONDS
+          value: "120"
+        - name: OIDC_ISSUER_URL
+          valueFrom: {configMapKeyRef: {name: dxos-public, key: OIDC_ISSUER_URL}}
+        - name: OIDC_JWKS_URL
+          value: http://keycloak:8085/realms/dxos/protocol/openid-connect/certs
+        - name: OIDC_AUDIENCE
+          value: dxos-runtime
+        - name: RAG_APP_KNOWLEDGE_UPLOAD_ENABLED
+          value: "false"
+        # The fixed service-account subjects in the realm (platform/keycloak/realm-export.json).
+        - name: RAG_WORKER_SERVICE_SUBJECT
+          value: 33333333-3333-4333-8333-000000000001
+        - name: RAG_FILE_SERVICE_SUBJECT
+          value: 33333333-3333-4333-8333-000000000002
+        ports:
+        - containerPort: 8084
+          name: http
+        readinessProbe:
+          httpGet: {path: /readyz, port: http}
+          periodSeconds: 5
+        resources:
+          requests: {cpu: 100m, memory: 256Mi}
+          limits: {memory: 2Gi}
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        - name: home
+          mountPath: /home/dxos
+      volumes:
+      - name: tmp
+        emptyDir: {}
+      - name: home
+        emptyDir: {}

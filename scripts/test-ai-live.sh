@@ -21,7 +21,7 @@ model="${AI_LIVE_MODEL:-smollm2:135m}"
 ollama_port="${AI_LIVE_OLLAMA_PORT:-11434}"
 
 compose() {
-    docker compose -p "$project" -f compose.yaml -f compose.rag.yaml "$@"
+    docker compose -p "$project" -f deploy/compose/compose.yaml "$@"
 }
 
 # The fixture requires a database whose name ends in _test; the ai-migrate
@@ -42,9 +42,9 @@ cleanup() {
 trap cleanup EXIT
 
 echo "[test-ai-live] starting PostgreSQL"
-# Only the postgres image is built: the AI overlay's init scripts create the
-# runtime roles, and alembic runs from the host like test-ai.sh, so the heavy
-# AI image (Docling, torch) is never built here.
+# Only the postgres image is built: the AI init scripts create the runtime
+# roles, and alembic runs from the host like test-ai.sh, so the heavy AI image
+# (Docling, torch) is never built here.
 compose up -d --build --wait postgres
 db_address="$(compose port postgres 5432)"
 export AI_MIGRATION_DATABASE_URL="postgres://$POSTGRES_USER:$POSTGRES_PASSWORD@$db_address/$POSTGRES_DB"

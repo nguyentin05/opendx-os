@@ -94,12 +94,19 @@ spec:
           capabilities:
             drop: [ALL]
         # Without --optimized, Keycloak builds its configuration at start (about a minute).
+        # start.sh refuses to start without the four service client secrets the
+        # realm import resolves (KEYCLOAK_*_SECRET, RAG_*_CLIENT_SECRET).
+        command: ["/bin/bash", "/opt/dxos/start.sh"]
         args: ["start", "--import-realm"]
         env:
         - name: KEYCLOAK_ADMIN
           value: admin
         - name: KEYCLOAK_ADMIN_PASSWORD
           valueFrom: {secretKeyRef: {name: dxos-secrets, key: KEYCLOAK_ADMIN_PASSWORD}}
+        - name: RAG_WORKER_CLIENT_SECRET
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: RAG_WORKER_CLIENT_SECRET}}
+        - name: RAG_FILE_CLIENT_SECRET
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: RAG_FILE_CLIENT_SECRET}}
         # Tokens carry this issuer whichever address requested them.
         - name: KC_HOSTNAME
           valueFrom: {configMapKeyRef: {name: dxos-public, key: KEYCLOAK_HOSTNAME}}
@@ -110,6 +117,12 @@ spec:
         # The realm import allows sign-in redirects back to the Workspace UI here.
         - name: DXOS_APP_URL
           valueFrom: {configMapKeyRef: {name: dxos-public, key: DXOS_APP_URL}}
+        # The realm import resolves the client secrets ${KEYCLOAK_*_SECRET} from
+        # these. Required on a fresh install; apply.sh refuses to run without them.
+        - name: KEYCLOAK_IDENTITY_SECRET
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: KEYCLOAK_IDENTITY_SECRET}}
+        - name: KEYCLOAK_OPERATOR_SECRET
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: KEYCLOAK_OPERATOR_SECRET}}
         # TLS ends at the load balancer, which sets X-Forwarded-*.
         - name: KC_PROXY_HEADERS
           value: xforwarded
@@ -159,6 +172,10 @@ spec:
         - name: realm
           mountPath: /opt/keycloak/data/import/realm-export.json
           subPath: realm-export.json
+          readOnly: true
+        - name: realm
+          mountPath: /opt/dxos/start.sh
+          subPath: start.sh
           readOnly: true
       volumes:
       - name: work

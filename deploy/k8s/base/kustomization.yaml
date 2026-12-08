@@ -31,8 +31,8 @@ images:
 - name: controller
   newName: ghcr.io/nguyentin05/opendx-dxos-controller
   newTag: main
-- name: opendx-dxos-authz
-  newName: ghcr.io/nguyentin05/opendx-dxos-authz
+- name: opendx-dxos-identity
+  newName: ghcr.io/nguyentin05/opendx-dxos-identity
   newTag: main
 - name: opendx-cap-hr
   newName: ghcr.io/nguyentin05/opendx-cap-hr
@@ -40,6 +40,14 @@ images:
 - name: opendx-cap-process
   newName: ghcr.io/nguyentin05/opendx-cap-process
   newTag: main
+- name: opendx-cap-ai
+  newName: ghcr.io/nguyentin05/opendx-cap-ai
+  newTag: main
 - name: opendx-workspace-ui
   newName: ghcr.io/nguyentin05/opendx-workspace-ui
+  newTag: main
+# PostgreSQL 17 Alpine with pgvector and PGMQ, the image Compose builds and the
+# one that runs the AI runtime.
+- name: opendx-postgres
+  newName: ghcr.io/nguyentin05/opendx-postgres
   newTag: main

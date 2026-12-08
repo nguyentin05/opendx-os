@@ -2692,3 +2692,36 @@ body:has(.workspace-agent-drawer[open][aria-modal="true"]) {
     transition: none;
   }
 }
+
+/* People administration dialogs reuse the workspace dialog shell. */
+.workspace-dialog-form {
+  display: grid;
+  gap: 0.75rem;
+  margin-block-start: 0.75rem;
+}
+
+.workspace-dialog-form label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.workspace-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-block-start: 0.5rem;
+}
+
+.workspace-password-value {
+  display: block;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--workspace-line);
+  border-radius: 0.375rem;
+  background: #edf1f7;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}

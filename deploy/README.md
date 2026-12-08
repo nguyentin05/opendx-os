@@ -2,7 +2,7 @@
 
 | Target | Files | Status |
 | --- | --- | --- |
-| Docker Compose, one host | `compose.yaml` (+ `compose.rag.yaml`) at the repository root | Supported; see `docs/tasks/operate/install-compose.md` |
+| Docker Compose, one host | `deploy/compose/compose.yaml`, with `.env` beside it | Supported; see `docs/tasks/operate/install-compose.md` |
 | Local Kubernetes for controller development (kind) | `platform/k8s/dev`, `scripts/k8s/dev-cluster.sh` | PostgreSQL, Hasura and the controller only |
 | Kubernetes, whole platform, any cluster | `deploy/k8s/base` plus an overlay for your cluster | Being tested (#166) |
 | Example overlay: Amazon EKS | `deploy/k8s/overlays/eks` | Reference; the cluster used to test the Kubernetes deployment (#166, #169) |
@@ -38,7 +38,7 @@ deploy/k8s/
     kustomization.yaml  tiers + dxos-controller, public settings, images
     namespace.yaml
     platform/           Tier 1, namespace dxos, one folder per service:
-      postgres/ keycloak/ authz/ hasura/ apisix/ kestra/ seaweedfs/ clamav/
+      postgres/ keycloak/ identity/ hasura/ apisix/ kestra/ seaweedfs/ clamav/
     capabilities/       Tier 2, namespace dxos, one folder per service:
       cap-process/ cap-hr/ workspace-ui/
   overlays/             reference examples, not requirements:
@@ -68,11 +68,11 @@ data, and `configmap.yaml` when it reads configuration files.
 
 | Tier | What runs | Where it comes from |
 | --- | --- | --- |
-| 1, platform | PostgreSQL, Keycloak, dxos-authz, Hasura, APISIX, Kestra, SeaweedFS, ClamAV; dxos-controller | `base/platform/`; the controller from `operator/config/default`, in namespace `dxos-operator-system` |
-| 2, capabilities | cap-process, cap-hr, Workspace UI | `base/capabilities/` |
+| 1, platform | PostgreSQL, Keycloak, dxos-identity, Hasura, APISIX, Kestra, SeaweedFS, ClamAV; dxos-controller | `base/platform/`; the controller from `operator/config/default`, in namespace `dxos-operator-system` |
+| 2, capabilities | cap-process, cap-hr, cap-ai and cap-ai-worker (Python AI, with the one-shot `ai-migrate` Job), Workspace UI | `base/capabilities/` |
 | 3, applications | One `DXApplication` per package in `apps/` | Not a file here: exported from the package and applied when needed ([Install an application](#deploy)); dxos-controller installs it |
 
-The base runs the same images and configuration as `compose.yaml`. Service names
+The base runs the same images and configuration as `deploy/compose/compose.yaml`. Service names
 match the Compose service names, so `platform/apisix/apisix.yaml`,
 `platform/kestra/config.yaml`, the Keycloak realm and the PostgreSQL init scripts
 are used unchanged. Each `configmap.yaml` is a committed manifest generated from
@@ -93,7 +93,7 @@ Where the image allows it, it also runs as a fixed non-root user:
 
 | Service | User | Read-only root | Writable |
 | --- | --- | --- | --- |
-| authz, cap-hr, cap-process | 10001 | yes | none |
+| identity, cap-hr, cap-process, cap-ai, cap-ai-worker, ai-migrate | 10001 | yes | `/tmp`, `/home/dxos` (the Python runtime's home) |
 | workspace-ui | 101 (nginx) | yes | `/tmp`, `/etc/nginx/conf.d` (rendered at start) |
 | postgres (and its seed init container) | 70 | yes | `/var/run/postgresql`, `/tmp`, the data volume |
 | hasura | 1001 | yes | `/tmp` |
@@ -112,20 +112,22 @@ keeps only CHOWN, DAC_OVERRIDE, FOWNER, SETGID and SETUID.
 
 The platform is deployed two ways, so the workflow `Deploy drift`
 (`.github/workflows/deploy-drift.yml`) fails a change that updates one side only.
-It runs on changes to `compose.yaml`, `platform/`, `deploy/` and the controller
+It runs on changes to `deploy/compose/`, `platform/`, `deploy/` and the controller
 configuration, and checks that:
 
 - every generated `configmap.yaml` matches the files under `platform/`
   (`scripts/k8s/render-configmaps.py --check`);
-- every service of `compose.yaml` exists in `base/`, with the same image (or the
-  image built from the same source), the same container port and the same
-  environment variable names (`scripts/k8s/check-compose-parity.py`). Values are
-  not compared. An intended difference goes in `ALLOWED` in that script, with its
-  reason; an entry that is no longer needed fails too;
+- every service of `deploy/compose/compose.yaml`, the AI runtime included,
+  exists in `base/`, with the same image (or the image built from the same
+  source), the same container port and the same environment variable names
+  (`scripts/k8s/check-compose-parity.py`). Values are not compared. An intended
+  difference goes in `ALLOWED` in that script, with its reason; an entry that is
+  no longer needed fails too;
 - every third-party image, in both files and in init containers and components,
   is pinned as `name:tag@sha256:<digest>`, with the same pin everywhere. The
-  PostgreSQL image Kubernetes runs is the base Compose builds `opendx-postgres`
-  from (`platform/postgres/image/Dockerfile`).
+  PostgreSQL image Kubernetes runs is the one Compose builds `opendx-postgres`
+  from (`platform/postgres/image/Dockerfile`): PostgreSQL 17 Alpine with
+  pgvector and PGMQ.
 
 Run both locally with `make k8s-config` and
 `python3 scripts/k8s/check-compose-parity.py`.
@@ -217,11 +219,21 @@ scripts/init-env.sh ~/dxos-k8s.env
 Keep the file: PostgreSQL takes its passwords only when it first initializes its
 volume.
 
-`KEYCLOAK_DIRECTORY_SECRET` lets operators see people who have not signed in
-yet, to grant them roles: the Job `keycloak-directory` sets up the read-only
-Keycloak client `dxos-directory` (`view-users`) with it. A secrets file written
-before that key existed needs it added:
-`echo "KEYCLOAK_DIRECTORY_SECRET=$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | head -c 32)" >> ~/dxos-k8s.env`.
+`KEYCLOAK_IDENTITY_SECRET` lets platform operators create, edit, disable and
+reset accounts in the Workspace, and lets dxos-identity read the realm's people
+and role assignments to keep the mirror equal to Keycloak
+([Manage people](../docs/tasks/operate/manage-people.md)): the realm import
+declares the Keycloak client `dxos-identity-admin`
+(`view-users manage-users query-clients view-clients`) with this secret.
+It is required on a fresh install. Add a missing key the same way:
+`echo "KEYCLOAK_IDENTITY_SECRET=$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | head -c 32)" >> ~/dxos-k8s.env`.
+
+`KEYCLOAK_OPERATOR_SECRET` is what dxos-controller keeps the platform's role
+definitions with: the realm import declares the Keycloak client
+`dxos-operator-keycloak` (`manage-clients query-clients view-clients`) with it,
+and without it the controller leaves Keycloak alone. It is required on a fresh
+install. Add a missing key the same way:
+`echo "KEYCLOAK_OPERATOR_SECRET=$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | head -c 32)" >> ~/dxos-k8s.env`.
 
 ### Deploy
 
@@ -257,8 +269,9 @@ images:
   digest: sha256:...   # docker buildx imagetools inspect ghcr.io/nguyentin05/opendx-workspace-ui:<tag>
 ```
 
-Do the same for `opendx-dxos-controller`, `opendx-dxos-authz`, `opendx-cap-hr` and
-`opendx-cap-process`, with the digests of one release or one commit of `main`.
+Do the same for `opendx-dxos-controller`, `opendx-dxos-identity`, `opendx-cap-hr`,
+`opendx-cap-process`, `opendx-cap-ai` and `opendx-postgres`, with the digests of
+one release or one commit of `main`.
 
 Install an application:
 
@@ -278,7 +291,7 @@ realm only through the Keycloak admin console (port-forwarded) or a new store.
 
 `components/keda` applies one rule to the platform (#175): a Tier 2 service, or
 ClamAV, runs only while it has work, and starts when work arrives. Tier 1 (PostgreSQL,
-Keycloak, dxos-authz, Hasura, APISIX, Kestra) always runs: every request or
+Keycloak, Hasura, APISIX, Kestra) and dxos-identity always run: every request or
 schedule depends on it, and Keycloak and Kestra start too slowly to wake on
 demand.
 
@@ -511,7 +524,6 @@ rollback of the Deployment. Back up `dxos_keycloak` with the other databases.
 
 ## Known gaps
 
-- cap-ai and the RAG services are not deployed; requests to `/api/cap/ai/` fail.
 - `scripts/seed-demo.py` and the `scripts/test-*.sh` probes target the Compose
   ports and have not been adapted.
 - Keycloak runs `start-dev` with its file store, as in Compose (#170).

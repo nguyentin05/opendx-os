@@ -56,6 +56,23 @@ class MachineContracts(unittest.TestCase):
         response = json.loads((ROOT / 'contracts/fixtures/command-committed.json').read_text())
         self.assertEqual(set(response), set(api['components']['schemas']['CommandResponse']['required']))
 
+    def test_negative_cases_are_well_formed(self):
+        cases = json.loads((ROOT / 'contracts/fixtures/negative-cases.json').read_text())
+        self.assertTrue(cases)
+        names = [case['name'] for case in cases]
+        self.assertEqual(len(names), len(set(names)), 'negative case names must be unique')
+        for case in cases:
+            with self.subTest(case['name']):
+                self.assertEqual(set(case), {'name', 'input', 'expected', 'assertion', 'status'})
+                self.assertIn(case['status'], {'TESTED', 'DESIGN_ONLY'})
+                self.assertIsInstance(case['input'], dict)
+                self.assertTrue(case['assertion'])
+        jwt = {case['name'] for case in cases if case['input'].get('auth_mode') == 'jwt'}
+        self.assertEqual(jwt, {
+            'jwt-role-not-in-token', 'jwt-expired-token',
+            'jwt-wrong-audience', 'jwt-role-revoked-in-mirror',
+        })
+
     def test_procurement_scopes_and_self_approval_guard(self):
         spec = yaml.safe_load((ROOT / 'contracts/fixtures/procurement.yaml').read_text())['spec']
         table = next(t for t in spec['tables'] if t['name'] == 'domain.procurement_requests')

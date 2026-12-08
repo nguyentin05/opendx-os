@@ -1,0 +1,118 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 DX-OS Open-Core Contributors
+# cap-ai-worker: the Celery ingestion worker of the Compose stack, one process as
+# the image runs it (worker_concurrency=1). It connects as dxos_ai_worker to the
+# database and to the PGMQ broker, calls cap-process's internal listener for
+# File Service, and does no HTTP serving. Its init container holds it until the
+# ai-migrate Job has brought cap_ai to the image's migration head.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cap-ai-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cap-ai-worker
+  template:
+    metadata:
+      labels:
+        app: cap-ai-worker
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+      - name: wait-for-migration
+        image: opendx-cap-ai
+        command:
+        - python
+        - -c
+        - |
+          import os, sys, time
+          import psycopg
+          from alembic.config import Config
+          from alembic.script import ScriptDirectory
+          head = ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
+          if not head:
+              sys.exit("no AI migration revision in the image")
+          deadline = time.monotonic() + 1800
+          while True:
+              try:
+                  with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=5) as connection:
+                      row = connection.execute(
+                          "SELECT version_num FROM cap_ai.alembic_version").fetchone()
+                  if row and row[0] == head:
+                      break
+              except psycopg.Error:
+                  pass
+              if time.monotonic() > deadline:
+                  sys.exit("AI schema did not reach migration " + head)
+              time.sleep(5)
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+        env:
+        - name: DB_PASSWORD
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: AI_WORKER_DATABASE_PASSWORD}}
+        - name: DATABASE_URL
+          value: postgres://dxos_ai_worker:$(DB_PASSWORD)@postgres:5432/dxos_db?sslmode=disable
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {memory: 256Mi}
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        - name: home
+          mountPath: /home/dxos
+      containers:
+      - name: cap-ai-worker
+        image: opendx-cap-ai
+        command: ["celery", "-A", "dxos_ai.worker", "worker", "--loglevel=INFO",
+                  "--without-gossip", "--without-mingle", "--without-heartbeat"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+        env:
+        - name: DB_PASSWORD
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: AI_WORKER_DATABASE_PASSWORD}}
+        - name: DATABASE_URL
+          value: postgres://dxos_ai_worker:$(DB_PASSWORD)@postgres:5432/dxos_db?sslmode=disable
+        - name: BROKER_PASSWORD
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: AI_BROKER_DATABASE_PASSWORD}}
+        - name: AI_BROKER_URL
+          value: pgmq://dxos_ai_broker:$(BROKER_PASSWORD)@postgres:5432/dxos_db
+        - name: AI_MODEL_MASTER_KEY
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: AI_MODEL_MASTER_KEY}}
+        - name: AI_MODEL_TIMEOUT_SECONDS
+          value: "18"
+        - name: AI_MODEL_BACKGROUND_TIMEOUT_SECONDS
+          value: "120"
+        - name: OIDC_TOKEN_URL
+          value: http://keycloak:8085/realms/dxos/protocol/openid-connect/token
+        - name: RAG_WORKER_CLIENT_ID
+          value: dxos-rag-worker
+        - name: RAG_WORKER_CLIENT_SECRET
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: RAG_WORKER_CLIENT_SECRET}}
+        - name: RAG_INTERNAL_FILE_URL
+          value: http://cap-process-internal:8181
+        resources:
+          requests: {cpu: 250m, memory: 1Gi}
+          limits: {memory: 3Gi}
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        - name: home
+          mountPath: /home/dxos
+      volumes:
+      - name: tmp
+        emptyDir: {}
+      - name: home
+        emptyDir: {}

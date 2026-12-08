@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DX-OS Open-Core Contributors
-# PostgreSQL 17, initialized exactly like the Compose service: the image runs
-# the scripts in /docker-entrypoint-initdb.d once, on an empty data volume. The
-# scripts come from the postgres-seed ConfigMap (postgres/configmap.yaml,
-# generated from platform/postgres): the init container restores the directory
-# layout ('__' in a key is '/') and the execute bit of the shell scripts.
+# PostgreSQL 17 with pgvector and PGMQ, the image Compose builds, initialized
+# exactly like the Compose service: the image runs the scripts in
+# /docker-entrypoint-initdb.d once, on an empty data volume. The scripts come
+# from the postgres-seed ConfigMap (postgres/configmap.yaml, generated from
+# platform/postgres): the init container restores the directory layout ('__' in
+# a key is '/') and the execute bit of the shell scripts. The AI roles and the
+# cap-ai capability row come from those scripts; the broker role and the queue
+# are created by the ai-migrate Job.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -29,7 +32,7 @@ spec:
           type: RuntimeDefault
       initContainers:
       - name: seed
-        image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+        image: opendx-postgres
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
@@ -53,7 +56,7 @@ spec:
           mountPath: /initdb
       containers:
       - name: postgres
-        image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+        image: opendx-postgres
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
@@ -79,6 +82,14 @@ spec:
           valueFrom: {secretKeyRef: {name: dxos-secrets, key: AUTHZ_DATABASE_PASSWORD}}
         - name: HR_DATABASE_PASSWORD
           valueFrom: {secretKeyRef: {name: dxos-secrets, key: HR_DATABASE_PASSWORD}}
+        # The AI logins get their passwords in 08_runtime_passwords.sh; the
+        # broker password is applied by ai-migrate's bootstrap.
+        - name: AI_DATABASE_PASSWORD
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: AI_DATABASE_PASSWORD}}
+        - name: AI_WORKER_DATABASE_PASSWORD
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: AI_WORKER_DATABASE_PASSWORD}}
+        - name: AI_BROKER_DATABASE_PASSWORD
+          valueFrom: {secretKeyRef: {name: dxos-secrets, key: AI_BROKER_DATABASE_PASSWORD}}
         - name: KESTRA_DATABASE_PASSWORD
           valueFrom: {secretKeyRef: {name: dxos-secrets, key: KESTRA_DATABASE_PASSWORD}}
         ports:

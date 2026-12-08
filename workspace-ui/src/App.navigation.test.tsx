@@ -70,7 +70,7 @@ it('opens shared sources and manager controls in an app that also owns the perso
  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
   const url = String(input);
   if (url === '/api/auth/me') return Response.json(user);
-  if (url === '/api/auth/apps') return Response.json({apps: session.apps});
+  if (url === '/api/registry/apps') return Response.json({apps: session.apps});
   if (url === '/v1/graphql') return Response.json({data: {domain_records: [{title: 'Declared shared record'}]}});
   if (url.includes('/app-knowledge')) return Response.json({sources: [{
    title: null, document_id: 'd', revision: 1, access: {mode: 'RESTRICTED', allowedRoles: [role]},
@@ -136,7 +136,7 @@ it('withholds an open drawer during verification and restores its retry without 
  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input);
   if (url === '/api/auth/me') return verification;
-  if (url === '/api/auth/apps') return Response.json({apps: []});
+  if (url === '/api/registry/apps') return Response.json({apps: []});
   if (init?.method === 'POST') {
    keys.push(new Headers(init.headers).get('Idempotency-Key')!);
    throw new TypeError('network');
@@ -178,7 +178,7 @@ it('aborts protected chat requests and discards drawer state when verification i
    verified = true;
    return Response.json(bob);
   }
-  if (url === '/api/auth/apps') return Response.json({apps: []});
+  if (url === '/api/registry/apps') return Response.json({apps: []});
   if (url.endsWith('/alice')) {
    transcriptSignal = init?.signal ?? undefined;
    return new Promise<Response>(resolve => {completeTranscript = resolve});
@@ -222,7 +222,7 @@ it('removes access to the open personal library when a permission refresh revoke
  };
  vi.stubGlobal('fetch', async (input: string) => {
   if (input === '/api/auth/me') return Response.json(user);
-  if (input === '/api/auth/apps') return Response.json({ apps: [] });
+  if (input === '/api/registry/apps') return Response.json({ apps: [] });
   return Response.json({ documents: [] });
  });
 
@@ -279,7 +279,7 @@ it('opens a knowledge-only app with its verified acting role and records its app
  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input);
   if (url === '/api/auth/me') return Response.json(user);
-  if (url === '/api/auth/apps') return Response.json({apps: granted ? session.apps : []});
+  if (url === '/api/registry/apps') return Response.json({apps: granted ? session.apps : []});
   requests.push({url, role: new Headers(init?.headers).get('X-Hasura-Role')});
   return Response.json({sources: [{title: 'policy', document_id:'d', revision:1, status: 'READY', readable: true,
    manageable: false, active_version_available: true}]});

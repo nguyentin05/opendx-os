@@ -26,6 +26,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -221,6 +222,51 @@ func TestAuthenticateReturnsIdentityWithoutRoles(t *testing.T) {
 		change(c)
 		if _, e := a.Authenticate(context.Background(), signed(t, k, "one", c)); e == nil {
 			t.Fatalf("%s: token must be rejected", name)
+		}
+	}
+}
+
+// The platform roles are the dxos-runtime client roles the token carries
+// (ADR 0017); other clients' roles and a token without the claim are not read.
+func TestAuthenticateReadsRuntimeClientRoles(t *testing.T) {
+	k, _ := rsa.GenerateKey(rand.Reader, 2048)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []any{map[string]string{"kty": "RSA", "alg": "RS256", "use": "sig", "kid": "one", "n": base64.RawURLEncoding.EncodeToString(k.N.Bytes()), "e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(k.E)).Bytes())}}})
+	}))
+	defer srv.Close()
+	a, e := NewAuthenticator(context.Background(), VerifierConfig{IssuerURL: "https://issuer.test", Audience: "runtime", JWKSURL: srv.URL})
+	if e != nil {
+		t.Fatal(e)
+	}
+	with := func(access map[string]any) map[string]any {
+		c := claims()
+		if access != nil {
+			c["resource_access"] = access
+		}
+		return c
+	}
+
+	p, e := a.Authenticate(context.Background(), signed(t, k, "one", with(map[string]any{
+		"dxos-runtime": map[string]any{"roles": []string{"role_review", "role_member"}},
+		"account":      map[string]any{"roles": []string{"manage-account"}},
+	})))
+	if e != nil {
+		t.Fatal(e)
+	}
+	if got := strings.Join(p.Roles, ","); got != "role_review,role_member" {
+		t.Fatalf("roles = %q, want only the dxos-runtime client roles", got)
+	}
+
+	for name, access := range map[string]map[string]any{
+		"no resource_access": nil,
+		"another client":     {"account": map[string]any{"roles": []string{"manage-account"}}},
+	} {
+		p, e = a.Authenticate(context.Background(), signed(t, k, "one", with(access)))
+		if e != nil {
+			t.Fatalf("%s: %v", name, e)
+		}
+		if p.Roles != nil {
+			t.Fatalf("%s: roles = %v, want nil", name, p.Roles)
 		}
 	}
 }

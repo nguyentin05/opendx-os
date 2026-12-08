@@ -18,6 +18,7 @@ package planner
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -59,17 +60,42 @@ func GenerateDDL(app *manifest.DXApplication) (string, error) {
 			fmt.Fprintf(&sb, "GRANT USAGE ON SCHEMA %s TO dxos_hasura;\n", quoteIdent(schema))
 		}
 		fmt.Fprintf(&sb, "GRANT SELECT ON %s TO dxos_hasura;\n", quoteTable(shared))
-		if shared == "core.files" && app.Spec.Knowledge != nil && app.Spec.Knowledge.PersonalLibrary != nil && app.Spec.Knowledge.PersonalLibrary.Enabled {
-			// Private-file filters recheck current authority inside Hasura's SQL.
-			// These are connection grants; no client metadata permission is added.
-			sb.WriteString("GRANT SELECT (id, status) ON core.users TO dxos_hasura;\n")
-			sb.WriteString("GRANT SELECT (user_id, role_name) ON core.user_roles TO dxos_hasura;\n")
-			sb.WriteString("GRANT SELECT (app_id, status) ON core.apps TO dxos_hasura;\n")
-			sb.WriteString("GRANT SELECT (cap_id, enabled) ON core.capabilities TO dxos_hasura;\n")
+	}
+
+	// Every permission of an application role rechecks current authority inside
+	// Hasura's SQL (hasura.go roleAuthority). These are connection grants; no
+	// client metadata permission is added for either table.
+	if usesRoles(app) {
+		if !schemas["core"] {
+			schemas["core"] = true
+			fmt.Fprintf(&sb, "GRANT USAGE ON SCHEMA %s TO dxos_hasura;\n", quoteIdent("core"))
 		}
+		sb.WriteString("GRANT SELECT (id, status) ON core.users TO dxos_hasura;\n")
+		sb.WriteString("GRANT SELECT (user_id, role_name) ON core.user_roles TO dxos_hasura;\n")
+	}
+
+	if usesFilesPredicate(app) {
+		// Private-file filters recheck current authority inside Hasura's SQL.
+		sb.WriteString("GRANT SELECT (app_id, status) ON core.apps TO dxos_hasura;\n")
+		sb.WriteString("GRANT SELECT (cap_id, enabled) ON core.capabilities TO dxos_hasura;\n")
 	}
 
 	return sb.String(), nil
+}
+
+// usesRoles reports whether the application declares roles of its own. Every
+// manifest declares at least one, but the checks that depend on authority rows
+// read this so an application without roles emits no grants for them.
+func usesRoles(app *manifest.DXApplication) bool {
+	return len(app.RoleNames()) > 0
+}
+
+// usesFilesPredicate reports whether Hasura evaluates the private-file filter,
+// which also needs the application and capability state.
+func usesFilesPredicate(app *manifest.DXApplication) bool {
+	k := app.Spec.Knowledge
+	return slices.Contains(SharedTablesRead(app), "core.files") &&
+		k != nil && k.PersonalLibrary != nil && k.PersonalLibrary.Enabled
 }
 
 func writeCreateTable(sb *strings.Builder, app *manifest.DXApplication, tbl *manifest.TableDef) {

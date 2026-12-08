@@ -26,7 +26,7 @@ READER_ROLES = ("dxos_ai_owner", "dxos_ai_api", "dxos_ai_worker")
 BROKER_ROLE = "dxos_ai_broker"
 QUEUE = "dxos_ai_ingest"
 
-# cap-ai must appear in core.capabilities for dxos-authz to authorize it. The
+# cap-ai must appear in core.capabilities for dxos-identity to authorize it. The
 # init script inserts it from ENABLED_CAPABILITIES; repeat that here for an
 # installation whose capabilities were seeded without AI.
 ENABLE_CAPABILITY = """

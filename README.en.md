@@ -83,7 +83,7 @@ directory.
 | :--- | :--- | :--- |
 | 3. Applications | Business processes, one declaration package each | Procurement, equipment maintenance, timesheets |
 | 2. Capabilities | Services shared by every application | cap-hr, cap-process, cap-ai |
-| 1. Platform | Identity, authorization, data, workflows, and the gateway | PostgreSQL, Keycloak, dxos-authz, Hasura, APISIX, Kestra, SeaweedFS, ClamAV |
+| 1. Platform | Identity, authorization, data, workflows, and the gateway | PostgreSQL, Keycloak, dxos-identity, Hasura, APISIX, Kestra, SeaweedFS, ClamAV |
 
 ## Quickstart
 
@@ -98,8 +98,8 @@ directory.
 ```bash
 git clone https://github.com/nguyentin05/opendx-os.git
 cd opendx-os
-scripts/init-env.sh          # write .env with random passwords
-docker compose up -d --build
+scripts/init-env.sh          # write deploy/compose/.env with random passwords
+docker compose -f deploy/compose/compose.yaml up -d --build
 scripts/test-compose.sh      # wait until the services are ready
 scripts/seed-demo.py seed    # demo accounts and departments
 scripts/seed-demo.py flow    # run one purchase request

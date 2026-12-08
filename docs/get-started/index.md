@@ -16,8 +16,9 @@ the application from those declarations, without a per-application backend.
 The platform has three tiers:
 
 - **Tier 1** is shared infrastructure: PostgreSQL (the database), Hasura (the
-  GraphQL API), Keycloak (sign-in), `dxos-authz` (decides which roles a caller
-  holds), APISIX (the API gateway), Kestra (the workflow engine), SeaweedFS
+  GraphQL API), Keycloak (sign-in and role assignments), `dxos-identity`
+  (accounts, the role mirror, and the registry), APISIX (the API gateway),
+  Kestra (the workflow engine), SeaweedFS
   (object storage), and ClamAV (virus scanning).
 - **Tier 2** is reusable capability services (Human, Process, Data, and
   Intelligence) and the App Shell, the Workspace UI that draws each

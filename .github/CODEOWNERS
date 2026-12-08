@@ -19,9 +19,7 @@
 # cap-ai: knowledge, RAG, assistant and model administration
 /capabilities/ai/ @ximofam
 /platform/postgres/capabilities/cap_ai.sql @ximofam
-/compose.rag.yaml @ximofam
 /scripts/test-ai.sh @ximofam
-/scripts/ai-up.sh @ximofam
 /docs/tasks/administer/ai-models.md @ximofam
 /docs/tasks/use/library-and-assistant.md @ximofam
 /docs/tasks/administer/application-knowledge.md @ximofam

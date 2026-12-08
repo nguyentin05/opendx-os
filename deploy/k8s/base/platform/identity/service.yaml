@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 DX-OS Open-Core Contributors
+# dxos-identity: mirrors Keycloak accounts and role assignments and serves
+# /api/auth, /api/identity and /api/registry. Connects with its own restricted
+# database role; tokens are verified against the public issuer (dxos-public)
+# with keys fetched in the cluster.
+apiVersion: v1
+kind: Service
+metadata:
+  name: identity
+spec:
+  selector:
+    app: identity
+  ports:
+  - name: http
+    port: 8090

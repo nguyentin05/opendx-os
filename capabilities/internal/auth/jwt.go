@@ -51,7 +51,12 @@ type (
 	}
 )
 
-var uuid = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+// UUID matches a Keycloak user id, the token subject and the key of core.users.
+var UUID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+// RuntimeClient is the Keycloak client whose roles are the platform roles
+// (ADR 0017). Hasura reads the same claim.
+const RuntimeClient = "dxos-runtime"
 
 // NewAuthenticator fetches the issuer's signing keys and returns an
 // Authenticator for its tokens.
@@ -270,14 +275,15 @@ func (c standardClaims) check(cfg VerifierConfig) error {
 	if !match {
 		return errors.New("invalid audience")
 	}
-	if !uuid.MatchString(c.Sub) {
+	if !UUID.MatchString(c.Sub) {
 		return errors.New("invalid subject")
 	}
 	return nil
 }
 
-// Principal is who a token says the caller is. It carries no permissions:
-// roles are looked up in core.user_roles (ADR 0007).
+// Principal is who a token says the caller is. Roles are the client roles of
+// dxos-runtime the token carries (ADR 0017); a service that needs the current
+// grants reads core.user_roles, the mirror of Keycloak's assignments.
 type Principal struct {
 	Subject string // Keycloak user ID, the core.users primary key
 	Email   string
@@ -285,6 +291,9 @@ type Principal struct {
 	// EmailVerified is Keycloak's email_verified claim. Only a verified address
 	// may be trusted to name a person, such as the bootstrap operator.
 	EmailVerified bool
+	// Roles is the resource_access["dxos-runtime"].roles claim, nil when the
+	// token carries none.
+	Roles []string
 }
 
 // Authenticator verifies a Keycloak access token and returns its principal.
@@ -307,6 +316,10 @@ func (v *jwtVerifier) authenticateWithMaxAge(ctx context.Context, token string, 
 		Verified bool   `json:"email_verified"`
 		Name     string `json:"name"`
 		Username string `json:"preferred_username"`
+		// Keycloak puts each client's roles under its own key (ADR 0017).
+		ResourceAccess map[string]struct {
+			Roles []string `json:"roles"`
+		} `json:"resource_access"`
 	}
 	if e = json.Unmarshal(payload, &c); e != nil {
 		return nil, e
@@ -314,7 +327,7 @@ func (v *jwtVerifier) authenticateWithMaxAge(ctx context.Context, token string, 
 	if e = c.check(v.cfg); e != nil {
 		return nil, e
 	}
-	p := &Principal{Subject: strings.ToLower(c.Sub), Email: strings.TrimSpace(c.Email), Name: strings.TrimSpace(c.Name), EmailVerified: c.Verified}
+	p := &Principal{Subject: strings.ToLower(c.Sub), Email: strings.TrimSpace(c.Email), Name: strings.TrimSpace(c.Name), EmailVerified: c.Verified, Roles: c.ResourceAccess[RuntimeClient].Roles}
 	if p.Name == "" {
 		p.Name = strings.TrimSpace(c.Username)
 	}

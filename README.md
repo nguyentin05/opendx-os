@@ -77,7 +77,7 @@ Với Docker Compose, cùng cơ chế đối soát chạy định kỳ trên th�
 | :--- | :--- | :--- |
 | 3. Ứng dụng | Quy trình nghiệp vụ, mỗi quy trình một gói khai báo | Mua sắm, bảo trì thiết bị, chấm công |
 | 2. Năng lực | Dịch vụ dùng chung cho mọi ứng dụng | cap-hr, cap-process, cap-ai |
-| 1. Nền tảng | Định danh, phân quyền, dữ liệu, luồng và gateway | PostgreSQL, Keycloak, dxos-authz, Hasura, APISIX, Kestra, SeaweedFS, ClamAV |
+| 1. Nền tảng | Định danh, phân quyền, dữ liệu, luồng và gateway | PostgreSQL, Keycloak, dxos-identity, Hasura, APISIX, Kestra, SeaweedFS, ClamAV |
 
 ## Bắt đầu nhanh
 
@@ -92,8 +92,8 @@ Với Docker Compose, cùng cơ chế đối soát chạy định kỳ trên th�
 ```bash
 git clone https://github.com/nguyentin05/opendx-os.git
 cd opendx-os
-scripts/init-env.sh          # sinh .env với mật khẩu ngẫu nhiên
-docker compose up -d --build
+scripts/init-env.sh          # sinh deploy/compose/.env với mật khẩu ngẫu nhiên
+docker compose -f deploy/compose/compose.yaml up -d --build
 scripts/test-compose.sh      # chờ các dịch vụ sẵn sàng
 scripts/seed-demo.py seed    # tài khoản và phòng ban mẫu
 scripts/seed-demo.py flow    # chạy thử một đề nghị mua sắm

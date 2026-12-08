@@ -45,7 +45,7 @@ uploaded to cap-process and scanned by ClamAV, requests are filed through
 GraphQL, and state changes are cap-process commands.
 
 Environment: DXOS_PSQL is the command that runs psql in the PostgreSQL container
-(default: docker compose exec -T postgres); DXOS_APP_URL is the Workspace UI
+(default: docker compose -f deploy/compose/compose.yaml exec -T postgres); DXOS_APP_URL is the Workspace UI
 address it prints; SCAN_WAIT_SECONDS bounds the wait for a quote's virus scan
 (default 180: with services started on demand the first scan takes a minute or two).
 
@@ -106,7 +106,7 @@ TEMP_CLIENT = "dxos-demo-cli"
 
 def load_env() -> dict[str, str]:
     env: dict[str, str] = {}
-    path = ROOT / ".env"
+    path = ROOT / "deploy/compose/.env"
     if path.exists():
         for line in path.read_text(encoding="utf-8").splitlines():
             line = line.strip()
@@ -155,7 +155,7 @@ def http(url, data=None, token=None, form=False, method=None, headers=None):
 
 def psql(sql: str) -> str:
     """Runs SQL in the platform database as the bootstrap administrator."""
-    cmd = shlex.split(ENV.get("DXOS_PSQL", "docker compose exec -T postgres")) + [
+    cmd = shlex.split(ENV.get("DXOS_PSQL", "docker compose -f deploy/compose/compose.yaml exec -T postgres")) + [
         "sh", "-c", 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -qtA']
     res = subprocess.run(cmd, input=sql, text=True, capture_output=True, cwd=ROOT)
     if res.returncode != 0:
@@ -213,9 +213,52 @@ def wait_for_roles(names: set[str]) -> None:
         time.sleep(3)
 
 
+def runtime_client(admin: str) -> str:
+    """The internal id of client dxos-runtime, which owns the platform roles."""
+    _, clients = http(f"{KEYCLOAK}/admin/realms/dxos/clients?clientId=dxos-runtime", token=admin)
+    for client in clients or []:
+        if client.get("clientId") == "dxos-runtime":
+            return client["id"]
+    sys.exit("Keycloak has no client dxos-runtime; the dxos realm was not imported into an empty store")
+
+
+def wait_for_client_roles(admin: str, client_id: str, names: set[str]) -> dict[str, dict]:
+    """Client roles of dxos-runtime, by name. The operator creates them from
+    core.roles after each apply; seeders never create them, only wait."""
+    deadline = time.time() + 180
+    while True:
+        roles = {}
+        for name in names:
+            status, role = http(f"{KEYCLOAK}/admin/realms/dxos/clients/{client_id}/roles/{urllib.parse.quote(name)}",
+                                token=admin)
+            if status == 200 and role and role.get("id"):
+                roles[name] = role
+        missing = names - roles.keys()
+        if not missing:
+            return roles
+        if time.time() > deadline:
+            sys.exit("roles not yet client roles of dxos-runtime: " + ", ".join(sorted(missing))
+                     + "\nthe operator copies core.roles after each apply; see its logs")
+        time.sleep(3)
+
+
+def map_roles(admin: str, client_id: str, user_id: str, roles: list[dict]) -> None:
+    """Adds the dxos-runtime client-role mappings of user, so their token carries
+    the roles (ADR 0017). Adding a mapping the user already holds is a no-op."""
+    if not roles:
+        return
+    status, body = http(f"{KEYCLOAK}/admin/realms/dxos/users/{user_id}/role-mappings/clients/{client_id}",
+                        roles, admin)
+    if status != 204:
+        sys.exit(f"map roles for {user_id}: {status} {body}")
+
+
 def seed() -> dict[str, str]:
     wait_for_roles({r for p in PEOPLE for r in p[5]})
     admin = admin_token()
+    client_id = runtime_client(admin)
+    client_roles = wait_for_client_roles(admin, client_id,
+                                         {r for p in PEOPLE for r in p[5]})
     ids = {}
     for username, first, last, *_ in PEOPLE:
         ids[username] = ensure_user(admin, username, first, last)
@@ -226,7 +269,10 @@ def seed() -> dict[str, str]:
                    f"ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name;")
     for username, first, last, dept, position, roles in PEOPLE:
         uid = lit(ids[username])
-        # The mirror of the Keycloak account, as dxos-authz or the sync writes it.
+        # Keycloak owns role assignments (ADR 0017): map the client roles first,
+        # so the user's token carries them; the SQL rows below stay their mirror.
+        map_roles(admin, client_id, ids[username], [client_roles[r] for r in roles])
+        # The mirror of the Keycloak account, as dxos-identity or the sync writes it.
         sql.append(f"INSERT INTO core.users (id, email, display_name) VALUES ({uid}, "
                    f"{lit(username + '@demo.opendx.local')}, {lit(first + ' ' + last)}) "
                    f"ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, display_name = EXCLUDED.display_name;")

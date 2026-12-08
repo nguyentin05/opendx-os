@@ -11,6 +11,83 @@ is published; see [Releasing](docs/contribute/releasing.md).
 
 ## [Unreleased]
 
+### Added
+
+- Workspace: platform operators create, edit, disable and reset accounts from
+  **Người dùng & quyền**, through `dxos-identity` and the Keycloak client
+  `dxos-identity-admin`, enabled by `KEYCLOAK_IDENTITY_SECRET`
+  ([Manage people](docs/tasks/operate/manage-people.md)).
+- Identity (ADR 0017): Keycloak holds role assignments as client roles of
+  `dxos-runtime`. The operator copies `core.roles` there with its own client
+  `dxos-operator-keycloak` (`KEYCLOAK_OPERATOR_SECRET`) and removes client
+  roles that do not start with `role_`. Grants and revocations write Keycloak
+  first, and `core.user_roles` is their mirror.
+
+- Kubernetes: the base deploys the Python AI runtime, the same way Compose runs
+  its AI runtime. PostgreSQL runs `opendx-postgres` (PostgreSQL 17 with
+  pgvector and PGMQ, the base Compose builds), and the one-shot `ai-migrate` Job
+  brings `cap_ai` to the image's Alembic head; the `cap-ai` API and
+  `cap-ai-worker` hold their Pods on an init container until it does. cap-process
+  gets the internal File Service listener on `:8181`, the `RAG_*` settings and
+  APISIX routes `/api/cap/ai` as on Compose. `apply.sh` and `dxos-secrets` gain
+  the six AI secrets.
+
+### Changed
+
+- Compose: the platform and the Python AI runtime now live in one file,
+  `deploy/compose/compose.yaml`, with `deploy/compose/.env` beside it. The AI
+  services are always on, so `compose.rag.yaml` and `scripts/ai-up.sh` are gone;
+  their secrets come from `.env` like the others. `compose.integration.yaml`,
+  `.env.example` and the scripts, tests, workflows and docs follow the new paths.
+- Identity: the service and binary `dxos-authz` are renamed `dxos-identity`
+  (image `opendx-dxos-identity`). The Compose service, the Kubernetes workload,
+  the APISIX route and upstream, the image names, and the scripts follow. The
+  PostgreSQL login keeps its name, `dxos_authz`, because applied migrations are
+  checksum-verified.
+- Hasura runs in JWT mode: it verifies Keycloak tokens itself, reads the
+  caller's roles from `resource_access['dxos-runtime'].roles`, and **Làm mới
+  quyền** fetches a fresh token.
+- Every generated Hasura permission also requires the role in
+  `core.user_roles` and an `ACTIVE` account, so revoking a role or disabling an
+  account stops data access at once.
+- The application registry lists only the access rules and commands of the
+  roles the caller holds.
+- The application registry moved to `GET /api/registry/apps`.
+- The `dxos` realm declares its service clients and `dxos-runtime` in
+  `platform/keycloak/realm-export.json`: `dxos-identity-admin` and
+  `dxos-operator-keycloak` (with their service-account roles) and `dxos-runtime`
+  with `role_member` as the realm's default role. The realm file is imported only
+  into an empty store, so a fresh install gets them and an existing Keycloak is
+  unchanged. The one-shot `keycloak-directory` service became `keycloak-master`,
+  which only tunes the `master` realm.
+- `dxos-identity` requires `KEYCLOAK_IDENTITY_SECRET` and refuses to start
+  without it; the mode in which it ran without Keycloak administration is gone.
+  One Keycloak client now serves account administration, role mappings and the
+  account and role mirror, which reads the realm's accounts once per sync.
+
+- Keycloak: the knowledge service clients `dxos-rag-worker` and
+  `dxos-file-service` are declared enabled in `realm-export.json`, with their
+  secrets resolved from `RAG_WORKER_CLIENT_SECRET` and `RAG_FILE_CLIENT_SECRET`
+  in Keycloak's environment at import. Keycloak refuses to start when either is
+  empty, and Compose no longer needs an Admin API step to enable the clients.
+  The Keycloak conformance check asserts both clients, their environment secrets
+  and a client-credentials token.
+
+### Removed
+
+- The Hasura auth webhook (`GET /hasura`) and the `AUTH_MODE` switch: Hasura
+  verifies tokens itself in JWT mode, and the webhook-shadow mode is gone.
+- `migrate-roles`: `scripts/seed-demo.py` maps role assignments in Keycloak
+  directly, and the operator's reconcile keeps the definitions in step.
+- The `dxos-directory` Keycloak client and `KEYCLOAK_DIRECTORY_SECRET`: the
+  `dxos-identity-admin` client reads the realm's people and role assignments.
+
+### Fixed
+
+- `opendx-postgres` builds pgvector without `-march=native`. The published image
+  carried the build machine's AVX-512 instructions, and PostgreSQL crashed with
+  `SIGILL` on `CREATE EXTENSION vector` on CPUs without them.
+
 ## [1.0.0] - 2026-12-04
 
 ### Added
@@ -378,7 +455,7 @@ runtime's own Alembic migrations.
 - One organization per installation with application- and department-scoped
   data, replacing the per-workspace tenant model; `dxos-authz` resolves the
   acting role from `core.user_roles` on every request, operators grant roles,
-  and `GET /api/auth/apps` serves the App Shell ([ADR 0005](docs/adr/0005-department-and-application-data-model.md),
+  and `GET /api/registry/apps` serves the App Shell ([ADR 0005](docs/adr/0005-department-and-application-data-model.md),
   [ADR 0007](docs/adr/0007-keycloak-authenticates-platform-authorizes.md)).
 - Operator: multi-table manifests with process, plain, and child tables;
   command payloads; role-scoped Hasura row and column permissions; a directory

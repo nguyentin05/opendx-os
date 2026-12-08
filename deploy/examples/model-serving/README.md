@@ -5,8 +5,8 @@ provides nor requires model serving: the organization chooses its models and
 runs them itself (a hosted provider, its own inference platform, or a runtime
 like these), then registers the endpoint in Workspace AI Management. These two
 standalone Compose projects show one way to try the AI features on a single
-host. They are not services in the repository's `compose.yaml` or
-`compose.rag.yaml`, and the platform and the AI services run without them.
+host. They are not services in the repository's `deploy/compose/compose.yaml`,
+and the platform and the AI services run without them.
 
 | Runtime | Directory | Compose project | Serves |
 | --- | --- | --- | --- |

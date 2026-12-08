@@ -45,11 +45,30 @@ CLIENT_ID = "dxos-portal"
 USERNAME = "conformance-user"
 PASSWORD = "conformance-password"
 WORKSPACE_ID = "11111111-1111-4111-8111-111111111111"
+# Each knowledge service client is declared enabled with its secret resolved from
+# this environment variable at import (Keycloak resolves ${...} from its own
+# environment). The workflow and deploy/compose/compose.yaml pass the same variables.
 SERVICE_CLIENTS = [
-    ("dxos-rag-worker", "33333333-3333-4333-8333-000000000001"),
-    ("dxos-file-service", "33333333-3333-4333-8333-000000000002"),
+    ("dxos-rag-worker", "33333333-3333-4333-8333-000000000001", "RAG_WORKER_CLIENT_SECRET"),
+    ("dxos-file-service", "33333333-3333-4333-8333-000000000002", "RAG_FILE_CLIENT_SECRET"),
+]
+# The clients the realm file declares for the Admin API. Their secrets come from
+# the same environment variables Keycloak resolved while importing the realm.
+IDENTITY_SECRET = os.environ.get("KEYCLOAK_IDENTITY_SECRET", "")
+OPERATOR_SECRET = os.environ.get("KEYCLOAK_OPERATOR_SECRET", "")
+ADMIN_CLIENTS = [
+    ("dxos-identity-admin", IDENTITY_SECRET, ["view-users", "manage-users", "query-clients", "view-clients"]),
+    ("dxos-operator-keycloak", OPERATOR_SECRET, ["manage-clients", "query-clients", "view-clients"]),
 ]
 REDIRECT_URI = "http://localhost:5173/"
+
+
+def client_mapping_names(document, client_id):
+    """Client-role names a token (resource_access) or an admin role-mappings
+    document (clientMappings) lists for one client."""
+    entry = (document.get("clientMappings") or {}).get(client_id)
+    roles = entry.get("mappings") if entry else (document.get(client_id) or {}).get("roles")
+    return {role["name"] if isinstance(role, dict) else role for role in roles or []}
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -246,37 +265,94 @@ def main():
         client["directAccessGrantsEnabled"] = True
         request(f"/admin/realms/{REALM}/clients/{client['id']}", client, token=admin, method="PUT")
 
-    # Confidential service clients ship disabled with a generated secret, so a
-    # stack without the knowledge overlay cannot mint service tokens. ai-up
-    # enables them with its own secrets; the check below does the same.
-    for client_id, subject in SERVICE_CLIENTS:
+    # dxos-runtime owns the platform's role names. It is never used to obtain a
+    # token, so every flow stays off and it is bearer-only (ADR 0017).
+    runtime = request(f"/admin/realms/{REALM}/clients?clientId=dxos-runtime", token=admin)
+    check(len(runtime) == 1, "dxos-runtime client is missing")
+    if runtime:
+        runtime_id = runtime[0]["id"]
+        client = runtime[0]
+        check(client.get("enabled") is True, "dxos-runtime must be enabled")
+        check(client.get("bearerOnly") is True, "dxos-runtime must be bearer-only")
+        check(client.get("publicClient") is False, "dxos-runtime must be confidential")
+        check(client.get("serviceAccountsEnabled") is False, "dxos-runtime must not have a service account")
+        check(client.get("standardFlowEnabled") is False, "dxos-runtime must not use the browser flow")
+        check(client.get("directAccessGrantsEnabled") is False, "dxos-runtime must not use the password grant")
+        try:
+            role = request(f"/admin/realms/{REALM}/clients/{runtime_id}/roles/role_member", token=admin)
+            check(role.get("name") == "role_member", "dxos-runtime has no role_member role")
+        except urllib.error.HTTPError as error:
+            errors.append(f"dxos-runtime role_member lookup returned {error.code}")
+        realm = request(f"/admin/realms/{REALM}", token=admin)
+        default = realm.get("defaultRole") or {}
+        check(default.get("name") == "default-roles-dxos", f"default role is {default.get('name')!r}")
+
+    # The Admin API clients the realm file declares, with their service-account
+    # realm-management roles and the secret it resolved from the environment.
+    for client_id, secret, roles in ADMIN_CLIENTS:
         clients = request(f"/admin/realms/{REALM}/clients?clientId={client_id}", token=admin)
         check(len(clients) == 1, f"{client_id} client is missing")
         if not clients:
             continue
         client = clients[0]
-        check(client.get("enabled") is False, f"{client_id} must be imported disabled")
+        check(client.get("enabled") is True, f"{client_id} must be enabled")
+        check(client.get("publicClient") is False, f"{client_id} must be confidential")
+        check(client.get("serviceAccountsEnabled") is True, f"{client_id} has no service account")
+        check(client.get("standardFlowEnabled") is False, f"{client_id} must not use the browser flow")
+        check(client.get("implicitFlowEnabled") is False, f"{client_id} must not use the implicit flow")
+        check(client.get("directAccessGrantsEnabled") is False, f"{client_id} must not use the password grant")
+        installed = request(f"/admin/realms/{REALM}/clients/{client['id']}/client-secret", token=admin).get("value") or ""
+        check(installed == secret, f"{client_id} did not resolve its secret from the environment")
+        try:
+            account = request(f"/admin/realms/{REALM}/clients/{client['id']}/service-account-user", token=admin)
+            mappings = request(f"/admin/realms/{REALM}/users/{account['id']}/role-mappings", token=admin)
+            held = client_mapping_names(mappings, "realm-management")
+            check(held == set(roles), f"{client_id} realm-management roles are {sorted(held)!r}, expected {roles!r}")
+        except urllib.error.HTTPError as error:
+            errors.append(f"{client_id} service-account roles lookup returned {error.code}")
+        try:
+            token = request(
+                f"/realms/{REALM}/protocol/openid-connect/token",
+                {"grant_type": "client_credentials", "client_id": client_id, "client_secret": secret},
+                form=True,
+            )["access_token"]
+            check(decode_claims(token).get("azp") == client_id, f"{client_id} token authorized party is wrong")
+        except urllib.error.HTTPError as error:
+            errors.append(f"{client_id} client-credentials grant returned {error.code}")
+
+
+    # The knowledge service clients ship enabled, with their secrets resolved from
+    # the environment Keycloak was started with. The check confirms each one is
+    # enabled, confidential with a service account, imported with the environment
+    # value (not the literal placeholder), and mints a client-credentials token.
+    for client_id, subject, variable in SERVICE_CLIENTS:
+        expected_secret = os.environ.get(variable, "")
+        clients = request(f"/admin/realms/{REALM}/clients?clientId={client_id}", token=admin)
+        check(len(clients) == 1, f"{client_id} client is missing")
+        if not clients:
+            continue
+        client = clients[0]
+        check(client.get("enabled") is True, f"{client_id} must be imported enabled")
         check(client.get("publicClient") is False, f"{client_id} must be confidential")
         check(client.get("serviceAccountsEnabled") is True, f"{client_id} has no service account")
         check(client.get("standardFlowEnabled") is False, f"{client_id} must not use the browser flow")
         check(client.get("directAccessGrantsEnabled") is False, f"{client_id} must not use the password grant")
         installed = request(f"/admin/realms/{REALM}/clients/{client['id']}/client-secret", token=admin).get("value") or ""
-        check(len(installed) >= 16 and "${" not in installed, f"{client_id} imported without a generated secret")
-        for guess in ("", "${RAG_WORKER_CLIENT_SECRET}"):
+        check(expected_secret and installed == expected_secret,
+              f"{client_id} secret does not resolve from {variable} in Keycloak's environment")
+        check("${" not in installed, f"{client_id} imported the literal placeholder, not the environment value")
+        # A guessed placeholder or an empty secret must not mint a token.
+        for guess in ("", "${" + variable + "}"):
             try:
                 request(f"/realms/{REALM}/protocol/openid-connect/token",
                         {"grant_type": "client_credentials", "client_id": client_id, "client_secret": guess}, form=True)
                 errors.append(f"{client_id} issued a token for a guessed secret")
             except urllib.error.HTTPError:
                 pass
-        secret = f"conformance-{client_id}-secret"
-        # A partial representation recreates the service account; send it whole.
-        client.update(enabled=True, secret=secret)
-        request(f"/admin/realms/{REALM}/clients/{client['id']}", client, token=admin, method="PUT")
         try:
             token = request(
                 f"/realms/{REALM}/protocol/openid-connect/token",
-                {"grant_type": "client_credentials", "client_id": client_id, "client_secret": secret},
+                {"grant_type": "client_credentials", "client_id": client_id, "client_secret": installed},
                 form=True,
             )["access_token"]
             claims = decode_claims(token)
@@ -345,8 +421,14 @@ def main():
         audiences = audience if isinstance(audience, list) else [audience]
         check("dxos-runtime" in audiences, f"token audience is {audience!r}, expected dxos-runtime")
         check(claims.get("email_verified") is True, "token lacks email_verified: true")
+        # A new account gets the realm's default roles, which include
+        # dxos-runtime's role_member (it grants nothing).
+        check(
+            "role_member" in client_mapping_names(claims.get("resource_access") or {}, "dxos-runtime"),
+            "a new user does not get role_member of dxos-runtime by default",
+        )
 
-        # dxos-authz trusts the email and name in the token, so a user must not
+        # dxos-identity trusts the email and name in the token, so a user must not
         # edit them in the account console.
         try:
             request(
@@ -404,7 +486,9 @@ def main():
 
     print(
         "[keycloak-conformance] PASS: realm discovery, JWKS, audience mapper, portal and service-client token claims, "
-        "brute-force and password policy, admin-only profile edits, wrong-password rejection, and RP-initiated logout verified."
+        "the dxos-runtime role client, the Admin API clients and their service-account roles, default role_member "
+        "for new users, enabled knowledge clients resolving secrets from the environment, brute-force and password "
+        "policy, admin-only profile edits, wrong-password rejection, and RP-initiated logout verified."
     )
     return 0
 

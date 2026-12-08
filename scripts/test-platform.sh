@@ -30,7 +30,7 @@ else
     scratch="contract_test_$$"
     # stack_psql <database> [psql arguments], as the stack's administrator.
     stack_psql() {
-        docker compose exec -T postgres sh -c \
+        docker compose -f deploy/compose/compose.yaml exec -T postgres sh -c \
             'db="$1"; shift; exec psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$db" "$@"' sh "$@"
     }
     if ! stack_psql postgres -qc "CREATE DATABASE $scratch" </dev/null; then

@@ -59,20 +59,12 @@ sudo install -d -m 0700 -o "$USER" /var/lib/opendx-os/objects /var/lib/opendx-os
 
 ## Compose project and files
 
-Run every command on this page with the Compose project and files that the
-stack was started with. The commands are written for plain `docker compose`:
-
-- Without AI, the stack is project `opendx-os` from `compose.yaml`, and plain
-  `docker compose` reaches it.
-- With AI, `make ai-up` started project `opendx-os-ai` from `compose.yaml` and
-  `compose.rag.yaml`. Add these lines to `.env` so that plain `docker compose`
-  reaches it, or add `-p opendx-os-ai -f compose.yaml -f compose.rag.yaml` to
-  each command:
-
-    ```bash
-    COMPOSE_PROJECT_NAME=opendx-os-ai
-    COMPOSE_FILE=compose.yaml:compose.rag.yaml
-    ```
+Run every command on this page with the Compose project and file that the stack
+was started with: project `opendx-os` from `deploy/compose/compose.yaml`, with
+`deploy/compose/.env` beside it. Plain
+`docker compose -f deploy/compose/compose.yaml` reaches it. The Python AI runtime
+is part of the same project, so a backup covers it and the rest of the platform
+together.
 
 ## Client version
 
@@ -95,7 +87,7 @@ docker run --rm --network host --user "$(id -u):$(id -g)" \
 ```
 
 For a single command, the `postgres` service has the same client:
-`docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"'`.
+`docker compose -f deploy/compose/compose.yaml exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"'`.
 
 ## Copy the bucket and the Keycloak store
 
@@ -110,11 +102,11 @@ Compose network, because the stack doesn't publish the SeaweedFS S3 port:
 
 | Setting | Value |
 | --- | --- |
-| Network | The project's default network, `<project>_default`: `opendx-os_default`, or `opendx-os-ai_default` with AI |
+| Network | The project's default network, `opendx-os_default` |
 | Endpoint | `http://seaweedfs:8333` (`S3_ENDPOINT`) |
-| Bucket | `S3_BUCKET` in `.env`, default `dxos-attachments` |
+| Bucket | `S3_BUCKET` in `deploy/compose/.env`, default `dxos-attachments` |
 | Region | `S3_REGION`, default `us-east-1` |
-| Credentials | `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` in `.env` |
+| Credentials | `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` in `deploy/compose/.env` |
 
 `seaweedfs` must be running for the copy, and nothing may write to the bucket
 during it, which the [quiesced backup](#quiesced-backup) ensures.
@@ -138,16 +130,8 @@ files only while Keycloak is stopped:
 1. Stop the services that write, so the stores agree with each other. Keycloak
     must be stopped for a consistent copy of its file store.
 
-    Without AI:
-
     ```bash
-    docker compose stop cap-process cap-hr kestra keycloak
-    ```
-
-    With AI:
-
-    ```bash
-    docker compose stop cap-process cap-hr cap-ai cap-ai-worker kestra keycloak
+    docker compose -f deploy/compose/compose.yaml stop cap-process cap-hr cap-ai cap-ai-worker kestra keycloak
     ```
 
 2. Copy the bucket into `OBJECTS_DIR`
@@ -175,16 +159,8 @@ files only while Keycloak is stopped:
 
 3. Resume the services.
 
-    Without AI:
-
     ```bash
-    docker compose start keycloak kestra cap-hr cap-process
-    ```
-
-    With AI:
-
-    ```bash
-    docker compose start keycloak kestra cap-hr cap-process cap-ai cap-ai-worker
+    docker compose -f deploy/compose/compose.yaml start keycloak kestra cap-hr cap-process cap-ai cap-ai-worker
     ```
 
 The services that write stay stopped from step 1 to step 3, so schedule the
@@ -208,25 +184,26 @@ every month, into a separate installation.
 
 ## Verified restore
 
-Restore into an installation started from the same release and `.env`, with
-the same Compose project and files: its PostgreSQL init scripts create the
-runtime roles and passwords that the dumps refer to. For a newer release, see
+Restore into an installation started from the same release and
+`deploy/compose/.env`, with the same Compose project: its PostgreSQL init
+scripts create the runtime roles and passwords that the dumps refer to. For a newer release, see
 [Upgrade the platform](install-compose.md#upgrade-the-platform).
 
 The dumps drop and re-create each object that they hold, but leave objects
 created after the backup in place. For a clean result, restore into empty
-volumes. On the same host, `docker compose down -v` empties them by deleting
-every volume of the project, so run it only with a verified backup at hand.
+volumes. On the same host, `docker compose -f deploy/compose/compose.yaml down -v`
+empties them by deleting every volume of the project, so run it only with a
+verified backup at hand.
 
 1. Start only PostgreSQL. On empty volumes this runs the init scripts:
 
     ```bash
-    docker compose stop        # an installation that is running
-    docker compose up -d postgres
+    docker compose -f deploy/compose/compose.yaml stop        # an installation that is running
+    docker compose -f deploy/compose/compose.yaml up -d postgres
     ```
 
-    With AI, also create the AI roles that own `cap_ai`:
-    `docker compose run --rm ai-migrate`.
+    Also create the AI roles that own `cap_ai`:
+    `docker compose -f deploy/compose/compose.yaml run --rm ai-migrate`.
     Without them, the replay stops at `role "dxos_ai_owner" does not exist`
     and leaves the database unchanged.
 
@@ -251,7 +228,8 @@ every volume of the project, so run it only with a verified backup at hand.
       `SET ROLE dxos_authz; SELECT ... FROM core.users`). A refusal stops the
       restore with the role and the statement.
 
-3. Start `seaweedfs` with `docker compose up -d seaweedfs`, and copy the objects
+3. Start `seaweedfs` with
+    `docker compose -f deploy/compose/compose.yaml up -d seaweedfs`, and copy the objects
     from `OBJECTS_DIR` back into the bucket
     ([Copy the attachment bucket](#copy-the-attachment-bucket)). Then, with
     Keycloak stopped, replace its store with `KEYCLOAK_DATA_DIR`
@@ -264,8 +242,8 @@ every volume of the project, so run it only with a verified backup at hand.
     `Ready`:
 
     ```bash
-    docker compose up -d
-    docker compose logs -f operator
+    docker compose -f deploy/compose/compose.yaml up -d
+    docker compose -f deploy/compose/compose.yaml logs -f operator
     ```
 
     The `core.apps` query in

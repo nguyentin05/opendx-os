@@ -184,4 +184,6 @@ GRANT SELECT ON "cap_work"."work_items" TO dxos_hasura;
 GRANT USAGE ON SCHEMA "core" TO dxos_hasura;
 GRANT SELECT ON "core"."files" TO dxos_hasura;
 GRANT SELECT ON "core"."users" TO dxos_hasura;
+GRANT SELECT (id, status) ON core.users TO dxos_hasura;
+GRANT SELECT (user_id, role_name) ON core.user_roles TO dxos_hasura;
 
