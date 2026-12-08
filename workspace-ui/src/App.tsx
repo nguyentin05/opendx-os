@@ -27,6 +27,7 @@ import { KnowledgeCenter, applicationKnowledgeChoices } from './features/knowled
 import { PersonalLibrary } from './features/knowledge/PersonalLibrary';
 import { allowsPersonalLibrary, hasAppKnowledge, knowledgeOnlyView } from './features/knowledge/routes';
 import { AppShell, WorkspaceLink } from './shell/AppShell';
+import logo from './assets/logo.png';
 
 export function libraryFor(session: Session) {
   const matches = session.apps.filter(app =>
@@ -123,13 +124,22 @@ function WorkspaceRoot({ initialSession }: { initialSession?: Session }) {
   }
 
   return (
-    <main className="workspace-sign-in">
-      <h1>Chào mừng đến với OpenDX-OS</h1>
-      <p>Đăng nhập để mở các ứng dụng của bạn.</p>
-      {message && <p role="status">{message}</p>}
-      <button onClick={() => void signIn().catch(() => setMessage('Dịch vụ đăng nhập tạm thời không phản hồi. Hãy thử lại sau ít phút.'))}>
-        Đăng nhập
-      </button>
+    <main className="workspace-sign-in workspace-sign-in-split">
+      <div className="workspace-sign-in-brand">
+        <img src={logo} alt="OpenDX-OS" />
+        <p>Nhóm Devora · OLP Phần mềm nguồn mở 2026</p>
+      </div>
+      <div className="workspace-sign-in-panel">
+        <section className="workspace-sign-in-card" aria-labelledby="sign-in-title">
+          <h1 id="sign-in-title">Chào mừng đến với OpenDX-OS</h1>
+          <p>Đăng nhập để mở các ứng dụng của bạn.</p>
+          {message && <p role="status">{message}</p>}
+          <button className="workspace-sign-in-primary" onClick={() => void signIn().catch(() => setMessage('Dịch vụ đăng nhập tạm thời không phản hồi. Hãy thử lại sau ít phút.'))}>
+            Đăng nhập <span aria-hidden="true">→</span>
+          </button>
+          <p className="workspace-sign-in-note">Một lần đăng nhập, dùng cho mọi ứng dụng trong hệ thống.</p>
+        </section>
+      </div>
     </main>
   );
 }
@@ -416,6 +426,7 @@ function SignedInWorkspace({ token, initialSession, onSignOut, onSessionEnded }:
       assistant={session && assistant && (
         <button
           type="button"
+          className="workspace-assistant-trigger"
           ref={assistantTrigger}
           aria-expanded={assistant.open}
           aria-controls={agentDrawerID}
