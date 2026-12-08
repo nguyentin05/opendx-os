@@ -6,7 +6,7 @@
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-2fb998?style=flat-square)](LICENSE)
 [![CI](https://github.com/nguyentin05/opendx-os/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nguyentin05/opendx-os/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/nguyentin05/opendx-os?style=flat-square&color=2fb998&cacheSeconds=86400)](https://github.com/nguyentin05/opendx-os/releases)
+[![Release](https://badgen.net/github/release/nguyentin05/opendx-os?color=2fb998)](https://github.com/nguyentin05/opendx-os/releases)
 [![Docs](https://img.shields.io/badge/t%C3%A0i_li%E1%BB%87u-tr%E1%BB%B1c_tuy%E1%BA%BFn-2fb998?style=flat-square)](https://nguyentin05.github.io/opendx-os/docs/)
 
 **Tiếng Việt** | [English](README.en.md)
