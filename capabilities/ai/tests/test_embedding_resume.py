@@ -5,6 +5,7 @@ import base64
 from hashlib import sha256
 from uuid import UUID
 
+import model_double
 import pytest
 from sqlalchemy import create_engine, text
 from test_embedding_dispatch import due, job_row, register_personal
@@ -68,7 +69,7 @@ def test_resume_skips_committed_batches(admin_db, indexing, monkeypatch):
         batches.append(payload["input"])
         return response(model, payload)
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     call(doc)
     assert counts(admin_db, doc) == (9, 8)
     row = job_row(admin_db, doc)
@@ -90,7 +91,7 @@ def test_crash_after_success_before_save_blocks_replay(admin_db, indexing, monke
         sends.append(True)
         return response(model, payload)
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     with monkeypatch.context() as patch:
         def crash(*args):
             raise SystemExit
@@ -119,7 +120,7 @@ def test_known_unsent_retry_new_key(admin_db, indexing, monkeypatch):
         before_send()
         return response(model, payload)
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     call(doc)
     row = job_row(admin_db, doc)
     assert row.state == "PENDING" and row.embedding_attempt == row.attempts == 1
@@ -222,7 +223,7 @@ def test_uncertain_second_batch_maps_to_offset_eight(admin_db, indexing, monkeyp
             raise TimeoutError
         return response(model, payload)
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     call(doc)
     assert counts(admin_db, doc) == (9, 8)
     job = job_row(admin_db, doc)
@@ -247,6 +248,11 @@ def test_optional_vision_uncertainty_survives_indexing(admin_db, indexing, monke
             WHERE revision=(SELECT revision FROM cap_ai.model_slots WHERE purpose='EMBEDDING')
             RETURNING revision
         """))
+        db.execute(text("""
+            INSERT INTO cap_ai.model_deployments(revision, provider_id)
+            SELECT :vision, provider_id FROM cap_ai.models
+            WHERE revision=(SELECT revision FROM cap_ai.model_slots WHERE purpose='EMBEDDING')
+        """), {"vision": vision})
         db.execute(text("UPDATE cap_ai.model_slots SET revision=:rev WHERE purpose='VLM'"),
                    {"rev": vision})
     monkeypatch.setattr(parser, "parse_document", lambda *args, **kwargs: parser.ParsedDocument(
@@ -260,7 +266,7 @@ def test_optional_vision_uncertainty_survives_indexing(admin_db, indexing, monke
             raise TimeoutError
         return response(model, payload)
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     call(doc)
     row = job_row(admin_db, doc)
     assert row.state == "READY" and row.error_code == "MODEL_CALL_UNCERTAIN"
@@ -274,6 +280,11 @@ def bind_vision(admin_db):
             WHERE revision=(SELECT revision FROM cap_ai.model_slots WHERE purpose='EMBEDDING')
             RETURNING revision
         """))
+        db.execute(text("""
+            INSERT INTO cap_ai.model_deployments(revision, provider_id)
+            SELECT :vision, provider_id FROM cap_ai.models
+            WHERE revision=(SELECT revision FROM cap_ai.model_slots WHERE purpose='EMBEDDING')
+        """), {"vision": revision})
         db.execute(text("UPDATE cap_ai.model_slots SET revision=:rev WHERE purpose='VLM'"),
                    {"rev": revision})
     return revision
@@ -315,7 +326,7 @@ def test_two_figures_keep_independent_caption_identity(admin_db, indexing, monke
             return ProviderResult(ChatResult(f"caption {image.decode()}", [], None, None))
         return response(model, payload)
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     call(doc)
 
     row = job_row(admin_db, doc)
@@ -349,7 +360,7 @@ def test_figure_only_source_without_a_caption_fails_without_fake_text(
             return ProviderResult(ChatResult(None, [], None, None))
         return response(model, payload)
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     call(doc)
 
     assert job_row(admin_db, doc).state == "FAILED"
@@ -372,7 +383,7 @@ def test_vision_deadline_keeps_text_index_with_a_bounded_warning(
 
     monkeypatch.setattr(ingestion, "VISION_SECONDS", -1)
     monkeypatch.setattr(gateway.ModelGateway, "vision", vision)
-    monkeypatch.setattr(gateway, "invoke", lambda model, payload, before_send: (
+    model_double.install(monkeypatch, lambda model, payload, before_send: (
         before_send(), response(model, payload)
     )[-1])
     call(doc)
@@ -397,7 +408,7 @@ def test_vision_call_is_bounded_by_the_remaining_caption_slice(
         return ChatResult("caption", [], None, None)
 
     monkeypatch.setattr(gateway.ModelGateway, "vision", vision)
-    monkeypatch.setattr(gateway, "invoke", lambda model, payload, before_send: (
+    model_double.install(monkeypatch, lambda model, payload, before_send: (
         before_send(), response(model, payload)
     )[-1])
     call(doc)
@@ -419,7 +430,7 @@ def test_vision_policy_denial_keeps_text_index_with_a_bounded_warning(
         raise gateway.ModelError("MODEL_PROCESSING_DENIED")
 
     monkeypatch.setattr(gateway.ModelGateway, "vision", denied)
-    monkeypatch.setattr(gateway, "invoke", lambda model, payload, before_send: (
+    model_double.install(monkeypatch, lambda model, payload, before_send: (
         before_send(), response(model, payload)
     )[-1])
     call(doc)
@@ -452,7 +463,7 @@ def test_recorded_figure_attempt_is_not_replayed(admin_db, indexing, monkeypatch
             return ProviderResult(ChatResult(f"caption {image.decode()}", [], None, None))
         return response(model, payload)
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     call(doc)
 
     assert seen == [b"two"]
@@ -477,7 +488,7 @@ def test_caption_chunks_respect_the_total_chunk_cap(admin_db, indexing, monkeypa
         return ChatResult("caption", [], None, None)
 
     monkeypatch.setattr(gateway.ModelGateway, "vision", vision)
-    monkeypatch.setattr(gateway, "invoke", lambda model, payload, before_send: (
+    model_double.install(monkeypatch, lambda model, payload, before_send: (
         before_send(), response(model, payload)
     )[-1])
     call(doc)

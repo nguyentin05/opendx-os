@@ -2,17 +2,20 @@
 // Copyright 2026 DX-OS Open-Core Contributors
 
 import { Icon, Pill, SectionHead } from './ai-center-ui';
-import { formatNumber, purposes, purposeLabel, slotDisplay } from './ai-center-types';
-import type { Model, Provider, Purpose, Registry } from './ai-center-types';
+import {
+  deploymentScope, deploymentSummary, deploymentsFor, formatNumber, purposes, purposeLabel,
+  registryDeployments, slotDisplay,
+} from './ai-center-types';
+import type { Model, ProbeTarget, Provider, Purpose, Registry } from './ai-center-types';
 
 export function ModelsTab({
-  registry, busy, stale, probeRevision,
+  registry, busy, stale, probe,
   onAddProvider, onEditProvider, onDeleteProvider, onAddModel, onProbe, onDetail, onDeleteModel, onSlotChange,
 }: {
   registry: Registry;
   busy: boolean;
   stale: boolean;
-  probeRevision?: string;
+  probe?: ProbeTarget;
   onAddProvider: () => void;
   onEditProvider: (provider: Provider) => void;
   onDeleteProvider: (provider: Provider) => void;
@@ -23,7 +26,6 @@ export function ModelsTab({
   onSlotChange: (purpose: Purpose, revision: string) => void;
 }) {
   const locked = busy || stale;
-  const providerByID = new Map(registry.providers.map(provider => [provider.id, provider]));
 
   return <div className="ai-panel">
     <SectionHead
@@ -42,8 +44,10 @@ export function ModelsTab({
         ? <p className="ai-muted">Chưa có provider. Thêm provider trước khi đăng ký model.</p>
         : <div className="ai-provider-grid">
           {registry.providers.map(provider => {
-            const modelCount = registry.models.filter(model => model.provider_id === provider.id).length;
-            return <article className="ai-card ai-provider" key={provider.id}>
+            const modelCount = registryDeployments(registry)
+              .filter(row => row.provider_id === provider.id).length;
+            return <article className="ai-card ai-provider" key={provider.id}
+              aria-label={`Provider ${provider.name}`}>
               <div className="ai-provider-top">
                 <span className="ai-symbol ai-provider-symbol">{provider.name.slice(0, 1).toUpperCase()}</span>
                 <div className="ai-grow">
@@ -87,7 +91,7 @@ export function ModelsTab({
           <thead>
             <tr>
               <th>Model / Revision</th>
-              <th>Provider</th>
+              <th>Deployments</th>
               <th>Mục đích</th>
               <th className="ai-num">Input chars</th>
               <th className="ai-num">Output tokens</th>
@@ -100,14 +104,32 @@ export function ModelsTab({
             {registry.models.length === 0
               ? <tr><td colSpan={8} className="ai-empty-row">Chưa đăng ký model.</td></tr>
               : registry.models.map(model => {
-                const provider = providerByID.get(model.provider_id);
+                const active = deploymentsFor(registry, model.revision);
+                const scope = deploymentScope(active);
+                const aliases = active.filter(row => row.model_name);
+                const title = active.length === 0
+                  ? 'Không có deployment đang bật cho revision này.'
+                  : active.map(row => row.model_name
+                    ? `${row.provider.name} · ${row.model_name}`
+                    : row.provider.name).join(', ')
+                    + (aliases.length > 0 ? ' — có model_name override' : '');
                 const bound = registry.slots.some(slot => slot.purpose === model.purpose && slot.revision === model.revision);
                 return <tr key={model.revision}>
                   <td className="ai-model-cell" title={model.revision}>
                     {model.name}
                     <span className="ai-subline">{model.revision.slice(0, 8)}</span>
                   </td>
-                  <td>{provider?.name ?? '—'}</td>
+                  <td className="ai-deployment-cell" title={title}>
+                    {active.length === 0
+                      ? <Pill tone="off">0 đang bật</Pill>
+                      : <div className="ai-deployment-cell-line">
+                        {active.length === 1
+                          ? <strong>{active[0].provider.name}</strong>
+                          : <strong>{active.length} đang bật</strong>}
+                        <Pill tone={scope === 'LOCAL' ? 'off' : 'pending'}>{scope}</Pill>
+                        {aliases.length > 0 && <Pill tone="warning" title="Có model_name override">alias</Pill>}
+                      </div>}
+                  </td>
                   <td>{purposeLabel(model.purpose)}</td>
                   <td className="ai-num">{formatNumber(model.input_chars)}</td>
                   <td className="ai-num">{formatNumber(model.output_tokens)}</td>
@@ -117,7 +139,8 @@ export function ModelsTab({
                     <div className="ai-actions">
                       <button type="button" className="ai-btn ai-btn-small" disabled={locked}
                         onClick={() => onProbe(model)}>
-                        <Icon name="flask" />{probeRevision === model.revision ? 'Đang kiểm tra…' : 'Probe'}
+                        <Icon name="flask" />{probe?.revision === model.revision && !probe.deploymentId
+                          ? 'Đang kiểm tra…' : 'Probe'}
                       </button>
                       <button type="button" className="ai-btn ai-btn-small" disabled={locked}
                         onClick={() => onDetail(model)}>Chi tiết</button>
@@ -141,7 +164,13 @@ export function ModelsTab({
       <div className="ai-slots ai-slot-controls">
         {purposes.map(purpose => {
           const slot = slotDisplay(registry, purpose);
-          return <article className="ai-card ai-slot" key={purpose}>
+          const summaryTitle = slot.deployments.length === 0
+            ? 'Không có deployment đang bật cho revision này.'
+            : slot.deployments.map(row => row.model_name
+              ? `${row.provider.name} · ${row.model_name}`
+              : row.provider.name).join(', ');
+          return <article className="ai-card ai-slot" key={purpose}
+            aria-label={`Model slot ${purposeLabel(purpose)}`}>
             <div className="ai-slot-top">
               <strong>{purposeLabel(purpose)}</strong>
               {slot.model && <Pill tone={slot.active ? 'success' : 'off'}>
@@ -162,6 +191,9 @@ export function ModelsTab({
                   </option>)}
               </select>
             </label>
+            <p className="ai-small ai-muted ai-deployment-summary" title={summaryTitle}>
+              {slot.model ? deploymentSummary(slot.deployments) : 'Chưa cấu hình'}
+            </p>
           </article>;
         })}
       </div>

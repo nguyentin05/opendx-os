@@ -56,6 +56,29 @@ class ModelBinding(BaseModel):
     api_key_ciphertext: bytes | None
 
 
+class DeploymentBinding(BaseModel):
+    deployment_id: UUID
+    provider_id: UUID
+    endpoint: str
+    execution: Execution
+    protocol: Protocol
+    api_key_ciphertext: bytes | None
+    weight: int
+    priority: int
+    rpm: int | None
+    tpm: int | None
+    model_name: str | None = None
+
+
+class ModelRevision(BaseModel):
+    revision: UUID
+    purpose: ModelPurpose
+    dimension: int | None
+    name: str
+    input_chars: int
+    output_tokens: int
+
+
 LOCAL_NETWORKS = tuple(map(ip_network, (
     "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "fc00::/7", "::1/128",
 )))
@@ -122,17 +145,51 @@ def allowed_destination(execution: Execution, endpoint: str) -> None:
     return None
 
 
+def bindings(
+    session: Session, purpose: ModelPurpose, revision: UUID | None = None,
+) -> tuple[ModelRevision, list[DeploymentBinding]] | None:
+    slot_join = (
+        "JOIN cap_ai.model_slots s ON s.purpose=m.purpose AND s.revision=m.revision"
+        if revision is None else ""
+    )
+    revision_filter = "" if revision is None else "m.revision=:revision AND "
+    rows = session.execute(text(f"""
+        SELECT m.revision, m.purpose, m.dimension, m.name, m.input_chars, m.output_tokens,
+            d.id AS deployment_id, d.provider_id, d.weight, d.priority, d.rpm, d.tpm,
+            d.model_name, p.endpoint, p.execution, p.protocol, p.api_key_ciphertext
+        FROM cap_ai.models m
+        {slot_join}
+        JOIN cap_ai.model_deployments d ON d.revision=m.revision
+        JOIN cap_ai.model_providers p ON p.id=d.provider_id
+        WHERE {revision_filter}m.purpose=:purpose AND d.enabled AND p.enabled
+        ORDER BY d.priority ASC, d.id ASC
+    """), {"purpose": purpose, "revision": revision}).mappings().all()
+    if not rows:
+        return None
+    model = ModelRevision.model_validate(rows[0])
+    return model, [DeploymentBinding.model_validate(row) for row in rows]
+
+
 def binding(
     session: Session, purpose: ModelPurpose, revision: UUID | None = None,
 ) -> ModelBinding | None:
-    selector = "s.revision = m.revision" if revision is None else "m.revision = :revision"
-    row = session.execute(text(f"""
-        SELECT m.*, p.endpoint, p.execution, p.protocol, p.api_key_ciphertext
-        FROM cap_ai.models m JOIN cap_ai.model_providers p ON p.id=m.provider_id
-        JOIN cap_ai.model_slots s ON s.purpose=m.purpose AND {selector}
-        WHERE m.purpose=:purpose AND p.enabled
-    """), {"purpose": purpose, "revision": revision}).mappings().one_or_none()
-    return ModelBinding.model_validate(row) if row else None
+    result = bindings(session, purpose, revision)
+    if result is None:
+        return None
+    model, deployments = result
+    first = deployments[0]
+    return ModelBinding(
+        revision=model.revision,
+        purpose=model.purpose,
+        dimension=model.dimension,
+        name=model.name,
+        input_chars=model.input_chars,
+        output_tokens=model.output_tokens,
+        endpoint=first.endpoint,
+        execution=first.execution,
+        protocol=first.protocol,
+        api_key_ciphertext=first.api_key_ciphertext,
+    )
 
 
 def model_lock(session: Session, *, shared: bool = False) -> None:
@@ -212,6 +269,57 @@ class ModelInput(Input):
 
 class SlotInput(Input):
     revision: UUID | None
+
+
+class DeploymentInput(Input):
+    revision: UUID
+    provider_id: UUID
+    weight: Annotated[int, Field(ge=1)] = 1
+    priority: int = 0
+    rpm: Annotated[int | None, Field(gt=0)] = None
+    tpm: Annotated[int | None, Field(gt=0)] = None
+    model_name: Annotated[str | None, Field(min_length=1, max_length=256)] = None
+
+    @field_validator("model_name")
+    @classmethod
+    def normalized_model_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("model_name must not be blank")
+        return stripped
+
+
+class DeploymentUpdate(Input):
+    weight: Annotated[int | None, Field(strict=True, ge=1)] = None
+    priority: Annotated[int | None, Field(strict=True)] = None
+    rpm: Annotated[int | None, Field(strict=True, gt=0)] = None
+    tpm: Annotated[int | None, Field(strict=True, gt=0)] = None
+    enabled: Annotated[bool | None, Field(strict=True)] = None
+    model_name: Annotated[str | None, Field(min_length=1, max_length=256)] = None
+
+    @field_validator("model_name")
+    @classmethod
+    def normalized_model_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("model_name must not be blank")
+        return stripped
+
+    @model_validator(mode="after")
+    def require_setting_change(self):
+        provided = self.model_fields_set
+        if not provided:
+            raise ValueError("At least one deployment setting is required")
+        # A null model_name clears the override back to revision.name.
+        if any(
+            getattr(self, name) is None for name in provided if name != "model_name"
+        ):
+            raise ValueError("Deployment settings must be set")
+        return self
 
 
 class ProcessingSettings(BaseModel):
@@ -378,6 +486,9 @@ def read_registry(actor: ActorDep, session: SessionDep) -> dict | JSONResponse:
         """,
         "models": "SELECT * FROM cap_ai.models ORDER BY name, revision",
         "slots": "SELECT * FROM cap_ai.model_slots ORDER BY purpose",
+        "deployments": """
+            SELECT * FROM cap_ai.model_deployments ORDER BY revision, priority, id
+        """,
         "audit": "SELECT * FROM cap_ai.model_audit ORDER BY id DESC LIMIT 50",
         "operations": """
             SELECT revision, purpose, state, input_tokens, output_tokens, created_at, finished_at
@@ -458,6 +569,10 @@ def add_model(body: ModelInput, actor: ActorDep, session: SessionDep) -> dict:
         VALUES (:provider_id, :purpose, :name, :dimension, :input_chars, :output_tokens)
         RETURNING revision
     """), body.model_dump())
+    session.execute(text("""
+        INSERT INTO cap_ai.model_deployments (revision, provider_id)
+        VALUES (:revision, :provider_id)
+    """), {"revision": revision, "provider_id": body.provider_id})
     audit(session, actor, "ADD_MODEL", str(revision))
     session.commit()
     return {"revision": revision}
@@ -474,6 +589,82 @@ def select_model(
         "rev": body.revision, "purpose": purpose,
     })
     audit(session, actor, "BIND_SLOT", purpose, revision=str(body.revision or ""))
+    session.commit()
+    return Response(status_code=204)
+
+
+# An override would point an indexed EMBEDDING revision at another model's vectors.
+EMBEDDING_MODEL_NAME = "An EMBEDDING deployment serves the revision's own model name"
+
+
+@router.post("/deployments", status_code=201)
+def add_deployment(body: DeploymentInput, actor: ActorDep, session: SessionDep) -> dict:
+    write_access(actor, session)
+    model = session.execute(text(
+        "SELECT purpose FROM cap_ai.models WHERE revision=:revision"
+    ), {"revision": body.revision}).mappings().one_or_none()
+    if model is None:
+        raise HTTPException(404, "Model revision not found")
+    provider = session.execute(text(
+        "SELECT protocol FROM cap_ai.model_providers WHERE id=:id"
+    ), {"id": body.provider_id}).mappings().one_or_none()
+    if provider is None:
+        raise HTTPException(404, "Provider not found")
+    if (provider["protocol"] == "openai") == (model["purpose"] == ModelPurpose.RERANKER):
+        raise HTTPException(422, "Provider protocol does not support this purpose")
+    # One index holds one model's vectors; a second deployment could serve another
+    # model and rank silently wrong. write_access's lock makes this check race-free.
+    if model["purpose"] == ModelPurpose.EMBEDDING and session.scalar(text(
+        "SELECT EXISTS (SELECT 1 FROM cap_ai.model_deployments WHERE revision=:revision)"
+    ), {"revision": body.revision}):
+        raise HTTPException(422, "An EMBEDDING revision has exactly one deployment")
+    if model["purpose"] == ModelPurpose.EMBEDDING and body.model_name is not None:
+        raise HTTPException(422, EMBEDDING_MODEL_NAME)
+    new_id = session.scalar(text("""
+        INSERT INTO cap_ai.model_deployments
+            (revision, provider_id, weight, priority, rpm, tpm, model_name)
+        VALUES (:revision, :provider_id, :weight, :priority, :rpm, :tpm, :model_name)
+        ON CONFLICT (revision, provider_id) DO NOTHING
+        RETURNING id
+    """), body.model_dump())
+    if new_id is None:
+        raise HTTPException(409, "Deployment already exists")
+    audit(session, actor, "ADD_DEPLOYMENT", str(new_id))
+    session.commit()
+    return {"id": new_id}
+
+
+@router.patch("/deployments/{deployment_id}", status_code=204)
+def update_deployment(
+    deployment_id: UUID, body: DeploymentUpdate, actor: ActorDep, session: SessionDep,
+) -> Response:
+    write_access(actor, session)
+    changes = {name: getattr(body, name) for name in body.model_fields_set}
+    if changes.get("model_name") is not None and session.scalar(text("""
+        SELECT m.purpose = 'EMBEDDING' FROM cap_ai.model_deployments d
+        JOIN cap_ai.models m ON m.revision = d.revision WHERE d.id = :id
+    """), {"id": deployment_id}):
+        raise HTTPException(422, EMBEDDING_MODEL_NAME)
+    assignments = ", ".join(f"{name}=:{name}" for name in changes)
+    result = session.execute(text(
+        f"UPDATE cap_ai.model_deployments SET {assignments} WHERE id=:id"
+    ), changes | {"id": deployment_id})
+    if not result.rowcount:
+        raise HTTPException(404, "Deployment not found")
+    audit(session, actor, "UPDATE_DEPLOYMENT", str(deployment_id), **changes)
+    session.commit()
+    return Response(status_code=204)
+
+
+@router.delete("/deployments/{deployment_id}", status_code=204)
+def remove_deployment(deployment_id: UUID, actor: ActorDep, session: SessionDep) -> Response:
+    write_access(actor, session)
+    result = session.execute(text(
+        "DELETE FROM cap_ai.model_deployments WHERE id=:id"
+    ), {"id": deployment_id})
+    if not result.rowcount:
+        raise HTTPException(404, "Deployment not found")
+    audit(session, actor, "REMOVE_DEPLOYMENT", str(deployment_id))
     session.commit()
     return Response(status_code=204)
 

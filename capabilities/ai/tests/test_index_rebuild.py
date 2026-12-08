@@ -20,6 +20,7 @@ from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
+import model_double
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -43,7 +44,6 @@ from dxos_ai.knowledge.rebuild import (
     ResetRefused,
     reset_development_index,
 )
-from dxos_ai.models import gateway
 from dxos_ai.security.identity import Actor
 from dxos_ai.security.processing import SourceRef
 
@@ -433,7 +433,7 @@ def test_staging_writes_the_profile_and_embeds_the_index_text(
         sent.append(payload["input"])
         return response(model, payload)
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     call(doc)
 
     with admin_db.connect() as db:

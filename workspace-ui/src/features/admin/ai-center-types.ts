@@ -18,12 +18,53 @@ export interface Provider {
 export interface Model {
   revision: string;
   name: string;
-  provider_id: string;
+  provider_id: string | null;
   purpose: Purpose;
   dimension: number | null;
   input_chars: number;
   output_tokens: number;
 }
+
+export interface Deployment {
+  id: string;
+  revision: string;
+  provider_id: string;
+  model_name?: string | null;
+  weight: number;
+  priority: number;
+  rpm: number | null;
+  tpm: number | null;
+  enabled: boolean;
+}
+
+export interface ResolvedDeployment extends Deployment {
+  provider: Provider;
+}
+
+export interface DeploymentDraft {
+  provider_id: string;
+  model_name?: string;
+  weight: number;
+  priority: number;
+  rpm: number | null;
+  tpm: number | null;
+}
+
+export interface DeploymentChanges {
+  weight: number;
+  priority: number;
+  model_name?: string | null;
+  rpm?: number;
+  tpm?: number;
+}
+
+export interface ProbeTarget {
+  revision: string;
+  deploymentId?: string;
+}
+
+export type DeploymentStatus = 'ACTIVE' | 'DISABLED' | 'PROVIDER_DISABLED' | 'PROVIDER_MISSING';
+export type DeploymentScope = 'LOCAL' | 'HOSTED' | 'LOCAL + HOSTED';
 
 export interface Operation {
   revision: string;
@@ -48,6 +89,7 @@ export interface Registry {
   providers: Provider[];
   models: Model[];
   slots: Array<{ purpose: Purpose; revision: string | null }>;
+  deployments: Deployment[];
   processing_settings: ProcessingSettings;
   assistant_settings: AssistantSettings;
   operations: Operation[];
@@ -57,6 +99,7 @@ export interface MonitoringSnapshot {
   operations: Operation[];
   models: Model[];
   providers: Provider[];
+  deployments: Deployment[];
   refreshedAt: number;
 }
 
@@ -67,7 +110,7 @@ export interface KeyedOperation {
 
 export interface Binding {
   model: Model;
-  provider: Provider;
+  deployments: ResolvedDeployment[];
 }
 
 export const minContextLimit = 4096;
@@ -97,29 +140,86 @@ export function snapshotFrom(value: Registry): MonitoringSnapshot {
     operations: Array.isArray(value.operations) ? value.operations : [],
     models: Array.isArray(value.models) ? value.models : [],
     providers: Array.isArray(value.providers) ? value.providers : [],
+    deployments: registryDeployments(value),
     refreshedAt: Date.now(),
   };
 }
 
+export function registryDeployments(
+  registry: Pick<Registry, 'deployments'>,
+): Deployment[] {
+  return Array.isArray(registry.deployments) ? registry.deployments : [];
+}
+
+export function revisionDeployments(
+  registry: Pick<Registry, 'deployments'>, revision: string,
+): Deployment[] {
+  return registryDeployments(registry)
+    .filter(row => row.revision === revision)
+    .sort((a, b) => a.priority - b.priority || a.id.localeCompare(b.id));
+}
+
+export function deploymentsFor(
+  registry: Pick<Registry, 'providers' | 'deployments'>, revision: string,
+): ResolvedDeployment[] {
+  const providers = new Map(registry.providers.map(provider => [provider.id, provider]));
+  return revisionDeployments(registry, revision).flatMap(deployment => {
+    if (!deployment.enabled) return [];
+    const provider = providers.get(deployment.provider_id);
+    if (!provider?.enabled) return [];
+    return [{ ...deployment, provider }];
+  });
+}
+
+export function deploymentStatus(
+  registry: Pick<Registry, 'providers'>, deployment: Deployment,
+): DeploymentStatus {
+  const provider = registry.providers.find(row => row.id === deployment.provider_id);
+  if (!provider) return 'PROVIDER_MISSING';
+  if (!provider.enabled) return 'PROVIDER_DISABLED';
+  if (!deployment.enabled) return 'DISABLED';
+  return 'ACTIVE';
+}
+
+export function deploymentScope(deployments: ResolvedDeployment[]): DeploymentScope | null {
+  if (deployments.length === 0) return null;
+  const classes = new Set(deployments.map(row => row.provider.execution));
+  if (classes.size > 1) return 'LOCAL + HOSTED';
+  return classes.has('HOSTED') ? 'HOSTED' : 'LOCAL';
+}
+
+export function deploymentSummary(deployments: ResolvedDeployment[]): string {
+  if (deployments.length === 0) return 'Không có deployment đang bật';
+  if (deployments.length === 1) {
+    return `${deployments[0].provider.name} · ${deployments[0].provider.execution}`;
+  }
+  return `${deployments.length} đang bật · ${deploymentScope(deployments)}`;
+}
+
 export function activeBinding(
-  registry: Pick<Registry, 'models' | 'providers' | 'slots'>, purpose: Purpose,
+  registry: Pick<Registry, 'models' | 'providers' | 'slots' | 'deployments'>, purpose: Purpose,
 ): Binding | null {
   const revision = registry.slots.find(row => row.purpose === purpose)?.revision;
   if (!revision) return null;
   const model = registry.models.find(row => row.revision === revision && row.purpose === purpose);
   if (!model) return null;
-  const provider = registry.providers.find(row => row.id === model.provider_id);
-  if (!provider?.enabled) return null;
-  return { model, provider };
+  const deployments = deploymentsFor(registry, revision);
+  if (deployments.length === 0) return null;
+  return { model, deployments };
 }
 
 export function slotDisplay(
-  registry: Pick<Registry, 'models' | 'providers' | 'slots'>, purpose: Purpose,
+  registry: Pick<Registry, 'models' | 'providers' | 'slots' | 'deployments'>, purpose: Purpose,
 ) {
   const revision = registry.slots.find(row => row.purpose === purpose)?.revision ?? null;
   const model = revision ? registry.models.find(row => row.revision === revision && row.purpose === purpose) ?? null : null;
-  const provider = model ? registry.providers.find(row => row.id === model.provider_id) ?? null : null;
-  return { revision, model, provider, active: Boolean(model && provider?.enabled) };
+  const deployments = model ? deploymentsFor(registry, model.revision) : [];
+  return {
+    revision,
+    model,
+    deployments,
+    active: deployments.length > 0,
+  };
 }
 
 export function operationDuration(operation: Operation): number | null {

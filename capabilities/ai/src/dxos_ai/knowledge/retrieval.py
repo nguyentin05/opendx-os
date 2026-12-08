@@ -154,8 +154,12 @@ VECTOR = AUTHORIZED + f"""
         JOIN cap_ai.document_chunks c ON c.version_id=d.active_version
         JOIN cap_ai.model_slots s ON s.purpose='EMBEDDING' AND s.revision=c.model_revision
         JOIN cap_ai.models m ON m.revision=s.revision AND m.dimension=c.dimension
-        JOIN cap_ai.model_providers p ON p.id=m.provider_id AND p.enabled
         WHERE c.model_revision=:revision AND c.dimension=:dimension
+          AND EXISTS (
+              SELECT FROM cap_ai.model_deployments d
+              JOIN cap_ai.model_providers p ON p.id=d.provider_id AND p.enabled
+              WHERE d.revision=s.revision AND d.enabled
+          )
     )
     SELECT citation_id,document_id,version_id,title,text,provenance,index_text,chunk_type,scope_id
     FROM compatible

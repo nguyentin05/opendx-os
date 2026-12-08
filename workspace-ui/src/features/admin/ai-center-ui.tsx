@@ -68,7 +68,7 @@ export function EmptyState({ icon, title, children }: {
 }
 
 export function Modal({
-  open, title, subtitle, onClose, onSubmit, busy, children, footer,
+  open, title, subtitle, onClose, onSubmit, busy, wide, children, footer,
 }: {
   open: boolean;
   title: string;
@@ -76,6 +76,7 @@ export function Modal({
   onClose: () => void;
   onSubmit?: (event: FormEvent<HTMLFormElement>) => void;
   busy?: boolean;
+  wide?: boolean;
   children: ReactNode;
   footer: ReactNode;
 }) {
@@ -100,7 +101,7 @@ export function Modal({
 
   return <dialog
     ref={ref}
-    className="ai-dialog"
+    className={'ai-dialog' + (wide ? ' ai-dialog-wide' : '')}
     aria-labelledby={titleID}
     onCancel={event => {
       event.preventDefault();

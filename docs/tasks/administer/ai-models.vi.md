@@ -3,8 +3,8 @@ title: Mô hình và nhà cung cấp AI
 description: Đăng ký nhà cung cấp mô hình lưu trữ hoặc nội bộ, liên kết các khe mô hình, kiểm soát dữ liệu gửi đi và điều chỉnh thời gian chờ.
 diataxis: how-to
 status: active
-last_reviewed: 2026-12-05
-source_reviewed: 2026-12-05
+last_reviewed: 2026-12-08
+source_reviewed: 2026-12-08
 ---
 
 # Mô hình và nhà cung cấp AI
@@ -72,9 +72,14 @@ RERANKER.
    1–4.000.000) và **Token đầu ra tối đa** (output tokens, mặc định 1.024,
    phạm vi 1–65.536) là giới hạn tùy chọn.
 5. Chọn **Đăng ký mô hình** (register model). Kết quả mong đợi: mô hình xuất
-   hiện dưới dạng *purpose* · *name*.
+   hiện dưới dạng *purpose* · *name*. Đăng ký mô hình cũng tạo **deployment**
+   đầu tiên cho nhà cung cấp đã chọn. Mở **Chi tiết** (details) trên mô hình để
+   quản lý các deployment bổ sung
+   ([Quản lý deployment](#manage-deployments)).
 6. Cạnh mô hình, chọn **Kiểm tra bằng dữ liệu mẫu** (test with sample data).
-   Probe chỉ dành cho admin và gửi một đầu vào mẫu cố định. Kết quả mong đợi:
+   Probe chỉ dành cho admin và gửi một đầu vào mẫu cố định. Nút **Probe** ở dòng
+   mô hình kiểm tra toàn bộ bản sửa đổi; mỗi dòng deployment trong **Chi tiết**
+   có **Probe** riêng để chỉ kiểm tra deployment đó. Kết quả mong đợi:
    **Kết quả kiểm tra:** `SUCCEEDED`.
     - `UNCERTAIN`: request đã được gửi nhưng không nhận được câu trả lời hợp
       lệ. Kiểm tra tên mô hình, API key và time limit
@@ -86,8 +91,11 @@ RERANKER.
    (`QUERY`) cho nhà cung cấp ngay lập tức. Nội dung tài liệu vẫn ở nội bộ đến
    khi bạn bật switch ở bước 8
    ([Dữ liệu được gửi đến mô hình lưu trữ](#what-is-sent-to-a-hosted-model)).
-   Trong **Mô hình đang hoạt động**, chọn mô hình trong danh sách của khe.
-   Chỉ liên kết mô hình có probe kết thúc `SUCCEEDED`; màn hình không tự ép
+   Trong **Mô hình đang hoạt động**, chọn mô hình trong danh sách của khe. Khe
+   của một bản sửa đổi dùng được khi có ít nhất một deployment đang bật và nhà
+   cung cấp của nó đang bật; cột **Deployments** trong registry hiển thị số
+   deployment đang bật và phạm vi `LOCAL` / `HOSTED`. Chỉ liên kết mô hình có
+   probe kết thúc `SUCCEEDED`; màn hình không tự ép
    điều này. Kết quả mong đợi: **Đã lưu thay đổi.** Với mô hình lưu trữ,
    thông báo: **Prompt và tài liệu được bật sẽ được gửi tới** *provider*.
 8. Quyết định loại tri thức nào được gửi đến mô hình lưu trữ: xem
@@ -108,6 +116,51 @@ Sau đó xác nhận mục đích hoạt động tại nơi người dùng sử 
 
 **Lượt gọi mô hình gần đây** ở cuối màn hình liệt kê từng lệnh gọi kèm mục
 đích, state và số token đã xác nhận.
+
+### Quản lý deployment {#manage-deployments}
+
+Một bản sửa đổi có thể đến nhà cung cấp qua nhiều **deployment** — bản sao, biến
+thể endpoint hoặc các API key khác nhau — và có thể trộn nhà cung cấp `LOCAL`
+và `HOSTED` dưới cùng một bản sửa đổi. Mở **Chi tiết** trên mô hình để xem từng
+deployment với nhà cung cấp, nơi xử lý (`LOCAL` / `HOSTED`), trạng thái, tên mô
+hình, weight, priority và giới hạn request/token.
+
+Trạng thái của một dòng deployment là một trong:
+
+- **Đang bật** (enabled): có thể phục vụ.
+- **Đã tắt** (disabled): switch của chính deployment đang tắt.
+- **Provider đang tắt** (provider disabled): nhà cung cấp của nó đang tắt.
+- **Provider đã xóa** (provider deleted): nhà cung cấp của nó không còn tồn tại.
+  Dòng vẫn hiển thị để bạn thấy vì sao một bản sửa đổi mất deployment.
+
+Để thêm deployment, mở **Chi tiết** và chọn **+ Thêm deployment**. Chỉ những
+nhà cung cấp tương thích giao thức và chưa được gắn vào bản sửa đổi này được
+đưa ra: `RERANKER` nhận `cohere` và `infinity`; `LLM`, `EMBEDDING` và `VLM`
+nhận `openai`. Nhà cung cấp đang tắt được đánh dấu `(đang tắt)`. Điền nhà cung
+cấp, **model name tại provider** tùy chọn và các điều khiển định tuyến, rồi
+chọn **Lưu deployment**.
+
+**model name tại provider** ghi đè tên gửi lên upstream. Để trống để gửi tên
+bản sửa đổi; khi đó dòng hiển thị **Theo tên revision**. Dùng nó khi hai host
+đặt tên khác nhau cho cùng một mô hình, ví dụ `llama3.3:70b` trên Ollama và
+`meta-llama/Llama-3.3-70B-Instruct-Turbo` trên Together.
+
+**Priority** và **weight** điều khiển định tuyến: priority nhỏ hơn được thử
+trước, weight cân bằng tải giữa các deployment khả dụng.
+
+Để sửa deployment, chọn **Sửa** trên dòng của nó. Để tạm dừng mà không xóa,
+dùng switch (**Bật deployment**). Để xóa, chọn **Xóa** và xác nhận. Xóa
+deployment đang bật cuối cùng sẽ cảnh báo rằng khe sẽ không khả dụng.
+
+!!! note "Để trống giới hạn để giữ giá trị hiện tại"
+    Trong biểu mẫu sửa, **RPM** hoặc **TPM** để trống sẽ giữ giới hạn hiện tại
+    của deployment; API chưa hỗ trợ xóa giới hạn về không giới hạn. Để đặt giới
+    hạn khác, nhập giá trị mới.
+
+Cột **Triển khai hiện tại** trên các bảng thao tác hiển thị bản sửa đổi của mỗi
+lượt gọi cùng cấu hình deployment đang bật hiện tại. Ledger không ghi deployment
+đã phục vụ một lượt gọi lịch sử, nên cột này phản ánh cấu hình hiện tại, không
+phải deployment đã phục vụ lượt gọi đó.
 
 ### Đăng ký nhà cung cấp nội bộ {#register-a-local-provider}
 

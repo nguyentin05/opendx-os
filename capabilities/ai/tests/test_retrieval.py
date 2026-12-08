@@ -219,6 +219,10 @@ def rerank_slot(admin_db):
                 INSERT INTO cap_ai.models(provider_id,purpose,name,input_chars,output_tokens)
                 VALUES (:provider,'RERANKER','fake',:chars,64) RETURNING revision
             """), {"provider": provider, "chars": input_chars})
+            db.execute(text("""
+                INSERT INTO cap_ai.model_deployments(revision, provider_id)
+                VALUES (:rev, :provider)
+            """), {"rev": revision, "provider": provider})
             db.execute(text(
                 "UPDATE cap_ai.model_slots SET revision=:rev WHERE purpose='RERANKER'"
             ), {"rev": revision})

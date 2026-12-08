@@ -7,7 +7,7 @@ import { OperationTable } from './OperationTable';
 import {
   countStates, formatNumber, formatTime, keyedOperations, operationStates, purposeLabel, purposes,
 } from './ai-center-types';
-import type { MonitoringSnapshot } from './ai-center-types';
+import type { Deployment, MonitoringSnapshot } from './ai-center-types';
 import type { LivePollingState } from './useLivePolling';
 
 function LiveMetric({ state, count }: { state: typeof operationStates[number]; count: number | null }) {
@@ -40,8 +40,16 @@ export function LiveTab({
   const counts = countStates(operations);
   const models = snapshot?.models ?? [];
   const providers = snapshot?.providers ?? [];
+  const deployments = snapshot?.deployments ?? [];
   const modelByRevision = useMemo(() => new Map(models.map(model => [model.revision, model])), [models]);
   const providerByID = useMemo(() => new Map(providers.map(provider => [provider.id, provider])), [providers]);
+  const deploymentsByRevision = useMemo(() => {
+    const map = new Map<string, Deployment[]>();
+    for (const row of deployments) {
+      map.set(row.revision, [...(map.get(row.revision) ?? []), row]);
+    }
+    return map;
+  }, [deployments]);
   const rows = useMemo(() => {
     const query = search.trim().toLocaleLowerCase('vi');
     return keyedOperations(operations).filter(({ operation }) => {
@@ -49,11 +57,14 @@ export function LiveTab({
       if (stateFilter && operation.state !== stateFilter) return false;
       if (!query) return true;
       const model = modelByRevision.get(operation.revision);
-      const provider = model ? providerByID.get(model.provider_id) : undefined;
-      return [model?.name, provider?.name, operation.revision]
+      const attached = (deploymentsByRevision.get(operation.revision) ?? []).flatMap(row => [
+        providerByID.get(row.provider_id)?.name,
+        row.model_name,
+      ]);
+      return [model?.name, operation.revision, ...attached]
         .some(value => value?.toLocaleLowerCase('vi').includes(query));
     });
-  }, [operations, purposeFilter, stateFilter, search, modelByRevision, providerByID]);
+  }, [operations, purposeFilter, stateFilter, search, modelByRevision, providerByID, deploymentsByRevision]);
 
   const lastUpdatedLabel = lastUpdated ? formatTime(lastUpdated) : '—';
   const indicatorTone = polling === 'error' ? ' error' : paused ? ' paused' : '';
@@ -104,6 +115,10 @@ export function LiveTab({
         <span className="ai-small ai-muted ai-table-limit">Tối đa 50 lượt gần nhất</span>
       </div>
 
+      <p className="ai-small ai-muted ai-table-note">
+        Cấu hình deployment hiện tại; ledger không ghi deployment đã phục vụ.
+      </p>
+
       <div className="ai-filters">
         <label className="ai-search-box">
           <Icon name="search" />
@@ -123,7 +138,7 @@ export function LiveTab({
       </div>
 
       {snapshot
-        ? <OperationTable rows={rows} models={models} providers={providers} />
+        ? <OperationTable rows={rows} models={models} providers={providers} deployments={deployments} />
         : <div className="ai-table-empty">
           {paused
             ? 'Đã tạm dừng trước khi có snapshot. Nhấn Làm mới để tải snapshot hoạt động.'

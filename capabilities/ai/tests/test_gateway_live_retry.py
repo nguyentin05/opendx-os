@@ -214,6 +214,11 @@ def live(admin_db):
                     provider_id,purpose,name,input_chars,output_tokens
                 ) VALUES (:provider,'LLM',:name,8000,16) RETURNING revision
             """), {"provider": self.provider, "name": MODEL_NAME})
+            # The gateway serves a revision through its deployments only.
+            db.execute(text("""
+                INSERT INTO cap_ai.model_deployments(revision, provider_id)
+                VALUES (:rev, :provider)
+            """), {"rev": self.revision, "provider": self.provider})
             db.execute(text("UPDATE cap_ai.model_slots SET revision=:rev WHERE purpose='LLM'"),
                        {"rev": self.revision})
 

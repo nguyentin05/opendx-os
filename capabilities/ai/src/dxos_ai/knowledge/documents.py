@@ -139,8 +139,12 @@ INDEXING_FIELDS = f"""
     (SELECT count(*) FROM cap_ai.document_chunks c
      JOIN cap_ai.model_slots slot ON slot.purpose='EMBEDDING' AND slot.revision=c.model_revision
      JOIN cap_ai.models m ON m.revision=slot.revision AND m.dimension=c.dimension
-     JOIN cap_ai.model_providers p ON p.id=m.provider_id AND p.enabled
-     WHERE c.version_id=v.id AND public.vector_norm(c.embedding)>0) AS embedded_chunks,
+     WHERE c.version_id=v.id AND public.vector_norm(c.embedding)>0
+       AND EXISTS (
+           SELECT FROM cap_ai.model_deployments d
+           JOIN cap_ai.model_providers p ON p.id=d.provider_id AND p.enabled
+           WHERE d.revision=slot.revision AND d.enabled
+       )) AS embedded_chunks,
     {INDEXING_ERROR} AS error_code, COALESCE(j.state='FAILED',false) AS can_retry
 """
 

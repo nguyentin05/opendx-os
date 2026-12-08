@@ -3,7 +3,7 @@ title: AI models and providers
 description: Register hosted or local model providers, bind model slots, control what is sent, and tune timeouts.
 diataxis: how-to
 status: active
-last_reviewed: 2026-12-05
+last_reviewed: 2026-12-08
 ---
 
 # AI models and providers
@@ -71,9 +71,14 @@ RERANKER.
    and **Token đầu ra tối đa** (output tokens, default 1,024, range 1–65,536)
    are optional limits.
 5. Choose **Đăng ký mô hình** (register model). Expected result: the model
-   appears as *purpose* · *name*.
+   appears as *purpose* · *name*. Registering a model also creates its first
+   **deployment** to the selected provider. Open **Chi tiết** (details) on a
+   model to manage its additional deployments
+   ([Manage deployments](#manage-deployments)).
 6. Next to the model, choose **Kiểm tra bằng dữ liệu mẫu** (test with sample
-   data). The probe is admin-only and sends a fixed sample input. Expected
+   data). The probe is admin-only and sends a fixed sample input. The
+   model-row **Probe** tests the revision as a whole; each deployment row in
+   **Chi tiết** has its own **Probe** that tests just that deployment. Expected
    result: **Kết quả kiểm tra:** `SUCCEEDED` (test result).
     - `UNCERTAIN`: the request was sent but no valid answer came back. Check the
       model name, the API key, and the time limit
@@ -85,7 +90,10 @@ RERANKER.
    the provider at once. Document content stays local until you turn on a
    switch in step 8 ([What is sent to a hosted model](#what-is-sent-to-a-hosted-model)).
    Under **Mô hình đang hoạt động** (active models), choose the model in its
-   slot's list. Bind only a model whose probe ended `SUCCEEDED`; the screen
+   slot's list. A revision's slot is usable when at least one deployment is
+   enabled and its provider is enabled; the registry's **Deployments** column
+   shows the active count and `LOCAL` / `HOSTED` scope. Bind only a model whose
+   probe ended `SUCCEEDED`; the screen
    doesn't enforce this. Expected result: **Đã lưu thay đổi.** For a hosted
    model, a notice says **Prompt và tài liệu được bật sẽ được gửi tới**
    *provider* (prompts and enabled documents are sent to *provider*).
@@ -107,6 +115,57 @@ Then confirm that the purpose works from where users use it:
 
 **Lượt gọi mô hình gần đây** (recent model calls) at the bottom of the screen
 lists each call with its purpose, state, and confirmed token counts.
+
+### Manage deployments {#manage-deployments}
+
+A revision can reach a provider through several **deployments** (replicas,
+endpoint variants, or distinct API keys) and can mix `LOCAL` and `HOSTED`
+providers under the same revision. An `EMBEDDING` revision has exactly one
+deployment: the API refuses a second one with `422`, and **+ Thêm deployment**
+stays disabled. To move an embedding model to another host, remove its
+deployment and add the new one; to change the model, register a new revision
+and bind it to the slot. Open **Chi tiết** (details) on a model to
+see each deployment with its provider, execution (`LOCAL` / `HOSTED`), status,
+model name, weight, priority, and request/token limits.
+
+A deployment row's status is one of:
+
+- **Đang bật** (enabled): it can serve.
+- **Đã tắt** (disabled): the deployment's own switch is off.
+- **Provider đang tắt** (provider disabled): its provider is disabled.
+- **Provider đã xóa** (provider deleted): its provider no longer exists. The
+  row stays visible so you can see why a revision lost a deployment.
+
+To add a deployment, open **Chi tiết** and choose **+ Thêm deployment**. Only
+protocol-compatible providers that are not already attached to this revision are
+offered: `RERANKER` accepts `cohere` and `infinity`; `LLM`, `EMBEDDING`, and
+`VLM` accept `openai`. A disabled provider is marked `(đang tắt)`. Fill in the
+provider, an optional **model name tại provider** (not offered for
+`EMBEDDING`), and the routing controls, then choose **Lưu deployment**.
+
+**model name tại provider** overrides the name sent upstream. Leave it empty to
+send the revision name; the row then shows **Theo tên revision**. Use it when two
+hosts name the same model differently, for example `llama3.3:70b` on Ollama and
+`meta-llama/Llama-3.3-70B-Instruct-Turbo` on Together.
+
+**Priority** and **weight** drive routing: a lower priority is tried first, and
+weight balances load across the deployments that are available.
+
+To change a deployment, choose **Sửa** (edit) on its row. To pause it without
+deleting it, use its switch (**Bật deployment**). To remove it, choose **Xóa**
+(delete) and confirm. Removing the last active deployment warns that the slot
+will become unavailable.
+
+!!! note "Empty limits keep the current value"
+    In the edit form, an empty **RPM** or **TPM** keeps the deployment's current
+    limit; the API cannot clear a limit back to unlimited. To set a different
+    limit, enter a new value.
+
+The **Triển khai hiện tại** (current deployment configuration) column on the
+operation tables shows each call's revision with its current active deployment
+configuration. The ledger does not record which deployment served a historical
+call, so this column reflects the configuration now, not the deployment that
+served the call.
 
 ### Register a local provider
 
