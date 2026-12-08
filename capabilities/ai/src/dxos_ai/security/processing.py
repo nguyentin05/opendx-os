@@ -14,7 +14,6 @@ from dxos_ai.models.registry import (
     ModelBinding,
     ModelPurpose,
     ProcessingConfigurationError,
-    binding,
     bindings,
     read_processing_settings,
 )
@@ -61,6 +60,18 @@ def knowledge_available(
     return settings.allow_hosted_personal or settings.allow_hosted_application
 
 
+def knowledge_available_for(session: Session, purpose: ModelPurpose) -> bool:
+    """Whether the bound revision for ``purpose`` can serve knowledge at all.
+
+    Evaluated across every enabled deployment: a revision that mixes `LOCAL` and
+    `HOSTED` deployments can still serve personal knowledge through its local one.
+    """
+    bound = bindings(session, purpose)
+    if bound is None:
+        return False
+    return knowledge_available(session, bound[1])
+
+
 def execution_allowed(
     session: Session, execution: Execution, classes: set[tuple[DataClass, str | None]],
 ) -> bool:
@@ -98,10 +109,10 @@ def may_process(session: Session, model: ModelBinding, context: ProcessingContex
         return False
     if context.ingestion_job_id is None and not context.query:
         return False
-    if context.requires_knowledge:
-        llm = model if model.purpose == ModelPurpose.LLM else binding(session, ModelPurpose.LLM)
-        if not knowledge_available(session, llm):
-            return False
+    if context.requires_knowledge and not knowledge_available_for(
+        session, ModelPurpose.LLM,
+    ):
+        return False
     classes: set[tuple[DataClass, str | None]] = {("QUERY", None)} if context.query else set()
     if context.sources or context.ingestion_job_id is not None:
         from dxos_ai.knowledge.access import processing_classes
@@ -125,10 +136,10 @@ def eligible_deployments(
         return None
     if context.ingestion_job_id is None and not context.query:
         return None
-    if context.requires_knowledge:
-        bound = bindings(session, ModelPurpose.LLM)
-        if bound is None or not knowledge_available(session, bound[1]):
-            return None
+    if context.requires_knowledge and not knowledge_available_for(
+        session, ModelPurpose.LLM,
+    ):
+        return None
     classes: set[tuple[DataClass, str | None]] = {("QUERY", None)} if context.query else set()
     if context.sources or context.ingestion_job_id is not None:
         from dxos_ai.knowledge.access import processing_classes

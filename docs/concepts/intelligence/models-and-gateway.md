@@ -61,7 +61,10 @@ each with a routing `weight`, a `priority`, and optional per-minute request
 (`rpm`) and token (`tpm`) limits. Deployments can mix `LOCAL` and `HOSTED`
 providers under the same revision. The registry keeps them in
 `cap_ai.model_deployments`; `POST /models` creates the first one automatically,
-and administrators add, tune, or remove the rest. Because
+and administrators add, tune, or remove the rest. The gateway's load balancer
+spreads calls across a revision's deployments by `weight`, and readiness and
+vector search follow every enabled deployment, so removing an old deployment or
+deleting its provider leaves the others serving. Because
 `cap_ai.models.provider_id` is nullable with `ON DELETE SET NULL`, an old
 provider can be deleted once its deployment is gone.
 

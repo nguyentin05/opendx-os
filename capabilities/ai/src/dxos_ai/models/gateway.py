@@ -460,6 +460,7 @@ def _deployment_fingerprint(deployments: Sequence[DeploymentBinding]) -> str:
 
 
 _router_cache: dict[tuple, "Router"] = {}
+_ROUTER_CACHE_MAX = 64
 
 
 def _router_for(
@@ -481,6 +482,7 @@ def _router_for(
             "api_key": _decrypt_api_key(deployment.api_key_ciphertext),
             "timeout": model_timeout(),
             "max_tokens": revision.output_tokens,
+            "weight": deployment.weight,
         }
         if deployment.rpm is not None:
             params["rpm"] = deployment.rpm
@@ -491,7 +493,6 @@ def _router_for(
             "litellm_params": params,
             "model_info": {
                 "id": str(deployment.deployment_id),
-                "weight": deployment.weight,
                 "priority": deployment.priority,
             },
         })
@@ -504,8 +505,16 @@ def _router_for(
             allowed_fails=2,
             cooldown_time=60,
         )
+    if key not in _router_cache and len(_router_cache) >= _ROUTER_CACHE_MAX:
+        _router_cache.pop(next(iter(_router_cache)))
     _router_cache[key] = router
     return router
+
+
+def _counts_toward_cooldown(error: Exception) -> bool:
+    """A user-caused permanent rejection must not quarantine a healthy endpoint."""
+    return rejection_kind(error) in ("retry", None)
+
 
 
 def _record_deployment_failure(
@@ -758,7 +767,8 @@ class ModelGateway:
                         raise exc from None
                     raise ModelError("MODEL_UNAVAILABLE") from None
 
-                _record_deployment_failure(router, purpose, current.deployment_id, exc)
+                if _counts_toward_cooldown(exc):
+                    _record_deployment_failure(router, purpose, current.deployment_id, exc)
                 kind = rejection_kind(exc)
                 if _transport_failure(exc) or kind is None:
                     # A timeout or connection failure is ambiguous: the provider may

@@ -64,9 +64,12 @@ key khác nhau — mỗi deployment có `weight` định tuyến, `priority`, v�
 hạn tùy chọn theo phút cho số request (`rpm`) và token (`tpm`). Các deployment có
 thể trộn provider `LOCAL` và `HOSTED` dưới cùng một bản sửa đổi. Registry lưu
 chúng trong `cap_ai.model_deployments`; `POST /models` tự động tạo deployment đầu
-tiên, và quản trị viên thêm, điều chỉnh hoặc xóa các deployment còn lại. Vì
-`cap_ai.models.provider_id` cho phép NULL với `ON DELETE SET NULL`, một provider
-cũ có thể được xóa sau khi deployment của nó đã bị xóa.
+tiên, và quản trị viên thêm, điều chỉnh hoặc xóa các deployment còn lại. Bộ cân
+bằng tải của gateway phân bổ cuộc gọi theo `weight` của các deployment, còn
+trạng thái sẵn sàng và tìm kiếm vector dựa trên mọi deployment đã bật, nên việc
+xóa một deployment cũ hoặc provider của nó vẫn để các deployment khác phục vụ.
+Vì `cap_ai.models.provider_id` cho phép NULL với `ON DELETE SET NULL`, một
+provider cũ có thể được xóa sau khi deployment của nó đã bị xóa.
 
 **Khe mô hình** giữ tối đa một bản sửa đổi đang hoạt động cho mỗi mục đích:
 

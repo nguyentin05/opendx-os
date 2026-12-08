@@ -34,7 +34,7 @@ from dxos_ai.models.registry import (
     read_assistant_settings,
 )
 from dxos_ai.security.identity import Actor, holds_role
-from dxos_ai.security.processing import SourceRef, knowledge_available
+from dxos_ai.security.processing import SourceRef, knowledge_available_for
 
 
 class SearchKnowledgeArgs(BaseModel):
@@ -112,7 +112,7 @@ def knowledge_tool(
             model = binding(session, ModelPurpose.LLM)
             if model is None or model.revision != context.revision:
                 raise ModelError("MODEL_UNAVAILABLE")
-            if not knowledge_available(session, model):
+            if not knowledge_available_for(session, ModelPurpose.LLM):
                 raise ModelError("MODEL_PROCESSING_DENIED")
             catalog = build_knowledge_catalog(session, context.actor)
 
@@ -185,7 +185,7 @@ def empty_result(searched: list[str], unsearched: list[str]) -> str:
 
 
 def _available(availability: ToolAvailability) -> bool:
-    return knowledge_available(availability.session, availability.model)
+    return knowledge_available_for(availability.session, availability.model.purpose)
 
 
 def _normalize_args(args: dict, context: AgentToolContext) -> dict:

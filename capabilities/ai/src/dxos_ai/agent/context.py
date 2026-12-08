@@ -26,7 +26,7 @@ from dxos_ai.models.registry import (
     read_assistant_settings,
 )
 from dxos_ai.security.identity import Actor, holds_role
-from dxos_ai.security.processing import knowledge_available
+from dxos_ai.security.processing import knowledge_available_for
 
 _WINDOW_RESERVE = 256
 _BUNDLED_ENCODINGS = {"cl100k_base", "o200k_base"}
@@ -116,7 +116,7 @@ def load_capabilities(session: Session, actor: Actor) -> RuntimeCapabilities:
     registrations = resolve_tools(ToolAvailability(session, actor, model))
     tools = tuple(registration.tool for registration in registrations)
     # Existing hosted policy gates conversation memory even when it has no source references.
-    memory_allowed = knowledge_available(session, model)
+    memory_allowed = knowledge_available_for(session, ModelPurpose.LLM)
     catalog = (
         build_knowledge_catalog(session, actor)
         if any(registration.tool.name == "search_knowledge" for registration in registrations)

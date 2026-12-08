@@ -476,3 +476,159 @@ def test_probe_model_with_optional_deployment_id(client, admin_db, actors, monke
     assert response.status_code == 200, response.text
     assert response.json() == {"state": "SUCCEEDED"}
     assert used == ["http://127.0.0.1:8002/v1"]
+
+
+def test_router_honors_deployment_weight():
+    from dxos_ai.models.registry import DeploymentBinding, ModelRevision
+
+    revision = ModelRevision(
+        revision=uuid4(), purpose=ModelPurpose.LLM, dimension=None,
+        name="fake", input_chars=1000, output_tokens=16,
+    )
+    low = DeploymentBinding(
+        deployment_id=uuid4(), provider_id=uuid4(),
+        endpoint="http://127.0.0.1:1/v1", execution="LOCAL", protocol="openai",
+        api_key_ciphertext=None, weight=1, priority=0, rpm=None, tpm=None,
+    )
+    high = low.model_copy(update={"deployment_id": uuid4(), "weight": 20})
+
+    router = gateway._router_for(ModelPurpose.LLM, revision, [low, high], "LOCAL_ONLY")
+    picks = {"low": 0, "high": 0}
+    for _ in range(400):
+        picked = router.get_available_deployment(model="LLM")
+        key = "high" if picked["model_info"]["id"] == str(high.deployment_id) else "low"
+        picks[key] += 1
+
+    # Weight 20 must dominate weight 1; uniform routing would land near 200/200.
+    assert picks["high"] > picks["low"] * 4, picks
+
+
+def test_only_retryable_and_transport_failures_count_toward_cooldown():
+    assert gateway._counts_toward_cooldown(
+        litellm.ServiceUnavailableError("503", llm_provider="openai", model="fake"),
+    ) is True
+    assert gateway._counts_toward_cooldown(ConnectionResetError("reset")) is True
+    assert gateway._counts_toward_cooldown(
+        litellm.BadRequestError("bad", llm_provider="openai", model="fake"),
+    ) is False
+
+
+def test_router_cache_is_bounded(monkeypatch):
+    import types
+
+    from dxos_ai.models.registry import DeploymentBinding, ModelRevision
+
+    class FakeRouter:
+        def __init__(self, **kwargs):
+            self.model_list = kwargs["model_list"]
+
+    monkeypatch.setattr(
+        gateway, "litellm_sdk", lambda: types.SimpleNamespace(Router=FakeRouter),
+    )
+    gateway._router_cache.clear()
+    try:
+        for _ in range(gateway._ROUTER_CACHE_MAX + 10):
+            revision = ModelRevision(
+                revision=uuid4(), purpose=ModelPurpose.LLM, dimension=None,
+                name="fake", input_chars=1000, output_tokens=16,
+            )
+            deployment = DeploymentBinding(
+                deployment_id=uuid4(), provider_id=uuid4(),
+                endpoint=f"http://127.0.0.1:{uuid4().int % 60000}/v1",
+                execution="LOCAL", protocol="openai", api_key_ciphertext=None,
+                weight=1, priority=0, rpm=None, tpm=None,
+            )
+            gateway._router_for(ModelPurpose.LLM, revision, [deployment], "LOCAL_ONLY")
+        assert len(gateway._router_cache) <= gateway._ROUTER_CACHE_MAX
+    finally:
+        gateway._router_cache.clear()
+
+
+def test_knowledge_available_for_uses_all_llm_deployments(client, admin_db, actors):
+    from dxos_ai.security.processing import knowledge_available_for
+
+    auth = client.actor_headers(actors["admin"])
+    _, revision = register(
+        client, auth, ModelPurpose.LLM,
+        endpoint="http://127.0.0.1:8000/v1", execution="LOCAL",
+    )
+    hosted = add_provider(client, auth)
+    assert client.post(f"{PREFIX}/deployments", headers=auth, json={
+        "revision": revision, "provider_id": hosted, "priority": 0,
+    }).status_code == 201
+    flags(admin_db, personal=False, application=False)
+    with admin_db.begin() as db:
+        db.execute(text(
+            "UPDATE cap_ai.model_deployments SET priority=0 WHERE provider_id=:h"
+        ), {"h": hosted})
+        db.execute(text(
+            "UPDATE cap_ai.model_deployments SET priority=9 "
+            "WHERE revision=:r AND provider_id<>:h"
+        ), {"r": revision, "h": hosted})
+
+    with Session(engine()) as session:
+        _, deployments = bindings(session, ModelPurpose.LLM)
+        assert deployments[0].execution == "HOSTED"
+        # A single hosted deployment is not enough; the revision also has a local one.
+        assert knowledge_available(session, [deployments[0]]) is False
+        assert knowledge_available_for(session, ModelPurpose.LLM) is True
+
+
+def test_query_only_mixed_revision_fence_agrees_with_dispatch(client, admin_db, actors):
+    from dxos_ai.security.processing import may_process
+
+    auth = client.actor_headers(actors["admin"])
+    _, revision = register(
+        client, auth, ModelPurpose.LLM,
+        endpoint="http://127.0.0.1:8000/v1", execution="LOCAL",
+    )
+    hosted = add_provider(client, auth)
+    assert client.post(f"{PREFIX}/deployments", headers=auth, json={
+        "revision": revision, "provider_id": hosted, "priority": 0,
+    }).status_code == 201
+    flags(admin_db, personal=False, application=False)
+
+    with Session(engine()) as session:
+        revision_obj, deployments = bindings(session, ModelPurpose.LLM, UUID(revision))
+        assert {d.execution for d in deployments} == {"LOCAL", "HOSTED"}
+        query = ProcessingContext(actors["user"], str(uuid4()), requires_knowledge=True)
+        eligible = eligible_deployments(session, deployments, query, ModelPurpose.LLM)
+        assert {d.execution for d in eligible} == {"LOCAL", "HOSTED"}
+        # The dispatch policy admits both; the send fence must agree for every one,
+        # not just the deployment whose own execution class is checked.
+        for deployment in eligible:
+            assert may_process(
+                session, gateway._binding_for(revision_obj, deployment), query,
+            ) is True
+
+
+def test_readiness_survives_old_provider_deletion(client, admin_db, actors):
+    auth = client.actor_headers(actors["admin"])
+    provider, revision = register(
+        client, auth, ModelPurpose.EMBEDDING,
+        endpoint="http://127.0.0.1:8000/v1", execution="LOCAL",
+    )
+    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
+    doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance")
+    attach_local_deployment(client, auth, revision, "http://127.0.0.1:8001/v1")
+
+    with admin_db.connect() as db:
+        first_id = db.scalar(text(
+            "SELECT id FROM cap_ai.model_deployments WHERE revision=:rev AND provider_id=:p"
+        ), {"rev": revision, "p": provider})
+        assert db.scalar(text("SELECT cap_ai.embedding_ready(:v)"), {
+            "v": doc["version_id"],
+        }) is True
+
+    assert client.delete(f"{PREFIX}/deployments/{first_id}", headers=auth).status_code == 204
+    assert client.delete(f"{PREFIX}/providers/{provider}", headers=auth).status_code == 204
+
+    with admin_db.connect() as db:
+        assert db.scalar(text(
+            "SELECT provider_id FROM cap_ai.models WHERE revision=:rev"
+        ), {"rev": revision}) is None
+        # The replacement deployment keeps the revision ready; deleting the old
+        # provider must not make already-indexed content disappear.
+        assert db.scalar(text("SELECT cap_ai.embedding_ready(:v)"), {
+            "v": doc["version_id"],
+        }) is True
