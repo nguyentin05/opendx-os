@@ -84,7 +84,7 @@ it('opens shared sources and manager controls in an app that also owns the perso
  openKnowledgeCenter();
  expect(screen.getByLabelText('Tải tài liệu lên')).toBeTruthy();
  fireEvent.click(screen.getByRole('button', { name: 'Tri thức ứng dụng' }));
- await screen.findByRole('button', { name: 'Quản lý quyền đọc Tài liệu d' });
+ await screen.findByRole('button', { name: 'Quản lý quyền đọc Tài liệu hạn chế 1' });
  expect(screen.queryByLabelText('Tải tài liệu lên')).toBeNull();
 });
 

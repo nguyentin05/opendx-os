@@ -358,7 +358,7 @@ function RecordActions({
               : commandLabel(table, decision.command.name) + ' hồ sơ'}
           </h3>
           <p id={dialogDescription}>
-            {decision.retry ? 'Kiểm tra yêu cầu gốc cho' : 'Cập nhật'} hồ sơ {tableLabel(table)} {decision.retry?.entityID ?? id}
+            {decision.retry ? 'Kiểm tra yêu cầu gốc cho' : 'Cập nhật'} hồ sơ {tableLabel(table)}
             {' từ '}{stateLabel(table, description.status)} phiên bản {description.version} sang {stateLabel(table, decision.retry?.to ?? decision.command.to)}.
           </p>
           <form noValidate onSubmit={confirm}>

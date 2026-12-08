@@ -108,7 +108,7 @@ export function LiveTab({
           <h3>Nhật ký lượt gọi</h3>
           <p className="ai-small ai-muted">
             Cập nhật lần cuối: {lastUpdatedLabel}
-            {(polling === 'loading' || refreshing) && ' · Đang tải…'}
+            {polling === 'loading' && ' · Đang tải…'}
             {polling === 'stale' && ' · Dữ liệu có thể đã cũ'}
           </p>
         </div>

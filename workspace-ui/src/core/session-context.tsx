@@ -97,16 +97,21 @@ export function useSessionContext(token: string | null, route: WorkspaceRoute, i
 
     void loadSession(load.token, controller.signal).then(
       session => finish(session, null),
-      () => finish(null, 'Quyền hiện tại không khả dụng. Hãy làm mới quyền.'),
+      // A background re-read that fails keeps the session it was revalidating.
+      () => finish(load.session, 'Quyền hiện tại không khả dụng. Hãy làm mới quyền.'),
     );
     return () => controller.abort();
   }, [load]);
 
-  const refresh = useCallback(() => {
+  // An explicit refresh drops the session first, so a revoked role is never used
+  // meanwhile; a background one keeps the page mounted until the new session arrives.
+  const reload = useCallback((background: boolean) => {
     setLoad(current => current.token === token && current.seed === initialSession
-      ? startLoad(token, initialSession, { appID, requestedRole }, false)
+      ? { ...startLoad(token, initialSession, { appID, requestedRole }, false),
+        session: background ? current.session : null }
       : current);
   }, [token, initialSession, appID, requestedRole]);
+  const refresh = useCallback(() => reload(false), [reload]);
 
   // An open tab keeps a registry loaded once per session. Re-fetch it when the
   // window regains focus, so an upgrade shows without a manual refresh, at most
@@ -121,7 +126,7 @@ export function useSessionContext(token: string | null, route: WorkspaceRoute, i
       const now = Date.now();
       if (now - lastRefresh.current.at < 30_000) return;
       lastRefresh.current = { token, at: now };
-      refresh();
+      reload(true);
     };
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('focus', wake);
@@ -129,7 +134,7 @@ export function useSessionContext(token: string | null, route: WorkspaceRoute, i
       document.removeEventListener('visibilitychange', wake);
       window.removeEventListener('focus', wake);
     };
-  }, [token, refresh]);
+  }, [token, reload]);
 
   const session = load.session;
   const context = useMemo(

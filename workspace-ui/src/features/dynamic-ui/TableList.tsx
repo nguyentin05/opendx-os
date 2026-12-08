@@ -7,7 +7,7 @@ import type { AppRoleContext } from '../../core/session-context';
 import type { InstalledTable } from '../../types/registry';
 import { executeGraphQL, GraphQLRequestError, isRecord, loadSharedNames, sharedName, sharedNameColumns } from './graphql';
 import { useLiveVersion } from './live';
-import { allowedFields, columnLabel, tableGraphQLName, tableLabel } from './registry';
+import { allowedFields, columnLabel, isAttachmentColumn, tableGraphQLName, tableLabel } from './registry';
 
 export interface TableListProps {
   table: InstalledTable;
@@ -227,7 +227,9 @@ function PaginatedTable({ context, onOpen, description }: Pick<TableListProps, '
                 <tr key={id ?? index}>
                   {columns.map(column => {
                     const cell = row[column.name];
-                    return <td key={column.name}>{sharedName(shared, names, column.name, cell) ?? formatValue(table, column.name, cell)}</td>;
+                    // Without a shared file name, an attachment shows that it exists, not its file ID.
+                    const attached = cell && isAttachmentColumn(table, column.name) ? 'Có tệp đính kèm' : undefined;
+                    return <td key={column.name}>{sharedName(shared, names, column.name, cell) ?? attached ?? formatValue(table, column.name, cell)}</td>;
                   })}
                   {id && <td><button type="button" onClick={() => onOpen(id)}>Mở</button></td>}
                 </tr>
