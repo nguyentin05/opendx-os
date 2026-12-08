@@ -738,12 +738,16 @@ def test_probe_model_with_optional_deployment_id(client, admin_db, actors, monke
             "SELECT id FROM cap_ai.model_deployments WHERE revision=:rev "
             "ORDER BY priority ASC, id ASC"
         ), {"rev": revision}).mappings().all()[1]["id"]
+    renamed = client.patch(
+        f"{PREFIX}/deployments/{deployment_b}", headers=auth, json={"model_name": "alias-b"},
+    )
+    assert renamed.status_code == 204, renamed.text
 
     used = []
 
     def invoke(model, payload, before_send):
         before_send()
-        used.append(model.endpoint)
+        used.append((model.endpoint, model.name))
         return ProviderResult(ChatResult("hello", [], 1, 1), 1, 1)
 
     model_double.install(monkeypatch, invoke)
@@ -753,7 +757,8 @@ def test_probe_model_with_optional_deployment_id(client, admin_db, actors, monke
     )
     assert response.status_code == 200, response.text
     assert response.json() == {"state": "SUCCEEDED"}
-    assert used == ["http://127.0.0.1:8002/v1"]
+    # A deployment probe tests the model the deployment serves: its model_name override.
+    assert used == [("http://127.0.0.1:8002/v1", "alias-b")]
 
 
 def test_router_honors_deployment_weight():

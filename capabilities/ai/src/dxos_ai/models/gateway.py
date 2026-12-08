@@ -356,7 +356,8 @@ def _binding_for(revision: ModelRevision, deployment: DeploymentBinding) -> Mode
         revision=revision.revision,
         purpose=revision.purpose,
         dimension=revision.dimension,
-        name=revision.name,
+        # The upstream model id: a deployment may serve the revision under its own name.
+        name=deployment.model_name or revision.name,
         input_chars=revision.input_chars,
         output_tokens=revision.output_tokens,
         endpoint=deployment.endpoint,
