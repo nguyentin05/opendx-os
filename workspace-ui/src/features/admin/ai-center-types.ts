@@ -93,7 +93,6 @@ export interface KeyedOperation {
 
 export interface Binding {
   model: Model;
-  provider: Provider;
   deployments: ResolvedDeployment[];
 }
 
@@ -189,7 +188,7 @@ export function activeBinding(
   if (!model) return null;
   const deployments = deploymentsFor(registry, revision);
   if (deployments.length === 0) return null;
-  return { model, provider: deployments[0].provider, deployments };
+  return { model, deployments };
 }
 
 export function slotDisplay(
@@ -201,7 +200,6 @@ export function slotDisplay(
   return {
     revision,
     model,
-    provider: deployments[0]?.provider ?? null,
     deployments,
     active: deployments.length > 0,
   };

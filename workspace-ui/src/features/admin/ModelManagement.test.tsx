@@ -481,3 +481,51 @@ it('warns that EMBEDDING is unavailable when its only deployment is disabled', a
   expect(screen.getByText(/Chưa có mô hình EMBEDDING đang hoạt động/)).toBeTruthy();
   expect(within(region).queryByText(/đang chờ/i)).toBeNull();
 });
+
+const operation = {
+  revision: 'rev-llm-hosted', purpose: 'LLM', state: 'SUCCEEDED',
+  input_tokens: 12, output_tokens: 34,
+  created_at: '2026-12-08T10:00:00Z', finished_at: '2026-12-08T10:00:01Z',
+};
+const historyNote = 'Cấu hình deployment hiện tại; ledger không ghi deployment đã phục vụ.';
+
+it('labels operation deployment as current configuration', async () => {
+  serve(registry({
+    providers: [hosted, local],
+    slots: slots({ LLM: 'rev-llm-hosted' }),
+    deployments: [
+      deploymentRow('d-h', 'rev-llm-hosted', 'p-openai'),
+      deploymentRow('d-l', 'rev-llm-hosted', 'p-local'),
+    ],
+    operations: [operation],
+  }));
+  render(<ModelManagement token="tok" />);
+  const table = await screen.findByRole('table');
+  expect(within(table).getByRole('columnheader', { name: 'Triển khai hiện tại' })).toBeTruthy();
+  const row = within(table).getByRole('row', { name: /gpt-4o/ });
+  expect(within(row).getByText('2 đang bật · LOCAL + HOSTED')).toBeTruthy();
+  expect(within(table.closest('article')!).getByText(historyNote)).toBeTruthy();
+});
+
+it('searches operations by attached deployment provider and alias, including disabled ones', async () => {
+  serve(registry({
+    providers: [hosted, local, disabledLocal],
+    slots: slots({ LLM: 'rev-llm-hosted' }),
+    deployments: [
+      deploymentRow('d-h', 'rev-llm-hosted', 'p-openai'),
+      deploymentRow('d-off', 'rev-llm-hosted', 'p-disabled', { model_name: 'alias-off' }),
+    ],
+    operations: [operation],
+  }));
+  render(<ModelManagement token="tok" />);
+  fireEvent.click(screen.getByRole('tab', { name: 'Live Operations' }));
+  const table = await screen.findByRole('table');
+  const search = screen.getByRole('searchbox', { name: 'Tìm lượt gọi' });
+  fireEvent.change(search, { target: { value: 'alias-off' } });
+  expect(within(table).getByRole('row', { name: /gpt-4o/ })).toBeTruthy();
+  fireEvent.change(search, { target: { value: 'Nội bộ tắt' } });
+  expect(within(table).getByRole('row', { name: /gpt-4o/ })).toBeTruthy();
+  fireEvent.change(search, { target: { value: 'không-tồn-tại' } });
+  expect(within(table).queryByRole('row', { name: /gpt-4o/ })).toBeNull();
+  expect(within(table).getByText('Không có lượt gọi phù hợp.')).toBeTruthy();
+});
