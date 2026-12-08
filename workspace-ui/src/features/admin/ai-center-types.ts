@@ -41,6 +41,23 @@ export interface ResolvedDeployment extends Deployment {
   provider: Provider;
 }
 
+export interface DeploymentDraft {
+  provider_id: string;
+  model_name?: string;
+  weight: number;
+  priority: number;
+  rpm: number | null;
+  tpm: number | null;
+}
+
+export interface DeploymentChanges {
+  weight: number;
+  priority: number;
+  model_name: string | null;
+  rpm?: number;
+  tpm?: number;
+}
+
 export interface ProbeTarget {
   revision: string;
   deploymentId?: string;

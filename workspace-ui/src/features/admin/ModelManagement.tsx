@@ -17,7 +17,8 @@ import {
   purposes, purposeLabel, snapshotFrom,
 } from './ai-center-types';
 import type {
-  AssistantSettings, Model, MonitoringSnapshot, ProbeTarget, ProcessingSettings, Provider, Purpose, Registry,
+  AssistantSettings, DeploymentChanges, DeploymentDraft, Model, MonitoringSnapshot, ProbeTarget,
+  ProcessingSettings, Provider, Purpose, Registry,
 } from './ai-center-types';
 
 const assistantSettingsPath = '/assistant-settings';
@@ -344,6 +345,22 @@ export function ModelManagement({ token }: { token: string }) {
     setDialog(next);
   }
 
+  function addDeployment(model: Model, draft: DeploymentDraft) {
+    return change('/deployments', 'POST', { revision: model.revision, ...draft });
+  }
+
+  function updateDeployment(id: string, changes: DeploymentChanges) {
+    return change('/deployments/' + encodeURIComponent(id), 'PATCH', changes);
+  }
+
+  function toggleDeployment(id: string, enabled: boolean) {
+    return change('/deployments/' + encodeURIComponent(id), 'PATCH', { enabled });
+  }
+
+  function deleteDeployment(id: string) {
+    return change('/deployments/' + encodeURIComponent(id), 'DELETE');
+  }
+
   function submitProvider(event: FormEvent<HTMLFormElement>) {
     if (!dialog || (dialog.kind !== 'provider-add' && dialog.kind !== 'provider-edit')) return;
     const form = fields(event);
@@ -538,6 +555,10 @@ export function ModelManagement({ token }: { token: string }) {
       onClose={() => setDialog(null)}
       onCreateRevision={() => setDialog({ kind: 'model-revision', id: dialogModel.revision })}
       onProbeDeployment={probe}
+      onAddDeployment={(draft: DeploymentDraft) => addDeployment(dialogModel, draft)}
+      onUpdateDeployment={updateDeployment}
+      onToggleDeployment={toggleDeployment}
+      onDeleteDeployment={deleteDeployment}
     />}
     {dialog?.kind === 'provider-delete' && dialogProvider && <DeleteDialog
       title="Xác nhận xóa provider"

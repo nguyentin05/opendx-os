@@ -2473,6 +2473,38 @@ body:has(.workspace-agent-drawer[open][aria-modal="true"]) {
   margin-block-start: 2px;
 }
 
+.ai-deployment-form {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px dashed var(--workspace-line);
+  border-radius: 8px;
+}
+
+.ai-deployment-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ai-deployment-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px solid var(--ai-red-border, #e4b7b7);
+  border-radius: 8px;
+  background: var(--ai-red-bg, #fbeaea);
+  font-size: 12px;
+}
+
+@media (max-width: 700px) {
+  .ai-deployment-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .ai-deployment-cell {
   display: grid;
   gap: 4px;

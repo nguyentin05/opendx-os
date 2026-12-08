@@ -161,6 +161,29 @@ function deploymentFixture(initial: object) {
       state.mutations.push({ method, path: input });
       return Response.json({ state: 'SUCCEEDED' });
     }
+    if (method === 'POST' && input === '/api/cap/ai/admin/deployments') {
+      const body = JSON.parse(String(init?.body));
+      state.mutations.push({ method, path: input, body });
+      state.registry.deployments = [
+        ...state.registry.deployments,
+        { id: 'd-new', enabled: true, ...body },
+      ];
+      return Response.json({ id: 'd-new' });
+    }
+    if (method === 'PATCH' && input.startsWith('/api/cap/ai/admin/deployments/')) {
+      const body = JSON.parse(String(init?.body));
+      state.mutations.push({ method, path: input, body });
+      const id = input.split('/').pop();
+      state.registry.deployments = state.registry.deployments.map((row: any) =>
+        row.id === id ? { ...row, ...body } : row);
+      return new Response(null, { status: 204 });
+    }
+    if (method === 'DELETE' && input.startsWith('/api/cap/ai/admin/deployments/')) {
+      state.mutations.push({ method, path: input });
+      const id = input.split('/').pop();
+      state.registry.deployments = state.registry.deployments.filter((row: any) => row.id !== id);
+      return new Response(null, { status: 204 });
+    }
     return new Response(null, { status: 500 });
   }));
   return state;
@@ -623,4 +646,216 @@ it('keeps the table probe revision-scoped', async () => {
   expect(state.mutations).toEqual([{
     method: 'POST', path: '/api/cap/ai/admin/models/LLM/rev-llm-hosted/probe',
   }]);
+});
+
+it('adds a deployment with the exact POST body and refreshes the list', async () => {
+  const state = deploymentFixture(registry({
+    providers: [hosted, local],
+    deployments: [deploymentRow('d-hosted', 'rev-llm-hosted', 'p-openai')],
+  }));
+  render(<ModelManagement token="tok" />);
+  const dialog = await openDetail();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Thêm deployment' }));
+  const form = within(dialog).getByRole('group', { name: 'Thêm deployment' });
+  fireEvent.change(within(form).getByLabelText('Provider'), { target: { value: 'p-local' } });
+  fireEvent.change(within(form).getByLabelText('Model name tại provider (tùy chọn)'),
+    { target: { value: 'llama-local' } });
+  fireEvent.change(within(form).getByLabelText('Weight'), { target: { value: '2' } });
+  fireEvent.change(within(form).getByLabelText('Priority'), { target: { value: '5' } });
+  fireEvent.change(within(form).getByLabelText('RPM (tùy chọn)'), { target: { value: '60' } });
+  fireEvent.change(within(form).getByLabelText('TPM (tùy chọn)'), { target: { value: '1000' } });
+  await act(async () => {
+    fireEvent.click(within(form).getByRole('button', { name: 'Lưu deployment' }));
+  });
+  expect(state.mutations).toEqual([{
+    method: 'POST',
+    path: '/api/cap/ai/admin/deployments',
+    body: {
+      revision: 'rev-llm-hosted', provider_id: 'p-local', model_name: 'llama-local',
+      weight: 2, priority: 5, rpm: 60, tpm: 1000,
+    },
+  }]);
+  expect(within(dialog).getByRole('article', { name: 'Deployment Nội bộ' })).toBeTruthy();
+  expect(within(dialog).queryByRole('group', { name: 'Thêm deployment' })).toBeNull();
+});
+
+it('offers only compatible, unattached providers and omits an empty model_name', async () => {
+  const cohere = {
+    id: 'p-cohere', name: 'Cohere', endpoint: 'https://api.cohere.ai',
+    protocol: 'cohere', enabled: true, has_api_key: true, execution: 'HOSTED',
+  };
+  const infinity = {
+    id: 'p-infinity', name: 'Infinity', endpoint: 'http://infinity:7997',
+    protocol: 'infinity', enabled: true, has_api_key: false, execution: 'LOCAL',
+  };
+  const reranker = {
+    revision: 'rev-rerank', name: 'rerank-m3', provider_id: 'p-cohere',
+    purpose: 'RERANKER', dimension: null, input_chars: 24000, output_tokens: 1024,
+  };
+  const state = deploymentFixture(registry({
+    providers: [hosted, cohere, infinity],
+    models: [reranker],
+    slots: [],
+    deployments: [deploymentRow('d-cohere', 'rev-rerank', 'p-cohere')],
+  }));
+  render(<ModelManagement token="tok" />);
+  const dialog = await openDetail('rerank-m3');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Thêm deployment' }));
+  const form = within(dialog).getByRole('group', { name: 'Thêm deployment' });
+  const select = within(form).getByLabelText('Provider') as HTMLSelectElement;
+  expect(within(select).queryByRole('option', { name: /OpenAI/ })).toBeNull();
+  expect(within(select).queryByRole('option', { name: /Cohere/ })).toBeNull();
+  expect(within(select).queryByRole('option', { name: /Infinity/ })).toBeTruthy();
+
+  await act(async () => {
+    fireEvent.click(within(form).getByRole('button', { name: 'Lưu deployment' }));
+  });
+  expect(state.mutations[0].body).toEqual({
+    revision: 'rev-rerank', provider_id: 'p-infinity', weight: 1, priority: 0,
+    rpm: null, tpm: null,
+  });
+  expect(state.mutations[0].body).not.toHaveProperty('model_name');
+});
+
+it('does not turn the Modal form submit into a deployment write', async () => {
+  const state = deploymentFixture(registry({
+    providers: [hosted, local],
+    deployments: [deploymentRow('d-hosted', 'rev-llm-hosted', 'p-openai')],
+  }));
+  render(<ModelManagement token="tok" />);
+  const dialog = await openDetail();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Thêm deployment' }));
+  const outer = dialog.querySelector('form')!;
+  fireEvent.submit(outer);
+  expect(state.mutations).toHaveLength(0);
+  expect(within(dialog).getByRole('group', { name: 'Thêm deployment' })).toBeTruthy();
+});
+
+it('keeps the add form open when the POST fails', async () => {
+  const value = registry({
+    providers: [hosted, local],
+    deployments: [deploymentRow('d-hosted', 'rev-llm-hosted', 'p-openai')],
+  });
+  vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+    if (input === '/api/cap/ai/admin/registry') return Response.json(value);
+    return new Response(null, { status: 503 });
+  }));
+  render(<ModelManagement token="tok" />);
+  const dialog = await openDetail();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Thêm deployment' }));
+  const form = within(dialog).getByRole('group', { name: 'Thêm deployment' });
+  await act(async () => {
+    fireEvent.click(within(form).getByRole('button', { name: 'Lưu deployment' }));
+  });
+  expect(within(dialog).getByRole('alert').textContent)
+    .toBe('Dịch vụ quản trị AI tạm thời không khả dụng.');
+  expect(within(dialog).getByRole('group', { name: 'Thêm deployment' })).toBeTruthy();
+});
+
+it('edits weight, priority, limits, and model_name', async () => {
+  const state = deploymentFixture(registry({
+    providers: [hosted, local],
+    deployments: [deploymentRow('d-1', 'rev-llm-hosted', 'p-openai', {
+      model_name: 'old', rpm: 60, tpm: null,
+    })],
+  }));
+  render(<ModelManagement token="tok" />);
+  const dialog = await openDetail();
+  const row = within(dialog).getByRole('article', { name: 'Deployment OpenAI' });
+  fireEvent.click(within(row).getByRole('button', { name: 'Sửa' }));
+  const form = within(dialog).getByRole('group', { name: 'Sửa deployment' });
+  fireEvent.change(within(form).getByLabelText('Weight'), { target: { value: '3' } });
+  fireEvent.change(within(form).getByLabelText('Priority'), { target: { value: '2' } });
+  fireEvent.change(within(form).getByLabelText('RPM (tùy chọn)'), { target: { value: '120' } });
+  fireEvent.change(within(form).getByLabelText('TPM (tùy chọn)'), { target: { value: '500' } });
+  fireEvent.change(within(form).getByLabelText('Model name tại provider (tùy chọn)'),
+    { target: { value: 'alias' } });
+  await act(async () => {
+    fireEvent.click(within(form).getByRole('button', { name: 'Lưu deployment' }));
+  });
+  expect(state.mutations).toEqual([{
+    method: 'PATCH',
+    path: '/api/cap/ai/admin/deployments/d-1',
+    body: { weight: 3, priority: 2, rpm: 120, tpm: 500, model_name: 'alias' },
+  }]);
+  expect(within(dialog).getByText('alias')).toBeTruthy();
+});
+
+it('clears model_name and omits empty limits', async () => {
+  const state = deploymentFixture(registry({
+    deployments: [deploymentRow('d-1', 'rev-llm-hosted', 'p-openai', {
+      model_name: 'old', rpm: 60, tpm: 100,
+    })],
+  }));
+  render(<ModelManagement token="tok" />);
+  const dialog = await openDetail();
+  const row = within(dialog).getByRole('article', { name: 'Deployment OpenAI' });
+  fireEvent.click(within(row).getByRole('button', { name: 'Sửa' }));
+  const form = within(dialog).getByRole('group', { name: 'Sửa deployment' });
+  fireEvent.change(within(form).getByLabelText('RPM (tùy chọn)'), { target: { value: '' } });
+  fireEvent.change(within(form).getByLabelText('TPM (tùy chọn)'), { target: { value: '' } });
+  fireEvent.change(within(form).getByLabelText('Model name tại provider (tùy chọn)'),
+    { target: { value: '' } });
+  await act(async () => {
+    fireEvent.click(within(form).getByRole('button', { name: 'Lưu deployment' }));
+  });
+  expect(state.mutations[0].body).toEqual({ weight: 1, priority: 0, model_name: null });
+  expect(within(dialog).getByText('Theo tên revision')).toBeTruthy();
+});
+
+it('toggles a deployment with PATCH enabled false', async () => {
+  const state = deploymentFixture(registry({
+    deployments: [deploymentRow('d-1', 'rev-llm-hosted', 'p-openai')],
+  }));
+  render(<ModelManagement token="tok" />);
+  const dialog = await openDetail();
+  const row = within(dialog).getByRole('article', { name: 'Deployment OpenAI' });
+  await act(async () => {
+    fireEvent.click(within(row).getByRole('switch', { name: 'Bật deployment OpenAI' }));
+  });
+  expect(state.mutations).toEqual([{
+    method: 'PATCH', path: '/api/cap/ai/admin/deployments/d-1', body: { enabled: false },
+  }]);
+  expect(within(dialog).getByText('Đã tắt')).toBeTruthy();
+  expect((within(dialog).getByRole('switch', { name: 'Bật deployment OpenAI' }) as HTMLInputElement)
+    .checked).toBe(false);
+});
+
+it('warns before deleting the last active deployment and removes the row', async () => {
+  const state = deploymentFixture(registry({
+    deployments: [deploymentRow('d-1', 'rev-llm-hosted', 'p-openai')],
+  }));
+  render(<ModelManagement token="tok" />);
+  const dialog = await openDetail();
+  const row = within(dialog).getByRole('article', { name: 'Deployment OpenAI' });
+  fireEvent.click(within(row).getByRole('button', { name: 'Xóa' }));
+  const confirm = within(row).getByRole('group', { name: 'Xác nhận xóa deployment' });
+  expect(within(confirm).getByText(/deployment đang bật cuối cùng/)).toBeTruthy();
+  await act(async () => {
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Xác nhận xóa' }));
+  });
+  expect(state.mutations).toEqual([{
+    method: 'DELETE', path: '/api/cap/ai/admin/deployments/d-1',
+  }]);
+  expect(within(dialog).queryByRole('article', { name: 'Deployment OpenAI' })).toBeNull();
+  expect(within(dialog).getByText('Chưa có deployment.')).toBeTruthy();
+});
+
+it('marks the registry stale and blocks deployment writes when reload fails', async () => {
+  const state = deploymentFixture(registry({
+    deployments: [deploymentRow('d-1', 'rev-llm-hosted', 'p-openai')],
+  }));
+  state.failReload = true;
+  render(<ModelManagement token="tok" />);
+  const dialog = await openDetail();
+  const row = within(dialog).getByRole('article', { name: 'Deployment OpenAI' });
+  await act(async () => {
+    fireEvent.click(within(row).getByRole('switch', { name: 'Bật deployment OpenAI' }));
+  });
+  expect(within(dialog).getByRole('alert').textContent)
+    .toBe('Đã lưu nhưng chưa đọc lại được cấu hình. Hãy đọc lại trước khi thay đổi tiếp.');
+  const locked = within(dialog).getByRole('switch', { name: 'Bật deployment OpenAI' });
+  expect((locked as HTMLInputElement).disabled).toBe(true);
+  fireEvent.click(locked);
+  expect(state.mutations).toHaveLength(1);
 });
