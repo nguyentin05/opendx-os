@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 from uuid import UUID, uuid4
 
-import httpx
+import model_double
 import pytest
 from cryptography.fernet import Fernet
 from sqlalchemy import text
@@ -251,7 +251,7 @@ def test_local_purpose_allowed_without_flags(client, actors, monkeypatch, purpos
             return ProviderResult([gateway.RankedCandidate(0, None)])
         return ProviderResult(ChatResult("hello", [], 1, 1), 1, 1)
 
-    monkeypatch.setattr(gateway, "invoke", confirmed_local)
+    model_double.install(monkeypatch, confirmed_local)
     if purpose == ModelPurpose.EMBEDDING:
         ModelGateway().embed(["text"], context(actors["user"]))
     else:
@@ -264,7 +264,7 @@ def test_destination_change_serves_new_binding_without_policy(client, actors, mo
     _, first = register(client, auth, ModelPurpose.LLM)
     _, second = register(client, auth, ModelPurpose.LLM)
     assert first != second
-    monkeypatch.setattr(gateway, "invoke", confirmed)
+    model_double.install(monkeypatch, confirmed)
     assert ModelGateway().generate([], context(actors["user"])).text == "hello"
 
 
@@ -352,7 +352,7 @@ def test_enabled_flags_do_not_bypass_authority(client, admin_db, actors, monkeyp
     register(client, auth, ModelPurpose.LLM)
     flags(admin_db, personal=True, application=True)
     calls = []
-    monkeypatch.setattr(gateway, "invoke", lambda *args: calls.append(args))
+    model_double.install(monkeypatch, lambda *args: calls.append(args))
     revoked = Actor(actors["user"].user_id, actors["user"].role, actors["user"].expires_at)
     with admin_db.begin() as db:
         db.execute(text("""
@@ -384,7 +384,7 @@ def test_uncertain_call_not_resent(client, actors, monkeypatch):
         calls.append(model.revision)
         raise TimeoutError
 
-    monkeypatch.setattr(gateway, "invoke", ambiguous)
+    model_double.install(monkeypatch, ambiguous)
     ctx = context(actors["user"])
     for _ in range(2):
         with pytest.raises(ModelError, match="MODEL_CALL_UNCERTAIN"):
@@ -409,7 +409,7 @@ def test_slot_switch_and_missing_slot(client, actors, monkeypatch):
         before_send()
         return ProviderResult(ChatResult(str(model.revision), [], 1, 1), 1, 1)
 
-    monkeypatch.setattr(gateway, "invoke", confirmed)
+    model_double.install(monkeypatch, confirmed)
     assert models.generate([], context()).text == second
 
 
@@ -450,7 +450,7 @@ def test_new_provider_probe_then_bind_without_restart(client, actors, monkeypatc
         probed.append((model.revision, payload))
         return ProviderResult(ChatResult("hello", [], 1, 1), 1, 1)
 
-    monkeypatch.setattr(gateway, "invoke", probe_stub)
+    model_double.install(monkeypatch, probe_stub)
     response = client.post(f"{PREFIX}/models/LLM/{revision}/probe", headers=auth)
     assert response.status_code == 200, response.text
     assert response.json()["state"] == "SUCCEEDED"
@@ -465,7 +465,7 @@ def test_new_provider_probe_then_bind_without_restart(client, actors, monkeypatc
 def test_hosted_model_switch_serves_updated_binding(client, actors, monkeypatch):
     auth = client.actor_headers(actors["admin"])
     provider, first = register(client, auth, ModelPurpose.LLM)
-    monkeypatch.setattr(gateway, "invoke", confirmed)
+    model_double.install(monkeypatch, confirmed)
 
     def context():
         return ProcessingContext(actors["user"], str(uuid4()))
@@ -487,7 +487,7 @@ def test_operation_is_not_replayed(client, actors, monkeypatch):
         calls.append(model.revision)
         return ProviderResult(ChatResult("hello", [], 1, 1), 1, 1)
 
-    monkeypatch.setattr(gateway, "invoke", confirmed_once)
+    model_double.install(monkeypatch, confirmed_once)
     context = ProcessingContext(actors["user"], str(uuid4()))
     assert ModelGateway().generate([], context).text == "hello"
     for _ in range(2):
@@ -571,7 +571,7 @@ def test_source_provenance_blocks_hosted_personal_gateway(client, admin_db, acto
     register(client, auth, ModelPurpose.LLM)
     flags(admin_db, personal=False, application=True)
     calls = []
-    monkeypatch.setattr(gateway, "invoke", lambda *args: calls.append(args))
+    model_double.install(monkeypatch, lambda *args: calls.append(args))
     source = SourceRef(UUID(doc["document_id"]), UUID(doc["version_id"]))
     with pytest.raises(ModelError, match="MODEL_PROCESSING_DENIED"):
         ModelGateway().generate(
@@ -591,7 +591,7 @@ def test_source_revocation_blocks_with_both_flags_true(client, admin_db, actors,
             DELETE FROM core.user_roles WHERE user_id=:user AND role_name=:role
         """), {"user": library.owner.user_id, "role": library.owner.role})
     calls = []
-    monkeypatch.setattr(gateway, "invoke", lambda *args: calls.append(args))
+    model_double.install(monkeypatch, lambda *args: calls.append(args))
     source = SourceRef(UUID(doc["document_id"]), UUID(doc["version_id"]))
     with pytest.raises(ModelError, match="MODEL_PROCESSING_DENIED"):
         ModelGateway().generate(
@@ -610,13 +610,15 @@ def test_final_send_fence_rechecks_flags(client, admin_db, actors, monkeypatch):
     context = ProcessingContext(library.owner, str(uuid4()), sources=(source,))
     calls = []
 
-    def revoke_between_admission_and_send(model, payload, before_send):
+    def revoke_between_admission_and_send(state):
         calls.append("invoked")
         flags(admin_db, personal=False, application=False)
-        before_send()
-        raise TimeoutError("transport must not run after revocation")
 
-    monkeypatch.setattr(gateway, "invoke", revoke_between_admission_and_send)
+    def never_sent(model, payload, before_send):
+        pytest.fail("transport must not run after revocation")
+
+    model_double.before_admission(monkeypatch, revoke_between_admission_and_send)
+    model_double.install(monkeypatch, never_sent)
     with pytest.raises(ModelError, match="MODEL_PROCESSING_DENIED"):
         ModelGateway().generate([], context)
     assert calls == ["invoked"]
@@ -667,11 +669,7 @@ def test_assistant_send_rechecks_live_admission(
     changed = []
     sent = []
 
-    def transport(request):
-        sent.append(request.content)
-        return httpx.Response(200)
-
-    def invoke(model, payload, before_send):
+    def mutate_between_admission_and_send(state):
         with Session(engine()) as session:
             session.execute(text("SET LOCAL lock_timeout = '500ms'"))
             if change == "budget":
@@ -696,14 +694,15 @@ def test_assistant_send_rechecks_live_admission(
                     "DELETE FROM core.user_roles WHERE user_id=:id AND role_name=:role"
                 ), {"id": library.owner.user_id, "role": library.owner.role})
         changed.append(change)
-        guard = gateway.destination_guard(model, "192.0.2.1", before_send)
-        with httpx.Client(
-            event_hooks={"request": [guard]}, transport=httpx.MockTransport(transport),
-        ) as http:
-            http.post(f"{model.endpoint}/chat/completions", json=payload)
-        return ProviderResult(ChatResult("hello", [], 1, 1), 1, 1)
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    def send(binding, state, request):
+        sent.append(request.content)
+        return gateway.httpx2.Response(200, json=model_double._chat_payload(
+            binding, ChatResult("hello", [], 1, 1),
+        ))
+
+    model_double.before_admission(monkeypatch, mutate_between_admission_and_send)
+    monkeypatch.setattr(gateway, "_send_hook", send)
     try:
         with pytest.raises(ModelError, match=f"^{reason}$"):
             ModelGateway().generate([{"role": "user", "content": "x" * 5000}], ctx)
@@ -725,7 +724,7 @@ def test_assistant_oversized_tool_schema_fails_before_invoke(
         actors["user"], str(uuid4()), expected_model_revision=UUID(revision), assistant=True,
     )
     invoked = []
-    monkeypatch.setattr(gateway, "invoke", lambda *args: invoked.append(True))
+    model_double.install(monkeypatch, lambda *args: invoked.append(True))
     tools = [{"type": "function", "function": {"name": "search", "description": "x" * 5000}}]
 
     with pytest.raises(ModelError, match="MODEL_INPUT_TOO_LARGE"):
@@ -748,21 +747,20 @@ def test_assistant_budget_denial_survives_sdk_exception_wrapping(
     )
     sent = []
 
-    def transport(request):
+    def tighten_budget(state):
+        with Session(engine()) as session:
+            session.execute(text("SET LOCAL lock_timeout = '500ms'"))
+            updated = update_assistant_settings(
+                AssistantSettingsPatch(working_context_limit=4096), admin, session,
+            )
+            assert updated.working_context_limit == 4096
+
+    def transport(binding, state, request):
         sent.append(request.content)
         return gateway.httpx2.Response(500)
 
-    class OfflineClient(gateway.httpx2.Client):
-        def __init__(self, **kwargs):
-            with Session(engine()) as session:
-                session.execute(text("SET LOCAL lock_timeout = '500ms'"))
-                updated = update_assistant_settings(
-                    AssistantSettingsPatch(working_context_limit=4096), admin, session,
-                )
-                assert updated.working_context_limit == 4096
-            super().__init__(transport=gateway.httpx2.MockTransport(transport), **kwargs)
-
-    monkeypatch.setattr(gateway.httpx2, "Client", OfflineClient)
+    model_double.before_admission(monkeypatch, tighten_budget)
+    monkeypatch.setattr(gateway, "_send_hook", transport)
     try:
         with pytest.raises(ModelError, match="^MODEL_INPUT_TOO_LARGE$"):
             ModelGateway().generate([{"role": "user", "content": "x" * 5000}], ctx)
@@ -780,15 +778,17 @@ def test_assistant_holds_model_lock_during_transport(client, admin_db, actors, m
         actors["user"], str(uuid4()), expected_model_revision=UUID(revision), assistant=True,
     )
 
-    def invoke(model, payload, before_send):
-        before_send()
+    def send(binding, state, request):
+        # The shared lock is held for the whole HTTP attempt, so a second writer blocks.
         with admin_db.begin() as db:
             assert not db.scalar(text(
                 "SELECT pg_try_advisory_xact_lock(hashtext('dxos.ai.models'))"
             ))
-        return ProviderResult(ChatResult("hello", [], 1, 1), 1, 1)
+        return gateway.httpx2.Response(200, json=model_double._chat_payload(
+            binding, ChatResult("hello", [], 1, 1),
+        ))
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    monkeypatch.setattr(gateway, "_send_hook", send)
     assert ModelGateway().generate([{"role": "user", "content": "hello"}], ctx).text == "hello"
     assert recorded_operation(admin_db, ctx) == (UUID(revision), "SUCCEEDED")
 
@@ -832,7 +832,7 @@ def test_application_answer_keeps_model_character_limit(
         assert evidence in payload["messages"][-1]["content"]
         return confirmed(model, payload, before_send)
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     response = client.post("/api/cap/ai/answers", headers=client.actor_headers(app.owner), json={
         "query": "maintenance", "scope": {"kind": "APP", "app_id": app.app},
     })
@@ -920,7 +920,7 @@ def test_rerank_capacity_reports_the_bound_revision_and_limit_without_sending(
     ctx = context(actors["user"])
     models = ModelGateway()
     invoked = []
-    monkeypatch.setattr(gateway, "invoke", lambda *args: invoked.append(True))
+    model_double.install(monkeypatch, lambda *args: invoked.append(True))
     key = sha256(f"RERANKER:{ctx.operation_key}".encode()).hexdigest()
 
     assert models.rerank_capacity(ctx) is None

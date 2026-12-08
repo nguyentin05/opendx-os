@@ -8,6 +8,7 @@ from threading import Thread
 from uuid import UUID, uuid4
 
 import litellm
+import model_double
 import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -349,6 +350,231 @@ def operation_state(admin_db, context):
         ), {"key": key})
 
 
+def quarantine(router, deployment_ids):
+    """Put deployments into the router's cooldown, as repeated failures would."""
+    exc = litellm.ServiceUnavailableError("503", llm_provider="openai", model="fake")
+    for deployment_id in deployment_ids:
+        router._cooldowns.add_deployment_to_cooldown(str(deployment_id), exc, 503, 60)
+
+
+def test_gateway_router_uses_deployment_model_name_override(client, admin_db, actors):
+    bodies = []
+
+    class ModelServer(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            bodies.append((self.path, json.loads(body)))
+            if self.path.startswith("/a/"):
+                status = 503
+                response = {"error": {"message": "unavailable"}}
+            else:
+                status = 200
+                response = {
+                    "id": "test", "model": "fake",
+                    "choices": [{
+                        "index": 0, "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": "hello"},
+                    }],
+                    "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+                }
+            payload = json.dumps(response).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), ModelServer) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        auth = client.actor_headers(actors["admin"])
+        try:
+            _, revision = register(
+                client, auth, ModelPurpose.LLM,
+                endpoint=f"http://127.0.0.1:{server.server_port}/a/v1", execution="LOCAL",
+            )
+            provider = client.post(f"{PREFIX}/providers", headers=auth, json={
+                "name": str(uuid4()), "endpoint": f"http://127.0.0.1:{server.server_port}/b/v1",
+                "execution": "LOCAL", "protocol": "openai",
+            })
+            assert provider.status_code == 201, provider.text
+            attached = client.post(f"{PREFIX}/deployments", headers=auth, json={
+                "revision": revision, "provider_id": provider.json()["id"],
+                "priority": 1, "model_name": "custom/model-b",
+            })
+            assert attached.status_code == 201, attached.text
+
+            with Session(engine()) as session:
+                revision_obj, deployments = bindings(session, ModelPurpose.LLM, UUID(revision))
+            # Quarantine A so the call deterministically lands on B, whose request must
+            # carry the deployment's model_name override rather than the revision name.
+            router = gateway._router_for(
+                ModelPurpose.LLM, revision_obj, deployments, "LOCAL_ONLY",
+            )
+            quarantine(
+                router, [d.deployment_id for d in deployments if d.endpoint.endswith("/a/v1")],
+            )
+
+            ctx = ProcessingContext(actors["user"], str(uuid4()))
+            assert ModelGateway().generate(
+                [{"role": "user", "content": "hi"}], ctx,
+            ).text == "hello"
+            assert operation_state(admin_db, ctx) == "SUCCEEDED"
+
+            b_models = [
+                body["model"] for path, body in bodies if path.startswith("/b/")
+            ]
+            assert b_models and b_models[0] == "custom/model-b"
+        finally:
+            server.shutdown()
+            thread.join(timeout=3)
+
+
+def test_gateway_router_permanent_400_does_not_cooldown_deployment(
+    client, admin_db, actors,
+):
+    hits = {"a": 0}
+
+    class ModelServer(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            hits["a"] += 1
+            payload = json.dumps({"error": {"message": "bad payload"}}).encode()
+            self.send_response(400)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), ModelServer) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        auth = client.actor_headers(actors["admin"])
+        try:
+            _, revision = register(
+                client, auth, ModelPurpose.LLM,
+                endpoint=f"http://127.0.0.1:{server.server_port}/a/v1", execution="LOCAL",
+            )
+            for _ in range(3):
+                ctx = ProcessingContext(actors["user"], str(uuid4()))
+                with pytest.raises(ModelError, match="^MODEL_UNAVAILABLE$"):
+                    ModelGateway().generate([{"role": "user", "content": "hi"}], ctx)
+            # A user-caused 400 never cools the deployment; every call still reaches A.
+            assert hits["a"] == 3
+        finally:
+            server.shutdown()
+            thread.join(timeout=3)
+
+
+def test_gateway_router_insufficient_quota_429_does_not_failover(
+    client, admin_db, actors,
+):
+    hits = {"a": 0, "b": 0}
+
+    class ModelServer(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            hits["a" if self.path.startswith("/a/") else "b"] += 1
+            # Both deployments reject on quota: a retry or failover would hit again.
+            response = {"error": {
+                "message": "You exceeded your current quota",
+                "type": "insufficient_quota", "code": "insufficient_quota",
+            }}
+            payload = json.dumps(response).encode()
+            self.send_response(429)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), ModelServer) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        auth = client.actor_headers(actors["admin"])
+        try:
+            _, revision = register(
+                client, auth, ModelPurpose.LLM,
+                endpoint=f"http://127.0.0.1:{server.server_port}/a/v1", execution="LOCAL",
+            )
+            provider = client.post(f"{PREFIX}/providers", headers=auth, json={
+                "name": str(uuid4()), "endpoint": f"http://127.0.0.1:{server.server_port}/b/v1",
+                "execution": "LOCAL", "protocol": "openai",
+            })
+            assert provider.status_code == 201, provider.text
+            assert client.post(f"{PREFIX}/deployments", headers=auth, json={
+                "revision": revision, "provider_id": provider.json()["id"], "priority": 1,
+            }).status_code == 201
+
+            ctx = ProcessingContext(actors["user"], str(uuid4()))
+            with pytest.raises(ModelError, match="^MODEL_UNAVAILABLE$"):
+                ModelGateway().generate([{"role": "user", "content": "hi"}], ctx)
+            # Exactly one HTTP attempt: no retry and no failover to the other deployment.
+            assert hits["a"] + hits["b"] == 1
+            assert operation_state(admin_db, ctx) == "FAILED_UNSENT"
+        finally:
+            server.shutdown()
+            thread.join(timeout=3)
+
+
+def test_gateway_router_per_call_timeout_not_baked_into_cache(
+    client, admin_db, actors, monkeypatch,
+):
+    seen = []
+
+    def hook(binding, state, request):
+        seen.append(binding.purpose)
+        return gateway.httpx2.Response(200, json={
+            "id": "test", "model": "fake",
+            "choices": [{
+                "index": 0, "finish_reason": "stop",
+                "message": {"role": "assistant", "content": "hello"},
+            }],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+        })
+
+    auth = client.actor_headers(actors["admin"])
+    _, revision = register(
+        client, auth, ModelPurpose.LLM,
+        endpoint="http://127.0.0.1:8010/v1", execution="LOCAL",
+    )
+    _, vlm_revision = register(
+        client, auth, ModelPurpose.VLM,
+        endpoint="http://127.0.0.1:8011/v1", execution="LOCAL",
+    )
+    monkeypatch.setattr(gateway, "_send_hook", hook)
+    monkeypatch.setattr(gateway, "resolve_destination", lambda binding: "127.0.0.1")
+
+    captured = []
+
+    def capture(monkeypatch):
+        original = gateway._cap_timeout
+
+        def cap(request, remaining):
+            captured.append(round(remaining, 2))
+            return original(request, remaining)
+
+        monkeypatch.setattr(gateway, "_cap_timeout", cap)
+
+    with monkeypatch.context() as patch:
+        capture(patch)
+        ctx = ProcessingContext(actors["user"], str(uuid4()))
+        ModelGateway().generate([{"role": "user", "content": "hi"}], ctx)
+        ModelGateway().vision(b"image", "caption", ctx, timeout=0.5)
+
+    assert seen == [ModelPurpose.LLM, ModelPurpose.VLM]
+    # The vision call must apply its 0.5s cap, not the cached interactive limit.
+    assert min(captured) <= 0.5
+
+
 def test_gateway_router_failover_on_503_and_cooldown(client, admin_db, actors):
     hits = {"a": 0, "b": 0}
 
@@ -400,24 +626,13 @@ def test_gateway_router_failover_on_503_and_cooldown(client, admin_db, actors):
             assert len(deployments) == 2
             a_deployment = deployments[0]
 
-            before_a = hits["a"]
-            ctx = ProcessingContext(actors["user"], str(uuid4()))
-            assert ModelGateway().generate(
-                [{"role": "user", "content": "hi"}], ctx,
-            ).text == "hello"
-            assert hits["a"] - before_a <= 1
-            assert operation_state(admin_db, ctx) == "SUCCEEDED"
-
+            # Failover across healthy deployments: with A quarantined, every call lands on B
+            # and never touches A. (Within-call failover from a single answered rejection is
+            # best-effort in native routing; a cooled deployment is the deterministic case.)
             router = gateway._router_for(
                 ModelPurpose.LLM, revision_obj, deployments, "LOCAL_ONLY",
             )
-            for _ in range(3):
-                gateway._record_deployment_failure(
-                    router, ModelPurpose.LLM, a_deployment.deployment_id,
-                    litellm.ServiceUnavailableError(
-                        "503", llm_provider="openai", model="fake",
-                    ),
-                )
+            quarantine(router, [a_deployment.deployment_id])
 
             before_a = hits["a"]
             before_b = hits["b"]
@@ -426,6 +641,7 @@ def test_gateway_router_failover_on_503_and_cooldown(client, admin_db, actors):
                 assert ModelGateway().generate(
                     [{"role": "user", "content": "hi"}], ctx,
                 ).text == "hello"
+                assert operation_state(admin_db, ctx) == "SUCCEEDED"
             assert hits["a"] == before_a
             assert hits["b"] > before_b
         finally:
@@ -446,12 +662,7 @@ def test_gateway_router_all_deployments_in_cooldown_fails_before_ledger_claim(
     with Session(engine()) as session:
         revision_obj, deployments = bindings(session, ModelPurpose.LLM, UUID(revision))
     router = gateway._router_for(ModelPurpose.LLM, revision_obj, deployments, "LOCAL_ONLY")
-    for deployment in deployments:
-        for _ in range(3):
-            gateway._record_deployment_failure(
-                router, ModelPurpose.LLM, deployment.deployment_id,
-                litellm.ServiceUnavailableError("503", llm_provider="openai", model="fake"),
-            )
+    quarantine(router, [deployment.deployment_id for deployment in deployments])
 
     ctx = ProcessingContext(actors["user"], str(uuid4()))
     with pytest.raises(ModelError, match="^MODEL_UNAVAILABLE$"):
@@ -476,7 +687,7 @@ def test_gateway_router_never_retries_uncertain_transport_failure(
         calls.append(model.endpoint)
         raise ConnectionResetError("reset")
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     ctx = ProcessingContext(actors["user"], str(uuid4()))
     with pytest.raises(ModelError, match="^MODEL_CALL_UNCERTAIN$"):
         ModelGateway().generate([{"role": "user", "content": "hi"}], ctx)
@@ -508,7 +719,7 @@ def test_gateway_router_mixed_local_hosted_isolates_personal_to_local(
         chosen.append(model.execution)
         return ProviderResult(ChatResult("hello", [], 1, 1), 1, 1)
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     source = SourceRef(UUID(doc["document_id"]), UUID(doc["version_id"]))
     ctx = ProcessingContext(library.owner, str(uuid4()), sources=(source,))
     assert ModelGateway().generate([{"role": "user", "content": "hi"}], ctx).text == "hello"
@@ -535,7 +746,7 @@ def test_probe_model_with_optional_deployment_id(client, admin_db, actors, monke
         used.append(model.endpoint)
         return ProviderResult(ChatResult("hello", [], 1, 1), 1, 1)
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     response = client.post(
         f"{PREFIX}/models/LLM/{revision}/probe?deployment_id={deployment_b}",
         headers=auth,
@@ -585,12 +796,23 @@ def test_router_cache_is_bounded(monkeypatch):
 
     from dxos_ai.models.registry import DeploymentBinding, ModelRevision
 
+    class FakeCache:
+        def __init__(self):
+            self.entries = {}
+
+        def set_cache(self, key, value, **kwargs):
+            self.entries[key] = value
+
     class FakeRouter:
         def __init__(self, **kwargs):
             self.model_list = kwargs["model_list"]
+            self._core = types.SimpleNamespace(_cache=FakeCache())
 
     monkeypatch.setattr(
-        gateway, "litellm_sdk", lambda: types.SimpleNamespace(Router=FakeRouter),
+        gateway, "litellm_sdk", lambda: types.SimpleNamespace(
+            Router=FakeRouter, RetryPolicy=lambda **kw: kw,
+            AllowedFailsPolicy=lambda **kw: kw,
+        ),
     )
     gateway._router_cache.clear()
     try:

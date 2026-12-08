@@ -7,6 +7,7 @@ from hashlib import sha256
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
+import model_double
 import pytest
 from sqlalchemy import event, text
 from sqlalchemy.exc import OperationalError
@@ -164,7 +165,7 @@ def test_recent_pair_supplies_follow_up_without_compaction(
         } in payload["messages"]
         return ProviderResult(final("Oriole."))
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     assert ask(client, actor, conversation, "Name this signal.")["status"] == "ANSWERED"
     if not tools_available:
         load = conversations.load_capabilities
@@ -220,7 +221,7 @@ def test_oversized_history_leaves_room_for_older_complete_pairs(
         payloads.append(payload)
         return ProviderResult(final("The answer follows from the retained history."))
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     query = "What were the two details?"
     assert ask(client, actor, conversation, query)["status"] == "ANSWERED"
     [payload] = payloads
@@ -260,7 +261,7 @@ def test_follow_up_search_carries_sources_from_the_prior_answer(
         return ProviderResult(final("See the original evidence."))
 
     monkeypatch.setattr(gateway.ModelGateway, "embed", embed)
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     result = ask(client, actor, conversation, "Where is the source for that?")
     assert result["answer"] == "See the original evidence."
     first, second = payloads
@@ -299,7 +300,7 @@ def test_pressure_compacts_in_background_and_reloads_committed_memory(
         answers.append(payload)
         return ProviderResult(final("Keep the Oriole signal."))
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     result = ask(client, actor, conversation, query, key)
     assert result["answer"] == "Keep the Oriole signal."
     assert len(answers) == 1
@@ -350,7 +351,7 @@ def test_background_compaction_failure_keeps_checkpoint(
         answers.append(payload)
         return ProviderResult(final("I can clarify the decision."))
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     result = ask(client, actor, conversation, query, key)
     assert result["status"] == "ANSWERED"
     assert len(answers) == 1
@@ -379,7 +380,7 @@ def test_background_compaction_lock_is_a_noop(client, actors, admin_db, monkeypa
             text("SELECT pg_try_advisory_lock(hashtextextended(:key, 0))"), {"key": lock_key},
         )
         holder.commit()
-        monkeypatch.setattr(gateway, "invoke", lambda *args: calls.append(1))
+        model_double.install(monkeypatch, lambda *args: calls.append(1))
         try:
             compact_conversation(actor, conversation)
             assert calls == []
@@ -415,7 +416,7 @@ def test_compact_conversation_persists_summary_end_to_end(
         compactions.append(payload)
         return provider_result(saved)
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     compact_conversation(actor, conversation)
     assert len(compactions) == 1
     with admin_db.connect() as db:
@@ -672,7 +673,7 @@ def test_revoked_summary_is_absent_from_provider_payload(
         payloads.append(json.dumps(payload))
         return ProviderResult(final("Ask the maintenance team."))
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     first = ask(client, actor, conversation, "First question")
     assert (first["status"], first["citations"]) == ("ANSWERED", [])
     assert "Initial durable summary" in payloads[0] and "Question 1:" not in payloads[0]
@@ -701,8 +702,8 @@ def test_disabling_hosted_knowledge_at_send_isolates_source_free_memory(
 
     attempts, sent = [], []
 
-    def invoke(model, payload, before_send):
-        attempts.append(payload)
+    def disable_before_send(state):
+        attempts.append(state.payload)
         if len(attempts) == 1:
             response = client.patch(
                 "/api/cap/ai/admin/processing-settings",
@@ -710,11 +711,14 @@ def test_disabling_hosted_knowledge_at_send_isolates_source_free_memory(
                 json={"allow_hosted_personal": False, "allow_hosted_application": False},
             )
             assert response.status_code == 200, response.text
+
+    def invoke(model, payload, before_send):
         before_send()
         sent.append(payload)
         return ProviderResult(final("Ask the maintenance team."))
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.before_admission(monkeypatch, disable_before_send)
+    model_double.install(monkeypatch, invoke)
     query = "What should I do next?"
     result = ask(client, actor, conversation, query, key)
     assert result["status"] == "ANSWERED", result
@@ -763,7 +767,7 @@ def test_rolling_summary_reloads_source_union_without_editing_transcript(
         payloads.append(json.dumps(payload, ensure_ascii=False))
         return provider_result(f"Durable summary {len(payloads)}")
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     keys = [f"turn:{uuid4()}" for _ in range(2)]
     for key, through, expected, refs in (
         (keys[0], 4, 2, (old, next_source)), (keys[1], 6, 4, (old, next_source, newest)),
@@ -943,7 +947,7 @@ def test_compact_rejects_invalid_or_nonreducing_output(
         before_send()
         return result
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     assert compact(actor, str(uuid4()), snapshot, snapshot.pairs[:1], capabilities) is None
     with Session(engine()) as session:
         assert load_memory(session, actor, conversation, active) == snapshot
@@ -971,7 +975,7 @@ def test_compaction_error_leaves_checkpoint_unchanged(
         before_send()
         raise TimeoutError
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     if reason == "MODEL_PROCESSING_DENIED":
         flags(admin_db, application=True)
     if reason == "MODEL_UNAVAILABLE":
@@ -995,7 +999,7 @@ def test_compaction_skips_newest_window_and_prompt_that_exceeds_budget(history, 
     def invoke(*args):
         pytest.fail("a rejected compaction entered provider transport")
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     assert compact(actor, str(uuid4()), newest, newest.pairs[:1], capabilities) is None
     assert compact(actor, str(uuid4()), snapshot, snapshot.pairs[1:2], capabilities) is None
     small = replace(capabilities, budget=replace(capabilities.budget, input_chars=600))

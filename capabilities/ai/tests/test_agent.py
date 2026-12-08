@@ -5,6 +5,7 @@ import json
 from hashlib import sha256
 from uuid import UUID, uuid4
 
+import model_double
 import pytest
 from sqlalchemy import text
 from test_knowledge_access import seed_app
@@ -39,7 +40,7 @@ def llm(client, actors, admin_db, monkeypatch):
         """)).one()
     _, revision = register(client, client.actor_headers(actors["admin"]), ModelPurpose.LLM)
     flags(admin_db, personal=True)
-    monkeypatch.setattr(gateway, "invoke", unavailable)
+    model_double.install(monkeypatch, unavailable)
     yield UUID(revision)
     flags(admin_db, *previous_flags)
     with admin_db.begin() as db:
@@ -374,7 +375,7 @@ def test_revocation_after_generation_withholds_answer_before_persistence(
             })
         return ProviderResult(final("Private answer about the valve.", [doc["chunk_id"]]))
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     monkeypatch.setattr(ModelGateway, "embed", unavailable)
     monkeypatch.setattr(ModelGateway, "rerank", unavailable)
     actor = library.owner
@@ -586,7 +587,7 @@ def test_hosted_source_denial_recovers_through_model_gateway(
         payloads.append(payload)
         return ProviderResult(next(responses))
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     actor = actors["user"]
     conversation = create(client, actor)
     assert ask(client, actor, conversation, query="Document question")["status"] == "ANSWERED"
@@ -792,7 +793,7 @@ def test_wrapped_reranker_policy_denial(client, actors, admin_db, monkeypatch, a
     monkeypatch.setattr(gateway.httpx, "Client", OfflineClient)
     monkeypatch.setattr(gateway, "resolve_destination", lambda model: "93.184.216.34")
     monkeypatch.setattr(gateway, "validate_payload", validate_payload)
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     try:
         if assistant:
             conversation, key = create(client, library.owner), uuid4()
@@ -909,7 +910,7 @@ def test_current_query_is_preserved_or_rejected_before_gateway_admission(
         calls.append(payload["messages"][-1]["content"])
         return ProviderResult(final("I can help."))
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     actor = actors["user"]
     conversation, key = create(client, actor), uuid4()
     result = ask(client, actor, conversation, query=query, key=key)
@@ -941,7 +942,7 @@ def test_setting_lowered_after_search_decision_stops_before_next_send(
         set_context_limit(4096)
         return result
 
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     monkeypatch.setattr(ModelGateway, "generate", lower_after_generation)
     monkeypatch.setattr(ModelGateway, "embed", unavailable)
     actor = actors["user"]
@@ -1065,7 +1066,7 @@ def test_evidence_shrinks_by_complete_hits_but_keeps_earlier_provenance(
         ))
 
     monkeypatch.setattr(ModelGateway, "embed", embed)
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     conversation = create(client, library.owner)
     result = ask(client, library.owner, conversation, query="Compare the two procedures. " * 15)
     assert len(payloads) == 3 and "tools" in payloads[0] and "tools" not in payloads[-1]
@@ -1115,7 +1116,7 @@ def test_search_with_only_oversized_hits_does_not_recover(
         return ProviderResult(tool())
 
     monkeypatch.setattr(knowledge, "search_knowledge", search)
-    monkeypatch.setattr(gateway, "invoke", invoke)
+    model_double.install(monkeypatch, invoke)
     monkeypatch.setattr(ModelGateway, "embed", unavailable)
     monkeypatch.setattr(ModelGateway, "rerank", unavailable)
     result = ask(client, library.owner, create(client, library.owner))

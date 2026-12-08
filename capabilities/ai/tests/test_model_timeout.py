@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import httpx
 import httpx2
+import model_double
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import text
@@ -182,7 +183,7 @@ def test_worker_calls_use_the_background_limit(client, actors, monkeypatch, limi
         "revision": revision,
     }).status_code == 204
     seen = []
-    monkeypatch.setattr(gateway, "invoke", recording_invoke(seen))
+    model_double.install(monkeypatch, recording_invoke(seen))
     monkeypatch.setattr(gateway, "may_process", lambda *args: True)
     monkeypatch.setattr(
         gateway, "eligible_deployments", lambda session, deployments, context, purpose: (
