@@ -452,3 +452,32 @@ it('shows zero active deployments when every deployment is disabled', async () =
   expect(within(slot).getByText('Không khả dụng')).toBeTruthy();
   expect(within(slot).getByText('Không có deployment đang bật')).toBeTruthy();
 });
+
+it('does not warn when an embedding revision has both local and hosted deployments', async () => {
+  const region = await renderSettings({
+    providers: [hosted, local],
+    models: [hostedLLM, hostedEmbedding],
+    slots: slots({ LLM: 'rev-llm-hosted', EMBEDDING: 'rev-emb-hosted' }),
+    deployments: [
+      deploymentRow('d-emb-hosted', 'rev-emb-hosted', 'p-openai'),
+      deploymentRow('d-emb-local', 'rev-emb-hosted', 'p-local'),
+    ],
+    ...settings(false, false),
+  });
+  expect(within(region).queryByRole('list')).toBeNull();
+  const notice = screen.getByRole('region', { name: 'Thông báo mô hình bên ngoài' });
+  expect(within(notice).getByText(/OpenAI/)).toBeTruthy();
+  expect(within(notice).queryByText(/Nội bộ/)).toBeNull();
+});
+
+it('warns that EMBEDDING is unavailable when its only deployment is disabled', async () => {
+  const region = await renderSettings({
+    providers: [hosted, local],
+    models: [hostedLLM, hostedEmbedding],
+    slots: slots({ LLM: 'rev-llm-hosted', EMBEDDING: 'rev-emb-hosted' }),
+    deployments: [deploymentRow('d-emb', 'rev-emb-hosted', 'p-openai', { enabled: false })],
+    ...settings(false, false),
+  });
+  expect(screen.getByText(/Chưa có mô hình EMBEDDING đang hoạt động/)).toBeTruthy();
+  expect(within(region).queryByText(/đang chờ/i)).toBeNull();
+});

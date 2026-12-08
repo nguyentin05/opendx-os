@@ -13,13 +13,14 @@ function KnowledgeSettings({ registry, locked, onToggle }: {
   onToggle: (field: keyof ProcessingSettings, value: boolean) => void;
 }) {
   const settings = registry.processing_settings;
-  const embedding = activeBinding(registry, 'EMBEDDING');
-  const hostedEmbedding = embedding?.provider.execution === 'HOSTED';
+  const deployments = activeBinding(registry, 'EMBEDDING')?.deployments ?? [];
+  const hostedEmbedding = deployments.some(row => row.provider.execution === 'HOSTED');
+  const localEmbedding = deployments.some(row => row.provider.execution === 'LOCAL');
   const warnings = [
-    ...(!settings.allow_hosted_personal && hostedEmbedding
+    ...(!settings.allow_hosted_personal && hostedEmbedding && !localEmbedding
       ? ['Tài liệu cá nhân đang chờ: bật Tri thức cá nhân để gửi tài liệu cá nhân tới mô hình bên ngoài.']
       : []),
-    ...(!settings.allow_hosted_application && hostedEmbedding
+    ...(!settings.allow_hosted_application && hostedEmbedding && !localEmbedding
       ? ['Tài liệu ứng dụng đang chờ: bật Tri thức ứng dụng để gửi tài liệu ứng dụng tới mô hình bên ngoài.']
       : []),
   ];
@@ -68,13 +69,13 @@ function KnowledgeSettings({ registry, locked, onToggle }: {
 
 function HostedNotice({ registry }: { registry: Registry }) {
   const hosted = purposes
-    .map(purpose => activeBinding(registry, purpose))
-    .filter(binding => binding?.provider.execution === 'HOSTED');
+    .flatMap(purpose => activeBinding(registry, purpose)?.deployments ?? [])
+    .filter(row => row.provider.execution === 'HOSTED');
   return <section aria-label="Thông báo mô hình bên ngoài" className="ai-notice">
     <Icon name="shield" />
     <p>{hosted.length === 0
       ? 'Mô hình nội bộ không cần phê duyệt gửi dữ liệu.'
-      : <>Prompt và tài liệu được bật sẽ được gửi tới {[...new Set(hosted.map(b => b!.provider.name))].join(', ')}.
+      : <>Prompt và tài liệu được bật sẽ được gửi tới {[...new Set(hosted.map(row => row.provider.name))].join(', ')}.
         Chính sách tri thức áp dụng cho chính mô hình bên ngoài đang hoạt động này.</>}</p>
   </section>;
 }
