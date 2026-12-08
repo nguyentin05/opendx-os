@@ -2,11 +2,7 @@
 
 <img src="assets/logo.png" alt="OpenDX-OS" width="320">
 
-# OpenDX-OS
-
-**Open-Core Digital Transformation Operating System**
-
-An open-source platform for organizations to build, deploy, and operate business applications on a unified foundation.
+**An open-source platform for an organization's internal applications**
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-2f6fdf?style=flat-square)](LICENSE)
 [![CI](https://github.com/nguyentin05/opendx-os/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nguyentin05/opendx-os/actions/workflows/ci.yml)
@@ -15,7 +11,7 @@ An open-source platform for organizations to build, deploy, and operate business
 
 [Tiếng Việt](README.md) | **English**
 
-[Documentation](https://nguyentin05.github.io/opendx-os/docs/en/) · [Quick Start](https://nguyentin05.github.io/opendx-os/docs/en/get-started/quickstart/) · [GitHub Issues](https://github.com/nguyentin05/opendx-os/issues)
+[Quick Start](https://nguyentin05.github.io/opendx-os/docs/en/get-started/quickstart/) · [GitHub Issues](https://github.com/nguyentin05/opendx-os/issues)
 
 </div>
 
@@ -23,11 +19,10 @@ An open-source platform for organizations to build, deploy, and operate business
 
 ## What is OpenDX-OS?
 
-OpenDX-OS is an open-source platform for organizations that want to digitize internal processes such as procurement, equipment maintenance, and timesheet management on a shared system.
+OpenDX-OS is an open-source platform that helps organizations digitize internal processes such as procurement, equipment maintenance, and timesheets on one system. Instead of buying or writing separate software for each task, an organization describes each process as a declaration package, and the platform takes care of the rest.
 
-Instead of building a separate software product for every business process, an organization describes each application through declarative packages. OpenDX-OS provisions the data structures, permissions, workflows, and runtime interface.
-
-The project is developed by **Team Devora at Ho Chi Minh City Open University** for the OLP Open Source Software 2026 competition.
+Built by team Devora at Ho Chi Minh City Open University for the OLP Open Source
+Software 2026 competition.
 
 ## Why OpenDX-OS?
 
