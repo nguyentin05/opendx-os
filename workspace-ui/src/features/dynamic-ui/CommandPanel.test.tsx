@@ -170,14 +170,14 @@ it('validates numeric and UUID payloads and omits untouched optional fields', as
   await waitFor(() => expect(JSON.parse(server.posts[0].body).payload).toEqual({ assessed_amount: 42.5 }));
 });
 
-it('identifies the record and the requested transition before confirmation', async () => {
+it('names the table and the requested transition, not the record ID, before confirmation', async () => {
   open();
   serve();
   render(<App initialSession={session} />);
   await openReject('');
   const dialog = screen.getByRole('dialog', { name: 'Từ chối hồ sơ' });
   const description = document.getElementById(dialog.getAttribute('aria-describedby') ?? '');
-  expect(description?.textContent ?? '').toContain(id);
+  expect(description?.textContent ?? '').not.toContain(id);
   expect(description?.textContent ?? '').toMatch(/Cập nhật hồ sơ .* sang Rejected/);
 });
 
