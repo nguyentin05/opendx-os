@@ -118,8 +118,8 @@ lists each call with its purpose, state, and confirmed token counts.
 
 ### Manage deployments {#manage-deployments}
 
-A revision can reach a provider through several **deployments** — replicas,
-endpoint variants, or distinct API keys — and can mix `LOCAL` and `HOSTED`
+A revision can reach a provider through several **deployments** (replicas,
+endpoint variants, or distinct API keys) and can mix `LOCAL` and `HOSTED`
 providers under the same revision. Open **Chi tiết** (details) on a model to
 see each deployment with its provider, execution (`LOCAL` / `HOSTED`), status,
 model name, weight, priority, and request/token limits.

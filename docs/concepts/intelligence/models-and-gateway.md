@@ -56,7 +56,7 @@ revision, so everything indexed or answered can name the exact revision that
 produced it.
 
 **A deployment** is one enabled provider attached to a revision. A revision may
-have several deployments — replicas, endpoint variants, or distinct API keys —
+have several deployments (replicas, endpoint variants, or distinct API keys),
 each with a routing `weight`, a `priority`, optional per-minute request
 (`rpm`) and token (`tpm`) limits, and an optional `model_name` override.
 Deployments can mix `LOCAL` and `HOSTED` providers under the same revision. The
@@ -69,7 +69,7 @@ Because `cap_ai.models.provider_id` is nullable with `ON DELETE SET NULL`, an ol
 provider can be deleted once its deployment is gone.
 
 The optional `model_name` override lets one immutable revision fail over across
-hosts or providers that name the *same* underlying model differently — for
+hosts or providers that name the *same* underlying model differently, for
 example `llama3.3:70b` on Ollama versus `meta-llama/Llama-3.3-70B-Instruct-Turbo`
 on Together. When set, that deployment sends this name instead of the revision
 name; when left `NULL`, the revision name is sent. Set it with
@@ -160,7 +160,7 @@ retryable or transport failure counts toward a deployment's cooldown. When every
 eligible deployment is cooling down the call fails with `MODEL_UNAVAILABLE`
 before any operation key is claimed.
 
-Each individual HTTP attempt — including the attempts a retry makes — runs
+Each individual HTTP attempt, including the attempts a retry makes, runs
 through a per-deployment guarded transport that opens a short-lived session,
 takes the shared model lock, re-checks the call's time limit, the binding, the
 processing policy and the Assistant budget, pins the destination address, sends
