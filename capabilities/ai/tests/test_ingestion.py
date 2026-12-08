@@ -29,13 +29,19 @@ from dxos_ai.models.gateway import EmbeddingResult, ModelGateway
 WORKER = """
 from dxos_ai.models import gateway
 from dxos_ai.worker import app
+from model_double import to_response
 
 def invoke(model, payload, before_send):
     before_send()
     vectors = [[0.0, 1.0] for _ in payload["input"]]
     return gateway.ProviderResult(gateway.EmbeddingResult(model.revision, 2, vectors))
 
+# EMBEDDING dispatches through litellm.Router, whose guarded transport asks _send_hook.
+def send(binding, state, request):
+    return to_response(binding, invoke(binding, state.payload, lambda: None))
+
 gateway.invoke = invoke
+gateway._send_hook = send
 app.worker_main(["worker", "--loglevel=INFO", "--pool=solo", "--without-gossip",
                  "--without-mingle",
                  "--without-heartbeat"])
@@ -78,6 +84,9 @@ def worker(admin_db, tmp_path_factory):
             sys.executable, "-c", WORKER,
         ], env={
             **os.environ, "AI_BROKER_URL": broker, "DATABASE_URL": dsn,
+            "PYTHONPATH": os.pathsep.join(filter(None, (
+                str(Path(__file__).parent), os.environ.get("PYTHONPATH"),
+            ))),
             "RAG_INTERNAL_FILE_URL": f"http://127.0.0.1:{server.server_port}",
             "RAG_WORKER_BEARER_TOKEN": "test-worker", "HF_HUB_OFFLINE": "1",
             "TRANSFORMERS_OFFLINE": "1", "HAYSTACK_TELEMETRY_ENABLED": "false",
@@ -365,6 +374,8 @@ def test_embeddings_fail_before_send_when_the_batch_exceeds_the_model(
         raise AssertionError("an oversized embedding batch must never be sent")
 
     monkeypatch.setattr(gateway, "invoke", invoke)
+    monkeypatch.setattr(gateway, "_send_hook", lambda binding, state, request: invoke(
+        binding, state.payload, lambda: None))
 
     call(doc)
 

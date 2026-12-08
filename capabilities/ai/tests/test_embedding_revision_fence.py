@@ -16,6 +16,7 @@ def test_revision_mismatch_never_dispatches(admin_db, actors, monkeypatch):
     with admin_db.begin() as db:
         bind_embedding(db)
     monkeypatch.setattr(gateway, "invoke", lambda *args: pytest.fail("unexpected dispatch"))
+    monkeypatch.setattr(gateway, "_send_hook", lambda *args: pytest.fail("unexpected dispatch"))
     context = ProcessingContext(actors["user"], str(uuid4()), expected_model_revision=uuid4())
     with admin_db.connect() as db:
         before = db.scalar(text("SELECT count(*) FROM cap_ai.model_operations"))
