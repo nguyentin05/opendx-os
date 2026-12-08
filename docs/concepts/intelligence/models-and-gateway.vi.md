@@ -3,8 +3,8 @@ title: Mô hình và cổng vào
 description: Cách nhà cung cấp, bốn khe mô hình, bản sửa đổi mô hình bất biến và Model Gateway được kiểm toán quyết định dữ liệu mô hình được gửi đi đâu.
 diataxis: explanation
 status: active
-last_reviewed: 2026-12-05
-source_reviewed: 2026-12-05
+last_reviewed: 2026-12-08
+source_reviewed: 2026-12-08
 ---
 
 # Mô hình và cổng vào
@@ -58,6 +58,16 @@ giới hạn đầu ra (`output_tokens`, mặc định 1.024). Thay đổi bất
 dẫn đến một bản sửa đổi mới, để mọi thứ được lập chỉ mục hoặc được trả lời đều
 có thể nêu chính xác bản sửa đổi đã tạo ra kết quả.
 
+**Một deployment** là một nhà cung cấp đã bật được gắn vào một bản sửa đổi. Một
+bản sửa đổi có thể có nhiều deployment — bản sao, biến thể endpoint hoặc các API
+key khác nhau — mỗi deployment có `weight` định tuyến, `priority`, và các giới
+hạn tùy chọn theo phút cho số request (`rpm`) và token (`tpm`). Các deployment có
+thể trộn provider `LOCAL` và `HOSTED` dưới cùng một bản sửa đổi. Registry lưu
+chúng trong `cap_ai.model_deployments`; `POST /models` tự động tạo deployment đầu
+tiên, và quản trị viên thêm, điều chỉnh hoặc xóa các deployment còn lại. Vì
+`cap_ai.models.provider_id` cho phép NULL với `ON DELETE SET NULL`, một provider
+cũ có thể được xóa sau khi deployment của nó đã bị xóa.
+
 **Khe mô hình** giữ tối đa một bản sửa đổi đang hoạt động cho mỗi mục đích:
 
 | Slot | Used for | Protocol |
@@ -101,8 +111,8 @@ sequenceDiagram
     G->>P: POST, không redirect
     P-->>G: phản hồi hoặc từ chối
     alt từ chối tạm thời (429, 503, 500/502)
-        G->>G: backoff có giới hạn, kiểm lại lease và policy
-        G->>P: gửi lại, tối đa hai lần
+        G->>G: cách ly deployment lỗi, kiểm lại lease và policy
+        G->>P: chuyển sang deployment khác, tối đa hai lần
     end
     G->>G: validate shape (dimension, indexes)
     G->>DB: SUCCEEDED, FAILED_UNSENT or UNCERTAIN
@@ -127,21 +137,27 @@ Trước khi bất kỳ dữ liệu nào rời khỏi tiến trình, gateway:
    cho phép `POST` đến scheme, host, port và path đã đăng ký.
 
 SDK chạy với retries, fallbacks, caching, proxy từ môi trường và redirects đều
-được tắt. Bản thân gateway chỉ thử lại một phản hồi *bị từ chối*: một từ chối
-HTTP rõ ràng chứng minh nhà cung cấp đã trả lời mà không xử lý cuộc gọi (429
-không kèm `insufficient_quota`, 503 và 500/502). 429 hoặc 503 là lời từ chối dứt
-khoát; 500/502 được coi là tạm thời, dù nhà cung cấp về lý thuyết có thể đã sinh
-kết quả trước khi lỗi, và việc thử lại có giới hạn chấp nhận rủi ro đó. Mỗi lần
-thử lại chờ một backoff mũ ngắn, kiểm lại giới hạn thời gian của cuộc gọi cùng
-hàng rào gắn kết và chính sách, không bao giờ đổi mô hình, tối đa hai lần thử
-lại và mọi lần thử dùng chung một giới hạn thời gian. Timeout hoặc mất kết nối
-vẫn không chắc chắn và không bao giờ được gửi lại. Các từ chối vĩnh viễn — vượt
-context window, xác thực, quyền, yêu cầu sai, không tìm thấy, đầu vào không xử
-lý được và chính sách nội dung — thất bại ngay, ánh xạ thành
-`MODEL_INPUT_TOO_LARGE` hoặc `MODEL_UNAVAILABLE`. Gateway kiểm tra phản hồi
-trước khi sử dụng: embedding phải có đúng số chiều đã đăng ký và giá trị hữu
-hạn; reranker phải trả về các index hợp lệ, khác nhau (`MODEL_INVALID_RESPONSE`
-trong trường hợp ngược lại).
+được tắt. Gateway nhúng một `litellm.Router` trong tiến trình để chọn deployment
+cho mỗi lần thử, tôn trọng `weight` của nó và cách ly một deployment liên tục
+lỗi. Bản thân gateway chỉ thử lại một phản hồi *bị từ chối*: một từ chối HTTP rõ
+ràng chứng minh nhà cung cấp đã trả lời mà không xử lý cuộc gọi (429 không kèm
+`insufficient_quota`, 503 và 500/502). 429 hoặc 503 là lời từ chối dứt khoát;
+500/502 được coi là tạm thời, dù nhà cung cấp về lý thuyết có thể đã sinh kết quả
+trước khi lỗi, và việc thử lại có giới hạn chấp nhận rủi ro đó. Khi gặp một từ
+chối có thể thử lại, gateway chuyển ngay sang một deployment khỏe mạnh khác của
+cùng bản sửa đổi mà không ngủ; nó chỉ chờ một backoff mũ ngắn khi phải thử lại
+chính deployment đó. Mỗi lần thử kiểm lại giới hạn thời gian của cuộc gọi cùng
+hàng rào gắn kết và chính sách, và gateway không bao giờ đổi mô hình hay bản sửa
+đổi, tối đa hai lần thử lại và mọi lần thử dùng chung một giới hạn thời gian. Lỗi
+lặp lại đưa một deployment vào cooldown, và khi mọi deployment đủ điều kiện đang
+trong cooldown thì cuộc gọi thất bại với `MODEL_UNAVAILABLE` trước khi ghi nhận
+bất kỳ operation key nào. Timeout hoặc mất kết nối vẫn không chắc chắn và không
+bao giờ được gửi lại. Các từ chối vĩnh viễn — vượt context window, xác thực,
+quyền, yêu cầu sai, không tìm thấy, đầu vào không xử lý được và chính sách nội
+dung — thất bại ngay, ánh xạ thành `MODEL_INPUT_TOO_LARGE` hoặc
+`MODEL_UNAVAILABLE`. Gateway kiểm tra phản hồi trước khi sử dụng: embedding phải
+có đúng số chiều đã đăng ký và giá trị hữu hạn; reranker phải trả về các index
+hợp lệ, khác nhau (`MODEL_INVALID_RESPONSE` trong trường hợp ngược lại).
 
 ## Không bao giờ phát lại các vận hành không chắc chắn {#uncertain-operations-are-never-replayed}
 
@@ -220,6 +236,9 @@ khi người dùng được cấp quyền xác nhận thử lại.
   lần gửi sau này.
 - Một đích đến được lưu trữ chỉ được truy cập qua địa chỉ công cộng bằng HTTPS,
   đích nội bộ chỉ qua địa chỉ riêng hoặc loopback; không theo redirect.
+- Một ngữ cảnh xử lý bị giới hạn `LOCAL` không bao giờ được gửi đến một
+  deployment `HOSTED`, ngay cả khi cùng bản sửa đổi cũng có deployment được lưu
+  trữ; chỉ các deployment đủ điều kiện mới vào bộ cân bằng tải.
 - Một operation có thể đã được gửi không bao giờ được gửi lại dưới cùng key.
 - Mọi thay đổi registry, gắn slot, probe và thay đổi settings đều được kiểm toán
   cùng quản trị viên thực hiện.
@@ -228,8 +247,9 @@ khi người dùng được cấp quyền xác nhận thử lại.
 
 - Các giao thức được hỗ trợ là OpenAI-compatible cho `LLM`, `EMBEDDING` và
   `VLM`, và Cohere hoặc Infinity cho `RERANKER`.
-- Mỗi slot chỉ có một revision hoạt động; không có tự động chuyển sang mô hình
-  khác.
+- Mỗi slot chỉ có một revision hoạt động. Một bản sửa đổi có thể có nhiều
+  deployment; một từ chối tạm thời sẽ chuyển sang một deployment khác của cùng
+  bản sửa đổi, không bao giờ sang mô hình hoặc bản sửa đổi khác.
 - Chỉ phản hồi bị từ chối mới được thử lại, tối đa hai lần; timeout hoặc mất
   kết nối không bao giờ được gửi lại, và tăng time limit không bổ sung retries.
 - Không thể đăng ký embedding có dimension trên 4.096.

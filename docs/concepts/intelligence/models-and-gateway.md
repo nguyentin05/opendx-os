@@ -3,7 +3,7 @@ title: Models and gateway
 description: How providers, the four model slots, immutable model revisions and the audited Model Gateway decide where model data goes.
 diataxis: explanation
 status: active
-last_reviewed: 2026-12-05
+last_reviewed: 2026-12-08
 ---
 
 # Models and gateway
@@ -55,6 +55,16 @@ limit (`output_tokens`, default 1,024). Changing any of these means a new
 revision, so everything indexed or answered can name the exact revision that
 produced it.
 
+**A deployment** is one enabled provider attached to a revision. A revision may
+have several deployments — replicas, endpoint variants, or distinct API keys —
+each with a routing `weight`, a `priority`, and optional per-minute request
+(`rpm`) and token (`tpm`) limits. Deployments can mix `LOCAL` and `HOSTED`
+providers under the same revision. The registry keeps them in
+`cap_ai.model_deployments`; `POST /models` creates the first one automatically,
+and administrators add, tune, or remove the rest. Because
+`cap_ai.models.provider_id` is nullable with `ON DELETE SET NULL`, an old
+provider can be deleted once its deployment is gone.
+
 **A slot** holds at most one active revision for each purpose:
 
 | Slot | Used for | Protocol |
@@ -97,8 +107,8 @@ sequenceDiagram
     G->>P: POST, no redirects
     P-->>G: response or rejection
     alt transient rejection (429, 503, 500/502)
-        G->>G: bounded backoff, re-check lease and policy
-        G->>P: resend, at most two retries
+        G->>G: quarantine failed deployment, re-check lease and policy
+        G->>P: fail over to another deployment, at most two retries
     end
     G->>G: validate shape (dimension, indexes)
     G->>DB: SUCCEEDED, FAILED_UNSENT or UNCERTAIN
@@ -123,14 +133,21 @@ Before anything leaves the process, the gateway:
    allows only a `POST` to the registered scheme, host, port, and path.
 
 The SDK runs with retries, fallbacks, caching, proxies from the environment,
-and redirects all turned off. The gateway itself retries only a *rejected*
+and redirects all turned off. The gateway embeds an in-process `litellm.Router`
+to choose a deployment for each attempt, honor its `weight`, and quarantine a
+deployment that keeps failing. The gateway itself retries only a *rejected*
 response: an explicit HTTP rejection that proves the provider answered without
 processing the call (429 without `insufficient_quota`, 503, and 500/502). A 429
 or 503 is a definitive refusal; a 500/502 is treated as transient, though a
 provider could in principle generate before failing, which the bounded retry
-accepts. Each retry waits a short exponential backoff, re-checks the call's time
-limit and the binding and policy fence, and never switches model, with at most
-two retries and all attempts sharing one time limit. A timeout or dropped
+accepts. On a retryable rejection the gateway fails over immediately to another
+healthy deployment of the same revision, without sleeping; it waits a short
+exponential backoff only when it must retry the same deployment. Each attempt
+re-checks the call's time limit and the binding and policy fence, and the
+gateway never switches model or revision, with at most two retries and all
+attempts sharing one time limit. Repeated failures move a deployment into a
+cooldown, and when every eligible deployment is cooling down the call fails with
+`MODEL_UNAVAILABLE` before any operation key is claimed. A timeout or dropped
 connection stays ambiguous and is never resent. Permanent rejections (context
 window exceeded, authentication, permission, bad request, not found,
 unprocessable input, and content policy) fail at once, mapping to
@@ -214,6 +231,9 @@ confirms a retry.
   send.
 - A hosted destination is reached only on a public address over HTTPS, a local
   one only on a private or loopback address; redirects are not followed.
+- A `LOCAL`-restricted processing context is never dispatched to a `HOSTED`
+  deployment, even when the same revision also has hosted deployments; only
+  eligible deployments enter the load balancer.
 - An operation that may have been sent is never sent again under the same key.
 - Every registry change, slot binding, probe, and settings change is audited
   with the acting administrator.
@@ -222,8 +242,9 @@ confirms a retry.
 
 - The supported protocols are OpenAI-compatible for `LLM`, `EMBEDDING`, and
   `VLM`, and Cohere or Infinity for `RERANKER`.
-- One active revision per slot; there is no automatic failover to another
-  model.
+- One active revision per slot. A revision may have several deployments; a
+  transient rejection fails over to another deployment of the same revision,
+  never to a different model or revision.
 - Only a rejected response is retried, at most twice; a timeout or dropped
   connection is never resent, and raising a time limit does not add retries.
 - An embedding dimension above 4,096 cannot be registered.
