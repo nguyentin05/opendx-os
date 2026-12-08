@@ -5,8 +5,9 @@ import { useMemo } from 'react';
 import { Icon, Pill } from './ai-center-ui';
 import { OperationTable } from './OperationTable';
 import {
-  activeBinding, averageSuccessDuration, countStates, formatDuration, formatNumber, formatPercent,
-  formatTime, keyedOperations, operationStates, purposes, purposeLabel, slotDisplay, successRate,
+  activeBinding, averageSuccessDuration, countStates, deploymentSummary, formatDuration, formatNumber,
+  formatPercent, formatTime, keyedOperations, operationStates, purposes, purposeLabel, slotDisplay,
+  successRate,
 } from './ai-center-types';
 import type { MonitoringSnapshot, Registry } from './ai-center-types';
 
@@ -149,7 +150,8 @@ export function OverviewTab({ registry, snapshot, stale, lastUpdated, onManageMo
         {purposes.map((purpose, index) => {
           const slot = slotDisplay(registry, purpose);
           const status = slot.active ? 'Đang sử dụng' : slot.model ? 'Không khả dụng' : 'Tắt';
-          return <article className="ai-card ai-slot" key={purpose}>
+          return <article className="ai-card ai-slot" key={purpose}
+            aria-label={`Model slot ${purposeLabel(purpose)}`}>
             <div className="ai-slot-top">
               <div className="ai-slot-title">
                 <span className="ai-symbol"><Icon name={slotIcons[index]} /></span>
@@ -159,11 +161,7 @@ export function OverviewTab({ registry, snapshot, stale, lastUpdated, onManageMo
             </div>
             <div>
               <div className="ai-slot-name">{slot.model?.name ?? 'Chưa cấu hình'}</div>
-              <div className="ai-slot-meta">
-                {slot.provider
-                  ? `${slot.provider.name} · ${slot.provider.execution === 'HOSTED' ? 'Hosted' : 'Local'}`
-                  : '—'}
-              </div>
+              <div className="ai-slot-meta">{deploymentSummary(slot.deployments)}</div>
             </div>
             <div className="ai-slot-bottom">
               <span>{slot.model ? (purpose === 'EMBEDDING' ? 'Dimension' : 'Output tokens') : 'Model slot'}</span>
@@ -206,7 +204,11 @@ export function OverviewTab({ registry, snapshot, stale, lastUpdated, onManageMo
           Xem tất cả <Icon name="arrow" />
         </button>
       </div>
+      <p className="ai-small ai-muted ai-table-note">
+        Cấu hình deployment hiện tại; ledger không ghi deployment đã phục vụ.
+      </p>
       <OperationTable rows={recent} models={snapshot?.models ?? []} providers={snapshot?.providers ?? []}
+        deployments={snapshot?.deployments ?? []}
         empty="Chưa có lượt gọi trong snapshot hiện tại." />
     </article>
 
