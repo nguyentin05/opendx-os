@@ -120,7 +120,11 @@ lists each call with its purpose, state, and confirmed token counts.
 
 A revision can reach a provider through several **deployments** (replicas,
 endpoint variants, or distinct API keys) and can mix `LOCAL` and `HOSTED`
-providers under the same revision. Open **Chi tiết** (details) on a model to
+providers under the same revision. An `EMBEDDING` revision has exactly one
+deployment: the API refuses a second one with `422`, and **+ Thêm deployment**
+stays disabled. To move an embedding model to another host, remove its
+deployment and add the new one; to change the model, register a new revision
+and bind it to the slot. Open **Chi tiết** (details) on a model to
 see each deployment with its provider, execution (`LOCAL` / `HOSTED`), status,
 model name, weight, priority, and request/token limits.
 
@@ -136,8 +140,8 @@ To add a deployment, open **Chi tiết** and choose **+ Thêm deployment**. Only
 protocol-compatible providers that are not already attached to this revision are
 offered: `RERANKER` accepts `cohere` and `infinity`; `LLM`, `EMBEDDING`, and
 `VLM` accept `openai`. A disabled provider is marked `(đang tắt)`. Fill in the
-provider, an optional **model name tại provider**, and the routing controls,
-then choose **Lưu deployment**.
+provider, an optional **model name tại provider** (not offered for
+`EMBEDDING`), and the routing controls, then choose **Lưu deployment**.
 
 **model name tại provider** overrides the name sent upstream. Leave it empty to
 send the revision name; the row then shows **Theo tên revision**. Use it when two

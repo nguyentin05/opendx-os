@@ -38,9 +38,10 @@ function optionalLimit(value: string): number | null | undefined {
 }
 
 function DeploymentForm({
-  providers, submitting, onCancel, onSubmit,
+  providers, fixedName, submitting, onCancel, onSubmit,
 }: {
   providers: Provider[];
+  fixedName: boolean;
   submitting: boolean;
   onCancel: () => void;
   onSubmit: (draft: DeploymentDraft) => void;
@@ -93,7 +94,7 @@ function DeploymentForm({
         </option>)}
       </select>
     </label>
-    <label>
+    {!fixedName && <label>
       Model name tại provider (tùy chọn)
       <input
         value={modelName}
@@ -101,7 +102,7 @@ function DeploymentForm({
         disabled={submitting}
         onChange={event => setModelName(event.target.value)}
       />
-    </label>
+    </label>}
     <div className="ai-deployment-form-grid">
       <label>
         Weight
@@ -151,9 +152,10 @@ function DeploymentForm({
 }
 
 function EditDeploymentForm({
-  deployment, submitting, onCancel, onSubmit,
+  deployment, fixedName, submitting, onCancel, onSubmit,
 }: {
   deployment: Deployment;
+  fixedName: boolean;
   submitting: boolean;
   onCancel: () => void;
   onSubmit: (changes: DeploymentChanges) => void;
@@ -180,7 +182,8 @@ function EditDeploymentForm({
     const changes: DeploymentChanges = {
       weight: weightValue,
       priority: priorityValue,
-      model_name: modelName.trim() === '' ? null : modelName.trim(),
+      // An EMBEDDING deployment keeps the revision's model; the API refuses a name.
+      ...(!fixedName && { model_name: modelName.trim() === '' ? null : modelName.trim() }),
     };
     if (rpmValue !== null) changes.rpm = rpmValue;
     if (tpmValue !== null) changes.tpm = tpmValue;
@@ -192,7 +195,7 @@ function EditDeploymentForm({
     <p className="ai-small ai-muted">
       Để trống RPM/TPM để giữ giới hạn hiện tại; API chưa hỗ trợ xóa giới hạn.
     </p>
-    <label>
+    {!fixedName && <label>
       Model name tại provider (tùy chọn)
       <input
         value={modelName}
@@ -200,7 +203,7 @@ function EditDeploymentForm({
         disabled={submitting}
         onChange={event => setModelName(event.target.value)}
       />
-    </label>
+    </label>}
     <div className="ai-deployment-form-grid">
       <label>
         Weight
@@ -280,6 +283,8 @@ export function ModelDetailDialog({
   const availableProviders = registry.providers.filter(
     provider => !attached.has(provider.id) && protocolCompatible(provider, model),
   );
+  // The API refuses a second EMBEDDING deployment; vectors of one index come from one model.
+  const embeddingFull = model.purpose === 'EMBEDDING' && deployments.length > 0;
 
   async function add(draft: DeploymentDraft) {
     setSubmitting(true);
@@ -322,7 +327,7 @@ export function ModelDetailDialog({
         <button
           type="button"
           className="ai-btn ai-btn-small"
-          disabled={locked || adding || availableProviders.length === 0}
+          disabled={locked || adding || availableProviders.length === 0 || embeddingFull}
           onClick={() => setAdding(true)}
         >
           <Icon name="plus" />Thêm deployment
@@ -331,12 +336,17 @@ export function ModelDetailDialog({
       <p className="ai-small ai-muted">
         Priority nhỏ hơn được thử trước; weight cân bằng tải giữa các deployment khả dụng.
       </p>
-      {!adding && availableProviders.length === 0 && deployments.length > 0
+      {embeddingFull && <p className="ai-small ai-muted">
+        Model embedding chỉ có một deployment: mọi vector của chỉ mục phải từ cùng một model.
+        Muốn đổi host, xoá deployment này rồi thêm deployment mới; muốn đổi model, tạo revision mới.
+      </p>}
+      {!embeddingFull && !adding && availableProviders.length === 0 && deployments.length > 0
         && <p className="ai-small ai-muted">
           Không còn provider tương thích chưa được gắn vào revision này.
         </p>}
       {adding && <DeploymentForm
         providers={availableProviders}
+        fixedName={model.purpose === 'EMBEDDING'}
         submitting={submitting}
         onCancel={() => setAdding(false)}
         onSubmit={add}
@@ -422,6 +432,7 @@ function DeploymentRow({
     {editing
       ? <EditDeploymentForm
         deployment={deployment}
+        fixedName={model.purpose === 'EMBEDDING'}
         submitting={submitting}
         onCancel={() => setEditing(false)}
         onSubmit={save}

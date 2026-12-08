@@ -59,7 +59,12 @@ produced it.
 have several deployments (replicas, endpoint variants, or distinct API keys),
 each with a routing `weight`, a `priority`, optional per-minute request
 (`rpm`) and token (`tpm`) limits, and an optional `model_name` override.
-Deployments can mix `LOCAL` and `HOSTED` providers under the same revision. The
+Deployments can mix `LOCAL` and `HOSTED` providers under the same revision.
+An `EMBEDDING` revision is the exception: it has exactly one deployment, because
+every vector in an index must come from one model, and a second host could serve
+a different model whose vectors would mix in and rank silently wrong (a matching
+dimension doesn't prove the same model). It moves hosts by replacing its
+deployment; it changes model through a new revision. The
 registry keeps them in `cap_ai.model_deployments`; `POST /models` creates the
 first one automatically, and administrators add, tune, or remove the rest. The
 gateway's load balancer spreads calls across a revision's deployments by
@@ -75,8 +80,9 @@ on Together. When set, that deployment sends this name instead of the revision
 name; when left `NULL`, the revision name is sent. Set it with
 `POST /deployments` or `PATCH /deployments/{id}`; `{"model_name": null}` clears it
 back to the revision name, and a blank or whitespace-only value is rejected
-(`422`). Changing it never changes the revision, so `EMBEDDING` vector space and
-`expected_model_revision` stay stable.
+(`422`). An `EMBEDDING` deployment refuses an override (`422`): another name
+could be another model, and its vectors would no longer match the index built
+under the revision.
 
 **A slot** holds at most one active revision for each purpose:
 

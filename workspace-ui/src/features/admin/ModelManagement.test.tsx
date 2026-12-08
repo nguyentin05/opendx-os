@@ -648,6 +648,22 @@ it('keeps the table probe revision-scoped', async () => {
   }]);
 });
 
+it('offers no second deployment for an EMBEDDING revision', async () => {
+  deploymentFixture(registry({
+    providers: [hosted, local],
+    models: [hostedLLM, hostedEmbedding],
+    deployments: [deploymentRow('d-emb', 'rev-emb-hosted', 'p-openai')],
+  }));
+  render(<ModelManagement token="tok" />);
+  const dialog = await openDetail('text-embedding-3');
+  expect((within(dialog).getByRole('button', { name: 'Thêm deployment' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(within(dialog).getByText(/chỉ có một deployment/)).toBeTruthy();
+  const row = within(dialog).getByRole('article', { name: 'Deployment OpenAI' });
+  fireEvent.click(within(row).getByRole('button', { name: 'Sửa' }));
+  const form = within(dialog).getByRole('group', { name: 'Sửa deployment' });
+  expect(within(form).queryByLabelText(/Model name tại provider/)).toBeNull();
+});
+
 it('adds a deployment with the exact POST body and refreshes the list', async () => {
   const state = deploymentFixture(registry({
     providers: [hosted, local],

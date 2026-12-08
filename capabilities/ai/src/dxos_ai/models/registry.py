@@ -593,6 +593,10 @@ def select_model(
     return Response(status_code=204)
 
 
+# An override would point an indexed EMBEDDING revision at another model's vectors.
+EMBEDDING_MODEL_NAME = "An EMBEDDING deployment serves the revision's own model name"
+
+
 @router.post("/deployments", status_code=201)
 def add_deployment(body: DeploymentInput, actor: ActorDep, session: SessionDep) -> dict:
     write_access(actor, session)
@@ -608,6 +612,14 @@ def add_deployment(body: DeploymentInput, actor: ActorDep, session: SessionDep) 
         raise HTTPException(404, "Provider not found")
     if (provider["protocol"] == "openai") == (model["purpose"] == ModelPurpose.RERANKER):
         raise HTTPException(422, "Provider protocol does not support this purpose")
+    # One index holds one model's vectors; a second deployment could serve another
+    # model and rank silently wrong. write_access's lock makes this check race-free.
+    if model["purpose"] == ModelPurpose.EMBEDDING and session.scalar(text(
+        "SELECT EXISTS (SELECT 1 FROM cap_ai.model_deployments WHERE revision=:revision)"
+    ), {"revision": body.revision}):
+        raise HTTPException(422, "An EMBEDDING revision has exactly one deployment")
+    if model["purpose"] == ModelPurpose.EMBEDDING and body.model_name is not None:
+        raise HTTPException(422, EMBEDDING_MODEL_NAME)
     new_id = session.scalar(text("""
         INSERT INTO cap_ai.model_deployments
             (revision, provider_id, weight, priority, rpm, tpm, model_name)
@@ -628,6 +640,11 @@ def update_deployment(
 ) -> Response:
     write_access(actor, session)
     changes = {name: getattr(body, name) for name in body.model_fields_set}
+    if changes.get("model_name") is not None and session.scalar(text("""
+        SELECT m.purpose = 'EMBEDDING' FROM cap_ai.model_deployments d
+        JOIN cap_ai.models m ON m.revision = d.revision WHERE d.id = :id
+    """), {"id": deployment_id}):
+        raise HTTPException(422, EMBEDDING_MODEL_NAME)
     assignments = ", ".join(f"{name}=:{name}" for name in changes)
     result = session.execute(text(
         f"UPDATE cap_ai.model_deployments SET {assignments} WHERE id=:id"

@@ -53,7 +53,7 @@ export interface DeploymentDraft {
 export interface DeploymentChanges {
   weight: number;
   priority: number;
-  model_name: string | null;
+  model_name?: string | null;
   rpm?: number;
   tpm?: number;
 }

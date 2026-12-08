@@ -17,7 +17,6 @@ from test_model_gateway import flags, register
 from test_retrieval import active_chunk
 
 from dxos_ai.database import engine
-from dxos_ai.knowledge.access import ingestion_eligibility
 from dxos_ai.models import gateway
 from dxos_ai.models.gateway import ChatResult, ModelError, ModelGateway, ProviderResult
 from dxos_ai.models.registry import ModelPurpose, bindings
@@ -303,31 +302,35 @@ def test_mixed_deployments_filter_to_local_when_hosted_personal_disabled(
         )] == ["LOCAL"]
 
 
-def test_mixed_deployments_knowledge_available_and_ingestion_eligible(
-    client, admin_db, actors,
-):
+def test_embedding_revision_refuses_a_second_deployment(client, admin_db, actors):
     auth = client.actor_headers(actors["admin"])
     _, revision = register(
         client, auth, ModelPurpose.EMBEDDING,
         endpoint="http://127.0.0.1:8000/v1", execution="LOCAL",
     )
     hosted = add_provider(client, auth)
-    attached = client.post(f"{PREFIX}/deployments", headers=auth, json={
+    # A second host might serve a different model; its vectors would mix into the index.
+    refused = client.post(f"{PREFIX}/deployments", headers=auth, json={
         "revision": revision, "provider_id": hosted, "priority": 1,
     })
-    assert attached.status_code == 201, attached.text
-    flags(admin_db, personal=False, application=False)
-
-    library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
-    doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance")
-
-    with Session(engine()) as session:
-        bound, deployments = bindings(session, ModelPurpose.EMBEDDING)
-        assert {d.execution for d in deployments} == {"LOCAL", "HOSTED"}
-        assert knowledge_available(session, deployments) is True
-        assert ingestion_eligibility(session, UUID(doc["version_id"])) == (
-            bound.revision, None,
-        )
+    assert refused.status_code == 422, refused.text
+    with admin_db.connect() as db:
+        only = db.scalar(text(
+            "SELECT id FROM cap_ai.model_deployments WHERE revision=:rev"
+        ), {"rev": revision})
+    # Nor may its one deployment call another model by name; clearing stays allowed.
+    renamed = client.patch(f"{PREFIX}/deployments/{only}", headers=auth, json={
+        "model_name": "other-model",
+    })
+    assert renamed.status_code == 422, renamed.text
+    assert client.patch(f"{PREFIX}/deployments/{only}", headers=auth, json={
+        "model_name": None,
+    }).status_code == 204
+    assert client.delete(f"{PREFIX}/deployments/{only}", headers=auth).status_code == 204
+    named = client.post(f"{PREFIX}/deployments", headers=auth, json={
+        "revision": revision, "provider_id": hosted, "model_name": "other-model",
+    })
+    assert named.status_code == 422, named.text
 
 
 def attach_local_deployment(client, auth, revision, endpoint, *, weight=1, priority=1):
@@ -904,7 +907,6 @@ def test_readiness_survives_old_provider_deletion(client, admin_db, actors):
     )
     library = seed_app(admin_db, actors["user"], actors["other"], with_application=False)
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance")
-    attach_local_deployment(client, auth, revision, "http://127.0.0.1:8001/v1")
 
     with admin_db.connect() as db:
         first_id = db.scalar(text(
@@ -914,7 +916,9 @@ def test_readiness_survives_old_provider_deletion(client, admin_db, actors):
             "v": doc["version_id"],
         }) is True
 
+    # An EMBEDDING revision moves hosts by replacing its one deployment.
     assert client.delete(f"{PREFIX}/deployments/{first_id}", headers=auth).status_code == 204
+    attach_local_deployment(client, auth, revision, "http://127.0.0.1:8001/v1")
     assert client.delete(f"{PREFIX}/providers/{provider}", headers=auth).status_code == 204
 
     with admin_db.connect() as db:
