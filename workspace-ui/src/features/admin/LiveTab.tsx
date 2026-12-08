@@ -49,7 +49,7 @@ export function LiveTab({
       if (stateFilter && operation.state !== stateFilter) return false;
       if (!query) return true;
       const model = modelByRevision.get(operation.revision);
-      const provider = model ? providerByID.get(model.provider_id) : undefined;
+      const provider = model ? providerByID.get(model.provider_id ?? '') : undefined;
       return [model?.name, provider?.name, operation.revision]
         .some(value => value?.toLocaleLowerCase('vi').includes(query));
     });

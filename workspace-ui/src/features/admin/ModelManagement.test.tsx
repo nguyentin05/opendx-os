@@ -41,11 +41,27 @@ function settings(personal = false, application = false) {
   return { processing_settings: { allow_hosted_personal: personal, allow_hosted_application: application } };
 }
 
-function registry(overrides: object = {}) {
+function deploymentRow(
+  id: string, revision: string, provider_id: string, overrides: object = {},
+) {
   return {
+    id, revision, provider_id, model_name: null, weight: 1, priority: 0,
+    rpm: null, tpm: null, enabled: true, ...overrides,
+  };
+}
+
+function registry(overrides: Record<string, any> = {}) {
+  const value: any = {
     providers: [hosted], models: [hostedLLM], slots: slots({ LLM: 'rev-llm-hosted' }),
     operations: [], assistant_settings: { working_context_limit: 16384 }, ...settings(), ...overrides,
   };
+  if (value.deployments === undefined) {
+    value.deployments = value.models.flatMap((model: any) => {
+      const provider = value.providers.find((row: any) => row.id === model.provider_id);
+      return provider ? [deploymentRow('d-' + model.revision, model.revision, provider.id)] : [];
+    });
+  }
+  return value;
 }
 
 function serve(value: object) {

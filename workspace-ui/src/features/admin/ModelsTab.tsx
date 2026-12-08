@@ -100,7 +100,7 @@ export function ModelsTab({
             {registry.models.length === 0
               ? <tr><td colSpan={8} className="ai-empty-row">Chưa đăng ký model.</td></tr>
               : registry.models.map(model => {
-                const provider = providerByID.get(model.provider_id);
+                const provider = providerByID.get(model.provider_id ?? '');
                 const bound = registry.slots.some(slot => slot.purpose === model.purpose && slot.revision === model.revision);
                 return <tr key={model.revision}>
                   <td className="ai-model-cell" title={model.revision}>

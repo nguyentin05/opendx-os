@@ -35,7 +35,7 @@ export function OperationTable({ rows, models, providers, empty = 'Không có l�
           ? <tr><td colSpan={8} className="ai-empty-row">{empty}</td></tr>
           : rows.map(({ key, operation }) => {
             const model = modelByRevision.get(operation.revision);
-            const provider = model ? providerByID.get(model.provider_id) : undefined;
+            const provider = model ? providerByID.get(model.provider_id ?? '') : undefined;
             return <tr key={key}>
               <td title={formatDateTime(operation.created_at)}>{formatTime(operation.created_at)}</td>
               <td className="ai-model-cell" title={operation.revision}>
