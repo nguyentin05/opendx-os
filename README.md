@@ -2,11 +2,7 @@
 
 <img src="assets/logo.png" alt="OpenDX-OS" width="320">
 
-# OpenDX-OS
-
-**Open-Core Digital Transformation Operating System**
-
-Nền tảng mã nguồn mở giúp tổ chức xây dựng, triển khai và vận hành các ứng dụng nghiệp vụ trên một hệ thống thống nhất.
+**Nền tảng mã nguồn mở cho các ứng dụng nội bộ của tổ chức**
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-2f6fdf?style=flat-square)](LICENSE)
 [![CI](https://github.com/nguyentin05/opendx-os/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nguyentin05/opendx-os/actions/workflows/ci.yml)
@@ -15,7 +11,7 @@ Nền tảng mã nguồn mở giúp tổ chức xây dựng, triển khai và v�
 
 **Tiếng Việt** | [English](README.en.md)
 
-[Documentation](https://nguyentin05.github.io/opendx-os/docs/) · [Quick Start](https://nguyentin05.github.io/opendx-os/docs/get-started/quickstart/) · [GitHub Issues](https://github.com/nguyentin05/opendx-os/issues)
+[Quick Start](https://nguyentin05.github.io/opendx-os/docs/get-started/quickstart/) · [GitHub Issues](https://github.com/nguyentin05/opendx-os/issues)
 
 </div>
 
@@ -23,11 +19,10 @@ Nền tảng mã nguồn mở giúp tổ chức xây dựng, triển khai và v�
 
 ## OpenDX-OS là gì?
 
-OpenDX-OS là nền tảng mã nguồn mở dành cho tổ chức và doanh nghiệp muốn số hóa các quy trình nội bộ như mua sắm, bảo trì thiết bị và quản lý chấm công trên cùng một hệ thống.
+OpenDX-OS là nền tảng mã nguồn mở giúp tổ chức và doanh nghiệp số hóa các quy trình nội bộ như mua sắm, bảo trì thiết bị hay chấm công lên cùng một hệ thống. Thay vì mua hoặc viết một phần mềm riêng cho từng việc, tổ chức mô tả mỗi quy trình bằng một gói khai báo, và nền tảng lo phần còn lại.
 
-Thay vì phát triển một phần mềm riêng cho từng nghiệp vụ, tổ chức mô tả ứng dụng bằng các gói khai báo. OpenDX-OS đảm nhiệm việc triển khai cấu trúc dữ liệu, phân quyền, quy trình và giao diện chạy ứng dụng.
-
-Dự án được phát triển bởi đội **Devora – Trường Đại học Mở TP. Hồ Chí Minh**, tham gia OLP Phần mềm nguồn mở 2026.
+Dự án do đội Devora, Trường Đại học Mở TP.HCM, phát triển cho OLP Phần mềm
+nguồn mở 2026.
 
 ## Vì sao OpenDX-OS?
 
