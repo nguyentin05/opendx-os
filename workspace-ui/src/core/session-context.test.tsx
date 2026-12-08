@@ -139,7 +139,7 @@ it('re-reads the registry when the tab regains focus, at most once per 30 s', as
     return authResponse(alice, path);
   });
 
-  const { unmount } = renderHook(() => useSessionContext(alice.token, routeX));
+  const { result, unmount } = renderHook(() => useSessionContext(alice.token, routeX));
   await act(async () => { await vi.advanceTimersByTimeAsync(0); });
   expect(requests).toEqual(['/api/auth/me', '/api/registry/apps']);
 
@@ -153,6 +153,9 @@ it('re-reads the registry when the tab regains focus, at most once per 30 s', as
   vi.setSystemTime(31_000);
   Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
   act(() => document.dispatchEvent(new Event('visibilitychange')));
+  // The page stays mounted while the session is re-read in the background.
+  expect(result.current.pending).toBe(true);
+  expect(result.current.session).not.toBeNull();
   await act(async () => { await vi.advanceTimersByTimeAsync(0); });
   expect(requests).toEqual(['/api/auth/me', '/api/registry/apps', '/api/auth/me', '/api/registry/apps']);
 

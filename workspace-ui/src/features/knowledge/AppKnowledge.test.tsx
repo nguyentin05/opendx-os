@@ -19,7 +19,7 @@ it('manager can grant without receiving READ excerpts',async()=>{
   if(url.includes('/grant-management'))return json({document_id:'d',revision:4,authorization_generation:2,ceiling:{mode:'RESTRICTED',allowedRoles:['role_hr']},grants:[]});
   return json({sources:[{title:'payroll',document_id:'d',revision:4,access:{mode:'RESTRICTED',allowedRoles:['role_hr']},status:'READY',readable:false,manageable:true,active_version_available:false}]});
  }));
- render(<AppKnowledge {...props} role="role_hr_manager"/>);fireEvent.click(await screen.findByRole('button',{name:'Quản lý quyền đọc Tài liệu d'}));fireEvent.change(await screen.findByLabelText('Mã người dùng'),{target:{value:'binh-id'}});fireEvent.click(screen.getByRole('button',{name:'Cấp quyền đọc'}));await waitFor(()=>expect(granted).toBe(true));expect(screen.queryByText('payroll')).toBeNull();expect(screen.queryByText('restricted payroll excerpt')).toBeNull();expect(screen.queryByRole('button',{name:'Xem trích dẫn'})).toBeNull();
+ render(<AppKnowledge {...props} role="role_hr_manager"/>);fireEvent.click(await screen.findByRole('button',{name:'Quản lý quyền đọc Tài liệu hạn chế 1'}));fireEvent.change(await screen.findByLabelText('Mã người dùng'),{target:{value:'binh-id'}});fireEvent.click(screen.getByRole('button',{name:'Cấp quyền đọc'}));await waitFor(()=>expect(granted).toBe(true));expect(screen.queryByText('payroll')).toBeNull();expect(screen.queryByText(/Tài liệu d\b/)).toBeNull();expect(screen.queryByText('restricted payroll excerpt')).toBeNull();expect(screen.queryByRole('button',{name:'Xem trích dẫn'})).toBeNull();
 });
 it('role switch discards stale search and grant state',async()=>{
  let finish:((response:Response)=>void)|undefined;

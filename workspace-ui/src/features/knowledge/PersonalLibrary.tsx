@@ -112,7 +112,6 @@ export function PersonalLibrary(props:Props) {
   <h2>Tài liệu của bạn</h2>
   {view.docs.length===0?<p>Chưa có tài liệu nào. Hãy tải lên tài liệu đầu tiên.</p>:<ul>{view.docs.map(doc=><li key={doc.document_id}>
    <strong>{doc.title}</strong> — {indexingStatus(doc.desired_version_status??doc.active_version_status,doc.error_code)}
-   {doc.total_chunks!=null&&<p>{doc.embedded_chunks??0} / {doc.total_chunks} đoạn đã có vector</p>}
    {doc.warnings?.filter(w=>w!==doc.error_code||doc.desired_version_status==='READY').map(w=><span key={w}> {w==='OCR_UNAVAILABLE'?'OCR cục bộ không khả dụng.':w==='MODEL_CALL_UNCERTAIN'?'Chưa xác nhận được kết quả mô tả ảnh.':w}</span>)}
    {doc.can_retry&&<button disabled={view.busy} onClick={()=>retry(doc)}>Thử lại {doc.title}</button>}
    <button disabled={view.busy} onClick={()=>void run(async context=>{await context.client.remove(doc);await refresh(context);update(v=>({...v,hits:[],citation:undefined}))})}>Xoá {doc.title}</button>

@@ -33,8 +33,10 @@ function sourceAuthorityChanged(previous: AppSource[], next: AppSource[]): boole
 
 const defaultAccess: DocumentAccess = {mode: 'ROLE', allowedRoles: []};
 
-function labelFor(source: AppSource) {
- return (source.readable && source.title) || `Tài liệu ${source.document_id}`;
+function labelFor(source: AppSource, sources: AppSource[]) {
+ if (source.readable && source.title) return source.title;
+ // A manager without read access gets no title; the row's position names it, not its ID.
+ return `Tài liệu hạn chế ${sources.findIndex(item => item.document_id === source.document_id) + 1}`;
 }
 
 function AccessFields({value, roles, change, disabled}: {
@@ -306,7 +308,7 @@ function ScopedAppKnowledge({token, appID, role}: Pick<Props, 'token' | 'appID' 
  }
 
  function remove(source: AppSource) {
-  if (!window.confirm(`Xóa ${labelFor(source)}?`)) return;
+  if (!window.confirm(`Xóa ${labelFor(source, sources)}?`)) return;
   void run(async scoped => {
    await scoped.remove(source);
    if (!scoped.context.signal.aborted) {
@@ -363,7 +365,7 @@ function ScopedAppKnowledge({token, appID, role}: Pick<Props, 'token' | 'appID' 
      <tbody>
       {sources.map(source => <tr key={source.document_id}>
        <td>
-        <strong>{labelFor(source)}</strong>
+        <strong>{labelFor(source, sources)}</strong>
         {source.readable && source.total_chunks != null && (
          <small>{source.embedded_chunks ?? 0} / {source.total_chunks} đoạn đã có vector</small>
         )}
@@ -378,21 +380,21 @@ function ScopedAppKnowledge({token, appID, role}: Pick<Props, 'token' | 'appID' 
        <td><div className="knowledge-actions">
         {source.readable && (
          <button disabled={!client || busy} onClick={() => download(source)}
-          aria-label={'Tải tệp gốc ' + labelFor(source)}>Tải tệp gốc</button>
+          aria-label={'Tải tệp gốc ' + labelFor(source, sources)}>Tải tệp gốc</button>
         )}
         {source.readable && source.manageable && source.can_retry && (
          <button disabled={!client || busy} onClick={() => void retry(source)}
-          aria-label={'Thử lại ' + labelFor(source)}>Thử lại</button>
+          aria-label={'Thử lại ' + labelFor(source, sources)}>Thử lại</button>
         )}
         {source.manageable && source.access && <>
          <button disabled={!client || busy} onClick={() => setEdit({source, access: source.access!})}
-          aria-label={'Sửa quyền đọc ' + labelFor(source)}>Sửa quyền đọc</button>
+          aria-label={'Sửa quyền đọc ' + labelFor(source, sources)}>Sửa quyền đọc</button>
          {source.access.mode === 'RESTRICTED' && (
           <button disabled={!client || busy} onClick={() => setManage(source)}
-           aria-label={'Quản lý quyền đọc ' + labelFor(source)}>Quản lý quyền đọc</button>
+           aria-label={'Quản lý quyền đọc ' + labelFor(source, sources)}>Quản lý quyền đọc</button>
          )}
          <button className="knowledge-danger" disabled={!client || busy} onClick={() => remove(source)}
-          aria-label={'Xóa ' + labelFor(source)}>Xóa</button>
+          aria-label={'Xóa ' + labelFor(source, sources)}>Xóa</button>
         </>}
        </div></td>
       </tr>)}
@@ -402,7 +404,7 @@ function ScopedAppKnowledge({token, appID, role}: Pick<Props, 'token' | 'appID' 
   )}
   {cursors.length > 1 && <button disabled={busy} onClick={() => changePage(cursors.slice(0, -1))}>Trang trước</button>}
   {nextCursor && <button disabled={busy} onClick={() => changePage([...cursors, nextCursor])}>Trang tiếp theo</button>}
-  {edit && <div role="dialog" aria-label={'Sửa quyền đọc ' + labelFor(edit.source)}>
+  {edit && <div role="dialog" aria-label={'Sửa quyền đọc ' + labelFor(edit.source, sources)}>
    <AccessFields value={edit.access} roles={roles} disabled={busy}
     change={updated => setEdit({...edit, access: updated})} />
    <button disabled={busy || !edit.access.allowedRoles.some(role => roles.includes(role))} onClick={saveAccess}>Lưu quyền đọc</button>
@@ -419,6 +421,6 @@ function ScopedAppKnowledge({token, appID, role}: Pick<Props, 'token' | 'appID' 
   </div>}
   <ul>{hits.map(hit=><li key={hit.chunk_id}><h3>{hit.title}</h3><p>{hit.snippet}</p><button onClick={()=>void showCitation(hit)}>Xem trích dẫn</button></li>)}</ul>
   {citation&&<div role="dialog" aria-label="Trích dẫn được bảo vệ"><h3>{citation.title}</h3><p>{citation.snippet}</p><p>{citation.section_path.join(' / ')}</p>{citation.positions.map((position,index)=><p key={index}>{position.page_no?'Trang '+position.page_no:''} {position.provenance}</p>)}<button onClick={()=>setCitation(null)}>Đóng trích dẫn</button></div>}
-  {client&&manage?.document_id&&<GrantManagement key={manage.document_id} client={client} documentID={manage.document_id} sourceLabel={labelFor(manage)} onClose={()=>setManage(null)}/>}
+  {client&&manage?.document_id&&<GrantManagement key={manage.document_id} client={client} documentID={manage.document_id} sourceLabel={labelFor(manage, sources)} onClose={()=>setManage(null)}/>}
  </section>
 }

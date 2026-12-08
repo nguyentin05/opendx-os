@@ -46,7 +46,8 @@ it('shows compatible progress and confirms an uncertain retry', async () => {
  }));
  try {
   render(<PersonalLibrary {...props}/>);
-  await screen.findByText('8 / 9 đoạn đã có vector');
+  await screen.findByRole('button', {name: 'Thử lại Safety'});
+  expect(screen.queryByText(/vector/)).toBeNull();
   const button = screen.getByRole('button', {name: 'Thử lại Safety'});
   fireEvent.click(button);
   expect(writes).not.toHaveBeenCalled();

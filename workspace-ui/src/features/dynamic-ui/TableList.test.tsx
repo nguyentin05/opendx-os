@@ -280,3 +280,15 @@ it('keeps the list rendered with UUIDs when a shared lookup fails', async () => 
   expect(screen.queryByText('unavailable')).toBeNull();
   expect(fetch).toHaveBeenCalledTimes(2);
 });
+
+it('shows that a file is attached instead of its ID when file names are not shared', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ data: { domain_shared: [{
+    id, title: 'Shared row', created_by: sharedUser, quote_file_id: sharedFile,
+  }] } })));
+  const attached = { ...sharedTable, attachments: [{ column: 'quote_file_id' }] } as InstalledTable;
+  const app = { ...sharedContext.app, tables: [attached], sharedAccess: [] };
+  render(<TableList table={attached} context={{ ...sharedContext, app }} onOpen={vi.fn()} onCreate={vi.fn()} />);
+
+  expect(await screen.findByText('Có tệp đính kèm')).toBeTruthy();
+  expect(screen.queryByText(sharedFile)).toBeNull();
+});
