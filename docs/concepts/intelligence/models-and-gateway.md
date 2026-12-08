@@ -57,16 +57,26 @@ produced it.
 
 **A deployment** is one enabled provider attached to a revision. A revision may
 have several deployments — replicas, endpoint variants, or distinct API keys —
-each with a routing `weight`, a `priority`, and optional per-minute request
-(`rpm`) and token (`tpm`) limits. Deployments can mix `LOCAL` and `HOSTED`
-providers under the same revision. The registry keeps them in
-`cap_ai.model_deployments`; `POST /models` creates the first one automatically,
-and administrators add, tune, or remove the rest. The gateway's load balancer
-spreads calls across a revision's deployments by `weight`, and readiness and
-vector search follow every enabled deployment, so removing an old deployment or
-deleting its provider leaves the others serving. Because
-`cap_ai.models.provider_id` is nullable with `ON DELETE SET NULL`, an old
+each with a routing `weight`, a `priority`, optional per-minute request
+(`rpm`) and token (`tpm`) limits, and an optional `model_name` override.
+Deployments can mix `LOCAL` and `HOSTED` providers under the same revision. The
+registry keeps them in `cap_ai.model_deployments`; `POST /models` creates the
+first one automatically, and administrators add, tune, or remove the rest. The
+gateway's load balancer spreads calls across a revision's deployments by
+`weight`, and readiness and vector search follow every enabled deployment, so
+removing an old deployment or deleting its provider leaves the others serving.
+Because `cap_ai.models.provider_id` is nullable with `ON DELETE SET NULL`, an old
 provider can be deleted once its deployment is gone.
+
+The optional `model_name` override lets one immutable revision fail over across
+hosts or providers that name the *same* underlying model differently — for
+example `llama3.3:70b` on Ollama versus `meta-llama/Llama-3.3-70B-Instruct-Turbo`
+on Together. When set, that deployment sends this name instead of the revision
+name; when left `NULL`, the revision name is sent. Set it with
+`POST /deployments` or `PATCH /deployments/{id}`; `{"model_name": null}` clears it
+back to the revision name, and a blank or whitespace-only value is rejected
+(`422`). Changing it never changes the revision, so `EMBEDDING` vector space and
+`expected_model_revision` stay stable.
 
 **A slot** holds at most one active revision for each purpose:
 
@@ -109,8 +119,8 @@ sequenceDiagram
     G->>G: final fence: same binding, policy, exact URL, pinned address
     G->>P: POST, no redirects
     P-->>G: response or rejection
-    alt transient rejection (429, 503, 500/502)
-        G->>G: quarantine failed deployment, re-check lease and policy
+    alt transient rejection (429, 500, 502, 503)
+        G->>G: Router re-picks a healthy deployment; lock released per attempt
         G->>P: fail over to another deployment, at most two retries
     end
     G->>G: validate shape (dimension, indexes)
@@ -137,26 +147,35 @@ Before anything leaves the process, the gateway:
 
 The SDK runs with retries, fallbacks, caching, proxies from the environment,
 and redirects all turned off. The gateway embeds an in-process `litellm.Router`
-to choose a deployment for each attempt, honor its `weight`, and quarantine a
-deployment that keeps failing. The gateway itself retries only a *rejected*
-response: an explicit HTTP rejection that proves the provider answered without
-processing the call (429 without `insufficient_quota`, 503, and 500/502). A 429
-or 503 is a definitive refusal; a 500/502 is treated as transient, though a
-provider could in principle generate before failing, which the bounded retry
-accepts. On a retryable rejection the gateway fails over immediately to another
-healthy deployment of the same revision, without sleeping; it waits a short
-exponential backoff only when it must retry the same deployment. Each attempt
-re-checks the call's time limit and the binding and policy fence, and the
-gateway never switches model or revision, with at most two retries and all
-attempts sharing one time limit. Repeated failures move a deployment into a
-cooldown, and when every eligible deployment is cooling down the call fails with
-`MODEL_UNAVAILABLE` before any operation key is claimed. A timeout or dropped
-connection stays ambiguous and is never resent. Permanent rejections (context
+configured with `num_retries=2`; the Router owns retry, per-attempt failover
+across a revision's deployments, and the cooldown of a deployment that keeps
+failing. A `RetryPolicy` lets the Router retry only a *rejected* response that
+proves the provider answered without processing the call (429 without
+`insufficient_quota`, 500, 502, and 503); every other class, including timeouts
+and connection failures, is left non-retryable. A retried call re-picks a
+healthy deployment of the same revision by `weight` and never switches model or
+revision, with all attempts sharing one time limit. An `AllowedFailsPolicy` keeps
+user-caused permanent rejections from quarantining a healthy endpoint: only a
+retryable or transport failure counts toward a deployment's cooldown. When every
+eligible deployment is cooling down the call fails with `MODEL_UNAVAILABLE`
+before any operation key is claimed.
+
+Each individual HTTP attempt — including the attempts a retry makes — runs
+through a per-deployment guarded transport that opens a short-lived session,
+takes the shared model lock, re-checks the call's time limit, the binding, the
+processing policy and the Assistant budget, pins the destination address, sends
+the request, and releases the lock the moment the HTTP call returns. The lock is
+never held across the Router's backoff sleep, so an administrator who revokes
+`HOSTED` or disables a deployment during a retry is seen by the next attempt
+before it sends. A timeout or dropped connection stays ambiguous and is never
+resent (`MODEL_CALL_UNCERTAIN`, ledger `UNCERTAIN`). Permanent rejections (context
 window exceeded, authentication, permission, bad request, not found,
-unprocessable input, and content policy) fail at once, mapping to
-`MODEL_INPUT_TOO_LARGE` or `MODEL_UNAVAILABLE`. The gateway checks responses
-before use: an embedding must have the registered dimension and finite values,
-and a reranker must return valid, distinct indexes (`MODEL_INVALID_RESPONSE`
+unprocessable input, and content policy) fail at once without failing over,
+mapping to `MODEL_INPUT_TOO_LARGE` or `MODEL_UNAVAILABLE`, and a `429`
+`insufficient_quota` is recorded `FAILED_UNSENT` without failing over. The gateway
+checks responses before use: an embedding must have the registered dimension and
+finite values, and a reranker must return valid, distinct indexes
+(`MODEL_INVALID_RESPONSE`
 otherwise).
 
 ## Uncertain operations are never replayed
