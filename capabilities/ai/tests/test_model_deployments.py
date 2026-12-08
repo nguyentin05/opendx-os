@@ -52,6 +52,7 @@ def test_model_deployments_table_and_nullable_provider_fk(admin_db):
         col_map = {row["column_name"]: row["is_nullable"] for row in cols}
         expected = {"id", "revision", "provider_id", "weight", "priority", "rpm", "tpm", "enabled"}
         assert expected <= set(col_map)
+        assert col_map["model_name"] == "YES"
 
         nullable = db.scalar(text("""
             SELECT is_nullable FROM information_schema.columns
@@ -171,6 +172,72 @@ def test_update_deployment_weight_priority_and_enabled(client, actors, admin_db)
         """), {"target": str(deployment_id)}).one()
         assert action == "UPDATE_DEPLOYMENT"
         assert details == {"weight": 3, "priority": 4, "enabled": False}
+
+
+def test_deployment_model_name_override_and_clear(client, actors, admin_db):
+    auth = client.actor_headers(actors["admin"])
+    provider = add_provider(client, auth)
+    revision = add_model(client, auth, provider)
+    deployment_id = first_deployment(admin_db, revision)
+
+    override = client.patch(f"{PREFIX}/deployments/{deployment_id}", headers=auth, json={
+        "model_name": "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+    })
+    assert override.status_code == 204, override.text
+    page = client.get(f"{PREFIX}/registry", headers=auth)
+    listed = {item["id"]: item for item in page.json()["deployments"]}[str(deployment_id)]
+    assert listed["model_name"] == "meta-llama/Llama-3.3-70B-Instruct-Turbo"
+
+    renamed = client.patch(f"{PREFIX}/deployments/{deployment_id}", headers=auth, json={
+        "model_name": "  llama3.3:70b  ",
+    })
+    assert renamed.status_code == 204, renamed.text
+    with admin_db.connect() as db:
+        assert db.scalar(text(
+            "SELECT model_name FROM cap_ai.model_deployments WHERE id=:id"
+        ), {"id": deployment_id}) == "llama3.3:70b"
+
+    cleared = client.patch(f"{PREFIX}/deployments/{deployment_id}", headers=auth, json={
+        "model_name": None,
+    })
+    assert cleared.status_code == 204, cleared.text
+    with admin_db.connect() as db:
+        assert db.scalar(text(
+            "SELECT model_name FROM cap_ai.model_deployments WHERE id=:id"
+        ), {"id": deployment_id}) is None
+        details = db.execute(text("""
+            SELECT details FROM cap_ai.model_audit
+            WHERE action='UPDATE_DEPLOYMENT' AND target=:target
+            ORDER BY id
+        """), {"target": str(deployment_id)}).scalars().all()
+    assert any(item.get("model_name") == "llama3.3:70b" for item in details)
+
+    blank = client.patch(f"{PREFIX}/deployments/{deployment_id}", headers=auth, json={
+        "model_name": "   ",
+    })
+    assert blank.status_code == 422, blank.text
+
+
+def test_add_deployment_persists_model_name_and_rejects_blank(client, actors, admin_db):
+    auth = client.actor_headers(actors["admin"])
+    first = add_provider(client, auth)
+    revision = add_model(client, auth, first)
+    second = add_provider(client, auth)
+    created = client.post(f"{PREFIX}/deployments", headers=auth, json={
+        "revision": revision, "provider_id": second, "model_name": "custom/model-b",
+    })
+    assert created.status_code == 201, created.text
+    deployment_id = created.json()["id"]
+    with admin_db.connect() as db:
+        assert db.scalar(text(
+            "SELECT model_name FROM cap_ai.model_deployments WHERE id=:id"
+        ), {"id": deployment_id}) == "custom/model-b"
+
+    third = add_provider(client, auth)
+    blank = client.post(f"{PREFIX}/deployments", headers=auth, json={
+        "revision": revision, "provider_id": third, "model_name": "   ",
+    })
+    assert blank.status_code == 422, blank.text
 
 
 def test_remove_deployment_unblocks_provider_deletion(client, actors, admin_db):

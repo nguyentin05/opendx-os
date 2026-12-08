@@ -67,6 +67,7 @@ class DeploymentBinding(BaseModel):
     priority: int
     rpm: int | None
     tpm: int | None
+    model_name: str | None = None
 
 
 class ModelRevision(BaseModel):
@@ -155,7 +156,7 @@ def bindings(
     rows = session.execute(text(f"""
         SELECT m.revision, m.purpose, m.dimension, m.name, m.input_chars, m.output_tokens,
             d.id AS deployment_id, d.provider_id, d.weight, d.priority, d.rpm, d.tpm,
-            p.endpoint, p.execution, p.protocol, p.api_key_ciphertext
+            d.model_name, p.endpoint, p.execution, p.protocol, p.api_key_ciphertext
         FROM cap_ai.models m
         {slot_join}
         JOIN cap_ai.model_deployments d ON d.revision=m.revision
@@ -277,6 +278,17 @@ class DeploymentInput(Input):
     priority: int = 0
     rpm: Annotated[int | None, Field(gt=0)] = None
     tpm: Annotated[int | None, Field(gt=0)] = None
+    model_name: Annotated[str | None, Field(min_length=1, max_length=256)] = None
+
+    @field_validator("model_name")
+    @classmethod
+    def normalized_model_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("model_name must not be blank")
+        return stripped
 
 
 class DeploymentUpdate(Input):
@@ -285,13 +297,27 @@ class DeploymentUpdate(Input):
     rpm: Annotated[int | None, Field(strict=True, gt=0)] = None
     tpm: Annotated[int | None, Field(strict=True, gt=0)] = None
     enabled: Annotated[bool | None, Field(strict=True)] = None
+    model_name: Annotated[str | None, Field(min_length=1, max_length=256)] = None
+
+    @field_validator("model_name")
+    @classmethod
+    def normalized_model_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("model_name must not be blank")
+        return stripped
 
     @model_validator(mode="after")
     def require_setting_change(self):
         provided = self.model_fields_set
         if not provided:
             raise ValueError("At least one deployment setting is required")
-        if any(getattr(self, name) is None for name in provided):
+        # A null model_name clears the override back to revision.name.
+        if any(
+            getattr(self, name) is None for name in provided if name != "model_name"
+        ):
             raise ValueError("Deployment settings must be set")
         return self
 
@@ -583,8 +609,9 @@ def add_deployment(body: DeploymentInput, actor: ActorDep, session: SessionDep) 
     if (provider["protocol"] == "openai") == (model["purpose"] == ModelPurpose.RERANKER):
         raise HTTPException(422, "Provider protocol does not support this purpose")
     new_id = session.scalar(text("""
-        INSERT INTO cap_ai.model_deployments (revision, provider_id, weight, priority, rpm, tpm)
-        VALUES (:revision, :provider_id, :weight, :priority, :rpm, :tpm)
+        INSERT INTO cap_ai.model_deployments
+            (revision, provider_id, weight, priority, rpm, tpm, model_name)
+        VALUES (:revision, :provider_id, :weight, :priority, :rpm, :tpm, :model_name)
         ON CONFLICT (revision, provider_id) DO NOTHING
         RETURNING id
     """), body.model_dump())
