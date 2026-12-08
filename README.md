@@ -5,8 +5,8 @@
 **Nền tảng mã nguồn mở cho các ứng dụng nội bộ của tổ chức**
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-2fb998?style=flat-square)](LICENSE)
-[![CI](https://img.shields.io/github/actions/workflow/status/nguyentin05/opendx-os/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/nguyentin05/opendx-os/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/nguyentin05/opendx-os?style=flat-square&color=2fb998)](https://github.com/nguyentin05/opendx-os/releases)
+[![CI](https://github.com/nguyentin05/opendx-os/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nguyentin05/opendx-os/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/nguyentin05/opendx-os?style=flat-square&color=2fb998&cacheSeconds=86400)](https://github.com/nguyentin05/opendx-os/releases)
 [![Docs](https://img.shields.io/badge/t%C3%A0i_li%E1%BB%87u-tr%E1%BB%B1c_tuy%E1%BA%BFn-2fb998?style=flat-square)](https://nguyentin05.github.io/opendx-os/docs/)
 
 **Tiếng Việt** | [English](README.en.md)
@@ -15,7 +15,7 @@
 
 ## OpenDX-OS là gì?
 
-OpenDX-OS là nền tảng mã nguồn mở giúp tổ chức và doanh nghiệp số hóa các quy trình nội bộ như mua sắm, bảo trì thiết bị hay chấm công lên cùng một hệ thống. Thay vì mua hoặc viết một phần mềm riêng cho từng việc, tổ chức mô tả mỗi quy trình bằng một gói khai báo, và nền tảng lo phần còn lại.
+OpenDX-OS là nền tảng mã nguồn mở giúp tổ chức và doanh nghiệp số hóa các quy trình nội bộ như mua sắm, bảo trì thiết bị hay chấm công lên cùng một hệ thống. Thay vì mua hoặc viết một phần mềm riêng cho từng việc, tổ chức mô tả mỗi quy trình bằng một gói khai báo và nền tảng lo phần còn lại.
 
 Dự án do đội Devora, Trường Đại học Mở TP.HCM, phát triển cho OLP Phần mềm
 nguồn mở 2026.

@@ -5,8 +5,8 @@
 **An open-source platform for an organization's internal applications**
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-2fb998?style=flat-square)](LICENSE)
-[![CI](https://img.shields.io/github/actions/workflow/status/nguyentin05/opendx-os/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/nguyentin05/opendx-os/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/nguyentin05/opendx-os?style=flat-square&color=2fb998)](https://github.com/nguyentin05/opendx-os/releases)
+[![CI](https://github.com/nguyentin05/opendx-os/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nguyentin05/opendx-os/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/nguyentin05/opendx-os?style=flat-square&color=2fb998&cacheSeconds=86400)](https://github.com/nguyentin05/opendx-os/releases)
 [![Docs](https://img.shields.io/badge/docs-online-2fb998?style=flat-square)](https://nguyentin05.github.io/opendx-os/docs/en/)
 
 [Tiếng Việt](README.md) | **English**
