@@ -495,6 +495,82 @@ class EveryOverlay(unittest.TestCase):
                 self.assertLessEqual(len(defaults), 1)
 
 
+class ProductionCompose(unittest.TestCase):
+    """compose.prod.yaml is compose.yaml with released images and Keycloak in
+    production mode on PostgreSQL, and nothing else."""
+
+    COMPOSE = ROOT / 'deploy/compose/compose.yaml'
+    PRODUCTION = ROOT / 'deploy/compose/compose.prod.yaml'
+    IMAGES = ROOT / '.github/workflows/images.yml'
+    # What production Keycloak changes; everything else must match compose.yaml.
+    KEYCLOAK_CHANGES = {'command', 'volumes', 'depends_on'}
+    KEYCLOAK_ENVIRONMENT = {'KC_HOSTNAME', 'KC_DB', 'KC_DB_URL', 'KC_DB_USERNAME', 'KC_DB_PASSWORD',
+                            'KC_PROXY_HEADERS', 'KC_HTTP_ENABLED', 'KC_CACHE'}
+
+    def load(self, path):
+        return yaml.safe_load(path.read_text())
+
+    def built_services(self, compose):
+        shared = {svc['image'] for svc in compose.values() if svc.get('build') and 'image' in svc}
+        # The AI services share one image (x-ai-image), so the service that
+        # builds it makes the ones without `build:` built too.
+        return {name for name, svc in compose.items() if svc.get('build') or svc.get('image') in shared}
+
+    def test_every_built_service_runs_a_released_image(self):
+        compose = self.load(self.COMPOSE)['services']
+        production = self.load(self.PRODUCTION)['services']
+        for name in self.built_services(compose):
+            with self.subTest(name):
+                self.assertIn('/opendx-', production[name]['image'])
+                self.assertIn('${DXOS_VERSION:?', production[name]['image'])
+        for name, svc in production.items():
+            self.assertNotIn('build', svc, f'{name} builds in production')
+
+    def test_production_images_are_published(self):
+        matrix = yaml.safe_load(self.IMAGES.read_text())['jobs']['build']['strategy']['matrix']['include']
+        published = {entry['image'] for entry in matrix}
+        for name, svc in self.load(self.PRODUCTION)['services'].items():
+            match = re.search(r'/opendx-[a-z0-9-]+(?=:)', svc['image'])
+            if match:
+                self.assertIn(match.group(0)[1:], published, f'{name}: {svc["image"]} is not published')
+
+    def test_keycloak_runs_in_production_mode_on_postgres(self):
+        production = self.load(self.PRODUCTION)
+        keycloak = production['services']['keycloak']
+        self.assertEqual(keycloak['command'], 'start --import-realm')
+        self.assertEqual(keycloak['environment']['KC_DB'], 'postgres')
+        self.assertEqual(keycloak['environment']['KC_DB_URL'], 'jdbc:postgresql://postgres:5432/dxos_keycloak')
+        self.assertEqual(keycloak['environment']['KC_DB_USERNAME'], 'dxos_keycloak')
+        self.assertEqual(keycloak['environment']['KC_PROXY_HEADERS'], 'xforwarded')
+        self.assertEqual(keycloak['environment']['KC_HTTP_ENABLED'], 'true')
+        self.assertIn('${KEYCLOAK_HOSTNAME:?', keycloak['environment']['KC_HOSTNAME'])
+        self.assertEqual(keycloak['depends_on']['keycloak-db']['condition'], 'service_completed_successfully')
+        # No keycloak-data volume: the realm file and start.sh only.
+        targets = {mount.split(':')[1] for mount in keycloak['volumes']}
+        self.assertEqual(targets, {'/opt/keycloak/data/import/realm-export.json', '/opt/dxos/start.sh'})
+        self.assertNotIn('keycloak-data', production['volumes'])
+
+    def test_production_does_not_drift_from_compose(self):
+        compose = self.load(self.COMPOSE)
+        production = self.load(self.PRODUCTION)
+        self.assertEqual(production['name'], compose['name'])
+        self.assertEqual(set(production['services']), set(compose['services']) | {'keycloak-db'})
+        self.assertEqual(set(production['volumes']), set(compose['volumes']) - {'keycloak-data'})
+        for name, svc in compose['services'].items():
+            with self.subTest(name):
+                ours = {k: v for k, v in svc.items() if k not in ('build', 'image')}
+                theirs = {k: v for k, v in production['services'][name].items() if k not in ('build', 'image')}
+                if name == 'keycloak':
+                    for key in self.KEYCLOAK_CHANGES:
+                        ours.pop(key, None)
+                        theirs.pop(key, None)
+                    for env in (ours['environment'], theirs['environment']):
+                        for key in self.KEYCLOAK_ENVIRONMENT:
+                            env.pop(key, None)
+                self.assertEqual(theirs, ours, f'{name} differs between compose.yaml and compose.prod.yaml')
+                if 'image' in svc and 'build' not in svc and name not in self.built_services(compose['services']):
+                    self.assertEqual(production['services'][name]['image'], svc['image'])
+
 if __name__ == '__main__':
     unittest.main()
 

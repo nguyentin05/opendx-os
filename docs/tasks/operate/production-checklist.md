@@ -25,10 +25,11 @@ doesn't replace the [acceptance scenarios](../../reference/security/acceptance.m
       (`KEYCLOAK_PORT`). PostgreSQL (`5432`), Hasura (`8080`), Kestra
       (`8082`), cap-process (`8091`), and the gateway (`9080`) are never
       reachable from the network.
-- [ ] On Compose, Keycloak runs `start-dev` on an embedded H2 file store,
-      which Keycloak doesn't support for production. Run the Kubernetes
-      deployment, where Keycloak runs `start` on its own PostgreSQL database,
-      or accept and record this limitation.
+- [ ] On Compose, the production install runs
+      `deploy/compose/compose.prod.yaml`, so Keycloak runs `start` on its own
+      PostgreSQL database instead of `start-dev` on the embedded H2 file store
+      ([Production install](install-compose.md#production-install)). A
+      development stack keeps `start-dev`; don't expose one to real users.
 - [ ] `http://` redirects to `https://`, and the app host sends
       `Strict-Transport-Security`.
 - [ ] The Keycloak admin console isn't public. On Kubernetes, reach it by

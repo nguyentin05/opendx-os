@@ -26,6 +26,7 @@ The stack uses this Compose file, with `deploy/compose/.env` beside it:
 | File | Runs |
 | --- | --- |
 | `deploy/compose/compose.yaml` | PostgreSQL (with pgvector and PGMQ), Hasura, `dxos-identity`, Keycloak, SeaweedFS, ClamAV, Kestra, the Operator, cap-process, cap-hr, APISIX, the Workspace UI, and the Python AI runtime (`ai-migrate`, `cap-ai`, `cap-ai-worker`). Start with [the AI setup](../administer/ai-models.md#compose-installation) to bind a model. |
+| `deploy/compose/compose.prod.yaml` | A production install: the same stack from released registry images, with Keycloak in production mode on PostgreSQL ([Production install](#production-install)) |
 | `deploy/compose/compose.integration.yaml` | Fixtures for the integration test suite only |
 
 ## Before you begin
@@ -309,6 +310,111 @@ can and can't provide, see
     DATABASE_URL='postgres://<POSTGRES_USER>:<POSTGRES_PASSWORD>@localhost:5432/<POSTGRES_DB>?sslmode=disable' \
     operator/bin/dxos-operator apply apps/procurement/manifest.yaml
     ```
+
+## Production install
+
+A production install runs released, versioned images pulled from the registry,
+not images built on the host, and runs Keycloak in production mode on
+PostgreSQL. It is the same stack as above, in its own file
+`deploy/compose/compose.prod.yaml`, which you use instead of
+`deploy/compose/compose.yaml`. The development steps on this page keep building
+from source.
+
+The stack still bind-mounts files from `platform/` (`platform/keycloak`,
+`platform/postgres/init`, `platform/apisix`, and others), so an installation
+needs the source tree of the same release, not images alone. Get the release
+either way:
+
+```bash
+VERSION=1.1.0                                      # the release you install, without the "v"
+git clone https://github.com/nguyentin05/opendx-os.git
+cd opendx-os
+git checkout "v$VERSION"
+```
+
+or extract the release archive (see
+[out-of-tree archive installation](#out-of-tree-archive-installation)).
+
+1. Write the environment file and set the production values:
+
+    ```bash
+    scripts/init-env.sh            # writes deploy/compose/.env with random secrets
+    ```
+
+    Then set, in `deploy/compose/.env`, the production section at its end:
+
+    ```bash
+    DXOS_VERSION=1.1.0
+    KEYCLOAK_HOSTNAME=https://id.example.org
+    OIDC_ISSUER_URL=https://id.example.org/realms/dxos
+    DXOS_OIDC_ORIGIN=https://id.example.org
+    DXOS_APP_URL=https://app.example.org
+    ```
+
+    `KEYCLOAK_HOSTNAME`, `OIDC_ISSUER_URL` and `DXOS_APP_URL` are the public
+    origins described in
+    [out-of-tree archive installation](#out-of-tree-archive-installation); they
+    are shared by Keycloak, the services and the UI. `DXOS_VERSION` selects the
+    release and is required: `compose.prod.yaml` refuses to render without it.
+    `DXOS_REGISTRY` (default `ghcr.io/nguyentin05`) names the registry namespace
+    for forks that republish the images. Keep `BIND_ADDRESS=127.0.0.1`: your TLS
+    reverse proxy reaches the published ports on the host, and the network does
+    not.
+
+2. Pull the release images and start the stack:
+
+    ```bash
+    docker compose -f deploy/compose/compose.prod.yaml pull
+    docker compose -f deploy/compose/compose.prod.yaml up -d
+    scripts/test-compose.sh
+    ```
+
+    The production file runs every service that `compose.yaml` builds (PostgreSQL,
+    `dxos-identity`, `cap-hr`, the Operator, `cap-process`, the Workspace UI and
+    the AI runtime's `opendx-cap-ai` image) from
+    `<DXOS_REGISTRY>/opendx-<name>:<DXOS_VERSION>`, and never builds on the
+    host. The rest of the stack (Hasura, Keycloak's image, SeaweedFS, ClamAV,
+    Kestra, APISIX) is pinned to the same digests as in `compose.yaml`; apart
+    from the images and Keycloak, the two files are the same, and a test fails
+    when they drift.
+
+    Keycloak runs `start` (not `start-dev`) with `--import-realm`, keeping its
+    accounts, sessions and realm in its own PostgreSQL database `dxos_keycloak`,
+    the way Kubernetes runs it: the one-shot `keycloak-db` service creates the
+    login and database idempotently before Keycloak starts. The `keycloak-data`
+    volume is not used; only the realm file and `start.sh` are mounted. TLS ends
+    at your reverse proxy, which sets `X-Forwarded-*`
+    (`KC_PROXY_HEADERS=xforwarded`); the file bundles no proxy.
+
+    An installation made before this change kept its accounts in the file store
+    on the `keycloak-data` volume. Move them as described under "Keycloak in
+    production mode" in `deploy/README.md` before switching, or start a fresh
+    Keycloak database and create the accounts again.
+
+3. Set up sign-in, applications and the rest of the platform as in
+    [steps 5 to 8](#out-of-tree-archive-installation). They do not differ for a
+    production install.
+
+## Upgrade the production install
+
+The images switch by changing `DXOS_VERSION` and pulling again:
+
+```bash
+docker compose -f deploy/compose/compose.prod.yaml pull
+docker compose -f deploy/compose/compose.prod.yaml up -d
+```
+
+Compose recreates only the services whose image changed, and the data volumes
+are kept. Apply any core migration the new release adds with
+`scripts/migrate-core.sh --database-url-env <VAR> --through <version>`, then run
+`scripts/test-compose.sh`.
+
+Changing the images is the mechanical part; upgrading the data volumes from one
+release to the next is not yet tested, so the caveat in
+[Upgrade the platform](#upgrade-the-platform) still applies. Take a verified
+backup first ([Backup and restore](backup-restore.md)) and check the release
+notes. To roll back, set `DXOS_VERSION` to the previous release and run the same
+two commands.
 
 ## Change a database password
 
