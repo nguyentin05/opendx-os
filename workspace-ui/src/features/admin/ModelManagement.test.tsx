@@ -28,6 +28,7 @@ const local = {
   id: 'p-local', name: 'Nội bộ', endpoint: 'http://model.local:8000/v1',
   protocol: 'openai', enabled: true, has_api_key: false, execution: 'LOCAL',
 };
+const disabledLocal = { ...local, id: 'p-disabled', name: 'Nội bộ tắt', enabled: false };
 const hostedLLM = { revision: 'rev-llm-hosted', name: 'gpt-4o', provider_id: 'p-openai', purpose: 'LLM' };
 const hostedEmbedding = { revision: 'rev-emb-hosted', name: 'text-embedding-3', provider_id: 'p-openai', purpose: 'EMBEDDING' };
 const localEmbedding = { revision: 'rev-emb-local', name: 'bge-m3', provider_id: 'p-local', purpose: 'EMBEDDING' };
@@ -80,6 +81,11 @@ async function renderSettings(value: object = {}) {
 
 function openPolicies() {
   fireEvent.click(screen.getByRole('tab', { name: 'Chính sách' }));
+}
+
+async function openModels() {
+  fireEvent.click(screen.getByRole('tab', { name: 'Models & Providers' }));
+  return screen.findByRole('table');
 }
 
 function openKnowledge() {
@@ -411,4 +417,38 @@ it('allows large-window model and assistant limits', async () => {
   const outputTokens = screen.getByRole('spinbutton', { name: 'Output tokens' }) as HTMLInputElement;
   expect(inputChars.max).toBe('4000000');
   expect(outputTokens.max).toBe('65536');
+});
+
+it('shows deployment scope and keeps a slot active when the legacy provider is gone', async () => {
+  serve(registry({
+    providers: [local],
+    models: [{ ...hostedLLM, provider_id: null }],
+    deployments: [deploymentRow('d-local', 'rev-llm-hosted', 'p-local')],
+  }));
+  render(<ModelManagement token="tok" />);
+  const table = await openModels();
+  const row = within(table).getByRole('row', { name: /gpt-4o/ });
+  expect(within(row).getByText('Nội bộ')).toBeTruthy();
+  expect(within(row).getByText('LOCAL')).toBeTruthy();
+
+  const slot = screen.getByRole('article', { name: 'Model slot LLM' });
+  expect(within(slot).getByText('Đang sử dụng')).toBeTruthy();
+  expect(within(slot).getByText('Nội bộ · LOCAL')).toBeTruthy();
+
+  const provider = screen.getByRole('article', { name: 'Provider Nội bộ' });
+  expect(within(provider).getByText(/1 model/)).toBeTruthy();
+});
+
+it('shows zero active deployments when every deployment is disabled', async () => {
+  serve(registry({
+    deployments: [deploymentRow('d-off', 'rev-llm-hosted', 'p-openai', { enabled: false })],
+  }));
+  render(<ModelManagement token="tok" />);
+  const table = await openModels();
+  const row = within(table).getByRole('row', { name: /gpt-4o/ });
+  expect(within(row).getByText('0 đang bật')).toBeTruthy();
+
+  const slot = screen.getByRole('article', { name: 'Model slot LLM' });
+  expect(within(slot).getByText('Không khả dụng')).toBeTruthy();
+  expect(within(slot).getByText('Không có deployment đang bật')).toBeTruthy();
 });
