@@ -4,7 +4,7 @@
 import json
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
 from math import isfinite
 from secrets import token_urlsafe
@@ -36,6 +36,9 @@ SLICE_SECONDS = 45
 # Optional figure captioning shares the worker task budget but may never threaten text
 # readiness; it stops after this slice or as soon as the lease/source is gone.
 VISION_SECONDS = 45
+# Celery stops a task at 240 s (worker.py); captions and embedding slices end by
+# this point, so a slow parse leaves them less time instead of overrunning.
+TASK_SECONDS = 220
 VISION_PROMPT = "Describe only the visible content for document indexing."
 AMBIGUOUS = {"MAY_HAVE_SENT", "UNCERTAIN", "SUCCEEDED"}
 UNCERTAIN_STATES = {"MAY_HAVE_SENT", "UNCERTAIN"}
@@ -49,6 +52,9 @@ class Claim:
     target_revision: UUID
     embedding_attempt: int
     dimension: int
+    deadline: float = field(
+        default_factory=lambda: time.monotonic() + TASK_SECONDS, compare=False,
+    )
 
     def context(self, key: str, *, embedding: bool = False) -> ProcessingContext:
         return ProcessingContext(
@@ -162,6 +168,10 @@ def ingestion_pipeline():
 
     from dxos_ai.knowledge.parser import parse_document
 
+    # Haystack snapshots a failed run and warns that a Claim cannot be serialized,
+    # which hides the real error in the log.
+    logging.getLogger("haystack.utils.base_serialization").setLevel(logging.ERROR)
+
     @component
     class Parse:
         @component.output_types(chunks=list[Chunk], figures=list[Figure])
@@ -175,7 +185,7 @@ def ingestion_pipeline():
         def run(self, chunks: list[Chunk], figures: list[Figure], claim: Claim) -> dict:
             status = None
             # Do not consume the worker clock when the source has no figures.
-            deadline = time.monotonic() + VISION_SECONDS if figures else 0
+            deadline = min(time.monotonic() + VISION_SECONDS, claim.deadline) if figures else 0
             result = list(chunks)
             for figure in figures:
                 remaining = deadline - time.monotonic()
@@ -424,8 +434,9 @@ def process_ingestion(job_id: UUID) -> None:
         return
     except TargetChanged:
         release_claim(claim, "MODEL_UNAVAILABLE")
-    except ValueError:
-        release_claim(claim, "SOURCE_OR_PARSE_UNAVAILABLE", failure=True, retry=False)
+    except ValueError as error:
+        code = "PARSER_TIMEOUT" if str(error) == "PARSER_TIMEOUT" else "SOURCE_OR_PARSE_UNAVAILABLE"
+        release_claim(claim, code, failure=True, retry=False)
     except Exception:
         release_claim(claim, "INGESTION_UNAVAILABLE", failure=True)
     if target is not None:
@@ -447,7 +458,7 @@ def embed_staged(claim: Claim) -> tuple[UUID, UUID] | None:
                 AND model_revision=:rev AND dimension=:dim AS compatible
             FROM cap_ai.document_chunks WHERE version_id=:ver ORDER BY ordinal
         """), {"ver": row.version_id, "rev": claim.target_revision, "dim": claim.dimension}).all()
-    deadline = time.monotonic() + SLICE_SECONDS
+    deadline = min(time.monotonic() + SLICE_SECONDS, claim.deadline)
     for offset in range(0, len(chunks), BATCH_SIZE):
         batch = chunks[offset:offset+BATCH_SIZE]
         if all(chunk.compatible for chunk in batch):

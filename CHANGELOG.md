@@ -13,6 +13,11 @@ is published; see [Releasing](docs/contribute/releasing.md).
 
 ### Fixed
 
+- AI indexing: the parse limit is `AI_PARSE_TIMEOUT_SECONDS` (default 140,
+  at most 180) instead of a fixed 140 s; a document that runs out of time fails
+  with `PARSER_TIMEOUT` and the Knowledge page says to split the file. Picture
+  descriptions and embedding stop at the worker task's deadline, and Haystack's
+  serialization warnings no longer hide the real error.
 - Backup and restore: `scripts/backup.sh` and `scripts/restore.sh` take
   `KEYCLOAK_DATABASE_URL` and dump and replay the `dxos_keycloak` database that
   production Compose uses, so Keycloak accounts are no longer left out of a

@@ -95,6 +95,8 @@ spec:
           value: "18"
         - name: AI_MODEL_BACKGROUND_TIMEOUT_SECONDS
           value: "120"
+        - name: AI_PARSE_TIMEOUT_SECONDS
+          value: "140"
         - name: OIDC_TOKEN_URL
           value: http://keycloak:8085/realms/dxos/protocol/openid-connect/token
         - name: RAG_WORKER_CLIENT_ID

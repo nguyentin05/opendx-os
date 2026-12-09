@@ -66,6 +66,7 @@ PREREQUISITE_FREE_TESTS = frozenset({
     "test_missing_layout_assets_are_rejected",
     "test_missing_table_structure_assets_are_rejected",
     "test_incomplete_conversion_is_rejected",
+    "test_parser_timeout_has_its_own_code",
     "test_markdown_does_not_fetch_remote_images",
     "test_parser_collects_bounded_independent_figures",
     "test_short_paragraphs_merge_only_within_their_section",
@@ -247,11 +248,28 @@ def test_incomplete_conversion_is_rejected(monkeypatch):
     from docling.datamodel.base_models import ConversionStatus
 
     monkeypatch.setattr(parser, "converter", lambda pictures: SimpleNamespace(
-        convert=lambda *args, **kwargs: SimpleNamespace(status=ConversionStatus.PARTIAL_SUCCESS),
+        convert=lambda *args, **kwargs: SimpleNamespace(
+            status=ConversionStatus.PARTIAL_SUCCESS, errors=[],
+        ),
     ))
     markdown = VerifiedSource("notes.md", b"# Maintenance\n\nInspect the valve.\n", "text/markdown")
 
     with pytest.raises(ValueError, match="PARSER_INCOMPLETE"):
+        parse_document(markdown)
+
+
+def test_parser_timeout_has_its_own_code(monkeypatch):
+    from docling.datamodel.base_models import ConversionStatus, FailureCategory
+
+    monkeypatch.setattr(parser, "converter", lambda pictures: SimpleNamespace(
+        convert=lambda *args, **kwargs: SimpleNamespace(
+            status=ConversionStatus.PARTIAL_SUCCESS,
+            errors=[SimpleNamespace(category=FailureCategory.TIMEOUT)],
+        ),
+    ))
+    markdown = VerifiedSource("notes.md", b"# Maintenance\n\nInspect the valve.\n", "text/markdown")
+
+    with pytest.raises(ValueError, match="PARSER_TIMEOUT"):
         parse_document(markdown)
 
 

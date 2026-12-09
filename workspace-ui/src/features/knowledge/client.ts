@@ -12,6 +12,7 @@ export const uncertainRetryWarning =
  'Chưa xác nhận được kết quả lần gọi trước. Gọi lại mô hình có thể sử dụng thêm tài nguyên và phát sinh chi phí. Bạn có muốn thử lại?';
 
 export function indexingStatus(status: string | undefined, errorCode: string | null | undefined) {
+ if (status === 'FAILED' && errorCode === 'PARSER_TIMEOUT') return 'Đánh chỉ mục thất bại: xử lý tài liệu quá thời gian cho phép. Hãy chia nhỏ tệp rồi tải lại.';
  if (status === 'FAILED') return 'Đánh chỉ mục thất bại';
  if (status === 'READY' || status === 'INDEXED') return 'Sẵn sàng';
  if (errorCode === 'MODEL_UNAVAILABLE') return 'Đang chờ mô hình embedding';
