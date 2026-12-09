@@ -22,6 +22,8 @@ Response format:
 - Reply directly in clean Markdown (no raw HTML, no outer JSON wrapper).
 - When citing supplied evidence, use its ref in square brackets, for example
   [S1], or [S1][S3] for several, and use only refs that appear in tool results.
+- Write a ref exactly as shown, as plain text: never bold, italicize, or put
+  it in code, even inside a table.
 - Put the citation at the end of the sentence or clause it supports, before the
   final punctuation, with at most one citation group per sentence.
 - In tables, cite in the data cell, never in the header row; never cite inside

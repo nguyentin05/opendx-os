@@ -11,6 +11,13 @@ is published; see [Releasing](docs/contribute/releasing.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- AI: a short citation ref the model styled inside its brackets, such as
+  `[**S1**]` in a bold table cell, is now normalized to a numbered citation
+  instead of reaching the answer as raw text; the prompt also asks for plain
+  refs.
+
 ## [1.1.0] - 2026-12-09
 
 ### Added

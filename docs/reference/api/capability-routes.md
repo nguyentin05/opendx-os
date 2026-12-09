@@ -100,7 +100,8 @@ nullable `section_path` flattened from the source provenance. `answer` is
 Markdown; a legacy JSON envelope is still accepted but not required. The answer
 cites passages inline only as `[n](#cite-<citation_id>)`, where `n` is the
 citation's 1-based position in `citations`. The server normalizes the model's
-short per-turn refs (`[S1]`, `[S2]`) and older forms into this canonical shape,
+short per-turn refs (`[S1]`, `[S2]`, also when styled inside the brackets such
+as `[**S1**]`) and older forms into this canonical shape,
 and unknown markers are removed; older stored answers may still contain
 `[label](#cite-<id>)` links. A link without a matching citation renders as
 plain text, and the fallback reference list is deduplicated by document title.
