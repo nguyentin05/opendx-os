@@ -161,6 +161,14 @@ headers="$(curl -sI -m 10 "http://localhost:${WORKSPACE_UI_PORT:-5173}/" | tr -d
 for header in "Content-Security-Policy: .*frame-ancestors 'none'" 'X-Content-Type-Options: nosniff' 'Referrer-Policy: no-referrer' 'Server: nginx$'; do
     if grep -qi "^${header}" <<<"$headers"; then pass "workspace-ui sends ${header}"; else fail "workspace-ui is missing ${header}"; fi
 done
+# Module workers (the pdf.js worker) only run when served as JavaScript.
+worker="$(docker compose -f deploy/compose/compose.yaml exec -T workspace-ui sh -c 'ls /usr/share/nginx/html/assets/*.mjs' 2>/dev/null | head -n1 | tr -d '\r' || true)"
+type="$(curl -sI -m 10 "http://localhost:${WORKSPACE_UI_PORT:-5173}/assets/${worker##*/}" | tr -d '\r' | grep -i '^content-type:' || true)"
+if [ -n "$worker" ] && grep -qi 'application/javascript' <<<"$type"; then
+    pass "workspace-ui serves ${worker##*/} as JavaScript"
+else
+    fail "workspace-ui serves the .mjs worker as '${type:-nothing}'"
+fi
 # Kestra's API sits behind basic auth: 401 without credentials means it is serving.
 probe kestra "http://localhost:${KESTRA_PORT:-8082}/api/v1/configs" 401
 # Without a Keycloak token nothing is served: identity answers 401, and Hasura
