@@ -103,6 +103,42 @@ it("dismisses an authenticated citation preview and clears it on thread selectio
   await screen.findByText("Chưa có tin nhắn nào.");
   expect(screen.queryByText("Protected text")).toBeNull();
 });
+it("opens a Markdown original with the named role and marks the cited paragraph", async () => {
+  const originals: RequestInit[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith("/documents/d/original")) {
+      originals.push(init ?? {});
+      return new Response("# Intro\n\nFirst part.\n\n## Safety\n\nClose the valve before you start.\n");
+    }
+    if (url.includes("/citations/")) return Response.json({
+      title: "Handbook", snippet: "Close the valve before you start.", section_path: ["Safety"],
+      document_id: "d", version_id: "v", media_type: "text/markdown",
+      positions: [{ provenance: "STRUCTURE" }], read_role: "role_reader",
+    });
+    if (url.endsWith("/c1")) return Response.json({
+      next_after_seq: null,
+      messages: [{ id: "answer", seq: 2, role: "ASSISTANT", response: {
+        status: "ANSWERED", answer: "A reply", citations: [{
+          title: "Handbook",
+          url: "/api/cap/ai/conversations/c1/citations/k?document_id=d&version_id=v&message_seq=2",
+        }],
+      } }],
+    });
+    return Response.json({ conversations: [{ id: "c1", title: "First" }], next_cursor: null });
+  }));
+  render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
+  fireEvent.click(await screen.findByRole("button", { name: "First" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Handbook" }));
+  const viewer = await screen.findByRole("complementary", { name: "Tài liệu gốc" });
+  const cited = await within(viewer).findByText("Close the valve before you start.");
+  await waitFor(() => expect(cited.classList.contains("source-hit")).toBe(true));
+  expect(within(viewer).getByText("First part.").classList.contains("source-hit")).toBe(false);
+  expect(new Headers(originals[0].headers).get("X-Hasura-Role")).toBe("role_reader");
+  fireEvent.click(within(viewer).getByRole("button", { name: "Đóng tài liệu" }));
+  expect(screen.queryByRole("complementary", { name: "Tài liệu gốc" })).toBeNull();
+});
 
 const inlineKey = "33333333-3333-4333-8333-333333333333";
 

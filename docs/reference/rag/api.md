@@ -25,7 +25,7 @@ server. `GET /api/cap/ai/health` checks deployed database readiness without cont
 | `GET /app-indexing-failures` | Platform operator page of current failed application jobs |
 | `GET /documents/{id}/original` | Check live READ and redirect to the protected File Service |
 | `POST /search` | Lexical or hybrid search with PERSONAL, APP, or ALL scope |
-| `GET /documents/{id}/citations/{chunk}` | Live preview and provenance; requires the current `version_id` |
+| `GET /documents/{id}/citations/{chunk}` | Live preview and provenance, including the source `media_type`; requires the current `version_id` |
 | `GET /app-knowledge` | Paginated application documents and separate MANAGE affordances, including `can_upload` and a role ceiling for managers |
 | `GET /documents/{id}/grant-management` | Grant list, current ceiling, and revision |
 | `POST /documents/{id}/grants` | Add a named user grant with `If-Match` |
@@ -34,7 +34,7 @@ server. `GET /api/cap/ai/health` checks deployed database readiness without cont
 | `GET, POST /conversations` | List or create owner-only conversations |
 | `GET, DELETE /conversations/{id}` | Paginated history or owner removal |
 | `POST /conversations/{id}/messages` | Non-streaming turn with UUID `Idempotency-Key` |
-| `GET /conversations/{id}/citations/{chunk}` | Owner and live source validation against a persisted message citation |
+| `GET /conversations/{id}/citations/{chunk}` | Owner and live source validation against a persisted message citation. Adds `read_role`, a role the account holds that can open the original now, or `null` |
 | `GET /admin/registry` | Providers, models, slots, processing settings, and `assistant_settings` |
 | `POST /admin/providers`, `PATCH /admin/providers/{id}` | Register a provider (201) or change one (204) |
 | `POST /admin/models` | Register an immutable model revision (201) |

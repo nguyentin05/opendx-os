@@ -1003,6 +1003,61 @@ body:has(.workspace-agent-drawer[open][aria-modal="true"]) {
   font-size: 0.875rem;
 }
 
+.agent-preview-status {
+  box-sizing: border-box;
+  width: min(calc(100% - 2rem), 50rem);
+  margin: 0.25rem auto;
+  font-size: 0.875rem;
+}
+
+.source-viewer {
+  max-block-size: 70vh;
+  overflow: auto;
+  position: relative;
+}
+
+.source-pages {
+  color: var(--workspace-muted);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.source-page-buttons {
+  display: flex;
+  gap: 0.375rem;
+}
+
+.source-page-buttons button {
+  padding: 0.125rem 0.5rem;
+  font-size: 0.8125rem;
+}
+
+.source-scroll {
+  position: relative;
+}
+
+.source-page {
+  position: relative;
+}
+
+.source-page canvas {
+  display: block;
+  max-inline-size: 100%;
+  border-radius: 0.375rem;
+}
+
+.source-hit {
+  position: absolute;
+  background: rgb(255 214 0 / 40%);
+  pointer-events: none;
+}
+
+.agent-markdown .source-hit {
+  position: static;
+  background: rgb(255 214 0 / 35%);
+  outline: 2px solid rgb(255 180 0);
+}
+
 .agent-composer {
   box-sizing: border-box;
   width: min(calc(100% - 2rem), 50rem);
