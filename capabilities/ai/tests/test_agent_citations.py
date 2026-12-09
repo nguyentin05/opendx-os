@@ -113,6 +113,38 @@ def test_duplicate_refs_in_one_group_are_collapsed():
     assert turn.citations == (item,)
 
 
+@pytest.mark.parametrize("marker", ["[**S1**]", "[*S1*]", "[__S1__]", "[_S1_]", "[**s1**]"])
+def test_styled_short_ref_is_rewritten_to_a_canonical_citation(marker):
+    item = evidence()
+    turn = _final_answer(markdown(f"Inspect the valve {marker}."), packed(item))
+    assert turn.answer == f"Inspect the valve {canonical(1, item)}."
+    assert turn.citations == (item,)
+
+
+def test_styled_bracket_list_is_rewritten():
+    first, second = evidence(title="One"), evidence(title="Two")
+    turn = _final_answer(markdown("List [**S1**, **S2**]."), packed(first, second))
+    assert turn.answer == f"List {canonical(1, first)}{canonical(2, second)}."
+    assert turn.citations == (first, second)
+
+
+def test_styled_ref_in_a_table_cell_is_rewritten():
+    item = evidence()
+    text = (
+        "| Thành phần | Vai trò |\n| --- | --- |\n"
+        "| **Microservices** | Docker để dễ mở rộng[**S1**]. |"
+    )
+    turn = _final_answer(markdown(text), packed(item))
+    assert turn.answer.endswith(f"Docker để dễ mở rộng {canonical(1, item)}. |")
+    assert "S1" not in turn.answer
+    assert turn.citations == (item,)
+
+
+def test_unknown_styled_short_ref_is_removed():
+    turn = _final_answer(markdown("Claim [**S9**]."), {})
+    assert (turn.answer, turn.citations) == ("Claim.", ())
+
+
 def test_unknown_short_ref_is_removed_with_its_space():
     turn = _final_answer(markdown("Claim [S9]."), {})
     assert (turn.answer, turn.citations) == ("Claim.", ())
@@ -370,6 +402,7 @@ def test_knowledge_routing_prompt_requests_short_refs():
     prompt = assistant_prompt("question", frozenset({"search_knowledge"}), catalog)
     assert "[S1]" in prompt
     assert "[S1][S3]" in prompt
+    assert "never bold" in prompt
     assert "outer JSON wrapper" in prompt
     assert "citation_ids" not in prompt
     assert "Nguồn tham khảo" in prompt and "References" in prompt

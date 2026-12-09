@@ -256,7 +256,7 @@ def converter(pictures: bool):
                 do_table_structure=True,
                 do_ocr=True,
                 ocr_options=TesseractCliOcrOptions(lang=["eng", "vie"]),
-                document_timeout=140,
+                document_timeout=settings().ai_parse_timeout_seconds,
                 generate_picture_images=pictures,
             )),
             InputFormat.MD: MarkdownFormatOption(backend_options=MarkdownBackendOptions(
@@ -275,7 +275,7 @@ def require_assets() -> None:
 
 
 def parse_document(source: VerifiedSource, *, pictures: bool = False) -> ParsedDocument:
-    from docling.datamodel.base_models import ConversionStatus
+    from docling.datamodel.base_models import ConversionStatus, FailureCategory
     from docling.datamodel.document import DocumentStream
     from docling_core.types.doc import PictureItem, SectionHeaderItem, TableItem, TextItem
 
@@ -285,6 +285,8 @@ def parse_document(source: VerifiedSource, *, pictures: bool = False) -> ParsedD
     stream = DocumentStream(name=f"source.{extension}", stream=BytesIO(source.data))
     result = converter(pictures).convert(stream, max_num_pages=100, max_file_size=MAX_BYTES)
     if result.status != ConversionStatus.SUCCESS:
+        if any(error.category == FailureCategory.TIMEOUT for error in result.errors):
+            raise ValueError("PARSER_TIMEOUT")
         raise ValueError("PARSER_INCOMPLETE")
 
     document = result.document

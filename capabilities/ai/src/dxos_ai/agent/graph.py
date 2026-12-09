@@ -52,13 +52,15 @@ INLINE_CITATION = re.compile(r"#cite-([0-9a-fA-F-]{36})")
 FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 HEADING = re.compile(r"^ {0,3}#{1,6}(\s|$)")
 UUID_PATTERN = r"[0-9a-fA-F-]{36}"
+# Models sometimes style a ref inside its brackets, e.g. [**S1**] in a bold table.
+SHORT_REF = r"(?:\*{1,2}|_{1,2})?[Ss][0-9]+(?:\*{1,2}|_{1,2})?"
 MARKER = re.compile(
     rf"\[[^\]\n]*\]\(#cite-(?P<link>{UUID_PATTERN})\)"
     rf"|\[#cite-(?P<bracket>{UUID_PATTERN})\]"
     rf"|\(#cite-(?P<paren>{UUID_PATTERN})\)"
     rf"|#cite-(?P<bare>{UUID_PATTERN})"
-    r"|\[(?P<list>[Ss][0-9]+(?:[ \t]*[,;][ \t]*[Ss][0-9]+)+)\]"
-    r"|\[(?P<single>[Ss][0-9]+)\]"
+    rf"|\[(?P<list>{SHORT_REF}(?:[ \t]*[,;][ \t]*{SHORT_REF})+)\]"
+    rf"|\[(?P<single>{SHORT_REF})\]"
 )
 MARKER_SEPARATOR = re.compile(r"[ \t,;]*")
 
@@ -189,8 +191,8 @@ def _marker_keys(marker: re.Match) -> list[str]:
             return [value]
     listed = marker.group("list")
     if listed is not None:
-        return [part.strip() for part in re.split(r"[,;]", listed)]
-    return [marker.group("single")]
+        return [part.strip(" \t*_") for part in re.split(r"[,;]", listed)]
+    return [marker.group("single").strip("*_")]
 
 
 def normalize_citations(

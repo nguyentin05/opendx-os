@@ -162,6 +162,11 @@ func (r *Resolver) changeRole(ctx context.Context, s *Session, user, role string
 	} else {
 		err = r.idp.UnmapRole(ctx, user, role)
 	}
+	if grant && errors.Is(err, ErrRoleUnavailable) && !r.inForce(ctx, role) {
+		// Keycloak lacks a role the platform does not define either: it will
+		// never appear, so it is unknown rather than pending.
+		return ErrNotFound
+	}
 	if err != nil {
 		return err
 	}
@@ -188,6 +193,21 @@ func (r *Resolver) changeRole(ctx context.Context, s *Session, user, role string
 	}
 	r.forget(user)
 	return nil
+}
+
+// inForce reports whether role is a role in force. A failed read counts as in
+// force, so the caller keeps the retryable answer.
+func (r *Resolver) inForce(ctx context.Context, role string) bool {
+	roles, err := r.directory.Roles(ctx)
+	if err != nil {
+		return true
+	}
+	for _, g := range roles {
+		if g.Role == role {
+			return true
+		}
+	}
+	return false
 }
 
 // registerAdmin adds the operator endpoints:

@@ -11,6 +11,30 @@ is published; see [Releasing](docs/contribute/releasing.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- AI indexing: the parse limit is `AI_PARSE_TIMEOUT_SECONDS` (default 140,
+  at most 180) instead of a fixed 140 s; a document that runs out of time fails
+  with `PARSER_TIMEOUT` and the Knowledge page says to split the file. Picture
+  descriptions and embedding stop at the worker task's deadline, and Haystack's
+  serialization warnings no longer hide the real error.
+- Backup and restore: `scripts/backup.sh` and `scripts/restore.sh` take
+  `KEYCLOAK_DATABASE_URL` and dump and replay the `dxos_keycloak` database that
+  production Compose uses, so Keycloak accounts are no longer left out of a
+  production backup.
+- Release archive: `.env.models.example` ships again; the archive prune kept
+  only `.env.example`.
+- Production Compose: `keycloak-db` retries while PostgreSQL is still starting
+  or stopping, so `docker compose restart` no longer leaves it failed.
+- Role administration: granting a role that neither the platform nor Keycloak
+  defines answers `404`, as documented, instead of `409` "try again shortly".
+- `scripts/seed-demo.py admin` signs in again after a grant, since a new role
+  reaches Hasura in the next access token (ADR 0017).
+- AI: a short citation ref the model styled inside its brackets, such as
+  `[**S1**]` in a bold table cell, is now normalized to a numbered citation
+  instead of reaching the answer as raw text; the prompt also asks for plain
+  refs.
+
 ## [1.1.0] - 2026-12-09
 
 ### Added

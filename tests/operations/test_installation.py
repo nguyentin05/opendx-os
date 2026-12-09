@@ -48,6 +48,10 @@ class TestInstallationAndPackaging(unittest.TestCase):
         with tarfile.open(archive, "r:gz") as tar:
             names = tar.getnames()
             self.assertIn("dxos-open-core-0.1.0-demo/contracts/manifest-v1.schema.json", names)
+            # Example env files ship; generated ones (.env) never do.
+            self.assertIn("dxos-open-core-0.1.0-demo/.env.models.example", names)
+            self.assertIn("dxos-open-core-0.1.0-demo/deploy/compose/.env.example", names)
+            self.assertNotIn("dxos-open-core-0.1.0-demo/.env", names)
             for excluded in (".agents", "AGENTS.md", "CLAUDE.md", "docs/superpowers"):
                 self.assertFalse(
                     any(n.startswith(f"dxos-open-core-0.1.0-demo/{excluded}") for n in names),
@@ -195,9 +199,10 @@ class TestBackupRestoreDatabase(unittest.TestCase):
                                  capture_output=True, text=True, check=False)
             self.assertEqual(res.returncode, 0, file + ": " + res.stderr)
 
-    def run_script(self, script: str, url: str, backup: pathlib.Path) -> subprocess.CompletedProcess:
-        env = {k: v for k, v in os.environ.items() if k not in ("KESTRA_DATABASE_URL", "KEYCLOAK_DATA_DIR")}
-        env.update(DATABASE_URL=url, OBJECTS_DIR=str(self.tmp / "objects"))
+    def run_script(self, script: str, url: str, backup: pathlib.Path, **extra: str) -> subprocess.CompletedProcess:
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("KESTRA_DATABASE_URL", "KEYCLOAK_DATABASE_URL", "KEYCLOAK_DATA_DIR")}
+        env.update(DATABASE_URL=url, OBJECTS_DIR=str(self.tmp / "objects"), **extra)
         return subprocess.run(["bash", str(ROOT / "scripts" / script), str(backup)],
                               cwd=ROOT, env=env, capture_output=True, text=True, check=False)
 
@@ -224,6 +229,35 @@ class TestBackupRestoreDatabase(unittest.TestCase):
         res = self.run_script("restore.sh", self.target, backup)
         self.assertNotEqual(res.returncode, 0)
         self.assertIn("refuses dxos_authz", res.stderr)
+
+    def keycloak(self, name: str) -> str:
+        """A stand-in for dxos_keycloak with the tables restore.sh checks."""
+        url = self.database(name)
+        self.psql(url, "CREATE TABLE realm (id text); CREATE TABLE user_entity (id text, username text)")
+        return url
+
+    def test_keycloak_database_round_trip(self) -> None:
+        source, target = self.keycloak("kc_source_" + str(os.getpid())), self.keycloak("kc_target_" + str(os.getpid()))
+        self.psql(source, "INSERT INTO realm VALUES ('dxos'); INSERT INTO user_entity VALUES ('u1', 'an.nguyen')")
+        backup = self.tmp / "backup"
+        res = self.run_script("backup.sh", self.source, backup, KEYCLOAK_DATABASE_URL=source)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertNotIn("Keycloak accounts are not included", res.stderr)
+        self.assertIn("keycloak.sql", (backup / "database.sql.sha256").read_text())
+
+        self.install(self.target)
+        res = self.run_script("restore.sh", self.target, backup)
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("set KEYCLOAK_DATABASE_URL", res.stderr)
+
+        res = self.run_script("restore.sh", self.target, backup, KEYCLOAK_DATABASE_URL=target)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.psql(target, "SELECT username FROM user_entity"), "an.nguyen")
+
+    def test_backup_warns_without_a_keycloak_store(self) -> None:
+        res = self.run_script("backup.sh", self.source, self.tmp / "backup")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("Keycloak accounts are not included", res.stderr)
 
 
 if __name__ == "__main__":

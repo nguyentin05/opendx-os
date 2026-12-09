@@ -727,5 +727,10 @@ processes one task at a time and limits each input to 20 MiB, each PDF to 100
 pages, and each document to 512 chunks. Optional visual indexing is bounded to
 four figures per document, each a 1 MB, 512 px PNG; the VLM route is the only
 egress for an image. ClamAV admission
-and format, size, and checksum checks apply before parsing. A parser
+and format, size, and checksum checks apply before parsing. Parsing one
+document stops after `AI_PARSE_TIMEOUT_SECONDS` (default 140, at most 180), and
+the document fails with `PARSER_TIMEOUT`; picture descriptions and embedding use
+what is left of the worker's 240-second task, and embedding resumes in a later
+task when time runs out. On a slow host, raise the limit or split large scanned
+PDFs. A parser
 compromise can expose worker privileges. See [ADR 0011](../../adr/0011-python-intelligence-runtime.md).

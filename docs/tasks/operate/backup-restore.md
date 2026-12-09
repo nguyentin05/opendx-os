@@ -19,7 +19,7 @@ together:
 | Platform database (`POSTGRES_DB`) | `pg-data` volume | `database.sql` |
 | Kestra database (`dxos_kestra`) | `pg-data` volume | `kestra.sql` |
 | Attachment bucket (`S3_BUCKET`) | `seaweedfs-data` volume | `objects/` |
-| Keycloak accounts and realm settings | `keycloak-data` volume (file store) | `keycloak/` |
+| Keycloak accounts and realm settings | `compose.prod.yaml`: `dxos_keycloak` database in `pg-data`; `compose.yaml`: `keycloak-data` volume (file store) | `keycloak.sql` or `keycloak/` |
 
 `core.files` stores immutable SHA-256 digests and object keys, so a restore that
 changes the database or the bucket alone breaks file verification. `core.users`
@@ -38,12 +38,17 @@ URLs that you pass in these variables:
   the restore. See [Copy the attachment bucket](#copy-the-attachment-bucket).
 - `KESTRA_DATABASE_URL`: the `dxos_kestra` database on the same server, as the
   administrator. Without it, `backup.sh` warns and leaves Kestra out.
-- `KEYCLOAK_DATA_DIR`: a copy of Keycloak's file store. Without it,
-  `backup.sh` warns and leaves Keycloak out. See
+- `KEYCLOAK_DATABASE_URL`: the `dxos_keycloak` database on the same server, as
+  the administrator. Production Compose (`compose.prod.yaml`) keeps Keycloak
+  there; use this variable for it.
+- `KEYCLOAK_DATA_DIR`: a copy of Keycloak's file store, for development Compose
+  (`compose.yaml`), where Keycloak uses an embedded H2 database. See
   [Copy the Keycloak store](#copy-the-keycloak-store).
 
-`restore.sh` refuses a backup that holds `kestra.sql` or `keycloak/` when the
-matching variable is unset, and empties `OBJECTS_DIR` and `KEYCLOAK_DATA_DIR`
+Without either Keycloak variable, `backup.sh` warns and leaves Keycloak out.
+
+`restore.sh` refuses a backup that holds `kestra.sql`, `keycloak.sql` or
+`keycloak/` when the matching variable is unset, and empties `OBJECTS_DIR` and `KEYCLOAK_DATA_DIR`
 before copying the backup in.
 
 The backup holds personal data, account email addresses, and password hashes.
@@ -113,7 +118,11 @@ during it, which the [quiesced backup](#quiesced-backup) ensures.
 
 ### Copy the Keycloak store
 
-Compose Keycloak keeps its accounts in an embedded H2 database in the
+This section applies to development Compose only. Production Compose keeps
+Keycloak in the `dxos_keycloak` database, which `KEYCLOAK_DATABASE_URL` covers
+with no copy step.
+
+Development Compose Keycloak keeps its accounts in an embedded H2 database in the
 `keycloak-data` volume, mounted at `/opt/keycloak/data` in the `keycloak`
 container. Keycloak's default puts the database files in `h2/` there; this
 repository doesn't set that path, so check it on your installation. Copy the
@@ -147,6 +156,10 @@ files only while Keycloak is stopped:
     KEYCLOAK_DATA_DIR=/var/lib/opendx-os/keycloak \
     ./scripts/backup.sh /var/backups/opendx-os/snapshot-01
     ```
+
+    With production Compose, replace `KEYCLOAK_DATA_DIR` with
+    `KEYCLOAK_DATABASE_URL='postgres://<POSTGRES_USER>:<POSTGRES_PASSWORD>@localhost:5432/dxos_keycloak?sslmode=disable'`
+    and skip the Keycloak store copy.
 
     Expected result: the last line is `[backup] Coordinated database and object
     store backup saved to /var/backups/opendx-os/snapshot-01`, with no
@@ -217,10 +230,17 @@ verified backup at hand.
     ./scripts/restore.sh /var/backups/opendx-os/snapshot-01
     ```
 
+    With production Compose, pass `KEYCLOAK_DATABASE_URL` instead of
+    `KEYCLOAK_DATA_DIR`, with Keycloak stopped. The `dxos_keycloak` login and
+    database must exist first: `keycloak-db` creates them on a fresh
+    installation.
+
     Expected result: `[restore] Coordinated database and object store restore
     verified.` `restore.sh` returns `0` only when all of these pass:
 
     - the digests of the dumps, `objects/`, and `keycloak/` match;
+    - a restored `keycloak.sql` holds Keycloak's `realm` and `user_entity`
+      tables;
     - each dump replays in one transaction (a failed replay leaves the database
       as it was);
     - every `core.files` record has matching object bytes and SHA-256 digest;
