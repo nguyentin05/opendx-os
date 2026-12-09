@@ -54,7 +54,7 @@ it("continues a conversation with cited answers and safely handles denied previe
   });
   fireEvent.click(screen.getByRole("button", { name: "Gửi" }));
   await screen.findByRole("heading", { name: "Across apps" });
-  fireEvent.click(screen.getByRole("button", { name: "Policy" }));
+  fireEvent.click(screen.getByRole("button", { name: "Nguồn 1: Policy" }));
   await screen.findByText(/Trích dẫn này không khả dụng/);
   expect(screen.queryByRole("combobox")).toBeNull();
   expect(
@@ -88,9 +88,9 @@ it("dismisses an authenticated citation preview and clears it on thread selectio
   const history = screen.getByRole("button", { name: "Lịch sử trò chuyện" });
   fireEvent.click(history);
   fireEvent.click(await screen.findByRole("button", { name: "First" }));
-  expect(await screen.findByText("Nguồn tham khảo")).toBeTruthy();
-  const source = screen.getByRole("button", { name: "Source" });
-  expect(within(source).getByText("Xem trích dẫn tài liệu")).toBeTruthy();
+  expect(await screen.findByText("Nguồn")).toBeTruthy();
+  const source = screen.getByRole("button", { name: "Nguồn 1: Source" });
+  expect(source.getAttribute("aria-description")).toBe("Xem trích dẫn tài liệu");
   fireEvent.click(source);
   await screen.findByText("Protected text");
   fireEvent.click(screen.getByRole("button", { name: "Đóng trích dẫn" }));
@@ -130,7 +130,7 @@ it("opens a Markdown original with the named role and marks the cited paragraph"
   render(<AgentChat token="token" />);
   fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
   fireEvent.click(await screen.findByRole("button", { name: "First" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Handbook" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Nguồn 1: Handbook" }));
   const viewer = await screen.findByRole("complementary", { name: "Tài liệu gốc" });
   const cited = await within(viewer).findByText("Close the valve before you start.");
   await waitFor(() => expect(cited.classList.contains("source-hit")).toBe(true));
@@ -165,38 +165,90 @@ async function openInlineThread(response: object) {
   fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
 }
 
-it("hides the bottom reference list when an inline citation link matched", async () => {
+it("keeps the source list visible alongside an inline citation link", async () => {
   await openInlineThread(inlineCitationThread(
     `Wear gloves ([Valves](#cite-${inlineKey})).`,
   ));
   const valves = await screen.findByRole("button", { name: "Valves" });
   expect(valves.getAttribute("title")).toBe("Safety handbook — Safety > Valves");
-  expect(screen.queryByText("Nguồn tham khảo")).toBeNull();
+  expect(await screen.findByText("Nguồn")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Nguồn 1: Safety handbook" })).toBeTruthy();
 });
 
-it("keeps the bottom reference list when the answer has no inline links", async () => {
+it("keeps the source list when the answer has no inline links", async () => {
   await openInlineThread(inlineCitationThread("Wear gloves."));
-  expect(await screen.findByText("Nguồn tham khảo")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Safety handbook" })).toBeTruthy();
+  expect(await screen.findByText("Nguồn")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Nguồn 1: Safety handbook" })).toBeTruthy();
 });
 
-it("deduplicates the bottom reference list by document title", async () => {
+it("groups citations of one document under a single source title", async () => {
   const secondKey = "44444444-4444-4444-8444-444444444444";
   await openInlineThread({
     status: "ANSWERED", answer: "Wear gloves.", message_seq: 2,
     citations: [
-      inlineCitationThread("").citations[0],
+      { ...inlineCitationThread("").citations[0], document_id: "doc-1" },
       {
         id: secondKey,
         title: "Safety handbook",
+        document_id: "doc-1",
         section_path: "Safety > Gloves",
+        pages: [4],
         snippet: "Wear rated gloves.",
         url: `/api/cap/ai/conversations/c1/citations/${secondKey}?document_id=d&version_id=v&message_seq=2`,
       },
     ],
   });
-  expect(await screen.findByText("Nguồn tham khảo")).toBeTruthy();
-  expect(screen.getAllByRole("button", { name: "Safety handbook" })).toHaveLength(1);
+  expect(await screen.findByText("Nguồn")).toBeTruthy();
+  expect(screen.getAllByText("Safety handbook")).toHaveLength(1);
+  const first = screen.getByRole("button", { name: "Nguồn 1: Safety handbook" });
+  const second = screen.getByRole("button", { name: "Nguồn 2: Safety handbook" });
+  expect(first.textContent).toBe("1Safety > Valves");
+  expect(second.textContent).toBe("2Safety > Gloves · tr. 4");
+  expect(first.getAttribute("aria-description")).toBe("Xem trích dẫn tài liệu");
+});
+
+it("numbers numeric citation chips and groups one document in the source list", async () => {
+  const requested: string[] = [];
+  const keyA = "55555555-5555-4555-8555-555555555555";
+  const keyB = "66666666-6666-4666-8666-666666666666";
+  const url = (key: string) =>
+    `/api/cap/ai/conversations/c1/citations/${key}?document_id=d&version_id=v&message_seq=2`;
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+    const target = String(input);
+    if (target.includes("/citations/")) {
+      requested.push(target);
+      return Response.json({ title: "Safety handbook", snippet: "Wear rated gloves." });
+    }
+    if (target.endsWith("/c1"))
+      return Response.json({ messages: [
+        { id: "a", seq: 2, role: "ASSISTANT", status: "COMPLETE", content: "",
+          response: {
+            status: "ANSWERED", message_seq: 2,
+            answer: `Wear gloves [1](#cite-${keyA}) and check logs [2](#cite-${keyB}).`,
+            citations: [
+              { id: keyA, title: "Safety handbook", document_id: "doc-1",
+                section_path: "Safety > Valves", url: url(keyA) },
+              { id: keyB, title: "Safety handbook", document_id: "doc-1",
+                section_path: "Safety > Gloves", pages: [2], url: url(keyB) },
+            ],
+          } },
+      ], next_after_seq: null });
+    return Response.json({ conversations: [{ id: "c1", title: "Existing" }], next_cursor: null });
+  }));
+  render(<AgentChat token="token" />);
+  fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
+  expect(await screen.findByText("Nguồn")).toBeTruthy();
+  expect(screen.getAllByText("Safety handbook")).toHaveLength(1);
+  const sourceList = screen.getByText("Nguồn").closest(".agent-citations") as HTMLElement;
+  const refs = within(sourceList).getAllByRole("button");
+  expect(refs.map((ref) => ref.getAttribute("aria-label"))).toEqual([
+    "Nguồn 1: Safety handbook",
+    "Nguồn 2: Safety handbook",
+  ]);
+  fireEvent.click(within(sourceList).getByRole("button", { name: "Nguồn 2: Safety handbook" }));
+  expect(await screen.findByText("Wear rated gloves.")).toBeTruthy();
+  expect(requested).toEqual([url(keyB)]);
 });
 
 it("opens the citation preview from an inline chip", async () => {
@@ -322,7 +374,7 @@ it("rejects an external citation without sending credentials", async () => {
   render(<AgentChat token="secret" />);
   fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
   fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
-  fireEvent.click(await screen.findByRole("button", { name: "External" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Nguồn 1: External" }));
   await screen.findByText(/Trích dẫn này không khả dụng/);
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
@@ -612,7 +664,7 @@ it("rejects redirects on the actual protected preview request", async () => {
   render(<AgentChat token="token" />);
   fireEvent.click(screen.getByRole("button", { name: "Lịch sử trò chuyện" }));
   fireEvent.click(await screen.findByRole("button", { name: "Existing" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Source" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Nguồn 1: Source" }));
   await screen.findByText(/Trích dẫn này không khả dụng/);
   expect(redirect).toBe("error");
 });
@@ -809,7 +861,7 @@ it.each([
   fireEvent.click(screen.getByRole("button", { name: "Gửi" }));
   const thread = within(screen.getByRole("region", { name: "Nội dung trao đổi" }));
   expect(await thread.findByText(expected)).toBeTruthy();
-  expect(thread.queryByText("Nguồn tham khảo")).toBeNull();
+  expect(thread.queryByText("Nguồn")).toBeNull();
   expect(Boolean(thread.queryByRole("button", { name: "Sao chép câu trả lời" }))).toBe(response.status === "ANSWERED");
   if (response.reason) expect(thread.queryByText(response.reason)).toBeNull();
 });

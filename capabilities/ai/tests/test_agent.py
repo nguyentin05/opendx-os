@@ -131,7 +131,8 @@ def test_agent_uses_knowledge_tool(client, actors, admin_db, monkeypatch, allow_
     def generate(self, messages, context, **kwargs):
         if messages[-1]["role"] != "tool":
             return tool()
-        assert doc["chunk_id"] in messages[-1]["content"]
+        assert '"ref": "S1"' in messages[-1]["content"]
+        assert doc["chunk_id"] not in messages[-1]["content"]
         if sum(message["role"] == "tool" for message in messages) == 1:
             return tool("safety valve", call_id="tool-2")
         return final("Inspect the valve.", [doc["chunk_id"]])
@@ -377,7 +378,8 @@ def test_revocation_after_generation_withholds_answer_before_persistence(
         if len(sent) == 1:
             return ProviderResult(tool())
         assert len(sent) == 2
-        assert doc["chunk_id"] in payload["messages"][-1]["content"]
+        assert '"ref": "S1"' in payload["messages"][-1]["content"]
+        assert doc["chunk_id"] not in payload["messages"][-1]["content"]
         with admin_db.begin() as db:
             db.execute(text("UPDATE cap_ai.documents SET active_version=NULL WHERE id=:id"), {
                 "id": doc["document_id"],
@@ -555,7 +557,8 @@ def test_processing_denial_recovers_with_only_original_query(
             return tool("maintenance secret")
         if after_search:
             assert "maintenance secret passage" in messages[-1]["content"]
-            assert doc["chunk_id"] in messages[-1]["content"]
+            assert '"ref": "S1"' in messages[-1]["content"]
+            assert doc["chunk_id"] not in messages[-1]["content"]
         raise ModelError("MODEL_PROCESSING_DENIED")
 
     monkeypatch.setattr(ModelGateway, "generate", generate)
@@ -1140,6 +1143,7 @@ def test_agent_requests_markdown_and_preserves_grounding(client, actors, admin_d
     doc = active_chunk(client, admin_db, library.app, library.owner, "maintenance safety valve")
     answer = "# Inspection\n\n| Step | Result |\n| --- | --- |\n| 1 | Pass |\n\n```text\nOK\n```"
     cited = f"{answer}\n\nSee [Inspection](#cite-{doc['chunk_id']})."
+    normalized = f"{answer}\n\nSee [1](#cite-{doc['chunk_id']})."
     prompts = []
 
     def generate(self, messages, context, **kwargs):
@@ -1151,11 +1155,11 @@ def test_agent_requests_markdown_and_preserves_grounding(client, actors, admin_d
     monkeypatch.setattr(ModelGateway, "generate", generate)
     actor = actors["user"]
     result = ask(client, actor, create(client, actor))
-    assert result["answer"] == cited
+    assert result["answer"] == normalized
     assert [row["id"] for row in result["citations"]] == [doc["chunk_id"]]
     for prompt in prompts:
         assert "Markdown" in prompt and "no raw HTML" in prompt
-        assert "outer JSON wrapper" in prompt and "#cite-<citation_id>" in prompt
+        assert "outer JSON wrapper" in prompt and "[S1]" in prompt
         assert "exactly one valid JSON object" not in prompt
         assert "citation_ids" not in prompt
 
@@ -1189,9 +1193,8 @@ def test_agent_passes_expanded_neighbor_to_the_existing_packer(
     assert result["status"] == "ANSWERED", result
     assert [row["id"] for row in result["citations"]] == [anchor_id]
     [hits] = observations
-    assert {hit["citation_id"] for hit in hits} == {
-        anchor_id, str(doc["chunk_ids"][1]),
-    }
+    assert {hit["ref"] for hit in hits} == {"S1", "S2"}
+    assert all("citation_id" not in hit for hit in hits)
     assert neighbor in {hit["text"] for hit in hits}
 
 
@@ -1223,7 +1226,8 @@ def test_oversized_expanded_evidence_is_skipped_without_truncation(
     result = ask(client, library.owner, create(client, library.owner), query="maintenance")
     assert result["status"] == "ANSWERED", result
     [observation] = observations
-    assert anchor_id in observation
+    assert '"ref": "S1"' in observation
+    assert anchor_id not in observation
     # The oversized neighbor is dropped whole: no partial "Exception:" prefix is sent.
     assert "Exception:" not in observation
 
@@ -1255,7 +1259,7 @@ def test_reply_citations_are_optional_but_must_be_a_list_of_strings(
         if messages[-1]["role"] != "tool":
             return tool()
         hits = json.loads(messages[-1]["content"])
-        assert cid in {hit["citation_id"] for hit in hits}
+        assert "S1" in {hit["ref"] for hit in hits}
         assert str(context.sources[0].document_id) == doc["document_id"]
         return ChatResult(json.dumps(response), [], None, None)
 
@@ -1340,10 +1344,10 @@ def test_grounded_answer_keeps_more_than_eight_citations(
             return tool("additional steps", call_id="tool-2")
         assert tools is None
         supplied = {
-            hit["citation_id"] for message in messages if message["role"] == "tool"
+            hit["ref"] for message in messages if message["role"] == "tool"
             for hit in json.loads(message["content"])
         }
-        assert supplied == set(ids)
+        assert supplied == {f"S{index}" for index in range(1, len(ids) + 1)}
         return final("Nine maintenance steps.", ids)
 
     monkeypatch.setattr(knowledge, "search_knowledge", search)
@@ -1370,7 +1374,8 @@ def test_nonempty_search_still_requires_valid_answer(
         calls.append(context.operation_key)
         if messages[-1]["role"] != "tool":
             return tool()
-        assert doc["chunk_id"] in messages[-1]["content"]
+        assert '"ref": "S1"' in messages[-1]["content"]
+        assert doc["chunk_id"] not in messages[-1]["content"]
         return final(content)
 
     monkeypatch.setattr(ModelGateway, "generate", generate)

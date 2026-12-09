@@ -50,6 +50,17 @@ class Turn:
 
 INLINE_CITATION = re.compile(r"#cite-([0-9a-fA-F-]{36})")
 FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+HEADING = re.compile(r"^ {0,3}#{1,6}(\s|$)")
+UUID_PATTERN = r"[0-9a-fA-F-]{36}"
+MARKER = re.compile(
+    rf"\[[^\]\n]*\]\(#cite-(?P<link>{UUID_PATTERN})\)"
+    rf"|\[#cite-(?P<bracket>{UUID_PATTERN})\]"
+    rf"|\(#cite-(?P<paren>{UUID_PATTERN})\)"
+    rf"|#cite-(?P<bare>{UUID_PATTERN})"
+    r"|\[(?P<list>[Ss][0-9]+(?:[ \t]*[,;][ \t]*[Ss][0-9]+)+)\]"
+    r"|\[(?P<single>[Ss][0-9]+)\]"
+)
+MARKER_SEPARATOR = re.compile(r"[ \t,;]*")
 
 
 def _strip_fenced_code(content: str) -> str:
@@ -112,6 +123,223 @@ def _strip_inline_code(content: str) -> str:
             kept.append(" ")
             index = close + size
     return "".join(kept)
+
+
+def _code_mask(content: str) -> list[bool]:
+    """Flag characters inside fenced blocks or inline code spans."""
+    mask = [False] * len(content)
+    offset = 0
+    fence: tuple[str, int] | None = None
+    for line in content.split("\n"):
+        start = offset
+        end = start + len(line)
+        marker = FENCE_OPEN.match(line)
+        if fence is None:
+            if marker is not None:
+                fence = (marker.group(1)[0], len(marker.group(1)))
+                for index in range(start, end):
+                    mask[index] = True
+        else:
+            for index in range(start, end):
+                mask[index] = True
+            if (
+                marker is not None
+                and marker.group(1)[0] == fence[0]
+                and len(marker.group(1)) >= fence[1]
+                and not line[marker.end():].strip()
+            ):
+                fence = None
+        offset = end + 1
+    working = list(content)
+    for index, flagged in enumerate(mask):
+        if flagged and working[index] != "\n":
+            working[index] = " "
+    working_text = "".join(working)
+    index = 0
+    while index < len(working_text):
+        if working_text[index] != "`":
+            index += 1
+            continue
+        run_end = index
+        while run_end < len(working_text) and working_text[run_end] == "`":
+            run_end += 1
+        size = run_end - index
+        close = _closing_backticks(working_text, run_end, size)
+        if close is None:
+            index = run_end
+            continue
+        for position in range(index, close + size):
+            mask[position] = True
+        index = close + size
+    return mask
+
+
+def _resolve(evidence: dict[str, Evidence], key: object) -> Evidence | None:
+    if not isinstance(key, str):
+        return None
+    if key[:1] in ("S", "s") and key[1:].isdigit():
+        return evidence.get(key.upper())
+    return evidence.get(key.lower())
+
+
+def _marker_keys(marker: re.Match) -> list[str]:
+    for name in ("link", "bracket", "paren", "bare"):
+        value = marker.group(name)
+        if value is not None:
+            return [value]
+    listed = marker.group("list")
+    if listed is not None:
+        return [part.strip() for part in re.split(r"[,;]", listed)]
+    return [marker.group("single")]
+
+
+def normalize_citations(
+    content: str, evidence: dict[str, Evidence], extra_ids: list[str],
+) -> tuple[str, tuple[Evidence, ...]]:
+    """Rewrite every citation form to ``[n](#cite-<id>)`` in first-use order."""
+    try:
+        return _rewrite_citations(content, evidence, extra_ids)
+    except (TypeError, RecursionError):
+        requested = [*extra_ids, *_inline_citation_ids(content)]
+        citations: list[Evidence] = []
+        seen: set[str] = set()
+        for key in dict.fromkeys(requested):
+            item = _resolve(evidence, key)
+            if item is None:
+                continue
+            citation_id = str(item.citation_id)
+            if citation_id not in seen:
+                seen.add(citation_id)
+                citations.append(item)
+        return content, tuple(citations)
+
+
+def _rewrite_citations(
+    content: str, evidence: dict[str, Evidence], extra_ids: list[str],
+) -> tuple[str, tuple[Evidence, ...]]:
+    length = len(content)
+    mask = _code_mask(content)
+    masked = "".join(
+        " " if mask[index] and content[index] != "\n" else content[index]
+        for index in range(length)
+    )
+    out: list[str] = []
+    numbers: dict[str, int] = {}
+    ordered: list[Evidence] = []
+    heading_evidence: list[Evidence] = []
+    heading_ids: set[str] = set()
+    pos = 0
+
+    def trim_space() -> None:
+        while out:
+            tail = out[-1]
+            stripped = tail.rstrip(" \t")
+            if stripped == tail:
+                return
+            if stripped:
+                out[-1] = stripped
+                return
+            out.pop()
+
+    def drop_last(char: str) -> None:
+        while out and not out[-1]:
+            out.pop()
+        if out and out[-1].endswith(char):
+            out[-1] = out[-1][:-1]
+
+    while pos < length:
+        marker = MARKER.search(masked, pos)
+        if marker is None:
+            out.append(content[pos:])
+            break
+        markers = [marker]
+        group_end = marker.end()
+        while True:
+            separator = MARKER_SEPARATOR.match(masked, group_end)
+            next_start = separator.end()
+            following = MARKER.match(masked, next_start)
+            if following is None:
+                break
+            markers.append(following)
+            group_end = following.end()
+        if marker.start() > pos:
+            out.append(content[pos:marker.start()])
+        pos = group_end
+
+        line_start = content.rfind("\n", 0, marker.start()) + 1
+        line_end = content.find("\n", group_end)
+        if line_end == -1:
+            line_end = length
+        heading = HEADING.match(masked[line_start:line_end]) is not None
+
+        resolved: list[Evidence] = []
+        seen: set[str] = set()
+        for current in markers:
+            for key in _marker_keys(current):
+                item = _resolve(evidence, key)
+                if item is None:
+                    continue
+                citation_id = str(item.citation_id)
+                if citation_id in seen:
+                    continue
+                seen.add(citation_id)
+                resolved.append(item)
+
+        trim_space()
+        if heading:
+            for item in resolved:
+                citation_id = str(item.citation_id)
+                if citation_id not in heading_ids:
+                    heading_ids.add(citation_id)
+                    heading_evidence.append(item)
+            continue
+        if not resolved:
+            continue
+
+        before = marker.start()
+        j = before
+        while j > line_start and content[j - 1] in " \t":
+            j -= 1
+        trailing = content[group_end:line_end]
+        relocated = (
+            j > line_start
+            and content[j - 1] in ".!?"
+            and not trailing.strip(" \t")
+        )
+        parts: list[str] = []
+        for item in resolved:
+            citation_id = str(item.citation_id)
+            if citation_id not in numbers:
+                numbers[citation_id] = len(ordered) + 1
+                ordered.append(item)
+            parts.append(f"[{numbers[citation_id]}](#cite-{citation_id})")
+        canonical = "".join(parts)
+        starts_line = not content[line_start:before].strip(" \t")
+        if relocated:
+            drop_last(content[j - 1])
+            out.append(
+                ("" if starts_line else " ") + canonical + content[j - 1],
+            )
+            pos = line_end
+        else:
+            out.append(("" if starts_line else " ") + canonical)
+
+    citations: list[Evidence] = []
+    present: set[str] = set()
+    for item in (*ordered, *heading_evidence):
+        citation_id = str(item.citation_id)
+        if citation_id not in present:
+            present.add(citation_id)
+            citations.append(item)
+    for key in extra_ids:
+        item = _resolve(evidence, key)
+        if item is None:
+            continue
+        citation_id = str(item.citation_id)
+        if citation_id not in present:
+            present.add(citation_id)
+            citations.append(item)
+    return "".join(out), tuple(citations)
 
 
 def _inline_citation_ids(content: str) -> list[str]:
@@ -186,10 +414,7 @@ def _final_answer(
     except UnicodeEncodeError:
         return invalid
 
-    requested = [*ids, *_inline_citation_ids(content)]
-    citations = tuple(
-        evidence[item] for item in dict.fromkeys(requested) if evidence and item in evidence
-    )
+    content, citations = normalize_citations(content, evidence or {}, ids)
     return Turn("ANSWERED", answer=content, citations=citations, sources=sources)
 
 
@@ -286,6 +511,14 @@ def pack_for_generation(
     if not fits(messages, tools, budget):
         raise ModelError("MODEL_INPUT_TOO_LARGE")
 
+    refs: dict[str, str] = {}
+    for observation in observations:
+        for item in observation.items:
+            if item.citation is not None:
+                citation_id = str(item.citation.citation_id)
+                if citation_id not in refs:
+                    refs[citation_id] = f"S{len(refs) + 1}"
+
     evidence: dict[str, Evidence] = {}
     packed_sources: list[SourceRef] = []
     packed = 0
@@ -294,14 +527,25 @@ def pack_for_generation(
     ):
         items: list[dict] = []
         for item in observation.items:
+            citation_id = (
+                str(item.citation.citation_id) if item.citation is not None else None
+            )
+            shown = item.content
+            if citation_id is not None:
+                shown = {
+                    key: value for key, value in item.content.items()
+                    if key != "citation_id"
+                }
+                shown["ref"] = refs[citation_id]
             previous = message["content"]
-            message["content"] = json.dumps([*items, item.content], ensure_ascii=False)
+            message["content"] = json.dumps([*items, shown], ensure_ascii=False)
             if fits(messages, tools, budget):
-                items.append(item.content)
+                items.append(shown)
                 packed += 1
                 packed_sources.extend(item.sources)
-                if item.citation is not None:
-                    evidence[str(item.citation.citation_id)] = item.citation
+                if citation_id is not None:
+                    evidence[citation_id] = item.citation
+                    evidence[refs[citation_id]] = item.citation
             else:
                 message["content"] = previous
 

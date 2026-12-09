@@ -98,14 +98,14 @@ it('requires a fresh request to reopen a protected citation preview', async () =
   const view = render(<AgentDrawer {...props} open />);
   fireEvent.click(await screen.findByRole('button', { name: 'Lịch sử trò chuyện' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Policy chat' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Open policy' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Nguồn 1: Open policy' }));
   await screen.findByText('Restricted preview text');
 
   view.rerender(<AgentDrawer {...props} open={false} />);
   view.rerender(<AgentDrawer {...props} open />);
   expect(screen.getByText('Historical answer')).toBeTruthy();
   expect(screen.queryByText('Restricted preview text')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Open policy' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Nguồn 1: Open policy' }));
   await screen.findByText(/Trích dẫn này không khả dụng/i);
   expect(previews).toBe(2);
 });

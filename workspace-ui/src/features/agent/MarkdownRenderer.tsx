@@ -85,6 +85,25 @@ export function MarkdownRenderer({
       if (href?.startsWith(inlinePrefix)) {
         const citation = latest.current.citations[href.slice(inlinePrefix.length)];
         if (!citation) return <span>{children}</span>;
+        const label = typeof children === 'string' ? children.trim() : '';
+        if (/^[1-9]\d*$/.test(label)) {
+          const title = [
+            citation.title,
+            citation.section_path,
+            citation.pages?.length ? `tr. ${citation.pages.join(', ')}` : '',
+          ].filter(Boolean).join(' — ');
+          return (
+            <sup className="agent-cite">
+              <button
+                type="button"
+                className="agent-cite-chip"
+                title={title}
+                aria-label={`Nguồn ${label}: ${citation.title}`}
+                onClick={(event) => latest.current.onCitation?.(citation, event.currentTarget)}
+              >{label}</button>
+            </sup>
+          );
+        }
         return (
           <button
             type="button"

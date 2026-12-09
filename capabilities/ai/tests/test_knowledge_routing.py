@@ -137,10 +137,11 @@ def test_search_result_identifies_scope_and_title_before_text(
     result = ask(client, actor, create(client, actor), query="safety valve")
     assert result["status"] == "ANSWERED", result
     [hit] = seen
-    assert list(hit) == ["scope", "title", "citation_id", "text"]
+    assert list(hit) == ["scope", "title", "text", "ref"]
     assert hit["scope"] == "personal"
     assert hit["title"] == "Personal safety"
-    assert hit["citation_id"] == doc["chunk_id"]
+    assert hit["ref"] == "S1"
+    assert "citation_id" not in hit
     assert "safety valve" in hit["text"]
     assert result["citations"][0]["id"] == doc["chunk_id"]
 
