@@ -59,11 +59,8 @@ OpenDX-OS gồm ba tầng và một **Control Plane** quản lý vòng đời �
 - **Tầng 3 Ứng dụng khai báo (Declarative Applications):** các ứng dụng nghiệp vụ được đóng gói bằng manifest và tài nguyên liên quan.
 - **Control Plane:** Operator tiếp nhận gói ứng dụng, kiểm tra, lập kế hoạch, triển khai và đối soát cấu hình. Thành phần này không nằm trên đường xử lý request của người dùng.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/architecture/system-dark.png">
-  <img src="assets/architecture/system-light.png#gh-light-mode-only" alt="Kiến trúc tổng thể OpenDX-OS" width="100%">
-  <img src="assets/architecture/system-dark.png#gh-dark-mode-only" alt="Kiến trúc tổng thể OpenDX-OS" width="100%">
-</picture>
+<img src="assets/architecture/system-light.png#gh-light-mode-only" alt="Kiến trúc tổng thể OpenDX-OS" width="100%">
+<img src="assets/architecture/system-dark.png#gh-dark-mode-only" alt="Kiến trúc tổng thể OpenDX-OS" width="100%">
 
 ## Công nghệ
 

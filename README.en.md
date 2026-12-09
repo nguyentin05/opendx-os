@@ -59,10 +59,8 @@ OpenDX-OS consists of three tiers and a **Control Plane** that manages the appli
 - **Tier 3 Declarative Applications:** business applications packaged with manifests and related resources.
 - **Control Plane:** the Operator accepts application packages, then validates, plans, deploys, and reconciles their configuration. It stays outside the user request path.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/architecture/system-dark.png">
-  <img src="assets/architecture/system-light.png" alt="OpenDX-OS system architecture" width="100%">
-</picture>
+<img src="assets/architecture/system-light.png#gh-light-mode-only" alt="General Architecture OpenDX-OS" width="100%">
+<img src="assets/architecture/system-dark.png#gh-dark-mode-only" alt="General Architecture OpenDX-OS" width="100%">
 
 ## Technology Stack
 
