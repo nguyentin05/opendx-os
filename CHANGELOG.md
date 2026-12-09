@@ -11,6 +11,17 @@ is published; see [Releasing](docs/contribute/releasing.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- Backup and restore: `scripts/backup.sh` and `scripts/restore.sh` take
+  `KEYCLOAK_DATABASE_URL` and dump and replay the `dxos_keycloak` database that
+  production Compose uses, so Keycloak accounts are no longer left out of a
+  production backup.
+- Release archive: `.env.models.example` ships again; the archive prune kept
+  only `.env.example`.
+- Production Compose: `keycloak-db` retries while PostgreSQL is still starting
+  or stopping, so `docker compose restart` no longer leaves it failed.
+
 ## [1.1.0] - 2026-12-09
 
 ### Added

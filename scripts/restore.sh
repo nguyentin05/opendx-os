@@ -37,6 +37,10 @@ if [ -f "${BACKUP_DIR}/kestra.sql" ] && [ -z "${KESTRA_DATABASE_URL:-}" ]; then
     echo "ERROR: the backup holds the Kestra database; set KESTRA_DATABASE_URL" >&2
     exit 1
 fi
+if [ -f "${BACKUP_DIR}/keycloak.sql" ] && [ -z "${KEYCLOAK_DATABASE_URL:-}" ]; then
+    echo "ERROR: the backup holds the Keycloak database; set KEYCLOAK_DATABASE_URL" >&2
+    exit 1
+fi
 if [ -d "${BACKUP_DIR}/keycloak" ] && [ -z "${KEYCLOAK_DATA_DIR:-}" ]; then
     echo "ERROR: the backup holds the Keycloak store; set KEYCLOAK_DATA_DIR" >&2
     exit 1
@@ -62,6 +66,9 @@ fi
 psql -X -q -v ON_ERROR_STOP=1 --single-transaction "$DATABASE_URL" -f "${BACKUP_DIR}/database.sql" >/dev/null
 if [ -f "${BACKUP_DIR}/kestra.sql" ]; then
     psql -X -q -v ON_ERROR_STOP=1 --single-transaction "$KESTRA_DATABASE_URL" -f "${BACKUP_DIR}/kestra.sql" >/dev/null
+fi
+if [ -f "${BACKUP_DIR}/keycloak.sql" ]; then
+    psql -X -q -v ON_ERROR_STOP=1 --single-transaction "$KEYCLOAK_DATABASE_URL" -f "${BACKUP_DIR}/keycloak.sql" >/dev/null
 fi
 
 mkdir -p "${OBJECTS_DIR}"
@@ -121,6 +128,12 @@ done
 if [ -f "${BACKUP_DIR}/kestra.sql" ] \
     && ! psql -X -q -v ON_ERROR_STOP=1 "$KESTRA_DATABASE_URL" -c "SET ROLE dxos_kestra" -c "SELECT 1 FROM flows, queues LIMIT 1" >/dev/null; then
     echo "ERROR: restored Kestra database refuses dxos_kestra: SELECT 1 FROM flows, queues LIMIT 1" >&2
+    exit 1
+fi
+
+if [ -f "${BACKUP_DIR}/keycloak.sql" ] \
+    && ! psql -X -q -v ON_ERROR_STOP=1 "$KEYCLOAK_DATABASE_URL" -c "SELECT 1 FROM realm, user_entity LIMIT 1" >/dev/null; then
+    echo "ERROR: restored Keycloak database has no realm or user tables" >&2
     exit 1
 fi
 

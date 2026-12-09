@@ -50,14 +50,20 @@ if [ -n "${KESTRA_DATABASE_URL:-}" ]; then
 else
     echo "[backup] WARNING: KESTRA_DATABASE_URL unset; the Kestra database is not included" >&2
 fi
+# Production Compose keeps Keycloak in PostgreSQL (dxos_keycloak); development
+# Compose keeps it in a file store (KEYCLOAK_DATA_DIR below).
+if [ -n "${KEYCLOAK_DATABASE_URL:-}" ]; then
+    pg_dump --clean --if-exists "$KEYCLOAK_DATABASE_URL" > "${BACKUP_DIR}/keycloak.sql"
+    dumps+=(keycloak.sql)
+fi
 cp -R "${OBJECTS_DIR}/." "${BACKUP_DIR}/objects/"
 (cd "${BACKUP_DIR}" && find objects -type f -exec sha256sum {} + | sort > objects.sha256)
 if [ -n "${KEYCLOAK_DATA_DIR:-}" ]; then
     mkdir -p "${BACKUP_DIR}/keycloak"
     cp -R "${KEYCLOAK_DATA_DIR}/." "${BACKUP_DIR}/keycloak/"
     (cd "${BACKUP_DIR}" && find keycloak -type f -exec sha256sum {} + | sort > keycloak.sha256)
-else
-    echo "[backup] WARNING: KEYCLOAK_DATA_DIR unset; Keycloak accounts are not included" >&2
+elif [ -z "${KEYCLOAK_DATABASE_URL:-}" ]; then
+    echo "[backup] WARNING: KEYCLOAK_DATABASE_URL and KEYCLOAK_DATA_DIR unset; Keycloak accounts are not included" >&2
 fi
 (cd "${BACKUP_DIR}" && sha256sum "${dumps[@]}" > database.sql.sha256)
 

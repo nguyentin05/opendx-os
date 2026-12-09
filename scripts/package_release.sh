@@ -56,10 +56,10 @@ tar -C "${REPO_ROOT}" \
     --exclude="__pycache__" \
     -cf - "${SOURCES[@]}" | tar -C "${STAGE_DIR}/${ARCHIVE_NAME}" -xf -
 
-# Local environment files hold generated secrets; only .env.example ships.
-# Prune after extraction: a tar --exclude would also drop the explicit
-# .env.example entry.
-find "${STAGE_DIR}/${ARCHIVE_NAME}" -name '.env*' ! -name '.env.example' -delete
+# Local environment files hold generated secrets; only the examples
+# (.env.example, .env.models.example) ship. Prune after extraction: a tar
+# --exclude would also drop the explicit example entries.
+find "${STAGE_DIR}/${ARCHIVE_NAME}" -name '.env*' ! -name '.env*.example' -delete
 
 tar -C "${STAGE_DIR}" -czf "${ARCHIVE_FILE}" "${ARCHIVE_NAME}"
 (cd "${DIST_DIR}" && sha256sum "${ARCHIVE_NAME}.tar.gz" > "${ARCHIVE_NAME}.tar.gz.sha256")
