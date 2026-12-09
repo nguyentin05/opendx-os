@@ -19,7 +19,7 @@ New files start as `QUARANTINED`; only the scanning service moves them to `CLEAN
 
 The OT and BI requirements below are accepted but not yet implemented: the
 cap-data handlers still target retired core tables and move to the `cap_data`
-schema in v1.1.0 (#111). `cap_data.ot_events`, `export_batches`, and
+schema in v1.2.0 (#111). `cap_data.ot_events`, `export_batches`, and
 `data_lineage` exist, but no service writes them yet.
 
 OT validates the device, stores one event per `(device_id, event_dedup_key)`, and emits the standard event `ot.event.accepted`. The app's declared workflow evaluates thresholds and creates the appropriate work. The capability does not pre-select the maintenance app; duplicate delivery adds no further business effects.

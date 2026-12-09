@@ -37,7 +37,7 @@ adds the longer explanation and the link to the canonical contract.
 | **Model slot** | One of `LLM`, `EMBEDDING`, `VLM`, or `RERANKER`. Each slot has at most one active immutable revision. |
 | **Operator** | `dxos-operator` (Compose) or `dxos-controller` (Kubernetes): the control plane that validates application packages, generates DDL and permissions, and publishes them. Not the platform operator, a person. |
 | **Operation ledger** | `cap_ai.model_operations`: the durable state of each model call (`MAY_HAVE_SENT`, `SUCCEEDED`, `FAILED_UNSENT`, `UNCERTAIN`), with its purpose, model revision, and token counts. It stores no prompt or answer text. |
-| **OT** | Operational Technology: device and sensor data. The contract exists; the cap-data service is planned for v1.1.0, the release after v1.0.0. |
+| **OT** | Operational Technology: device and sensor data. The contract exists; the cap-data service is planned for v1.2.0, the release after v1.1.0. |
 | **Outbox** | `core.outbox_events`: the table where a command writes its event in the same transaction as the state change. A background publisher in cap-process delivers the events to workflows later, retrying until they arrive. |
 | **Personal library** | A user's private documents in cap-ai. Only the current owner can search or read them; no role grants access. |
 | **PGMQ** | PostgreSQL Message Queue: the queue inside PostgreSQL that carries cap-ai's indexing jobs (its Celery broker). |

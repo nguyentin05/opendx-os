@@ -274,7 +274,7 @@ pages link here instead of repeating the list.
   intelligence. `ENABLED_CAPABILITIES` lists `cap-data` and the database
   creates its schema, but the service doesn't run. The
   [roadmap](https://github.com/nguyentin05/opendx-os/blob/main/ROADMAP.md)
-  plans it for v1.1.0, the release after v1.0.0.
+  plans it for v1.2.0, the release after v1.1.0.
 - Signed audit checkpoints outside PostgreSQL. The audit chain is anchored only
   inside the database
   ([audit](../../reference/data-contracts/writes-and-versions.md#version-command-audit-and-retry)).

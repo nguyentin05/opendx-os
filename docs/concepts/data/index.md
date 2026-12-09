@@ -120,7 +120,7 @@ filter on the same table. No copy goes to another application.
 - In an application that uses cap-hr, a person without a department cannot
   create records: the insert is refused until an administrator places them.
 - OT and BI storage in cap-data exists only as a schema; its service is planned for
-  v1.1.0.
+  v1.2.0.
 
 ## Related
 

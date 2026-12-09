@@ -29,7 +29,7 @@ flowchart TB
         CPROC["cap-process (P)<br/>versioned commands, files, events"]
         CWORK["cap-work<br/>work items (schema, read through Hasura)"]
         CAI["cap-ai (I)<br/>knowledge ingestion, scoped search, Assistant"]
-        CDATA["cap-data (D)<br/>OT and BI: planned for v1.1.0"]
+        CDATA["cap-data (D)<br/>OT and BI: planned for v1.2.0"]
         IDENT["dxos-identity<br/>accounts, role mirror, registry"]
     end
 
@@ -98,7 +98,7 @@ Tier 2 provides reusable H-P-D-I services:
 | `cap-hr` (H) | Departments and staff: who works where, which the `department` scope reads | Service and schema |
 | `cap-process` (P) | Commands, business validation, file upload and scanning, record history, and event delivery to workflows | Service and schema |
 | `cap-work` | Work items opened and closed by workflow effects, read through Hasura | Schema only; cap-process writes the items. A cap-work service and a Kanban board are planned (#27, #44) |
-| `cap-data` (D) | OT validation and deduplication, reconciled export, BI, and lineage | Schema only; the service moves to the `cap_data` schema in v1.1.0 (#111) |
+| `cap-data` (D) | OT validation and deduplication, reconciled export, BI, and lineage | Schema only; the service moves to the `cap_data` schema in v1.2.0 (#111) |
 | `cap-ai` (I) | Document retrieval with citations, personal and application knowledge, model administration, and the general Assistant | FastAPI and a Celery worker share one Python image. The worker handles Markdown, PDF, and English OCR. |
 | `workspace-ui` | Registry-driven navigation, lists, forms, record detail with commands and history, inbox, My Work, knowledge pages, and the Assistant | Implemented; Kanban, Calendar, and OT/BI views are not |
 
@@ -168,7 +168,7 @@ write only its own package.
   Users read them through Hasura, for example in the App Shell's
   [My work](../../tasks/use/my-work.md) list, under roles that the application's `sharedAccess` names for that table;
   a role sees an item only when it can read the item's source record.
-- `cap-data` is schema only until v1.1.0.
+- `cap-data` is schema only until v1.2.0.
 
 ## Related
 

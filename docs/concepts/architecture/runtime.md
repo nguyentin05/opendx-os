@@ -27,7 +27,7 @@ their state in PostgreSQL.
 | `cap-hr` | Departments and staff for the `department` scope | Implemented |
 | `cap-process` | Commands, validation, files, record history, and event delivery | Implemented |
 | `cap-ai`, `cap-ai-worker` | Knowledge ingestion through Docling with English and Vietnamese OCR, role-scoped search with citations, personal library, and Assistant | Implemented in the AI runtime of `deploy/compose/compose.yaml` and the Kubernetes base |
-| `cap-data` | OT validation and deduplication, reconciled export, BI, and lineage | Planned for v1.1.0, the release after v1.0.0 (#111) |
+| `cap-data` | OT validation and deduplication, reconciled export, BI, and lineage | Planned for v1.2.0, the release after v1.1.0 (#111) |
 | `workspace-ui` | Registry-driven navigation, lists, forms, record detail, inbox, My Work, knowledge pages, and Assistant | Implemented; no Kanban, Calendar, or OT/BI views |
 | Audit checkpoint store | Signed audit checkpoints outside PostgreSQL | Not implemented |
 
@@ -109,7 +109,7 @@ is the contract.
 New files start `QUARANTINED`; only the scanning service moves them to `CLEAN` or
 `INFECTED`. Downloads and commands that use a file check the caller's permission
 and `CLEAN` status. [Files](../building-blocks/files.md) explains the lifecycle.
-BI exports (v1.1.0) are planned to export only terminal records and read only
+BI exports (v1.2.0) are planned to export only terminal records and read only
 published batches, with lineage preserving the full source set behind each
 aggregate.
 
