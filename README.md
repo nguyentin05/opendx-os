@@ -1,104 +1,86 @@
 <div align="center">
 
-<img src="assets/logo.png" alt="OpenDX-OS" width="320">
+<img src="assets/logo.png" alt="OpenDX-OS" width="400">
 
 **Nền tảng mã nguồn mở cho các ứng dụng nội bộ của tổ chức**
 
-[![License](https://img.shields.io/badge/license-Apache--2.0-2f6fdf?style=flat-square)](LICENSE)
+[![License](https://img.shields.io/badge/license-Apache--2.0-2f6fdf?style=flat)](LICENSE)
 [![CI](https://github.com/nguyentin05/opendx-os/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nguyentin05/opendx-os/actions/workflows/ci.yml)
 [![Release](https://badgen.net/github/release/nguyentin05/opendx-os?color=2fb998)](https://github.com/nguyentin05/opendx-os/releases)
-[![Docs](https://img.shields.io/badge/t%C3%A0i_li%E1%BB%87u-tr%E1%BB%B1c_tuy%E1%BA%BFn-2fb998?style=flat-square)](https://nguyentin05.github.io/opendx-os/docs/)
+[![Docs](https://img.shields.io/badge/t%C3%A0i_li%E1%BB%87u-tr%E1%BB%B1c_tuy%E1%BA%BFn-2fb998?style=flat)](https://nguyentin05.github.io/opendx-os/docs/)
 
 **Tiếng Việt** | [English](README.en.md)
 
-[Quick Start](https://nguyentin05.github.io/opendx-os/docs/get-started/quickstart/) · [GitHub Issues](https://github.com/nguyentin05/opendx-os/issues)
-
 </div>
 
----
+## Tổng quan
 
-## OpenDX-OS là gì?
+OpenDX-OS là nền tảng mã nguồn mở để xây dựng, triển khai và vận hành các ứng dụng nghiệp vụ nội bộ trên một hạ tầng thống nhất. Mỗi quy trình, chẳng hạn mua sắm, bảo trì thiết bị hay chấm công, được mô tả bằng một gói ứng dụng khai báo. Nền tảng đảm nhận phần định danh, phân quyền, dữ liệu, lưu trữ tệp, workflow và giao diện.
 
-OpenDX-OS là nền tảng mã nguồn mở giúp tổ chức và doanh nghiệp số hóa các quy trình nội bộ như mua sắm, bảo trì thiết bị hay chấm công lên cùng một hệ thống. Thay vì mua hoặc viết một phần mềm riêng cho từng việc, tổ chức mô tả mỗi quy trình bằng một gói khai báo, và nền tảng lo phần còn lại.
+Dự án do đội Devora, Trường Đại học Mở TP.HCM, phát triển cho OLP Phần mềm nguồn mở 2026.
 
-Dự án do đội Devora, Trường Đại học Mở TP.HCM, phát triển cho OLP Phần mềm
-nguồn mở 2026.
+## Bài toán của tổ chức
 
-## Vì sao OpenDX-OS?
+Khi mỗi phòng ban vận hành một phần mềm riêng, tổ chức thường gặp các vấn đề sau:
 
-Các ứng dụng nội bộ thường phát triển riêng lẻ, dẫn đến dữ liệu phân tán, quy trình thiếu nhất quán và chi phí tích hợp, bảo trì tăng cao.
+- Dữ liệu phân tán, khó tổng hợp và đối chiếu giữa các hệ thống.
+- Quy trình và cách phân quyền không nhất quán.
+- Chi phí tích hợp, bảo trì và cấp phép tăng theo số lượng ứng dụng.
 
-OpenDX-OS hướng đến giải quyết những vấn đề này bằng cách:
+## Giá trị mang lại
 
-- **Thống nhất nền tảng:** các ứng dụng nghiệp vụ sử dụng chung hạ tầng định danh, dữ liệu, lưu trữ và workflow.
-- **Khai báo thay vì viết lại:** ứng dụng được mô tả bằng manifest và các tài nguyên đi kèm.
-- **Tái sử dụng năng lực:** các capability dùng chung có thể phục vụ nhiều ứng dụng.
-- **Quản lý vòng đời:** Operator triển khai, nâng cấp và đối soát cấu hình ứng dụng.
-- **Kiểm soát truy cập:** quyền được thực thi ở backend, dựa trên danh tính và vai trò.
-- **Mở rộng linh hoạt:** hỗ trợ Docker Compose và Kubernetes theo các cách triển khai hiện có.
+- **Một nền tảng cho nhiều ứng dụng:** các ứng dụng dùng chung định danh, dữ liệu, lưu trữ và workflow, giúp giảm chi phí tích hợp.
+- **Đưa ứng dụng mới vào vận hành nhanh hơn:** ứng dụng được mô tả bằng manifest và tài nguyên đi kèm, không phải phát triển lại từ đầu.
+- **Quản trị truy cập tập trung:** đăng nhập một lần qua Keycloak; quyền truy cập được thực thi ở backend theo vai trò.
+- **Vận hành tự động:** Operator kiểm tra, triển khai, nâng cấp ứng dụng và định kỳ khắc phục sai lệch cấu hình.
+- **Chủ động về hạ tầng và dữ liệu:** tự triển khai trên Docker Compose hoặc Kubernetes; mã nguồn mở theo Apache License 2.0.
+- **AI có kiểm soát:** trợ lý AI chỉ tìm trong tài liệu người dùng được phép đọc và trả lời kèm trích dẫn nguồn. Quản trị viên quyết định có cho gửi tài liệu tới nhà cung cấp model bên ngoài hay không, và mọi lời gọi model đều được ghi nhận.
 
-## Tính năng chính
+## Năng lực chính
 
 | Năng lực | Mô tả |
 | --- | --- |
-| Declarative Applications | Mô tả ứng dụng bằng manifest, workflow và knowledge resources. |
-| Dynamic Application Runtime | App Shell dựng giao diện ứng dụng từ cấu hình đã được công bố. |
-| Application Lifecycle Management | Operator validate, plan, apply và định kỳ reconcile trạng thái ứng dụng. |
-| Identity & Access Control | Đăng nhập tập trung qua Keycloak; quyền truy cập được kiểm soát theo vai trò. |
-| Workflow Automation | Tích hợp Kestra để thực thi workflow nghiệp vụ. |
-| Data & File Management | PostgreSQL quản lý dữ liệu; SeaweedFS lưu trữ tệp và ClamAV quét mã độc. |
-| AI & Knowledge Assistant | `cap-ai` cung cấp tìm kiếm tri thức và AI Assistant có kiểm soát quyền truy cập tài liệu. |
+| Ứng dụng khai báo | Mô tả ứng dụng bằng manifest, workflow và tài nguyên tri thức. |
+| Giao diện động (App Shell) | Dựng giao diện ứng dụng từ cấu hình đã được công bố. |
+| Quản lý vòng đời ứng dụng | Operator kiểm tra, lập kế hoạch, áp dụng và định kỳ đối soát trạng thái ứng dụng. |
+| Định danh và phân quyền | Đăng nhập tập trung qua Keycloak; kiểm soát truy cập theo vai trò. |
+| Tự động hóa quy trình | Thực thi workflow nghiệp vụ trên Kestra. |
+| Dữ liệu và tệp | PostgreSQL lưu dữ liệu nghiệp vụ; SeaweedFS lưu tệp, ClamAV quét mã độc trước khi tệp được sử dụng. |
+| Tri thức và trợ lý AI | `cap-ai` cung cấp tìm kiếm tri thức và trợ lý AI, có kiểm soát quyền truy cập theo từng tài liệu. |
 
-> Phạm vi triển khai của từng capability có thể khác nhau theo môi trường. Xem tài liệu và roadmap để phân biệt chức năng đã triển khai với phần đang được phát triển.
+> Mức độ sẵn sàng của từng năng lực có thể khác nhau theo môi trường triển khai. Xem tài liệu và [Roadmap](ROADMAP.md) để phân biệt chức năng đã hoàn thiện với phần đang phát triển.
 
 ## Kiến trúc hệ thống
 
-OpenDX-OS được tổ chức thành ba tầng, kết hợp với **Control Plane** quản lý vòng đời ứng dụng:
+OpenDX-OS gồm ba tầng và một **Control Plane** quản lý vòng đời ứng dụng:
 
-- **Tier 1 – Headless Open-Core Platform:** hạ tầng dùng chung như định danh, dữ liệu, API gateway, workflow và lưu trữ.
-- **Tier 2 – Reusable Capabilities:** các năng lực H-P-D-I và App Shell dùng chung cho nhiều ứng dụng.
-- **Tier 3 – Declarative Applications:** các ứng dụng nghiệp vụ được đóng gói bằng manifest và tài nguyên liên quan.
-- **Control Plane:** Operator tiếp nhận gói ứng dụng, kiểm tra, lập kế hoạch, triển khai và reconcile cấu hình; không nằm trên đường xử lý request thông thường.
+- **Tầng 1 Nền tảng lõi (Headless Open-Core Platform):** hạ tầng dùng chung cho định danh, dữ liệu, API gateway, workflow và lưu trữ.
+- **Tầng 2 Năng lực dùng chung (Reusable Capabilities):** các năng lực H-P-D-I và App Shell phục vụ nhiều ứng dụng.
+- **Tầng 3 Ứng dụng khai báo (Declarative Applications):** các ứng dụng nghiệp vụ được đóng gói bằng manifest và tài nguyên liên quan.
+- **Control Plane:** Operator tiếp nhận gói ứng dụng, kiểm tra, lập kế hoạch, triển khai và đối soát cấu hình. Thành phần này không nằm trên đường xử lý request của người dùng.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/architecture/system-dark.png">
-  <img src="assets/architecture/system-light.png" alt="Kiến trúc tổng thể OpenDX-OS" width="100%">
-</picture>
-
-## Kiến trúc AI Agent
-
-AI Assistant được triển khai như một năng lực dùng chung ở Tier 2 thông qua `cap-ai`. Các ứng dụng Tier 3 khai báo chính sách tri thức và cung cấp tài liệu; không cần xây dựng một AI backend riêng cho từng ứng dụng.
-
-Luồng xử lý chính:
-
-1. Người dùng gửi câu hỏi từ Workspace UI.
-2. Assistant API xác thực request, kiểm tra quyền và quản lý lượt hội thoại.
-3. Agent Runtime điều phối model và các tool.
-4. Tool Registry lựa chọn tool phù hợp và kiểm tra quyền tại thời điểm thực thi.
-5. RAG tìm kiếm trong phạm vi tri thức người dùng được phép truy cập; kết quả được dùng để tạo câu trả lời kèm trích dẫn.
-6. Model Gateway quản lý các lời gọi model đến nhà cung cấp được cấu hình.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/architecture/ai-agent-dark.png">
-  <img src="assets/architecture/ai-agent-light.png" alt="Kiến trúc AI Agent của OpenDX-OS" width="100%">
+  <img src="assets/architecture/system-light.png#gh-light-mode-only" alt="Kiến trúc tổng thể OpenDX-OS" width="100%">
+  <img src="assets/architecture/system-dark.png#gh-dark-mode-only" alt="Kiến trúc tổng thể OpenDX-OS" width="100%">
 </picture>
 
 ## Công nghệ
 
-| Khu vực | Công nghệ |
+| Hạng mục | Công nghệ |
 | --- | --- |
-| Identity | Keycloak |
+| Định danh | Keycloak |
 | API Gateway | Apache APISIX |
-| Data & GraphQL | PostgreSQL, Hasura |
+| Dữ liệu và GraphQL | PostgreSQL, Hasura |
 | Workflow | Kestra |
-| Object Storage | SeaweedFS |
-| File Security | ClamAV |
+| Lưu trữ đối tượng | SeaweedFS |
+| An toàn tệp | ClamAV |
 | AI Runtime | Python, FastAPI, LangGraph |
 | Model Gateway | LiteLLM |
-| Frontend | React |
+| Giao diện | React |
 | Operator | Go |
 
-## Chạy thử với Docker Compose
+## Bắt đầu nhanh với Docker Compose
 
 ### Yêu cầu
 
@@ -112,7 +94,7 @@ Luồng xử lý chính:
 git clone https://github.com/nguyentin05/opendx-os.git
 cd opendx-os
 
-# Khởi tạo biến môi trường và mật khẩu
+# Khởi tạo biến môi trường và mật khẩu ngẫu nhiên
 scripts/init-env.sh
 
 # Khởi chạy các dịch vụ
@@ -128,36 +110,36 @@ scripts/seed-demo.py seed
 scripts/seed-demo.py flow
 ```
 
-Mở [http://localhost:5173](http://localhost:5173) để truy cập Workspace UI. Các tài khoản demo gồm `an.nguyen`, `cuong.le` và `giang.vo`; mật khẩu được script `seed-demo.py` in ra khi tạo dữ liệu.
+Truy cập Workspace UI tại [http://localhost:5173](http://localhost:5173). Các tài khoản demo gồm `an.nguyen`, `cuong.le` và `giang.vo`; mật khẩu được script `seed-demo.py` in ra khi tạo dữ liệu.
 
-Để cấu hình AI Assistant, xem [hướng dẫn cài đặt](https://nguyentin05.github.io/opendx-os/docs/get-started/installation/).
+Để cấu hình trợ lý AI, xem [hướng dẫn cài đặt](https://nguyentin05.github.io/opendx-os/docs/get-started/installation/). Để triển khai cho môi trường vận hành, xem hướng dẫn [Kubernetes](https://nguyentin05.github.io/opendx-os/docs/tasks/operate/deploy-kubernetes/).
 
-## Dành cho Developer
+## Dành cho nhà phát triển
 
-Muốn xây dựng ứng dụng nghiệp vụ trên OpenDX-OS?
+Để xây dựng ứng dụng nghiệp vụ trên OpenDX-OS:
 
 1. Tìm hiểu [kiến trúc nền tảng](https://nguyentin05.github.io/opendx-os/docs/concepts/architecture/).
-2. Làm theo tutorial [tạo ứng dụng đầu tiên](https://nguyentin05.github.io/opendx-os/docs/tutorials/first-application/).
-3. Tham khảo [Manifest Reference](https://nguyentin05.github.io/opendx-os/docs/reference/manifest/).
-4. Tìm hiểu [Data Contracts](https://nguyentin05.github.io/opendx-os/docs/reference/data-contracts/).
+2. Làm theo hướng dẫn [tạo ứng dụng đầu tiên](https://nguyentin05.github.io/opendx-os/docs/tutorials/first-application/).
+3. Tra cứu [Manifest Reference](https://nguyentin05.github.io/opendx-os/docs/reference/manifest/).
+4. Tham khảo [Data Contracts](https://nguyentin05.github.io/opendx-os/docs/reference/data-contracts/).
 
 ## Tài liệu
 
-- [Documentation – Tiếng Việt](https://nguyentin05.github.io/opendx-os/docs/)
-- [Documentation – English](https://nguyentin05.github.io/opendx-os/docs/en/)
-- [Quick Start](https://nguyentin05.github.io/opendx-os/docs/get-started/quickstart/)
+- [Tài liệu tiếng Việt](https://nguyentin05.github.io/opendx-os/docs/)
+- [Tài liệu tiếng Anh](https://nguyentin05.github.io/opendx-os/docs/en/)
+- [Bắt đầu nhanh](https://nguyentin05.github.io/opendx-os/docs/get-started/quickstart/)
 - [Cài đặt](https://nguyentin05.github.io/opendx-os/docs/get-started/installation/)
-- [Triển khai Docker Compose](https://nguyentin05.github.io/opendx-os/docs/tasks/operate/install-compose/)
-- [Triển khai Kubernetes](https://nguyentin05.github.io/opendx-os/docs/tasks/operate/deploy-kubernetes/)
+- [Triển khai với Docker Compose](https://nguyentin05.github.io/opendx-os/docs/tasks/operate/install-compose/)
+- [Triển khai với Kubernetes](https://nguyentin05.github.io/opendx-os/docs/tasks/operate/deploy-kubernetes/)
 - [Roadmap](ROADMAP.md)
 
-## Cộng đồng và đóng góp
+## Cộng đồng và hỗ trợ
 
-- Trao đổi trên [Discord](https://discord.gg/Mt7zskvcpU).
+- Trao đổi với nhóm phát triển trên [Discord](https://discord.gg/Mt7zskvcpU).
 - Báo lỗi hoặc đề xuất tính năng qua [GitHub Issues](https://github.com/nguyentin05/opendx-os/issues).
 - Đọc [CONTRIBUTING.md](CONTRIBUTING.md) trước khi gửi pull request.
-- Báo cáo lỗ hổng bảo mật theo [SECURITY.md](SECURITY.md).
+- Báo cáo lỗ hổng bảo mật theo quy trình trong [SECURITY.md](SECURITY.md).
 
-## License
+## Giấy phép
 
-OpenDX-OS được phát hành theo [Apache License 2.0](LICENSE). Thông tin ghi công và giấy phép bên thứ ba được lưu trong [NOTICE](NOTICE), [COPYRIGHT.txt](COPYRIGHT.txt) và [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
+OpenDX-OS được phát hành theo [Apache License 2.0](LICENSE). Thông tin ghi công và giấy phép của thành phần bên thứ ba có trong [NOTICE](NOTICE), [COPYRIGHT.txt](COPYRIGHT.txt) và [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
