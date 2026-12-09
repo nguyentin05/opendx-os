@@ -11,6 +11,13 @@ is published; see [Releasing](docs/contribute/releasing.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- AI: earlier answers replayed to the model as conversation history no longer
+  carry their `[n](#cite-<chunk id>)` links, which taught the model to copy raw
+  chunk UUIDs such as `[25155f46-…]` into new answers instead of writing `[S1]`
+  refs.
+
 ## [1.1.1] - 2026-12-09
 
 Fixes from the v1.1.0 production Compose test and the EKS install.

@@ -1336,3 +1336,14 @@ def test_malformed_tool_history_excludes_the_turn(admin_db, actors):
     with Session(engine()) as session:
         snapshot = load_memory(session, actor, conversation, 3)
     assert snapshot.pairs == ()
+
+
+def test_replayed_answers_drop_citation_links():
+    first, second = uuid4(), uuid4()
+    pair = MemoryPair(
+        4, "How?", f"Close the valve [1](#cite-{first}). Then test [2](#cite-{second}).", (),
+    )
+
+    answer = memory_messages("", (pair,))[-1]
+
+    assert answer == {"role": "assistant", "content": "Close the valve. Then test."}

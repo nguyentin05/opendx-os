@@ -36,6 +36,9 @@ COMPLETED_ASSISTANT = """
 
 NO_ANSWER = "[không có câu trả lời: {code}]"
 SAFE_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
+# A stored answer keeps its normalized citation links for the UI. Replayed to the model
+# they teach it to copy chunk UUIDs instead of writing [S1] refs for the new evidence.
+CITATION_LINK = re.compile(r"[ \t]?\[[^\]\n]*\]\(#cite-[0-9a-fA-F-]{36}\)")
 
 
 @dataclass(frozen=True)
@@ -111,7 +114,7 @@ def memory_messages(summary: str, pairs: tuple[MemoryPair, ...]) -> list[dict]:
     for pair in pairs:
         messages.append({"role": "user", "content": pair.question})
         messages.extend(provider_messages(pair.tools))
-        messages.append({"role": "assistant", "content": pair.answer})
+        messages.append({"role": "assistant", "content": CITATION_LINK.sub("", pair.answer)})
     return messages
 
 
