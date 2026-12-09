@@ -11,6 +11,10 @@ is published; see [Releasing](docs/contribute/releasing.md).
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-09
+
+Fixes from the v1.1.0 production Compose test and the EKS install.
+
 ### Fixed
 
 - AI indexing: the parse limit is `AI_PARSE_TIMEOUT_SECONDS` (default 140,
@@ -593,7 +597,8 @@ runtime's own Alembic migrations.
 - Apache-2.0 SPDX headers, LF line endings, tier boundary checks, and file
   quarantine for non-`CLEAN` uploads.
 
-[Unreleased]: https://github.com/nguyentin05/opendx-os/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/nguyentin05/opendx-os/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/nguyentin05/opendx-os/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/nguyentin05/opendx-os/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/nguyentin05/opendx-os/compare/v0.4.0...v1.0.0
 [0.4.0]: https://github.com/nguyentin05/opendx-os/compare/v0.3.0...v0.4.0
