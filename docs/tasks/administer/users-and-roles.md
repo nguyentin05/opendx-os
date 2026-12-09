@@ -118,6 +118,7 @@ Send the operator's access token as `Authorization: Bearer <token>`. The
 | --- | --- |
 | `404` | Unknown user, or a role that doesn't exist or whose application isn't installed |
 | `409` | A protected assignment: `role_workflow` belongs to the workflow service, and an operator can't revoke their own `role_operator` |
+| `409` (try again) | The role exists but the Operator hasn't copied it into Keycloak yet; retry shortly |
 
 ## Set up the procurement approval chain
 

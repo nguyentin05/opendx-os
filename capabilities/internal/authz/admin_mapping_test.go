@@ -204,3 +204,19 @@ func TestRoleMemberIsRefusedBeforeKeycloak(t *testing.T) {
 		}
 	}
 }
+
+func TestGrantingARoleNobodyDefinesIsNotFound(t *testing.T) {
+	mappings := &recordingMappings{err: ErrRoleUnavailable}
+	h, dir := mappingFixture(mappings)
+	// role_review is in force in the fake directory; role_director is not.
+	if code := do(t, h, "PUT", "/api/auth/users/"+bob+"/roles/role_director", "good"); code != http.StatusNotFound {
+		t.Fatalf("undefined role: %d, want 404", code)
+	}
+	if code := do(t, h, "PUT", "/api/auth/users/"+bob+"/roles/role_review", "good"); code != http.StatusConflict {
+		t.Fatalf("defined role Keycloak lacks: %d, want 409", code)
+	}
+	dir.err = errors.New("database down")
+	if code := do(t, h, "PUT", "/api/auth/users/"+bob+"/roles/role_director", "good"); code != http.StatusConflict {
+		t.Fatalf("unreadable roles must keep the retryable answer: %d, want 409", code)
+	}
+}

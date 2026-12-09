@@ -21,6 +21,10 @@ is published; see [Releasing](docs/contribute/releasing.md).
   only `.env.example`.
 - Production Compose: `keycloak-db` retries while PostgreSQL is still starting
   or stopping, so `docker compose restart` no longer leaves it failed.
+- Role administration: granting a role that neither the platform nor Keycloak
+  defines answers `404`, as documented, instead of `409` "try again shortly".
+- `scripts/seed-demo.py admin` signs in again after a grant, since a new role
+  reaches Hasura in the next access token (ADR 0017).
 
 ## [1.1.0] - 2026-12-09
 

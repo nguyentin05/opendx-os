@@ -578,8 +578,11 @@ def admin() -> None:
         note("act as department manager", "an.nguyen", sees_as_manager(), sees_as_manager() == "refused")
         status, _ = http(f"{base}/{an_id}/roles/{manager}", token=op, method="PUT")
         note(f"grant {manager} to An", "quan.tri", f"HTTP {status}", status == 204)
+        # A new grant reaches Hasura and /api/auth/me in the next access token
+        # (ADR 0017), so An signs in again; revocation needs no new token.
+        an = sign_in("an.nguyen")
         _, after = roles_of(an)
-        note("roles, with the same token", "an.nguyen", ", ".join(r.removeprefix("role_") for r in after), manager in after)
+        note("roles, after signing in again", "an.nguyen", ", ".join(r.removeprefix("role_") for r in after), manager in after)
         seen = sees_as_manager()
         note("act as department manager", "an.nguyen", seen, seen != "refused")
 
@@ -593,9 +596,10 @@ def admin() -> None:
 
         status, _ = http(f"{base}/{an_id}/roles/{manager}", token=op, method="DELETE")
         note(f"revoke {manager} from An", "quan.tri", f"HTTP {status}", status == 204)
-        _, final = roles_of(an)
-        note("roles, with the same token", "an.nguyen", ", ".join(r.removeprefix("role_") for r in final), final == before)
-        # cap-process and Hasura re-read grants within ROLE_CACHE_TTL.
+        _, final = roles_of(sign_in("an.nguyen"))
+        note("roles, after signing in again", "an.nguyen", ", ".join(r.removeprefix("role_") for r in final), final == before)
+        # The token An holds still names the role; Hasura's permissions re-check
+        # core.user_roles, and cap-process re-reads grants within ROLE_CACHE_TTL.
         deadline, seen = time.time() + 15, sees_as_manager()
         while seen != "refused" and time.time() < deadline:
             time.sleep(1)
