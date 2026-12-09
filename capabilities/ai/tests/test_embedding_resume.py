@@ -60,7 +60,8 @@ def response(model, payload):
 def test_resume_skips_committed_batches(admin_db, indexing, monkeypatch):
     doc, _, parses = indexing
     batches = []
-    clock = iter([0, 0, 46, 50, 50, 50, 50])
+    # Each task reads the clock for its claim deadline, then for the slice and batches.
+    clock = iter([0, 0, 0, 46, 50, 50, 50, 50])
     monkeypatch.setattr(ingestion, "time", type("Clock", (), {"monotonic": lambda: next(clock)}))
 
     def invoke(model, payload, before_send):
