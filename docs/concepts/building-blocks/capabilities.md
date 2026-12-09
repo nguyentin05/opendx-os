@@ -22,7 +22,7 @@ letter.
 | `cap-hr` | Human | Departments and staff; the `department` scope reads this | Service and schema |
 | `cap-process` | Process | Versioned commands, business validation, file upload and scanning, record history, and workflow events | Service and schema |
 | `cap-work` | Cross-cutting | Work items opened and closed by workflow effects, read through Hasura | Schema only; cap-process writes the items. A service and a Kanban board are planned |
-| `cap-data` | Data | OT validation and deduplication, reconciled export, BI, and lineage | Schema only; the service moves to `cap_data` in v1.1.0 |
+| `cap-data` | Data | OT validation and deduplication, reconciled export, BI, and lineage | Schema only; the service moves to `cap_data` in v1.2.0 |
 | `cap-ai` | Intelligence | Knowledge ingestion, scoped retrieval, citations, the personal library, and the Assistant | FastAPI and a Celery worker share one Python image |
 | `workspace-ui` | App Shell | Registry-driven navigation, lists, forms, record detail, inbox, My Work, knowledge pages, and the Assistant | Implemented; Kanban, Calendar, and OT/BI views are not |
 

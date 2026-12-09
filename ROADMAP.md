@@ -63,7 +63,16 @@ Dự kiến ngày 2026-11-30.
 - [x] Trang tài liệu được tổ chức lại, kèm bản dịch tiếng Việt (#263).
 - [ ] Đợt kiểm thử nghiệm thu trên Compose và Kubernetes, kèm công bố kết quả.
 
-## v1.1.0: Năng lực dữ liệu
+## v1.1.0: Định danh, AI trên Kubernetes và trích dẫn nguồn
+
+Phát hành ngày 2026-12-09.
+
+- [x] Keycloak giữ tài khoản và phân công vai trò, Hasura tự xác minh token, dịch vụ `dxos-identity` quản trị tài khoản ([ADR 0017](docs/adr/0017-keycloak-holds-roles.md)).
+- [x] Chạy AI trên Kubernetes, và tệp Compose production dùng các image đã phát hành trên GHCR.
+- [x] Một model phục vụ qua nhiều deployment, chia tải theo trọng số và tự chuyển khi một deployment lỗi tạm thời (#303).
+- [x] Trích dẫn đánh số trong câu trả lời, mở tệp PDF hoặc Markdown gốc đúng vị trí được trích (#306, #307).
+
+## v1.2.0: Năng lực dữ liệu
 
 - [ ] Dịch vụ `cap-data` trong Compose: nạp dữ liệu OT (`S02`), xuất Parquet (`S07`) và truy vết nguồn gốc BI (`S08`). Các handler vẫn ghi vào các bảng `core` đã ngừng dùng và cần được chuyển sang lược đồ `cap_data` trước (#111).
 

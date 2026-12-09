@@ -54,7 +54,7 @@ can and can't provide, see
     ```bash
     git clone https://github.com/nguyentin05/opendx-os.git
     cd opendx-os
-    VERSION=1.0.0                # the release you install, without the "v"
+    VERSION=1.1.0                # the release you install, without the "v"
     git checkout "v$VERSION"
     ./scripts/package_release.sh "$VERSION"
     (cd dist && sha256sum -c "dxos-open-core-$VERSION.tar.gz.sha256")

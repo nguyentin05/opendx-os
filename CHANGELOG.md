@@ -11,7 +11,34 @@ is published; see [Releasing](docs/contribute/releasing.md).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-09
+
 ### Added
+
+- AI: one model revision can be served by several deployments (providers), each
+  with a routing `weight`, a `priority`, optional `rpm` and `tpm` limits and an
+  optional `model_name` override, managed from the model admin page and stored
+  in `cap_ai.model_deployments`. The Model Gateway spreads calls with
+  `litellm.Router` by weight and retries a transient rejection (429 without
+  `insufficient_quota`, 500, 502, 503) on another deployment, cooling the
+  failing one. An `EMBEDDING` revision keeps exactly one deployment (#303).
+- AI: Assistant answers are plain Markdown with inline citations (#287, #292).
+  The model cites a short per-turn reference (`[S1]`), and the backend rewrites
+  every citation form into numbered `[n](#cite-<id>)` links, drops unknown or
+  heading citations and keeps code untouched. The Workspace shows numbered
+  chips in the text and an always-visible **Nguồn** list grouped by document
+  (#307).
+- AI and Workspace: opening a citation shows the original file at the cited
+  place: a PDF at the cited page with the cited lines highlighted, or Markdown
+  scrolled to the cited section and paragraph. Citations carry `media_type`,
+  and a conversation citation names a `read_role` the user holds for the
+  document (`cap_ai.source_read_role`, migration `0025`). When the original
+  can't be opened, the passage is shown as before (#306).
+- AI: the Assistant builds a permission-filtered knowledge catalog each turn,
+  and `search_knowledge` searches several authorized scopes in one call (#285).
+- AI: a rejected model response is retried a bounded number of times, with
+  backoff, only when the provider proves it didn't process the request (#289).
+- Workspace: the brand teal theme and a split sign-in page (#305).
 
 - Compose: a production file `deploy/compose/compose.prod.yaml` runs the
   released, versioned images from GHCR
@@ -93,6 +120,12 @@ is published; see [Releasing](docs/contribute/releasing.md).
 
 ### Fixed
 
+- AI: conversation memory skips an assistant turn that was not saved as
+  complete and moves on to the next pair (#288).
+- Workspace: internal IDs (document, file and record IDs, vector counts) are no
+  longer shown, and pages keep their state when the window regains focus (#304).
+- Workspace: nginx serves `.mjs` files as JavaScript, so the pdf.js worker
+  loads under `X-Content-Type-Options: nosniff` (#306).
 - `opendx-postgres` builds pgvector without `-march=native`. The published image
   carried the build machine's AVX-512 instructions, and PostgreSQL crashed with
   `SIGILL` on `CREATE EXTENSION vector` on CPUs without them.
@@ -536,7 +569,8 @@ runtime's own Alembic migrations.
 - Apache-2.0 SPDX headers, LF line endings, tier boundary checks, and file
   quarantine for non-`CLEAN` uploads.
 
-[Unreleased]: https://github.com/nguyentin05/opendx-os/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/nguyentin05/opendx-os/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/nguyentin05/opendx-os/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/nguyentin05/opendx-os/compare/v0.4.0...v1.0.0
 [0.4.0]: https://github.com/nguyentin05/opendx-os/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/nguyentin05/opendx-os/compare/v0.2.0...v0.3.0

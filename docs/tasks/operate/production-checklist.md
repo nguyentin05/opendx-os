@@ -112,7 +112,7 @@ doesn't replace the [acceptance scenarios](../../reference/security/acceptance.m
       [Verification](../../contribute/verification.md); a `NOT_RUN` isn't a
       pass.
 - [ ] The S01–S08 acceptance groups were run or explicitly recorded as not
-      implemented. S02, S07, and S08 need the cap-data service (v1.1.0); S06 has
+      implemented. S02, S07, and S08 need the cap-data service (v1.2.0); S06 has
       no OCR path to check.
 - [ ] `scripts/test-compose.sh` (Compose) or `scripts/test-identity.sh`
       (Kubernetes) passes from outside the installation.
@@ -152,7 +152,7 @@ State these gaps rather than implying that they're done:
 - No tested in-place platform upgrade exists for Compose
   ([Upgrade the platform](install-compose.md#upgrade-the-platform)).
 
-- OT/BI and the cap-data service are planned for v1.1.0.
+- OT/BI and the cap-data service are planned for v1.2.0.
 - Audit checkpoint anchoring outside PostgreSQL isn't implemented.
 - Kanban, Calendar, and OT/BI views aren't implemented in the App Shell.
 - OCR is English-only, and the parser isn't sandboxed.
