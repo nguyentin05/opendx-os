@@ -12,6 +12,11 @@ export type CitationPreview = {
   title: string;
   snippet?: string;
   section_path?: string[] | null;
+  document_id: string;
+  version_id: string;
+  media_type: string;
+  positions: Array<{ page_no?: number; provenance: "PAGE" | "STRUCTURE" }>;
+  read_role: string | null;
 };
 export type Result = {
   status: "ANSWERED" | "UNAVAILABLE" | "NO_EVIDENCE" | "SEARCH_ONLY";
@@ -114,6 +119,17 @@ export class AgentClient {
     return this.request<CitationPreview>(parsed.pathname + parsed.search, signal, {
       redirect: "error",
     });
+  }
+  async original(documentId: string, role: string, signal: AbortSignal) {
+    const response = await fetch(
+      `/api/cap/ai/documents/${encodeURIComponent(documentId)}/original`,
+      {
+        signal,
+        headers: { Authorization: bearer(this.token), "X-Hasura-Role": role },
+      },
+    );
+    if (!response.ok) throw new AgentError(response.status);
+    return response.blob();
   }
 }
 export function errorMessage(error: unknown) {

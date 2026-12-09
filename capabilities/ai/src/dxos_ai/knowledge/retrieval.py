@@ -57,6 +57,7 @@ class Evidence:
     index_text: str | None = None
     chunk_type: str = "TEXT"
     scope_id: str = ""
+    media_type: str = ""
 
     @property
     def source(self) -> SourceRef:
@@ -69,6 +70,7 @@ class Evidence:
             "version_id": self.version_id,
             "chunk_id": self.citation_id,
             "title": self.title,
+            "media_type": self.media_type,
             "snippet": self.text[:500],
             "section_path": self.provenance["section_path"],
             "element_ids": self.provenance["element_ids"],
@@ -96,7 +98,8 @@ WITH eligible AS MATERIALIZED (
 COLUMNS = """
     c.id AS citation_id,d.id AS document_id,c.version_id,d.title,c.body AS text,c.provenance,
     COALESCE(c.index_text,c.body) AS index_text,c.chunk_type,
-    CASE WHEN d.owner_id IS NULL THEN 'app_'||d.app_id ELSE 'personal' END AS scope_id
+    CASE WHEN d.owner_id IS NULL THEN 'app_'||d.app_id ELSE 'personal' END AS scope_id,
+    (SELECT v.media_type FROM cap_ai.document_versions v WHERE v.id=c.version_id) AS media_type
 """
 # ts_rank_cd takes weights in {D,C,B,A} order; a title match outranks a heading match,
 # which outranks a body match.
@@ -161,7 +164,8 @@ VECTOR = AUTHORIZED + f"""
               WHERE d.revision=s.revision AND d.enabled
           )
     )
-    SELECT citation_id,document_id,version_id,title,text,provenance,index_text,chunk_type,scope_id
+    SELECT citation_id,document_id,version_id,title,text,provenance,index_text,chunk_type,scope_id,
+        media_type
     FROM compatible
     ORDER BY embedding OPERATOR(public.<=>) CAST(:vector AS public.vector),citation_id LIMIT 32
 """

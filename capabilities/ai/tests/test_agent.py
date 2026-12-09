@@ -21,6 +21,7 @@ from dxos_ai.models import gateway
 from dxos_ai.models.gateway import ChatResult, ModelError, ModelGateway, ProviderResult
 from dxos_ai.models.gateway import invoke as invoke_provider
 from dxos_ai.models.registry import ModelPurpose
+from dxos_ai.security.identity import Actor
 
 CONVERSATIONS = "/api/cap/ai/conversations"
 
@@ -148,6 +149,14 @@ def test_agent_uses_knowledge_tool(client, actors, admin_db, monkeypatch, allow_
     assert cite["id"] == doc["chunk_id"]
     page = client.get(cite["url"], headers=client.actor_headers(actor))
     assert page.status_code == 200 and "safety valve" in page.json()["snippet"]
+    assert page.json()["media_type"] == "text/markdown"
+    # The named role opens the original through the role-checked route.
+    owner = Actor(actor.user_id, page.json()["read_role"], actor.expires_at)
+    original = client.get(
+        f"/api/cap/ai/documents/{doc['document_id']}/original",
+        headers=client.actor_headers(owner), follow_redirects=False,
+    )
+    assert original.status_code == 307
 
 
 def test_configured_tool_retrieval_limit_reaches_the_search(

@@ -590,4 +590,8 @@ def preview(
     )
     if item is None:
         raise HTTPException(404, "Citation unavailable")
-    return item.hit()
+    # The original is served per role; name one this account can read it with.
+    read_role = session.scalar(text("SELECT cap_ai.source_read_role(:actor,:doc,:ver)"), {
+        "actor": actor.user_id, "doc": item.document_id, "ver": item.version_id,
+    })
+    return item.hit() | {"read_role": read_role}

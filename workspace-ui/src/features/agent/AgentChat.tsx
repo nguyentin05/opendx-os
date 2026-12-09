@@ -14,6 +14,7 @@ import {
 } from "./client";
 import { AgentIcon, AgentIconButton } from "./AgentIcons";
 import { CopyButton, MarkdownRenderer, hasInlineCitation } from "./MarkdownRenderer";
+import { SourceViewer } from "./SourceViewer";
 
 const skills = [{ command: "/personal", description: "Tìm trong thư viện cá nhân" }];
 
@@ -161,6 +162,9 @@ export function AgentChat({
   const [error, setError] = useState("");
   const [preview, setPreview] = useState<CitationPreview | null>(null);
   const [previewError, setPreviewError] = useState("");
+  const [source, setSource] = useState<Blob | null>(null);
+  const [sourceLoading, setSourceLoading] = useState(false);
+  const [sourceError, setSourceError] = useState(false);
   const scope = useRef(new AbortController());
   const pendingByConversation = useRef<Record<string, Pending>>(
     pendingTurns ?? {},
@@ -181,6 +185,9 @@ export function AgentChat({
     previewSource.current = null;
     setPreview(null);
     setPreviewError("");
+    setSource(null);
+    setSourceLoading(false);
+    setSourceError(false);
   }, []);
 
   const updateTitle = useCallback((id: string, title: string | undefined) => {
@@ -469,12 +476,31 @@ export function AgentChat({
     const request = ++previewRequest.current;
     setPreview(null);
     setPreviewError("");
+    setSource(null);
+    setSourceLoading(false);
+    setSourceError(false);
     const signal = scope.current.signal;
+    const openable = (value: CitationPreview) =>
+      Boolean(value.read_role) &&
+      (value.media_type === "application/pdf" || value.media_type === "text/markdown") &&
+      Boolean(value.document_id);
     void client
       .preview(selected, citation.url, signal)
-      .then((value) => {
-        if (!signal.aborted && request === previewRequest.current)
-          setPreview(value);
+      .then(async (value) => {
+        if (signal.aborted || request !== previewRequest.current) return;
+        setPreview(value);
+        if (!openable(value)) return;
+        setSourceLoading(true);
+        try {
+          const blob = await client.original(value.document_id, value.read_role!, signal);
+          if (signal.aborted || request !== previewRequest.current) return;
+          setSource(blob);
+        } catch {
+          if (signal.aborted || request !== previewRequest.current) return;
+          setSourceError(true);
+        } finally {
+          if (!signal.aborted && request === previewRequest.current) setSourceLoading(false);
+        }
       })
       .catch(() => {
         if (!signal.aborted && request === previewRequest.current)
@@ -694,7 +720,14 @@ export function AgentChat({
               </div>
               {showLatest && <button type="button" className="agent-latest" onClick={scrollLatest}>Đến tin nhắn mới nhất</button>}
               {previewError && <p className="agent-preview-error" role="alert">{previewError}</p>}
-              {preview && (
+              {sourceLoading && <p className="agent-preview-status" role="status">Đang mở tài liệu…</p>}
+              {preview && source && (
+                <SourceViewer blob={source} preview={preview} onClose={() => {
+                  previewSource.current?.focus();
+                  clearPreview();
+                }} />
+              )}
+              {preview && !source && !sourceLoading && (
                 <aside className="agent-preview" aria-label="Trích dẫn tài liệu">
                   <div className="agent-preview-heading">
                     <h3>{preview.title}</h3>
@@ -704,6 +737,7 @@ export function AgentChat({
                     }} />
                   </div>
                   <p>{preview.snippet}</p>
+                  {sourceError && <p>Không mở được tệp gốc; đang hiển thị đoạn trích.</p>}
                 </aside>
               )}
               <div className="agent-composer" onBlur={(event) => {
