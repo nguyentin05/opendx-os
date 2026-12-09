@@ -7,6 +7,8 @@ export type Citation = {
   url: string;
   snippet?: string;
   section_path?: string | null;
+  document_id?: string;
+  pages?: number[];
 };
 export type CitationPreview = {
   title: string;

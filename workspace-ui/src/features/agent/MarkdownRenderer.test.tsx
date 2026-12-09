@@ -73,6 +73,38 @@ it('renders a matched inline citation as a button that opens the preview', () =>
   expect(onCitation).toHaveBeenCalledWith(citation, button);
 });
 
+it('renders a numeric citation as a compact chip that opens the preview', () => {
+  const onCitation = vi.fn();
+  const paged: Citation = { ...citation, pages: [3, 7] };
+  const { container } = render(
+    <MarkdownRenderer
+      content={`Inspect the valve [1](#cite-${key}).`}
+      citations={{ [key]: paged }}
+      onCitation={onCitation}
+    />,
+  );
+  const button = screen.getByRole('button', { name: 'Nguồn 1: Safety handbook' });
+  expect(button.className).toBe('agent-cite-chip');
+  expect(button.textContent).toBe('1');
+  expect(button.getAttribute('type')).toBe('button');
+  expect(button.getAttribute('title')).toBe('Safety handbook — Safety > Valves — tr. 3, 7');
+  expect(container.querySelector('sup.agent-cite')?.contains(button)).toBe(true);
+  fireEvent.click(button);
+  expect(onCitation).toHaveBeenCalledWith(paged, button);
+});
+
+it('keeps the old inline button for a text-labelled citation', () => {
+  render(
+    <MarkdownRenderer
+      content={`Inspect the valve ([Valves](#cite-${key})).`}
+      citations={{ [key]: citation }}
+    />,
+  );
+  const button = screen.getByRole('button', { name: 'Valves' });
+  expect(button.className).toBe('agent-citation-inline');
+  expect(screen.queryByRole('button', { name: /^Nguồn/ })).toBeNull();
+});
+
 it('renders an unmatched inline citation as plain text, never a link', () => {
   const onCitation = vi.fn();
   const { container } = render(

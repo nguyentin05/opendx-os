@@ -13,7 +13,7 @@ import {
   Result,
 } from "./client";
 import { AgentIcon, AgentIconButton } from "./AgentIcons";
-import { CopyButton, MarkdownRenderer, hasInlineCitation } from "./MarkdownRenderer";
+import { CopyButton, MarkdownRenderer } from "./MarkdownRenderer";
 import { SourceViewer } from "./SourceViewer";
 
 const skills = [{ command: "/personal", description: "Tìm trong thư viện cá nhân" }];
@@ -99,6 +99,28 @@ function groupHistory(conversations: Conversation[]) {
     groups.set(label, entries);
   }
   return groups;
+}
+
+type CitationRef = { citation: Citation; number: number };
+type CitationGroup = { key: string; title: string; refs: CitationRef[] };
+
+function citationDetail(citation: Citation) {
+  return [
+    citation.section_path,
+    citation.pages?.length ? `tr. ${citation.pages.join(", ")}` : "",
+  ].filter(Boolean).join(" · ");
+}
+
+function citationGroups(citations: Citation[]): CitationGroup[] {
+  const groups = new Map<string, CitationGroup>();
+  citations.forEach((citation, index) => {
+    const key = citation.document_id || citation.title || citation.id || `#${index}`;
+    const group = groups.get(key)
+      ?? { key, title: citation.title || citation.id || "Trích dẫn", refs: [] };
+    group.refs.push({ citation, number: index + 1 });
+    groups.set(key, group);
+  });
+  return [...groups.values()];
 }
 
 export function AgentChat({
@@ -646,15 +668,8 @@ export function AgentChat({
                       const citationMap = Object.fromEntries(
                         citations.map((citation) => [citation.id, citation]),
                       );
-                      const referenced = Boolean(answer) && hasInlineCitation(answer, citationMap);
-                      const references = (result?.citations ?? []).filter(
-                        (citation, index, all) =>
-                          all.findIndex(
-                            (candidate) =>
-                              (candidate.title || candidate.id) ===
-                              (citation.title || citation.id),
-                          ) === index,
-                      );
+                      const references = result?.citations ?? [];
+                      const sourceGroups = citationGroups(references);
                       return (
                         <li key={message.id} className={role === "user" ? "agent-user-message" : "agent-message"}>
                           {role === "assistant" && <span className="agent-mark agent-avatar" aria-hidden="true">AI</span>}
@@ -665,20 +680,30 @@ export function AgentChat({
                                   onCitation={(citation, source) => showCitation(citation, source)} />
                               : <p className="agent-plain">{result ? emptyResultMessage(result, incomplete) : message.content}</p>}
                             {incomplete && <p>Một số nguồn chưa tìm được. Hãy thử lại.</p>}
-                            {references.length > 0 && !referenced && (
+                            {references.length > 0 && (
                               <div className="agent-citations">
-                                <p>Nguồn tham khảo</p>
-                                {references.map((citation, index) => (
-                                  <button className="agent-citation" type="button" key={index}
-                                    aria-label={citation.title || "Trích dẫn"} aria-description="Xem trích dẫn tài liệu"
-                                    onClick={(event) => showCitation(citation, event.currentTarget)}>
-                                    <AgentIcon name="file" />
-                                    <span>
-                                      <strong>{citation.title || "Trích dẫn"}</strong>
-                                      <small>Xem trích dẫn tài liệu</small>
-                                    </span>
-                                    <AgentIcon name="chevron" />
-                                  </button>
+                                <p>Nguồn</p>
+                                {sourceGroups.map((group) => (
+                                  <div className="agent-source-group" key={group.key}>
+                                    <p className="agent-source-title">
+                                      <AgentIcon name="file" />
+                                      <span>{group.title}</span>
+                                    </p>
+                                    <div className="agent-source-refs">
+                                      {group.refs.map(({ citation, number }) => {
+                                        const detail = citationDetail(citation);
+                                        return (
+                                          <button className="agent-source-ref" type="button" key={number}
+                                            aria-label={`Nguồn ${number}: ${citation.title || "Trích dẫn"}`}
+                                            aria-description="Xem trích dẫn tài liệu"
+                                            onClick={(event) => showCitation(citation, event.currentTarget)}>
+                                            <strong>{number}</strong>
+                                            {detail && <span>{detail}</span>}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
                                 ))}
                               </div>
                             )}

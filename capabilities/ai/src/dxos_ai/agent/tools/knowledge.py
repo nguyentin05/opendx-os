@@ -88,8 +88,8 @@ def knowledge_tool(
       ("personal" for the caller's library; "app_<application_id>" for an app).
 
     Output:
-    - Passages include scope, document title, and an opaque citation_id for
-      inline [label](#cite-<citation_id>) citations.
+    - Passages include scope, document title, text, and a short `ref` (S1, S2,
+      ...) to cite inline as `[S1]`.
     - Empty results list the searched scopes and untried authorized scopes.
     """
     args = SearchKnowledgeArgs.model_validate(kwargs)

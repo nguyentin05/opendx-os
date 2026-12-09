@@ -20,11 +20,14 @@ Security boundaries:
 FORMAT = """
 Response format:
 - Reply directly in clean Markdown (no raw HTML, no outer JSON wrapper).
-- When citing supplied evidence, place [short label](#cite-<citation_id>) inline
-  immediately after the supported claim, using the document or section title as
-  the label and the exact citation ID from the tool result.
-- Never write raw UUIDs, a "Citations:" block, or a trailing "Nguồn tham khảo" /
-  "References" section.
+- When citing supplied evidence, use its ref in square brackets, for example
+  [S1], or [S1][S3] for several, and use only refs that appear in tool results.
+- Put the citation at the end of the sentence or clause it supports, before the
+  final punctuation, with at most one citation group per sentence.
+- In tables, cite in the data cell, never in the header row; never cite inside
+  headings or code.
+- Never write citation IDs, UUIDs, URLs, a "Citations:" block, or a trailing
+  "Nguồn tham khảo" / "References" section.
 """.strip()
 
 

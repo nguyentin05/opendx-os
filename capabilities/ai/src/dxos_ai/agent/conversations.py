@@ -155,6 +155,19 @@ def _section_path(provenance: object) -> str | None:
     return path or None
 
 
+def _provenance_pages(provenance: object) -> list[int]:
+    """Return positive page numbers defensively; bad shapes yield no pages."""
+    if not isinstance(provenance, dict):
+        return []
+    pages = provenance.get("pages")
+    if not isinstance(pages, (list, tuple)):
+        return []
+    return [
+        page for page in pages
+        if isinstance(page, int) and not isinstance(page, bool) and page > 0
+    ]
+
+
 def _citation_payload(
     conversation_id: UUID, message_seq: int, citations: tuple[Evidence, ...],
 ) -> list[dict]:
@@ -167,7 +180,9 @@ def _citation_payload(
         )
         path = _section_path(item.provenance)
         payload.append({
-            "id": str(item.citation_id), "title": item.title, "snippet": item.text[:500],
+            "id": str(item.citation_id), "document_id": str(item.document_id),
+            "title": item.title, "snippet": item.text[:500],
+            "pages": _provenance_pages(item.provenance),
             "url": url, "section_path": path,
         })
     return payload

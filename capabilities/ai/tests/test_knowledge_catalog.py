@@ -378,5 +378,5 @@ def test_catalog_sources_cover_every_authorized_row():
 
 def test_knowledge_tool_description_guides_inline_markdown_citations():
     description = knowledge_tool.description
-    assert "[label](#cite-<citation_id>)" in description
+    assert "`ref`" in description and "`[S1]`" in description
     assert "Empty results list the searched scopes and untried authorized scopes." in description
