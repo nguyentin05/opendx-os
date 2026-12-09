@@ -4,133 +4,139 @@
 
 **An open-source platform for an organization's internal applications**
 
-[![License](https://img.shields.io/badge/license-Apache--2.0-2fb998?style=flat-square)](LICENSE)
-[![CI](https://img.shields.io/github/actions/workflow/status/nguyentin05/opendx-os/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/nguyentin05/opendx-os/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/nguyentin05/opendx-os?style=flat-square&color=2fb998)](https://github.com/nguyentin05/opendx-os/releases)
-[![Docs](https://img.shields.io/badge/docs-online-2fb998?style=flat-square)](https://nguyentin05.github.io/opendx-os/docs/en/)
+[![License](https://img.shields.io/badge/license-Apache--2.0-2f6fdf?style=flat)](LICENSE)
+[![CI](https://github.com/nguyentin05/opendx-os/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nguyentin05/opendx-os/actions/workflows/ci.yml)
+[![Release](https://badgen.net/github/release/nguyentin05/opendx-os?color=2fb998)](https://github.com/nguyentin05/opendx-os/releases)
+[![Docs](https://img.shields.io/badge/docs-online-2fb998?style=flat)](https://nguyentin05.github.io/opendx-os/docs/en/)
 
 [Tiếng Việt](README.md) | **English**
 
 </div>
 
-## What is OpenDX-OS?
+## Overview
 
-OpenDX-OS is an open-source platform that helps organizations digitize internal processes such as procurement, equipment maintenance, and timesheets on one system. Instead of buying or writing separate software for each task, an organization describes each process as a declaration package, and the platform takes care of the rest.
+OpenDX-OS is an open-source platform for building, deploying, and operating internal business applications on one shared foundation. Each process, such as procurement, equipment maintenance, or timesheets, is described as a declarative application package. The platform provides identity, access control, data, file storage, workflows, and the user interface.
 
-Built by team Devora at Ho Chi Minh City Open University for the OLP Open Source
-Software 2026 competition.
+OpenDX-OS is developed by team Devora at Ho Chi Minh City Open University for the OLP Open Source Software 2026 competition.
 
-## Core features
+## The Challenge
 
-- **Applications generated from declarations.** The data schema, permissions,
-  approval workflow, and user interface are generated from a single
-  declaration. Applications are installed, upgraded, or removed while the
-  system stays in operation.
-- **Continuous configuration reconciliation.** The operator regularly compares
-  the system with its declarations, reverts changes made outside the process,
-  and refuses changes that risk data loss.
-- **Declared business rules.** Approval authority, step order, and separation
-  of duties (a requester cannot approve their own request) are defined in the
-  declaration and enforced on every request.
-- **Concurrency control and audit trail.** Every state transition is checked
-  against the record's version to prevent lost updates, and records who acted,
-  when, and in which role.
-- **Centralized access control.** Users sign in once through Keycloak. Access
-  is determined by role and department, and a revoked role stops working
-  within seconds.
-- **Unified workspace.** All applications share one interface, a personal work
-  list, malware-scanned attachments, and real-time data updates.
-- **Permission-aware AI Assistant.** The Assistant answers from internal
-  documents, limited to those the person asking is allowed to access. It is an
-  optional component, currently supported on Docker Compose.
-- **Flexible deployment.** Docker Compose for single-server environments and
-  Kubernetes for clusters, with the same application packages.
+When each department runs its own software, organizations typically face:
 
-| Lists by role | Record and history |
-| :---: | :---: |
-| <img src="docs/assets/landing/list.webp" alt="Procurement request list" width="420"> | <img src="docs/assets/landing/detail.webp" alt="Request record and history" width="420"> |
-| **My Work** | **Users and roles** |
-| <img src="docs/assets/landing/work.webp" alt="My Work" width="420"> | <img src="docs/assets/landing/people.webp" alt="Users and roles" width="420"> |
+- Fragmented data that is hard to consolidate and reconcile across systems.
+- Inconsistent processes and access rules.
+- Integration, maintenance, and licensing costs that grow with every new application.
 
-The UI is in Vietnamese.
+## Business Value
 
-## Kubernetes-native
+- **One platform, many applications:** applications share identity, data, storage, and workflow infrastructure, which lowers integration cost.
+- **Faster delivery of new applications:** an application is described with a manifest and related resources instead of being built from scratch.
+- **Centralized access governance:** single sign-on through Keycloak, with role-based access enforced in the backend.
+- **Automated operations:** the Operator validates, deploys, and upgrades applications, and periodically corrects configuration drift.
+- **Control over infrastructure and data:** self-host on Docker Compose or Kubernetes; the source is open under the Apache License 2.0.
+- **Governed AI:** the AI Assistant searches only documents the user may read and answers with source citations. Administrators decide whether documents may be sent to external model providers, and every model call is recorded.
 
-OpenDX-OS extends the Kubernetes API with the `DXApplication` custom resource
-and manages applications with the operator pattern. Each business application
-is a resource; `dxos-controller` runs in the cluster, continuously reconciles
-the actual state with the declared state, and applies only the difference to
-the database, permissions, and workflows.
+## Key Capabilities
 
-- **Standard Kubernetes lifecycle.** Install, upgrade, and remove applications
-  with `kubectl`. Progress is reported in the resource's status and in
-  Kubernetes events.
-- **Safe changes.** New configuration is published only after it has been fully
-  applied, and a failed upgrade leaves the running version in place. On
-  removal, a finalizer revokes permissions and workflows while the data is
-  kept.
-- **Managed like infrastructure.** Declarations live in Git, are reviewed in
-  pull requests, and RBAC limits who may apply them.
-- **Off the request path.** The controller takes no part in serving users, so
-  applications keep running while it is paused.
+| Capability | Description |
+| --- | --- |
+| Declarative applications | Describe applications with manifests, workflows, and knowledge resources. |
+| Dynamic UI (App Shell) | Renders each application from its published configuration. |
+| Application lifecycle management | The Operator validates, plans, applies, and periodically reconciles application state. |
+| Identity and access control | Centralized sign-in through Keycloak with role-based access control. |
+| Workflow automation | Runs business workflows on Kestra. |
+| Data and files | PostgreSQL stores business data; SeaweedFS stores files, which ClamAV scans before they are used. |
+| Knowledge and AI Assistant | `cap-ai` provides knowledge search and an AI Assistant with per-document access control. |
 
-On Docker Compose, the same reconciliation runs periodically over the `apps/`
-directory.
+> Capability availability may vary by deployment. See the documentation and the [Roadmap](ROADMAP.md) to distinguish completed functionality from work in progress.
 
-## Architecture
+## System Architecture
 
-| Tier | Role | Components |
-| :--- | :--- | :--- |
-| 3. Applications | Business processes, one declaration package each | Procurement, equipment maintenance, timesheets |
-| 2. Capabilities | Services shared by every application | cap-hr, cap-process, cap-ai |
-| 1. Platform | Identity, authorization, data, workflows, and the gateway | PostgreSQL, Keycloak, dxos-identity, Hasura, APISIX, Kestra, SeaweedFS, ClamAV |
+OpenDX-OS consists of three tiers and a **Control Plane** that manages the application lifecycle:
 
-## Quickstart
+- **Tier 1 Headless Open-Core Platform:** shared infrastructure for identity, data, API gateway, workflows, and storage.
+- **Tier 2 Reusable Capabilities:** H-P-D-I capabilities and the App Shell, shared by all applications.
+- **Tier 3 Declarative Applications:** business applications packaged with manifests and related resources.
+- **Control Plane:** the Operator accepts application packages, then validates, plans, deploys, and reconciles their configuration. It stays outside the user request path.
+
+<img src="assets/architecture/system-light.png#gh-light-mode-only" alt="General Architecture OpenDX-OS" width="100%">
+<img src="assets/architecture/system-dark.png#gh-dark-mode-only" alt="General Architecture OpenDX-OS" width="100%">
+
+## Technology Stack
+
+| Area | Technology |
+| --- | --- |
+| Identity | Keycloak |
+| API Gateway | Apache APISIX |
+| Data and GraphQL | PostgreSQL, Hasura |
+| Workflow | Kestra |
+| Object Storage | SeaweedFS |
+| File Security | ClamAV |
+| AI Runtime | Python, FastAPI, LangGraph |
+| Model Gateway | LiteLLM |
+| Frontend | React |
+| Operator | Go |
+
+## Quick Start with Docker Compose
 
 ### Requirements
 
-- Docker Compose v2 or newer.
+- Docker Engine and Docker Compose v2 or newer.
 - Git.
 - Python 3.12 or newer.
 
-### Run with Docker Compose
+### Start the platform
 
 ```bash
 git clone https://github.com/nguyentin05/opendx-os.git
 cd opendx-os
-scripts/init-env.sh          # write deploy/compose/.env with random passwords
+
+# Generate environment variables and random passwords
+scripts/init-env.sh
+
+# Start the services
 docker compose -f deploy/compose/compose.yaml up -d --build
-scripts/test-compose.sh      # wait until the services are ready
-scripts/seed-demo.py seed    # demo accounts and departments
-scripts/seed-demo.py flow    # run one purchase request
+
+# Wait for the services to become ready
+scripts/test-compose.sh
+
+# Seed demo data
+scripts/seed-demo.py seed
+
+# Run a sample procurement workflow
+scripts/seed-demo.py flow
 ```
 
-Open <http://localhost:5173> and sign in as `an.nguyen` (requester),
-`cuong.le` (manager), or `giang.vo` (finance). `seed-demo.py` prints the
-password. To turn on the AI Assistant, see
-[Installation](https://nguyentin05.github.io/opendx-os/docs/en/get-started/installation/).
+Open the Workspace UI at [http://localhost:5173](http://localhost:5173). The demo accounts are `an.nguyen`, `cuong.le`, and `giang.vo`; `seed-demo.py` prints their password when it seeds the data.
+
+To configure the AI Assistant, see the [installation guide](https://nguyentin05.github.io/opendx-os/docs/en/get-started/installation/). For production deployments, see the [Kubernetes guide](https://nguyentin05.github.io/opendx-os/docs/en/tasks/operate/deploy-kubernetes/).
+
+## For Developers
+
+To build a business application on OpenDX-OS:
+
+1. Learn the [platform architecture](https://nguyentin05.github.io/opendx-os/docs/concepts/architecture/).
+2. Follow the [first application tutorial](https://nguyentin05.github.io/opendx-os/docs/tutorials/first-application/).
+3. Consult the [Manifest Reference](https://nguyentin05.github.io/opendx-os/docs/reference/manifest/).
+4. Review the [Data Contracts](https://nguyentin05.github.io/opendx-os/docs/reference/data-contracts/).
 
 ## Documentation
 
-Bilingual documentation: [English](https://nguyentin05.github.io/opendx-os/docs/en/) and
-[Vietnamese](https://nguyentin05.github.io/opendx-os/docs/).
+- [Documentation (English)](https://nguyentin05.github.io/opendx-os/docs/en/)
+- [Documentation (Vietnamese)](https://nguyentin05.github.io/opendx-os/docs/)
+- [Quick Start](https://nguyentin05.github.io/opendx-os/docs/en/get-started/quickstart/)
+- [Installation](https://nguyentin05.github.io/opendx-os/docs/en/get-started/installation/)
+- [Docker Compose deployment](https://nguyentin05.github.io/opendx-os/docs/en/tasks/operate/install-compose/)
+- [Kubernetes deployment](https://nguyentin05.github.io/opendx-os/docs/en/tasks/operate/deploy-kubernetes/)
+- [Roadmap](ROADMAP.md)
 
-- [Quickstart](https://nguyentin05.github.io/opendx-os/docs/en/get-started/quickstart/)
-- [Your first application](https://nguyentin05.github.io/opendx-os/docs/en/tutorials/first-application/)
-- [Install with Docker Compose](https://nguyentin05.github.io/opendx-os/docs/en/tasks/operate/install-compose/)
-- [Deploy to Kubernetes](https://nguyentin05.github.io/opendx-os/docs/en/tasks/operate/deploy-kubernetes/)
-- [Performance](https://nguyentin05.github.io/opendx-os/docs/en/reference/performance/)
+## Community and Support
 
-## Community and license
+- Talk to the development team on [Discord](https://discord.gg/Mt7zskvcpU).
+- Report bugs or request features through [GitHub Issues](https://github.com/nguyentin05/opendx-os/issues).
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) before submitting a pull request.
+- Report security vulnerabilities through the process in [SECURITY.md](SECURITY.md).
 
-Ask questions on [Discord](https://discord.gg/Mt7zskvcpU), and report bugs or
-propose features in [GitHub Issues](https://github.com/nguyentin05/opendx-os/issues).
-Before sending a pull request, read the [contributing guide](CONTRIBUTING.md)
-and the [code of conduct](CODE_OF_CONDUCT.md) (both in Vietnamese). Report
-security issues privately as described in the [security policy](SECURITY.md).
-Planned work is in the [roadmap](ROADMAP.md).
+## License
 
-OpenDX-OS is released under the [Apache License 2.0](LICENSE). Third-party
-attribution and licenses are in [NOTICE](NOTICE),
-[COPYRIGHT.txt](COPYRIGHT.txt), and
-[THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
+OpenDX-OS is released under the [Apache License 2.0](LICENSE). Third-party attributions and licenses are listed in [NOTICE](NOTICE), [COPYRIGHT.txt](COPYRIGHT.txt), and [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
