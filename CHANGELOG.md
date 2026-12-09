@@ -25,6 +25,10 @@ is published; see [Releasing](docs/contribute/releasing.md).
   defines answers `404`, as documented, instead of `409` "try again shortly".
 - `scripts/seed-demo.py admin` signs in again after a grant, since a new role
   reaches Hasura in the next access token (ADR 0017).
+- AI: a short citation ref the model styled inside its brackets, such as
+  `[**S1**]` in a bold table cell, is now normalized to a numbered citation
+  instead of reaching the answer as raw text; the prompt also asks for plain
+  refs.
 
 ## [1.1.0] - 2026-12-09
 
