@@ -15,7 +15,7 @@
 
 # Manifest lifecycle CLI and Compose installer image: only the dxos-operator
 # binary. The Kubernetes DXApplication controller image is Dockerfile.controller.
-FROM golang:1.27.4-alpine AS builder
+FROM golang:1.27.5-alpine AS builder
 ARG VERSION=dev
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -23,7 +23,7 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=${VERSION}" -o /out/dxos-operator ./cmd/dxos-operator
 
-FROM alpine:3.24 AS runtime
+FROM alpine:3.25 AS runtime
 # The base image lags Alpine security fixes; images.yml fails on any left over.
 RUN apk upgrade --no-cache && adduser -D -u 10001 dxos
 COPY --from=builder /out/ /usr/local/bin/

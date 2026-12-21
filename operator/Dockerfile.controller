@@ -15,14 +15,14 @@
 
 # Kubernetes operator image: only the dxos-controller binary. The CLI and
 # Compose installer image is Dockerfile (dxos-operator).
-FROM golang:1.27.4-alpine AS builder
+FROM golang:1.27.5-alpine AS builder
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -o /out/dxos-controller ./cmd/dxos-controller
 
-FROM alpine:3.24 AS runtime
+FROM alpine:3.25 AS runtime
 # The base image lags Alpine security fixes; images.yml fails on any left over.
 RUN apk upgrade --no-cache && adduser -D -u 10001 dxos
 COPY --from=builder /out/dxos-controller /usr/local/bin/dxos-controller
