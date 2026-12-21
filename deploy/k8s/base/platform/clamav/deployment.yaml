@@ -27,7 +27,7 @@ spec:
       # and the temporary directory clamd scans in.
       initContainers:
       - name: copy-conf
-        image: clamav/clamav:1.4.7@sha256:ac15046e610610347c459afabea6683a52cd041c7a10adf5f050ebb05525d62d
+        image: clamav/clamav:1.4.7@sha256:e52e6f2993b54546561fc1f574e5ceba98c05f1b09fc74471f54297cabb3f89b
         command:
         - sh
         - -c
@@ -51,7 +51,7 @@ spec:
           mountPath: /work
       containers:
       - name: clamav
-        image: clamav/clamav:1.4.7@sha256:ac15046e610610347c459afabea6683a52cd041c7a10adf5f050ebb05525d62d
+        image: clamav/clamav:1.4.7@sha256:e52e6f2993b54546561fc1f574e5ceba98c05f1b09fc74471f54297cabb3f89b
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
