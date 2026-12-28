@@ -227,7 +227,7 @@ services:
   # One-shot: creates Keycloak's own PostgreSQL login and database,
   # idempotently, before Keycloak starts.
   keycloak-db:
-    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     restart: "no"
     environment:
       PGHOST: postgres
@@ -296,7 +296,7 @@ services:
       - ../../platform/seaweedfs/start.sh:/opt/dxos/start.sh:ro
 
   clamav:
-    image: clamav/clamav:1.4.7@sha256:ac15046e610610347c459afabea6683a52cd041c7a10adf5f050ebb05525d62d
+    image: clamav/clamav:1.4.7@sha256:e52e6f2993b54546561fc1f574e5ceba98c05f1b09fc74471f54297cabb3f89b
     restart: unless-stopped
     environment:
       CLAMD_CONF_StreamMaxLength: 25M
@@ -312,7 +312,7 @@ services:
       - clamav-data:/var/lib/clamav
 
   kestra:
-    image: kestra/kestra:v0.20.7@sha256:bde1dba3e9258f488228a00320fc6cd7276be2075ad2fd6bc7849f7e514690ee
+    image: kestra/kestra:v0.20.27@sha256:0478a7f5c47c2ec16ba46376381d4ef9589df3aaa330c903da79eeb1275a252f
     restart: unless-stopped
     # start.sh hands the platform's secrets to Kestra, then starts the server.
     entrypoint: ["/bin/bash", "/app/config/start.sh"]
