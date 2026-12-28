@@ -26,7 +26,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: kestra
-        image: kestra/kestra:v0.20.7@sha256:bde1dba3e9258f488228a00320fc6cd7276be2075ad2fd6bc7849f7e514690ee
+        image: kestra/kestra:v0.20.27@sha256:0478a7f5c47c2ec16ba46376381d4ef9589df3aaa330c903da79eeb1275a252f
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
